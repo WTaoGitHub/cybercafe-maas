@@ -79,6 +79,7 @@ def create_app(settings=None, auth=None):
         with service.db.transaction() as c: c.execute('SELECT 1')
         return {'ok':True,'version':'0.1.0','stage':'P3-controlled-ingress-pilot'}
 
+    @app.post('/maas/v1/chat/completions')
     @app.post('/gpustack/v1/chat/completions')
     async def synchronous(request:Request,who=Depends(identity)):
         try:body=await request.json()

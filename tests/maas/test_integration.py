@@ -495,24 +495,29 @@ def test_sync_admission_pause_unknown_and_manual_resolution(env,monkeypatch):
     assert m.status()['managed_requests_drained']
 
 
-def test_sync_success_mapping_capacity_and_no_secret_forwarding(env,monkeypatch):
+@pytest.mark.parametrize('path',['/gpustack/v1/chat/completions','/maas/v1/chat/completions'])
+def test_sync_success_mapping_capacity_and_no_secret_forwarding(env,monkeypatch,path):
     from maas_platform.maintenance import Maintenance
     calls=[]
     def ok(request):
         calls.append(request)
+        assert request.url.path=='/v1/chat/completions'
         assert json.loads(request.content)['model']=='real-ocr'
         assert request.headers.get('x-project') is None
         return httpx.Response(200,json={'choices':[]})
     client,s,_=sync_setup(env,monkeypatch,ok)
-    response=client.post('/gpustack/v1/chat/completions',headers={**headers(),'X-Project':'evil'},json={'model':'ocr.default','messages':[]})
+    # Both Chat routes accept JSON above the generic 64 KiB body limit.
+    body={'model':'ocr.default','messages':[{'role':'user','content':'x'*65536}]}
+    response=client.post(path,headers={**headers(),'X-Project':'evil'},json=body)
     assert response.status_code==200 and len(calls)==1
+    assert response.json()=={'choices':[]}
     s.pause(True);status=Maintenance(s).status();assert status['managed_requests_drained'] and not status['safe_to_poweroff']
-    assert client.post('/gpustack/v1/chat/completions',headers=headers(),json={'model':'ocr.default','stream':True}).status_code==422
-    assert client.post('/gpustack/v1/chat/completions',headers=headers('b'),json={'model':'ocr.default'}).status_code==403
+    assert client.post(path,headers=headers(),json={'model':'ocr.default','stream':True}).status_code==422
+    assert client.post(path,headers=headers('b'),json={'model':'ocr.default'}).status_code==403
     s.pause(False)
     ingress=client.app.state.sync_ingress;who=s.auth.authenticate('gpustack_registered_a')
     token=ingress.begin(who,'ocr.default',5)
-    assert client.post('/gpustack/v1/chat/completions',headers=headers(),json={'model':'ocr.default'}).status_code==429
+    assert client.post(path,headers=headers(),json={'model':'ocr.default'}).status_code==429
     ingress.finish(token,True)
 
 

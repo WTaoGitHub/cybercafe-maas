@@ -2,13 +2,13 @@
 
 批量下线 VPC 前，可用运维接口查询在途数、分档降低派发上限并排空。测试环境已于 2026-11-30 发布。[运维 API 手册](DISPATCH-LIMITS.md) · [独立 OpenAPI 3.1](dispatch-limits.openapi.yaml)
 
-> **当前接口契约**。同步使用 `POST /gpustack/v1/chat/completions`。`POST /maas/v1/ocr` 用于异步提交，可选传入 `Idempotency-Key`，返回 202 或幂等复用 200。旧 `POST /ocr` 已退役。 [消费者接口](CONSUMER-OCR.md)
+> **当前接口契约**。同步使用 `POST /gpustack/v1/chat/completions` 或等价的 `POST /maas/v1/chat/completions`。`POST /maas/v1/ocr` 用于异步提交，可选传入 `Idempotency-Key`，返回 202 或幂等复用 200。旧 `POST /ocr` 已退役。 [消费者接口](CONSUMER-OCR.md)
 
 > **2026-11-02现网已发布**：11个操作均已部署，新图片字段与远程URL、E16计量查询已完成真实OCR验收。当前PP-OCRv4 tokens为null/unavailable；Responses中的真实示例已脱敏，历史ID不可复用。
 
 2026-11-02。机器可读文档：[openapi.yaml](openapi.yaml) / [openapi.json](openapi.json)，OpenAPI **3.1.0**，可导入支持3.1的Swagger Editor或Swagger UI。JSON本身就是合法OpenAPI格式，并不要求YAML后缀。
 
-覆盖当前10个客户操作：`POST /maas/v1/ocr`、`POST /gpustack/v1/chat/completions`、上传/下载artifact、创建/查询/取消任务、模型capabilities和两个计量查询。每个操作有说明、成功/错误响应、请求头/路径参数、请求体和响应schema。共用Bearer鉴权，项目身份由管理员绑定决定。
+覆盖以下客户操作：`POST /maas/v1/ocr`、`POST /gpustack/v1/chat/completions`、`POST /maas/v1/chat/completions`、上传/下载artifact、创建/查询/取消任务、模型capabilities和两个计量查询。每个操作有说明、成功/错误响应、请求头/路径参数、请求体和响应schema。共用Bearer鉴权，项目身份由管理员绑定决定。
 
 ## 阅读与使用
 

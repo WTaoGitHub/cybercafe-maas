@@ -3935,6 +3935,295 @@
         },
         "x-implementation-status": "draft"
       }
+    },
+    "/maas/v1/chat/completions": {
+      "post": {
+        "operationId": "maasChatOCR",
+        "summary": "同步OCR（Chat格式）",
+        "description": "返回上游Chat JSON；choices[0].message.content为OCRResult的JSON字符串。仅stream=false，不支持SSE；不提供持久去重。传输完成状态不明时不可自动重发。",
+        "tags": [
+          "同步OCR"
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "非流式Chat响应。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatResponse"
+                },
+                "examples": {
+                  "realChatOCR": {
+                    "summary": "真实Chat OCR成功，content仍是JSON字符串",
+                    "description": "2026-11-02真实验收响应；自建文字图片，节点标识已脱敏。ID和时间为历史测试值，不可当成可复用输入。",
+                    "value": {
+                      "id": "ocr-984b4252d1c0404a9ddf06a0a140048b",
+                      "object": "chat.completion",
+                      "created": 1793613486,
+                      "model": "maas-ocr-registry-r1",
+                      "choices": [
+                        {
+                          "index": 0,
+                          "message": {
+                            "role": "assistant",
+                            "content": "{\"text\": \"MaaS OCR TEST\\nInvoice number: TEST-20261102\\nAmount: 123.45\", \"lines\": [{\"box\": [[54.0, 71.0], [558.0, 71.0], [558.0, 122.0], [54.0, 122.0]], \"text\": \"MaaS OCR TEST\", \"score\": 0.9463106989860535}, {\"box\": [[54.0, 212.0], [997.0, 211.0], [997.0, 261.0], [54.0, 263.0]], \"text\": \"Invoice number: TEST-20261102\", \"score\": 0.9932732746518892}, {\"box\": [[52.0, 352.0], [504.0, 352.0], [504.0, 401.0], [52.0, 401.0]], \"text\": \"Amount: 123.45\", \"score\": 0.973566757781165}], \"elapsed_ms\": 310.51, \"node\": \"worker-redacted\"}"
+                          },
+                          "finish_reason": "stop"
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "description": "服务器生成的请求关联ID；入口直接拒绝时可能没有。",
+                "schema": {
+                  "type": "string"
+                },
+                "example": "req_4b7a754f1c8848fa8b5de964143242bd"
+              },
+              "X-Usage-ID": {
+                "description": "E16已部署：已确认的单图OCR成功时提供，GET /maas/v1/usage/{ident}查询。内部探针、非单图/无法确认OCR输出的旧Chat透传没有该头；无同步持久去重，重复调用可能产生新用量。",
+                "schema": {
+                  "type": "string"
+                },
+                "example": "usage_sync_4f9b0a30629e49549acb970a03373cd2"
+              }
+            }
+          },
+          "400": {
+            "description": "请求无效或缺少Idempotency-Key（IDEMPOTENCY_REQUIRED）；不保证所有400都使用相同码。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "description": "服务器生成的请求关联ID；入口直接拒绝时可能没有。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "缺少或未登记的Bearer凭据。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "description": "服务器生成的请求关联ID；入口直接拒绝时可能没有。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "凭据撤销、模型无权限或上游拒绝。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "description": "服务器生成的请求关联ID；入口直接拒绝时可能没有。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "资源不存在/跨project不可见，或模型未登记。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "description": "服务器生成的请求关联ID；入口直接拒绝时可能没有。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "请求体、文件或像素超限；代理层可能返回HTML。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              },
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                },
+                "example": "<html>Gateway error</html>"
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "description": "服务器生成的请求关联ID；入口直接拒绝时可能没有。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "请求schema、图片、模型参数或上游校验不通过。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "description": "服务器生成的请求关联ID；入口直接拒绝时可能没有。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "队列、存储配额或同步并发容量已满。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "description": "服务器生成的请求关联ID；入口直接拒绝时可能没有。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "输出无效/超限、图片获取失败或上游异常（若适用）。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "description": "服务器生成的请求关联ID；入口直接拒绝时可能没有。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "服务/鉴权不可用、维护暂停或未知后台活动隔离。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "description": "服务器生成的请求关联ID；入口直接拒绝时可能没有。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "入口等待上游超时，可能是非JSON响应；不可自动重放。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              },
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                },
+                "example": "<html>Gateway error</html>"
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "description": "服务器生成的请求关联ID；入口直接拒绝时可能没有。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChatRequest"
+              }
+            }
+          }
+        },
+        "servers": [
+          {
+            "url": "http://{host}:{port}",
+            "description": "HTTP：本机/授权SSH转发或受控容器入口。localhost仅指当前调用环境；跨容器须替换host为运维提供的宿主机地址。",
+            "variables": {
+              "host": {
+                "default": "localhost"
+              },
+              "port": {
+                "default": "18831"
+              }
+            }
+          },
+          {
+            "url": "https://{host}:{port}",
+            "description": "HTTPS：本机或授权SSH转发的私有TLS入口；须使用正确host并信任运维提供的证书，不默认绕过校验。",
+            "variables": {
+              "host": {
+                "default": "localhost"
+              },
+              "port": {
+                "default": "18832"
+              }
+            }
+          }
+        ]
+      }
     }
   },
   "components": {

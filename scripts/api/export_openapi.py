@@ -191,5 +191,8 @@ doc['paths']={'/maas/v1/ocr':P['/maas/v1/ocr'],**{path:item for path,item in P.i
 merge_batch(doc)
 from merge_document_openapi import merge_document
 merge_document(doc)
+chat_alias = copy.deepcopy(doc['paths']['/gpustack/v1/chat/completions']['post'])
+chat_alias['operationId'] = 'maasChatOCR'
+doc['paths']['/maas/v1/chat/completions'] = {'post': chat_alias}
 path=ROOT/'docs/api/openapi.json';path.write_text(json.dumps(doc,ensure_ascii=False,indent=2)+'\n')
-print('Exported',len(P),'paths',sum(len(v) for v in P.values()),'operations')
+print('Exported',len(doc['paths']),'paths',sum(len(v) for v in doc['paths'].values()),'operations')

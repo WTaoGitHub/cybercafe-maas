@@ -45,13 +45,13 @@ def test_async_images_tokens_and_queries_survive_file_expiry(env,monkeypatch,usa
     assert client.get('/maas/v1/usage/'+meter['id'],headers=headers()).json()==meter
 
 
-@pytest.mark.parametrize('path',['/gpustack/v1/chat/completions'])
+@pytest.mark.parametrize('path',['/gpustack/v1/chat/completions','/maas/v1/chat/completions'])
 def test_sync_header_and_persistent_usage_with_body_compatibility(env,monkeypatch,path):
     client,s,_=configured(env,monkeypatch,{'prompt_tokens':3,'completion_tokens':4})
-    image=base64.b64encode(png()).decode();body={'model':'ocr.default','image_base64':image}
-    if path.endswith('completions'):body={'model':'ocr.default','messages':[{'role':'user','content':[{'type':'image_url','image_url':{'url':'data:image/png;base64,'+image}}]}]}
+    image=base64.b64encode(png()).decode()
+    body={'model':'ocr.default','messages':[{'role':'user','content':[{'type':'image_url','image_url':{'url':'data:image/png;base64,'+image}}]}]}
     r=client.post(path,headers=headers(),json=body);assert r.status_code==200
-    if path.endswith('ocr'):assert set(r.json())=={'lines'}
+    assert json.loads(r.json()['choices'][0]['message']['content'])['text']=='hello'
     meter=client.get('/maas/v1/usage/'+r.headers['X-Usage-ID'],headers=headers()).json()
     assert meter['successful_images']==1 and meter['tokens']['input_tokens']==3 and meter['tokens']['output_tokens']==4 and meter['revision']=='ocr-r1'
     assert ledger(s)==1
