@@ -22,6 +22,7 @@ class Deployment:
     instance_ids: tuple[int, ...] = ()
     pending_unassigned_ids: tuple[int, ...] = ()
     pending_unreachable_ids: tuple[int, ...] = ()
+    retained_instance_ids: tuple[int, ...] = ()
 
     def __post_init__(self):
         if type(self.replicas) is not int or self.replicas < 0:
@@ -112,10 +113,18 @@ def validate_action(snapshot, action, *, floor, batch_max, global_max, cluster_m
     if pending_removal_proven:
         healthy_ids = {ident for ident, ok in zip(model.instance_ids, model.healthy) if ok}
         pending_ids = set(model.pending_unassigned_ids) | set(model.pending_unreachable_ids)
+        retained = set(model.retained_instance_ids)
+        if retained:
+            # Only unassigned Pending has a proven zero score in a mixed cohort.
+            # Keep sufficient viable instances to cover the service floor.
+            removable = len(model.pending_unassigned_ids) - max(0, floor - healthy)
+            if worst_case_removals > removable:
+                raise ValueError('Native contraction would consume recovery capacity')
         if (len(model.instance_ids) == len(model.healthy) == model.replicas
                 and len(set(model.instance_ids)) == model.replicas
                 and healthy_ids.isdisjoint(pending_ids)
-                and healthy_ids | pending_ids == set(model.instance_ids)
+                and retained.isdisjoint(healthy_ids | pending_ids)
+                and healthy_ids | pending_ids | retained == set(model.instance_ids)
                 and worst_case_removals <= len(pending_ids) and action.after >= healthy):
             return
         raise ValueError('Incomplete native Pending removal proof')

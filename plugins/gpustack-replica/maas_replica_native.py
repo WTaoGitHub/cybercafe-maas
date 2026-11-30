@@ -116,6 +116,16 @@ class NativeAdapter:
         deployments = {}
         unreachable = {(w['cluster_id'], w['id']) for w in workers if w['state'] == 'unreachable'}
         for model in models:
+            retained = []
+            for row in rows[model['id']]:
+                card = (row.get('worker_id'), (row.get('gpu_indexes') or [None])[0])
+                if (row.get('deleted_at') or len(row.get('gpu_indexes') or []) != 1
+                        or (row.get('distributed_servers') or {}).get('subordinate_workers')):
+                    continue
+                if ((row['state'] == 'unreachable' and (model['cluster_id'], card[0]) in unreachable)
+                        or (row['state'] == 'error' and model.get('restart_on_error') is False
+                            and card in gpu_inventory[model['cluster_id']])):
+                    retained.append(row['id'])
             healthy = tuple(
                 not row.get('deleted_at') and row["state"] == "running" and bool(row.get("gpu_indexes")) and
                 all((row["worker_id"], index) in cards for index in row["gpu_indexes"])
@@ -132,8 +142,9 @@ class NativeAdapter:
                                                        and (model['cluster_id'], r.get('worker_id')) in unreachable
                                                        and not r.get('deleted_at') and len(r.get('gpu_indexes') or []) == 1
                                                        and not (r.get('distributed_servers') or {}).get('subordinate_workers')
-                                                   )))
-        identity = [(i, m.cluster_id, m.owner_id, m.binding, m.replicas, m.healthy, m.pending_unreachable_ids)
+                                                   )), retained_instance_ids=tuple(sorted(retained)))
+        identity = [(i, m.cluster_id, m.owner_id, m.binding, m.replicas, m.healthy,
+                     m.pending_unreachable_ids, m.retained_instance_ids)
                     for i, m in sorted(deployments.items())]
         ready_counts = sorted((row['id'], row.get('ready_replicas')) for row in models)
         placement = sorted((row["id"], row["model_id"], row["state"], row["worker_id"],

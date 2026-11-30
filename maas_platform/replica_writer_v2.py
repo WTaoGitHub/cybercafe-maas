@@ -214,7 +214,7 @@ class ReconcileWriter:
                                 or self.state.check(policy, view['models']) != 'adopted'):
                             raise WriteNotSent('control_ownership_changed')
                         if pending_contraction:
-                            if sum(snapshot.deployments[action.model_id].healthy) and not proof_for(action.model_id):
+                            if requires_proof(action.model_id) and not proof_for(action.model_id):
                                 raise WriteNotSent('native_scale_down_proof_changed')
                             observer.pending_control.dispatch_locked(action, snapshot)
                         self.write_attempted = True
@@ -252,10 +252,15 @@ class ReconcileWriter:
                     or actual.binding != view['models_binding'][ident]):
                 return 'deployment_changed_or_waiting'
         rules, execution = view['runtime_policy'].effective(None)
+        def requires_proof(ident):
+            deployment = snapshot.deployments[ident]
+            return any(deployment.healthy) or bool(deployment.retained_instance_ids)
+
         def proof_for(ident):
             return native_pending_removal_approved(self.native_proof, getattr(self.request, 'url', ''),
                     view['models'][ident], [r for r in view['instances'].values() if r['model_id'] == ident],
-                    pending_unreachable_ids=snapshot.deployments[ident].pending_unreachable_ids)
+                    pending_unreachable_ids=snapshot.deployments[ident].pending_unreachable_ids,
+                    retained_ids=snapshot.deployments[ident].retained_instance_ids)
 
         action = None; pending_contraction = False; missing_proof = False
         waiting_for_retry = False
@@ -272,7 +277,7 @@ class ReconcileWriter:
                                   model.owner_id, model.binding, model.replicas, model.replicas - 1,
                                   recovery_binding=model.recovery_binding)
                 contraction = plan.get('pending_control', {}).get(ident, {}).get('qualified', False)
-                approved = contraction and (not sum(model.healthy) or proof_for(ident))
+                approved = contraction and (not requires_proof(ident) or proof_for(ident))
                 if contraction and not approved:
                     missing_proof = True
                     continue

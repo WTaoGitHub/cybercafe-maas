@@ -114,6 +114,70 @@ class PendingTest(unittest.IsolatedAsyncioTestCase):
                          'pending_not_confirmed_resource_shortage')
         self.assertEqual(self.f.writes, [])
 
+    def set_mixed_cohort(self, *, ready, desired, state):
+        raw = config(mode='apply')
+        raw['models']['1']['max_replicas'] = 32
+        raw['reconcile']['stability_s'] = 0
+        self.f.policy = self.f.refresh_value = ControlPolicy(raw, allow_apply=True)
+        self.f.writer.model_caps = {1: 32}
+        self.f.rows['models'][1]['restart_on_error'] = False
+        self.f.set_running(desired, ready=ready)
+        self.f.rows['workers'][4]['status']['gpu_devices'][0]['memory']['total'] = (1 << 30) + 4
+        for row in self.f.rows['model-instances'].values():
+            if row['state'] == 'pending':
+                row['state_message'] = 'No suitable workers.'
+        if state == 'unreachable':
+            self.set_unreachable_pending(ready + 1)
+        row = self.f.rows['model-instances'][ready + 1]
+        if state == 'error':
+            row.update(worker_id=4, gpu_indexes=[0], computed_resource_claim={'vram': {'0': 4}})
+        row.update(state=state, state_message='Worker or runtime unavailable')
+
+    async def test_mixed_error_preserves_last_schedulable_pending_and_resumes_after_recovery(self):
+        self.set_mixed_cohort(ready=0, desired=6, state='error')
+        self.assertEqual(await self.observe_for(180), 'confirmed')
+        for _ in range(3):
+            self.f.now += 1
+            self.assertEqual(await self.f.advance(), 'confirmed')
+        self.assertEqual(await self.f.advance(), 'pending_hold')
+        self.assertEqual([row['replicas'] for row in self.f.writes], [5, 4, 3, 2])
+        self.assertEqual(self.f.rows['model-instances'][2]['state'], 'pending')
+        self.f.rows['model-instances'][1]['state'] = 'running'
+        self.f.rows['models'][1]['ready_replicas'] = 1
+        self.f.now += 1
+        self.assertEqual(await self.observe_for(180), 'confirmed')
+        self.assertEqual(set(self.f.rows['model-instances']), {1})
+
+    async def test_mixed_unreachable_preserves_healthy_and_uncertain_instances(self):
+        self.set_mixed_cohort(ready=1, desired=4, state='unreachable')
+        self.assertEqual(await self.observe_for(180), 'confirmed')
+        self.f.now += 1
+        self.assertEqual(await self.f.advance(), 'confirmed')
+        self.assertEqual(await self.f.advance(), 'pending_hold')
+        self.assertEqual(set(self.f.rows['model-instances']), {1, 2})
+        decision = self.f.observer.view['plan']['pending_control'][1]
+        self.assertEqual((decision['target'], decision['service_target'], decision['retained_ids']), (2, 1, [2]))
+
+    async def test_zero_ready_error_with_zero_placement_weight_cannot_authorize_deletion(self):
+        self.set_mixed_cohort(ready=0, desired=6, state='error')
+        proof = json.loads(self.proof.read_text())
+        proof['scores']['placement'] = 0
+        self.proof.write_text(json.dumps(proof))
+        self.assertEqual(await self.observe_for(180), 'native_scale_down_proof_required')
+        self.assertEqual(self.f.writes, [])
+
+    async def test_unexpected_mixed_removal_keeps_receipt_unresolved(self):
+        self.set_mixed_cohort(ready=0, desired=6, state='error')
+        rows = self.f.rows['model-instances']
+        # The simulated backend removes the highest ID. Put the retained Error
+        # there to exercise a deletion that contradicts the native proof.
+        rows[1], rows[6] = rows[6], rows[1]
+        rows[1]['id'], rows[6]['id'] = 1, 6
+        self.assertEqual(await self.observe_for(180), 'confirmation_unresolved')
+        self.assertIsNotNone(self.f.journal.read())
+        self.assertEqual(await self.f.advance(), 'confirmation_unresolved')
+        self.assertEqual(len(self.f.writes), 1)
+
     async def enter_native_retry(self):
         await self.observe_for(170)
         row = self.f.rows['model-instances'][2]
