@@ -70,6 +70,50 @@ class PendingTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await self.observe_for(180), 'native_scale_down_proof_required')
         self.assertEqual(self.f.writes, [])
 
+    def set_unreachable_pending(self, ident):
+        self.f.rows['workers'][42] = {**worker(42), 'state': 'unreachable', 'unreachable': True}
+        self.f.rows['model-instances'][ident].update(
+            worker_id=42, gpu_indexes=[0], computed_resource_claim={'vram': {'0': 4}})
+
+    async def test_bound_resource_pending_contracts_fourteen_to_three_then_can_grow(self):
+        raw = config(mode='apply')
+        raw['models']['1']['max_replicas'] = 32
+        raw['reconcile']['stability_s'] = 0
+        self.f.policy = self.f.refresh_value = ControlPolicy(raw, allow_apply=True)
+        self.f.writer.model_caps = {1: 32}
+        self.f.set_running(14, ready=3)
+        self.f.rows['workers'][4]['status']['gpu_devices'][0]['memory']['total'] = (1 << 30) + 12
+        rows = self.f.rows['model-instances']
+        for row in rows.values():
+            if row['state'] == 'pending':
+                row['state_message'] = 'No suitable workers.'
+        self.set_unreachable_pending(4)
+        self.assertEqual(await self.observe_for(179), 'pending_observation')
+        self.assertEqual(self.f.writes, [])
+        for desired in range(13, 2, -1):
+            self.f.now += 1
+            self.assertEqual(await self.f.advance(), 'confirmed')
+            self.assertEqual(self.f.writes[-1]['replicas'], desired)
+            self.assertEqual({i for i, r in rows.items() if r['state'] == 'running'}, {1, 2, 3})
+        self.assertEqual(await self.f.advance(), 'pending_hold')
+        self.f.rows['workers'][5] = worker(5)
+        self.f.now += 1
+        self.assertEqual(await self.f.advance(), 'confirmed')
+        self.assertEqual(self.f.writes[-1]['replicas'], 4)
+
+    async def test_bound_pending_requires_strict_score_gap_and_unreachable_worker(self):
+        self.set_unreachable_pending(2)
+        proof = json.loads(self.proof.read_text())
+        proof['scores']['status'] = 22  # Half-status plus the other scorers can tie a healthy instance.
+        self.proof.write_text(json.dumps(proof))
+        self.assertEqual(await self.observe_for(180), 'native_scale_down_proof_required')
+        self.f.rows['workers'][42] = worker(42)
+        self.f.now += 1
+        await self.f.advance()
+        self.assertEqual(self.f.observer.view['plan']['pending_control'][1]['state'],
+                         'pending_not_confirmed_resource_shortage')
+        self.assertEqual(self.f.writes, [])
+
     async def enter_native_retry(self):
         await self.observe_for(170)
         row = self.f.rows['model-instances'][2]

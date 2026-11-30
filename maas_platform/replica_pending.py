@@ -103,7 +103,10 @@ class PendingControl:
                         continue
                     row = None; data['models'].pop(name, None)
                 rows = selected[key]
-                pending_rows = [r for r in rows if r['id'] in dep.pending_unassigned_ids]
+                pending_ids = set(dep.pending_unassigned_ids)
+                if healthy:
+                    pending_ids.update(dep.pending_unreachable_ids)
+                pending_rows = [r for r in rows if r['id'] in pending_ids]
                 known_reasons = all(resource_pending(r) for r in pending_rows)
                 selector = model.get('worker_selector') or {}
                 slots = sum(card.free_vram // rule.vram_claim_bytes for card in budgets.values()
@@ -196,8 +199,11 @@ class PendingControl:
             if not row or row.get('request') != digest(asdict(action)):
                 return  # Ordinary writes have no contraction receipt.
             dep = native.deployments[action.model_id]
-            if not set(row['healthy_ids']) <= set(dep.instance_ids):
-                raise ValueError('Protected instance disappeared')
+            ready = {i for i, ok in zip(dep.instance_ids, dep.healthy) if ok}
+            if not set(row['healthy_ids']) <= ready:
+                raise ValueError('Protected instance disappeared or lost readiness')
+            if len(dep.instance_ids) != action.after or dep.replicas != action.after:
+                raise ValueError('Native contraction has not converged')
             row['expected'] = action.after; row['request'] = None
             if action.after <= row['target']:
                 row['phase'] = 'holding'

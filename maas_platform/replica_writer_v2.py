@@ -254,7 +254,8 @@ class ReconcileWriter:
         rules, execution = view['runtime_policy'].effective(None)
         def proof_for(ident):
             return native_pending_removal_approved(self.native_proof, getattr(self.request, 'url', ''),
-                    view['models'][ident], [r for r in view['instances'].values() if r['model_id'] == ident])
+                    view['models'][ident], [r for r in view['instances'].values() if r['model_id'] == ident],
+                    pending_unreachable_ids=snapshot.deployments[ident].pending_unreachable_ids)
 
         action = None; pending_contraction = False; missing_proof = False
         waiting_for_retry = False

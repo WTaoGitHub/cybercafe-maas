@@ -114,6 +114,7 @@ class NativeAdapter:
                 raise ValueError("Instance inventory drifted during read")
             rows[instance["model_id"]].append(instance)
         deployments = {}
+        unreachable = {(w['cluster_id'], w['id']) for w in workers if w['state'] == 'unreachable'}
         for model in models:
             healthy = tuple(
                 not row.get('deleted_at') and row["state"] == "running" and bool(row.get("gpu_indexes")) and
@@ -125,8 +126,14 @@ class NativeAdapter:
                                                    recovery_binding=binding(model, recovery=True, serializer=self.serializer),
                                                    instance_ids=tuple(r['id'] for r in sorted(rows[model['id']], key=lambda r: r['id'])),
                                                    pending_unassigned_ids=tuple(r['id'] for r in rows[model['id']]
-                                                       if r['state'] == 'pending' and unassigned(r)))
-        identity = [(i, m.cluster_id, m.owner_id, m.binding, m.replicas, m.healthy)
+                                                       if r['state'] == 'pending' and unassigned(r)),
+                                                   pending_unreachable_ids=tuple(sorted(
+                                                       r['id'] for r in rows[model['id']] if resource_pending(r)
+                                                       and (model['cluster_id'], r.get('worker_id')) in unreachable
+                                                       and not r.get('deleted_at') and len(r.get('gpu_indexes') or []) == 1
+                                                       and not (r.get('distributed_servers') or {}).get('subordinate_workers')
+                                                   )))
+        identity = [(i, m.cluster_id, m.owner_id, m.binding, m.replicas, m.healthy, m.pending_unreachable_ids)
                     for i, m in sorted(deployments.items())]
         ready_counts = sorted((row['id'], row.get('ready_replicas')) for row in models)
         placement = sorted((row["id"], row["model_id"], row["state"], row["worker_id"],

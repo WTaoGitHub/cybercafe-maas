@@ -21,6 +21,7 @@ class Deployment:
     recovery_binding: str | None = None
     instance_ids: tuple[int, ...] = ()
     pending_unassigned_ids: tuple[int, ...] = ()
+    pending_unreachable_ids: tuple[int, ...] = ()
 
     def __post_init__(self):
         if type(self.replicas) is not int or self.replicas < 0:
@@ -110,7 +111,7 @@ def validate_action(snapshot, action, *, floor, batch_max, global_max, cluster_m
     worst_case_removals = max(model.replicas, len(model.healthy)) - action.after
     if pending_removal_proven:
         healthy_ids = {ident for ident, ok in zip(model.instance_ids, model.healthy) if ok}
-        pending_ids = set(model.pending_unassigned_ids)
+        pending_ids = set(model.pending_unassigned_ids) | set(model.pending_unreachable_ids)
         if (len(model.instance_ids) == len(model.healthy) == model.replicas
                 and len(set(model.instance_ids)) == model.replicas
                 and healthy_ids.isdisjoint(pending_ids)

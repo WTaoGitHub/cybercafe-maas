@@ -12,8 +12,8 @@ SOURCES = {
 }
 
 
-def approved(path, endpoint, model, rows):
-    """Only unassigned, claim-free Pending scores zero in the approved code.
+def approved(path, endpoint, model, rows, *, pending_unreachable_ids=()):
+    """Prove the next native removal ranks below every protected Ready instance.
 
     SPREAD healthy scores are nonnegative plus a positive status score. This
     attestation must be refreshed whenever the native image/config is deployed;
@@ -36,16 +36,21 @@ def approved(path, endpoint, model, rows):
                 return False
             claim = row.get('computed_resource_claim')
             if row['state'] == 'pending':
-                if row.get('worker_id') is not None or row.get('gpu_indexes') or claim is not None:
-                    return False
-            elif row['state'] == 'running':
-                if isinstance(claim, dict):
-                    total, offload = claim.get('total_layers'), claim.get('offload_layers')
-                    if total is not None and offload is not None and (
-                            type(total) is not int or type(offload) is not int or not 0 <= offload <= total):
+                if row['id'] in pending_unreachable_ids:
+                    # An assigned resource-Pending on an unreachable worker gets
+                    # half the status weight. Require a strict gap even if every
+                    # other scorer favors this instance, including placement ties.
+                    if scores['status'] / 2 <= scores['offload'] + scores['placement']:
                         return False
-            else:
+                elif row.get('worker_id') is not None or row.get('gpu_indexes') or claim is not None:
+                    return False
+            elif row['state'] != 'running':
                 return False
+            if isinstance(claim, dict):
+                total, offload = claim.get('total_layers'), claim.get('offload_layers')
+                if total is not None and offload is not None and (
+                        type(total) is not int or type(offload) is not int or not 0 <= offload <= total):
+                    return False
         return True
     except (OSError, ValueError, KeyError, TypeError):
         return False
