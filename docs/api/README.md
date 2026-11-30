@@ -1,5 +1,7 @@
 # MaaS 对外 API 文档（当前版本）
 
+批量下线 VPC 前，可用运维接口查询在途数、分档降低派发上限并排空。测试环境已于 2026-11-30 发布。[运维 API 手册](DISPATCH-LIMITS.md) · [独立 OpenAPI 3.1](dispatch-limits.openapi.yaml)
+
 运维专用的调节器全局暂停/恢复见[独立 OpenAPI](replica-regulator.openapi.yaml)和[操作说明](../framework/REPLICA-CONTROL-API.md)。此接口采用独立运维凭据，候选已实现但尚未部署，不属于客户推理 API。
 
 > **2026-11-03 代码契约待部署**。OpenAPI 中的 `POST /maas/v1/ocr` 已改为异步提交，可选传入 `Idempotency-Key`，返回 202 或幂等复用 200。下文现网同步说明适用于切换前。详见[消费者接口](CONSUMER-OCR.md)。

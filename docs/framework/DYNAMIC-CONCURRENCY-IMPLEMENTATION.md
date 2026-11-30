@@ -28,6 +28,8 @@ MaaS 控制向 GPUStack 发出的并发请求，下游可以排队。GPUStack �
 
 ### 批量下线 VPC 前降低在途并发
 
+测试环境已于 2026-11-30 发布，运维 TLS 入口和 API、执行器的共享额度均已核验。[现场结果与调用示例](../api/DISPATCH-LIMITS.md) · [OpenAPI](../api/dispatch-limits.openapi.yaml)
+
 管理员预告即将下线一批 VPC 时，运维可分档降低全站或指定模型池的派发上限，例如从 80 调到 40，再调到 10。设置目标后，已获发送授权的请求继续收尾，超过新额度期间停止补入。池内别名共享额度，全局额度取各池有效容量之和与全站运维上限的较小值；同步预留按收紧后的额度重新计算。恢复派发时使用最新就绪快照，容量快照过期时新增派发额度为零。[Issue #89](https://github.com/WTaoGitHub/cybercafe-maas/issues/89)
 
 **启用接口。** 在已启用 `gpustack_ready` 动态准入的环境，同步更新 API 和全部执行器并应用迁移 025，然后启用运维入口。Compose 在原文件组合上追加 `deploy/maas/compose.dispatch-limits.yaml`，将 `MAAS_DISPATCH_LIMIT_KEY_PATH` 指向 API 用户可读、权限为 0600 或 0400 的独立密钥文件（32–4096 个可打印非空格 ASCII 字节），并加载新版 edge 配置。请求使用该密钥的 Bearer 鉴权。

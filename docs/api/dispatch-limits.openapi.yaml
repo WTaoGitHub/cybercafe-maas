@@ -1,0 +1,111 @@
+openapi: 3.1.0
+info:
+  title: MaaS 运维派发并发上限
+  version: 1.0.0
+  description: 通过运维 TLS 入口调整全站或共享模型池的上限。请求携带独立运维 Bearer。已获发送授权的请求继续收尾。
+security:
+  - DispatchLimitOperatorBearer: []
+paths:
+  /maas/ops/dispatch-limits:
+    get:
+      operationId: getDispatchLimits
+      summary: 查询人工上限、有效额度及在途数
+      responses:
+        '200': { $ref: '#/components/responses/Status' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { description: 运维接口未启用或请求发往错误的入口。 }
+        '503': { $ref: '#/components/responses/Unavailable' }
+    post:
+      operationId: setDispatchLimit
+      summary: 设置或解除一个范围的人工上限并返回最新状态
+      description: 省略 pool 或传 null 表示全站。limit 为零时停止该范围新派发，传 null 显式解除。对同一范围重复设置相同值幂等。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [limit]
+              properties:
+                pool:
+                  type: [string, 'null']
+                  minLength: 1
+                  maxLength: 128
+                  pattern: '^\S+$'
+                  description: GET 响应 pools 中的键，池内逻辑别名共享额度。
+                limit:
+                  type: [integer, 'null']
+                  minimum: 0
+                  description: 非负整数或显式 null。省略此字段返回 422。
+            examples:
+              site: { value: { limit: 6 } }
+              pool: { value: { pool: ocr.default, limit: 4 } }
+              drainSite: { value: { limit: 0 } }
+              clearPool: { value: { pool: ocr.default, limit: null } }
+              clearSite: { value: { limit: null } }
+      responses:
+        '200': { $ref: '#/components/responses/Status' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { description: 接口未启用，或设置了未知模型池（POOL_NOT_FOUND）。 }
+        '409': { description: READY_POLICY_REQUIRED，设置数值须启用与本机配置匹配的 GPUStack 就绪副本策略。 }
+        '413': { description: 请求体超过大小限制。 }
+        '422': { description: INPUT_INVALID，请求缺少 limit、字段或数值类型错误、数值为负或包含额外字段。 }
+        '503': { $ref: '#/components/responses/Unavailable' }
+components:
+  securitySchemes:
+    DispatchLimitOperatorBearer:
+      type: http
+      scheme: bearer
+      description: 使用测试控制端为派发上限接口配置的专用密钥。
+  responses:
+    Unauthorized: { description: 缺少或未通过运维 Bearer 鉴权。 }
+    Unavailable: { description: 运维密钥不可读、状态存储暂不可用，或准入事务失败。 }
+    Status:
+      description: 当前事务读到的全站和各池状态。
+      headers:
+        Cache-Control:
+          schema: { type: string, const: no-store }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/DispatchStatus' }
+  schemas:
+    NullableCount: { type: [integer, 'null'], minimum: 0 }
+    PoolStatus:
+      type: object
+      required: [operator_limit, ready_replicas, effective_limit, in_flight]
+      properties:
+        operator_limit:
+          $ref: '#/components/schemas/NullableCount'
+          description: 持久人工上限，null 表示已解除。
+        ready_replicas:
+          $ref: '#/components/schemas/NullableCount'
+          description: 新鲜快照中的就绪数；缺少可用快照时为 null。
+        effective_limit:
+          type: integer
+          minimum: 0
+          description: 池自身有效额度，每次派发还须满足全站额度。
+        in_flight:
+          $ref: '#/components/schemas/NullableCount'
+          description: 此池所有别名的在途数；无法解析池绑定时为 null。
+    DispatchStatus:
+      type: object
+      required: [paused, ready_policy_active, fresh_budget, operator_limit, effective_limit, in_flight, in_flight_by_model, pools]
+      properties:
+        paused: { type: boolean, description: MaaS 维护暂停状态。 }
+        ready_policy_active: { type: boolean, description: 当前执行的就绪副本策略与 API 配置匹配。 }
+        fresh_budget: { type: boolean, description: 匹配策略的容量快照存在且在有效期内。 }
+        operator_limit:
+          $ref: '#/components/schemas/NullableCount'
+          description: 全站持久上限，null 表示已解除。
+        effective_limit:
+          $ref: '#/components/schemas/NullableCount'
+          description: 全站有效额度；在就绪副本模式下，维护暂停或无有效预算时为零。其他模式可为 null。
+        in_flight: { type: integer, minimum: 0, description: MaaS 已授权且仍等待结果的同步与异步调用数。 }
+        in_flight_by_model:
+          type: object
+          additionalProperties: { type: integer, minimum: 0 }
+          description: 按逻辑模型名分组，仅列出有在途调用的模型。
+        pools:
+          type: object
+          additionalProperties: { $ref: '#/components/schemas/PoolStatus' }
