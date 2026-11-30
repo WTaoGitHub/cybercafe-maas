@@ -1587,11 +1587,108 @@ paths:
               description: 服务器生成的请求关联ID；入口直接拒绝时可能没有。
               schema:
                 type: string
+  /maas/v1/models:
+    get:
+      operationId: listModels
+      summary: 列出可用模型
+      description: 按逻辑模型 ID 排序，返回凭据有权使用且 GPUStack 当前列出的模型；没有匹配项时 data 为空数组。created 为上游创建时间（Unix 秒），owned_by 为上游所有者。
+      tags:
+      - 模型能力
+      parameters: []
+      responses:
+        '200':
+          description: OpenAI 兼容模型列表。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ModelList'
+          headers:
+            X-Request-ID:
+              description: 服务器生成的请求关联ID；入口直接拒绝时可能没有。
+              schema:
+                type: string
+            Cache-Control:
+              schema:
+                const: no-store
+        '401':
+          description: 缺少或未登记的Bearer凭据。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          headers:
+            X-Request-ID:
+              description: 服务器生成的请求关联ID；入口直接拒绝时可能没有。
+              schema:
+                type: string
+        '403':
+          description: 凭据撤销、模型无权限或上游拒绝。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          headers:
+            X-Request-ID:
+              description: 服务器生成的请求关联ID；入口直接拒绝时可能没有。
+              schema:
+                type: string
+        '413':
+          description: 请求体、文件或像素超限；代理层可能返回HTML。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+            text/html:
+              schema:
+                type: string
+              example: <html>Gateway error</html>
+          headers:
+            X-Request-ID:
+              description: 服务器生成的请求关联ID；入口直接拒绝时可能没有。
+              schema:
+                type: string
+        '422':
+          description: 请求schema、图片、模型参数或上游校验不通过。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          headers:
+            X-Request-ID:
+              description: 服务器生成的请求关联ID；入口直接拒绝时可能没有。
+              schema:
+                type: string
+        '503':
+          description: 服务/鉴权不可用、维护暂停或未知后台活动隔离。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          headers:
+            X-Request-ID:
+              description: 服务器生成的请求关联ID；入口直接拒绝时可能没有。
+              schema:
+                type: string
+        '504':
+          description: 入口等待上游超时，可能是非JSON响应；不可自动重放。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+            text/html:
+              schema:
+                type: string
+              example: <html>Gateway error</html>
+          headers:
+            X-Request-ID:
+              description: 服务器生成的请求关联ID；入口直接拒绝时可能没有。
+              schema:
+                type: string
   /maas/v1/models/{name}/capabilities:
     get:
       operationId: modelCapabilities
       summary: 查询已授权模型能力
-      description: 不是实时推理健康检查。当前execution_modes实际只列async，同步入口仍可独立使用；未知模型404、无权限403。没有公开模型列表接口。
+      description: 不是实时推理健康检查。当前execution_modes实际只列async，同步入口仍可独立使用；未知模型404、无权限403。
       tags:
       - 模型能力
       parameters:
@@ -2788,6 +2885,59 @@ components:
       description: '在Swagger Authorize或VSCode插件的HTTP Bearer认证设置中填入管理员登记的推理key（通常只填key，工具添加Bearer前缀）。生成curl后检查是否包含Authorization:
         Bearer；缺失时手动添加。不要把真实key保存进OpenAPI或示例。该key须在GPUStack有效且有模型权限，不是管理key。'
   schemas:
+    ListedModel:
+      properties:
+        id:
+          title: Id
+          type: string
+          description: MaaS逻辑模型名。
+        object:
+          const: model
+          title: Object
+          type: string
+          description: 类型固定为model。
+        created:
+          title: Created
+          type: integer
+          description: 上游报告的模型创建时间（Unix秒）。
+        owned_by:
+          title: Owned By
+          type: string
+          description: 上游报告的模型所有者。
+      required:
+      - id
+      - object
+      - created
+      - owned_by
+      title: ListedModel
+      type: object
+      description: ListedModel（与当前实现一致）
+    ModelList:
+      properties:
+        object:
+          const: list
+          title: Object
+          type: string
+          description: 列表类型，固定为list。
+        data:
+          items:
+            $ref: '#/components/schemas/ListedModel'
+          title: Data
+          type: array
+          description: 按逻辑模型ID排序的可用模型，可为空。
+      required:
+      - object
+      - data
+      title: ModelList
+      type: object
+      description: ModelList（与当前实现一致）
+      examples:
+      - object: list
+        data:
+        - id: ocr.default
+          object: model
+          created: 1700000000
+          owned_by: gpustack
     TaskCreate:
       additionalProperties: false
       properties:

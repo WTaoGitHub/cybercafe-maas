@@ -23,6 +23,18 @@ from typing import Literal
 TaskStatus = Literal['QUEUED','RUNNING','RETRY_WAIT','CANCEL_REQUESTED','CANCELLED','SUCCEEDED','FAILED']
 
 
+class ListedModel(BaseModel):
+    id: str
+    object: Literal['model']
+    created: int
+    owned_by: str
+
+
+class ModelList(BaseModel):
+    object: Literal['list']
+    data: list[ListedModel]
+
+
 class TaskFields(BaseModel):
     id: str
     model: str

@@ -220,6 +220,47 @@ def test_running_cancellation_with_worker_heartbeat(env):
     assert s.metrics()['successful_tasks']==0
 
 
+def test_model_list_uses_logical_ids_and_credential_visibility(env, monkeypatch):
+    client, _, settings, auth, _ = env
+    path = '/maas/v1/models'
+    assert client.get(path).status_code == 401
+    routes = {'ocr.z': 'native-z', 'ocr.a': 'native-a', 'hidden': 'native-hidden',
+              'denied': 'native-denied', 'offline': 'native-offline'}
+    model = {'driver': 'gpustack.ocr', 'revision': 'test', 'max_runtime_s': 5}
+    settings.catalog_file.write_text(json.dumps({
+        name: {**model, 'upstream_model': route} for name, route in routes.items()}))
+    bindings = json.loads(settings.bindings_file.read_text())
+    bindings['credentials'][0]['models'] = ['ocr.z', 'ocr.a', 'denied', 'offline', 'unregistered']
+    bindings['credentials'][1]['models'] = ['offline']
+    settings.bindings_file.write_text(json.dumps(bindings))
+
+    metadata = {'object': 'model', 'created': 1700000000, 'owned_by': 'gpustack'}
+    rows = [dict(metadata, id=route, meta={'internal': True})
+            for route in routes.values() if route != 'native-offline']
+    def upstream(request):
+        if request.url.path == '/v1/models':
+            return httpx.Response(200, json={'object': 'list', 'data': rows})
+        assert request.url.path == '/token-auth'
+        denied = request.headers['x-higress-llm-model'] == 'native-denied'
+        return httpx.Response(403 if denied else 200)
+
+    monkeypatch.setattr(auth, 'client', httpx.Client(transport=httpx.MockTransport(upstream)))
+    response = client.get(path, headers=headers())
+    assert response.status_code == 200 and response.headers['cache-control'] == 'no-store'
+    assert response.json() == {'object': 'list', 'data': [
+        dict(metadata, id='ocr.a'), dict(metadata, id='ocr.z')]}
+    assert client.get(path, headers=headers('b')).json() == {'object': 'list', 'data': []}
+
+
+@pytest.mark.parametrize('status,payload', [(200, {'unexpected': []}), (503, {})])
+def test_model_list_reports_upstream_failure(env, monkeypatch, status, payload):
+    client, _, _, auth, _ = env
+    upstream = httpx.MockTransport(lambda req: httpx.Response(status, json=payload))
+    monkeypatch.setattr(auth, 'client', httpx.Client(transport=upstream))
+    response = client.get('/maas/v1/models', headers=headers())
+    assert response.status_code == 503 and response.json()['error']['retryable']
+
+
 def test_second_adapter_has_independent_payload_and_capabilities(env):
     import hashlib
     client,s,settings,auth,_=env

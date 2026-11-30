@@ -71,9 +71,10 @@ key须由管理员登记到MaaS credential/project/逻辑模型，并在GPUStack
 | POST | `/maas/v1/tasks` | 202 / 200 | 新建异步任务 / 幂等复用 |
 | GET | `/maas/v1/tasks/{ident}` | 200 | 查询已知任务 |
 | POST | `/maas/v1/tasks/{ident}/cancel` | 200 | 取消或请求取消 |
+| GET | `/maas/v1/models` | 200 | OpenAI 兼容的已授权模型列表 |
 | GET | `/maas/v1/models/{name}/capabilities` | 200 | 查询已授权模型的schema与预算 |
 
-当前正式模型为 `ocr.default`，driver为gpustack.ocr；不要把原生GPUStack路由名或示例qwen-vl-ocr当作本系统已登记模型。没有公开模型列表或任务列表接口。
+OpenAI 客户端可将 `base_url` 设为 `<MaaS 入口>/maas/v1`，使用现有 Bearer 凭据调用 `client.models.list()`。返回的 `data[].id` 是 MaaS 逻辑模型名，可用于查询该模型的能力。列表按 ID 排序，无匹配模型时返回 `{"object":"list","data":[]}`。每项的 `object` 为 `model`，`created` 为 GPUStack 提供的 Unix 秒时间戳，`owned_by` 为上游报告的所有者。
 
 ## 3. 同步OCR
 

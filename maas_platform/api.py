@@ -10,7 +10,7 @@ from .adapters import adapter_for
 from .auth import AuthConnector
 from .config import Settings
 from .errors import ServiceError
-from .schemas import TaskCreate, TaskDetail, TaskView
+from .schemas import ModelList, TaskCreate, TaskDetail, TaskView
 from .service import TaskService
 from .sync_ingress import SyncIngress
 from .consumer_ocr import AsyncConsumerOCRRequest
@@ -70,8 +70,10 @@ def create_app(settings=None, auth=None):
         logging.getLogger('maas.api').error('request_unavailable request=%s',request.state.request_id)
         return JSONResponse({'error': {'code':'SERVICE_UNAVAILABLE','message':'Service temporarily unavailable','retryable':True,'request_id':request.state.request_id}},status_code=503)
 
-    def identity(authorization: str = Header(default='')):
-        key = authorization[7:] if authorization.startswith('Bearer ') else ''
+    async def bearer_key(authorization: str = Header(default='')):
+        return authorization[7:] if authorization.startswith('Bearer ') else ''
+
+    def identity(key=Depends(bearer_key)):
         return service.auth.authenticate(key)
 
     @app.get('/healthz')
@@ -167,6 +169,31 @@ def create_app(settings=None, auth=None):
     @app.get('/maas/v1/tasks/{ident}/usage')
     def task_usage(ident: str, usage_type: UsageType | None = None, who=Depends(identity)):
         return JSONResponse(service.usage(who, ident, task=True, usage_type=usage_type), headers={'Cache-Control': 'no-store'})
+
+    @app.get('/maas/v1/models', response_model=ModelList)
+    def list_models(response: Response, key=Depends(bearer_key)):
+        who, upstream = service.auth.authenticate_with_model_response(key)
+        try:
+            listing = ModelList.model_validate_json(upstream.content, strict=True)
+        except ValueError:
+            raise ServiceError('MODELS_UNAVAILABLE', 'Upstream model list unavailable', 503, True) from None
+        routes = {model.id: model for model in listing.data}
+        catalog = settings.catalog()
+        visible = []
+        for name in sorted(catalog.keys() & who.models):
+            model = catalog[name]
+            route = routes.get(model.get('upstream_model'))
+            if route is None:
+                continue
+            try:
+                service.auth.authorize(who, name, model)
+            except ServiceError as exc:
+                if exc.code == 'AUTH_DENIED':
+                    continue
+                raise
+            visible.append(route.model_copy(update={'id': name}))
+        response.headers['Cache-Control'] = 'no-store'
+        return ModelList(object='list', data=visible)
 
     @app.get('/maas/v1/models/{name}/capabilities')
     def capability(name:str,who=Depends(identity)):

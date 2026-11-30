@@ -59,14 +59,20 @@ class AuthConnector:
         if response.status_code != 200:
             raise ServiceError('AUTH_UNAVAILABLE', 'Upstream authentication unavailable', 503, True)
 
+        return response
+
     def authenticate(self, key):
+        identity, _ = self.authenticate_with_model_response(key)
+        return identity
+
+    def authenticate_with_model_response(self, key):
         if not key or len(key) > 1024:
             raise ServiceError('UNAUTHENTICATED', 'Supply a registered inference key', 401)
         for row in self.bindings():
             expected = private_text(row['secret_file'])
             if hmac.compare_digest(self._fingerprint(key), self._fingerprint(expected)):
-                self._request('/v1/models', key)
-                return Identity(row['id'], row['project'], tuple(row['models']))
+                response = self._request('/v1/models', key)
+                return Identity(row['id'], row['project'], tuple(row['models'])), response
         raise ServiceError('UNAUTHENTICATED', 'Supply a registered inference key', 401)
 
     def key_for(self, identity):
