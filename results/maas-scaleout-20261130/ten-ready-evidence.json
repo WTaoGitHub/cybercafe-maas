@@ -1,0 +1,164 @@
+{
+  "phase": "ten_ready_high_load",
+  "first_worker43_test": {
+    "gpu_stack_worker": 43,
+    "gpu_stack_instance": 547,
+    "valid_single_document_probes_before_gate_check": 22,
+    "fully_enclosed_http_200_log_timestamps": 3,
+    "example": {
+      "start": "2026-11-30T15:30:48.380+08:00",
+      "end": "2026-11-30T15:30:51.164+08:00",
+      "http200_time": "2026-11-30T15:30:50.000+08:00"
+    },
+    "http_200_before": 1,
+    "http_200_at_check": 12
+  },
+  "model_order": [
+    "ocr.default",
+    "ocr.ovisocr3",
+    "document.unlimited-ocr-2"
+  ],
+  "ready": [
+    14,
+    5,
+    4
+  ],
+  "desired": [
+    14,
+    6,
+    4
+  ],
+  "model_dispatch_limits": [
+    14,
+    5,
+    4
+  ],
+  "global_dispatch_limit": 23,
+  "sync_reserved": 6,
+  "global_async_limit": 17,
+  "executor_automatic_slots": 10,
+  "existing_error": {
+    "instance": 548,
+    "model": "ocr.ovisocr3",
+    "worker": 41
+  },
+  "mixed": {
+    "from": "2026-11-30T15:32:03.894+08:00",
+    "last_completion": "2026-11-30T15:32:39.815+08:00",
+    "samples": 358,
+    "max_sample_gap_s": 0.105,
+    "peak": 23,
+    "at": "2026-11-30T15:32:06.485+08:00",
+    "by_model_at_peak": [
+      14,
+      5,
+      4
+    ],
+    "async_peak": 9,
+    "outside_project_peak": 0,
+    "queue_peak": 13,
+    "full_samples": 6,
+    "above_ceiling_samples": 0,
+    "outcomes": {
+      "ocr.default": {
+        "HTTP_429_SYNC_CAPACITY_admission": 161,
+        "OK": 320
+      },
+      "ocr.ovisocr3": {
+        "OK": 99
+      },
+      "document.unlimited-ocr-2": {
+        "OK": 43
+      }
+    },
+    "rejections_observed_during_full_pp_sample": 103
+  },
+  "post_load": {
+    "stable_s": 164.024,
+    "frames": 83,
+    "first": "2026-11-30T15:32:41.212+08:00",
+    "last": "2026-11-30T15:35:25.236+08:00",
+    "correct_results": {
+      "ocr.default": 17,
+      "ocr.ovisocr3": 17,
+      "document.unlimited-ocr-2": 17
+    }
+  },
+  "checks": {
+    "unknown_before": [
+      1,
+      0
+    ],
+    "unknown_after": [
+      1,
+      0
+    ],
+    "unknown_max": [
+      1,
+      0
+    ],
+    "valid_native_frames": 208,
+    "total_frames": 208,
+    "peak_workload_all_verified_once": true,
+    "total_successful_receipts": 540,
+    "successes_by_phase": {
+      "target": 27,
+      "mixed": 462,
+      "recovery": 51
+    },
+    "non_capacity_errors": 0
+  },
+  "cleanup": {
+    "maas": {
+      "before": {
+        "tasks": 203,
+        "succeeded": 203,
+        "open_tasks": 0,
+        "attempts": 203,
+        "task_usage": 203,
+        "sync_calls": 337,
+        "open_sync": 0,
+        "sync_usage": 337,
+        "task_receipts": 203,
+        "sync_receipts": 337,
+        "artifacts": 205
+      },
+      "after": {
+        "tasks": 0,
+        "succeeded": 0,
+        "open_tasks": 0,
+        "attempts": 0,
+        "task_usage": 0,
+        "sync_calls": 0,
+        "open_sync": 0,
+        "sync_usage": 0,
+        "task_receipts": 0,
+        "sync_receipts": 0,
+        "artifacts": 0
+      }
+    },
+    "native_usage_removed": {
+      "model_usages": 3,
+      "model_usage_details": 539,
+      "model_usage_details_archive": 0
+    },
+    "native_remaining": [
+      0,
+      0,
+      0
+    ],
+    "binding_hash_restored_on_three_services": true,
+    "remaining_test_containers_networks_and_processes": 0,
+    "after_ready_workers": 10,
+    "after_budget": {
+      "total": 23,
+      "async_limit": 17,
+      "sync_reserved": 6
+    },
+    "after_in_flight": 0,
+    "after_unknown": [
+      1,
+      0
+    ]
+  }
+}
