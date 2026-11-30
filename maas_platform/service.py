@@ -360,6 +360,8 @@ class TaskService:
         """Switch only dynamic admission while proven GPU exclusions remain in force."""
         with self.db.transaction() as c:
             m = c.execute('SELECT * FROM maintenance WHERE id=1 FOR UPDATE').fetchone()
+            if m['dispatch_limits']:
+                raise ServiceError('DISPATCH_LIMITS_ACTIVE', 'Clear operator limits before switching capacity mode', 409)
             self.expire_sync(c)
             unknown = unresolved(c)
             active = c.execute("""SELECT 1 FROM tasks WHERE state IN ('RUNNING','CANCEL_REQUESTED')
@@ -394,7 +396,7 @@ class TaskService:
 
     def set_capacity_mode(self, enforce):
         with self.db.transaction() as c:
-            row = c.execute('SELECT paused FROM maintenance WHERE id=1 FOR UPDATE').fetchone()
+            row = c.execute('SELECT paused,capacity_policy_hash,dispatch_limits FROM maintenance WHERE id=1 FOR UPDATE').fetchone()
             if not row['paused'] or c.execute('''SELECT 1 FROM tasks
                 WHERE state IN ('RUNNING','CANCEL_REQUESTED') UNION ALL SELECT 1 FROM sync_activity
                 WHERE state='DISPATCHING' UNION ALL SELECT 1 FROM backend_activity WHERE state='DISPATCHING' LIMIT 1''').fetchone():
@@ -411,6 +413,8 @@ class TaskService:
                     raise unavailable()
                 if not ready_source and (not all(pool.gateway_verified for pool in policy.pools.values()) or not budget['global']['total']):
                     raise unavailable()
+            if row['dispatch_limits'] and revision != row['capacity_policy_hash']:
+                raise ServiceError('DISPATCH_LIMITS_ACTIVE', 'Clear operator limits before replacing the active capacity policy', 409)
             if not ready_source and self.has_unknown(c):
                 raise ServiceError('MAINTENANCE_REQUIRED', 'Resolve outstanding attempts before enabling legacy admission', 409)
             mode = 'enforce' if enforce else 'static'

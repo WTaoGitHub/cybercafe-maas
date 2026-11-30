@@ -18,6 +18,7 @@ from .metering import UsageType, select_usage
 from .gpu_time_web import router as gpu_time_router
 from .gpu_daily import router as gpu_daily_router
 from .replica_control_web import router as replica_control_router
+from .dispatch_limits import router as dispatch_limits_router
 from .shutdown_events import router as shutdown_router, periodic_cleanup as shutdown_cleanup
 from .pp_ocr_execution import router as pp_ocr_execution_router
 
@@ -39,6 +40,7 @@ def create_app(settings=None, auth=None):
     app.include_router(gpu_time_router(service.db))
     app.include_router(gpu_daily_router(service.db))
     app.include_router(replica_control_router(), include_in_schema=False)
+    app.include_router(dispatch_limits_router(service), include_in_schema=False)
     app.include_router(shutdown_router(service.db, settings.shutdown_event_key_file))
     if settings.uses_gpustack_ready():
         settings.catalog()  # Reject a mismatched backend contract before serving traffic.

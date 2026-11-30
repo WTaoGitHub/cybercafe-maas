@@ -1,13 +1,13 @@
 """Explicit operator pause/resume gates; no GPUStack write credentials or transport."""
-from hmac import compare_digest
 import os
 from pathlib import Path
-import stat
 import threading
 
 from fastapi import APIRouter, Depends, HTTPException
-from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field
+
+from .operator_auth import operator_bearer
+
 
 class ControlResponse(BaseModel):
     paused: bool = Field(description='Persistent global pause; survives process recreation.')
@@ -65,21 +65,8 @@ class ControlEndpoint:
                     'reconcile_checks_required': True}
 
 
-def private_key(path):
-    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
-    with os.fdopen(fd, 'rb') as handle:
-        info = os.fstat(handle.fileno())
-        if not stat.S_ISREG(info.st_mode) or info.st_mode & 0o077:
-            raise ValueError('Expected a private operator key file')
-        key = handle.read(4097).strip()
-    if not 32 <= len(key) <= 4096 or any(value < 33 or value > 126 for value in key):
-        raise ValueError('Invalid operator key')
-    return key
-
-
 def router(endpoint=None, *, key_file=None):
     routes = APIRouter(prefix='/maas/ops/replica-regulator', tags=['Replica regulator administration'])
-    auth = HTTPBearer(auto_error=False, scheme_name='ReplicaOperatorBearer')
     key_file = key_file or os.getenv('MAAS_REPLICA_CONTROL_KEY_FILE')
     # Disabled by default. Customer keys and the E17 read-only report key never
     # authorize writes to the control gate.
@@ -88,15 +75,7 @@ def router(endpoint=None, *, key_file=None):
                                    os.environ['MAAS_REPLICA_CONTROL_STATE_DIR'],
                                    os.environ['MAAS_REPLICA_CONTROL_JOURNAL_PATH'])
 
-    def operator(credentials: HTTPAuthorizationCredentials | None = Depends(auth)):
-        if endpoint is None or not key_file:
-            raise HTTPException(404)
-        try:
-            key = private_key(key_file)
-        except (OSError, ValueError):
-            raise HTTPException(503, {'code': 'CONTROL_UNAVAILABLE', 'message': 'Operator authentication unavailable'}) from None
-        if credentials is None or not compare_digest(credentials.credentials.encode(), key):
-            raise HTTPException(401, headers={'WWW-Authenticate': 'Bearer'})
+    operator = operator_bearer(key_file, "ReplicaOperatorBearer")
 
     def operate(command):
         try:

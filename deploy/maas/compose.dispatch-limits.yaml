@@ -1,0 +1,7 @@
+# Add to a ready-replica capacity deployment to enable the operator HTTP interface.
+services:
+  api:
+    environment:
+      MAAS_DISPATCH_LIMIT_KEY_FILE: /run/maas-dispatch-limit/key
+    volumes:
+      - ${MAAS_DISPATCH_LIMIT_KEY_PATH:?set private dispatch limit operator key file}:/run/maas-dispatch-limit/key:ro

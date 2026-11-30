@@ -37,10 +37,19 @@ def follows_ready_capacity(settings):
     return policy.global_limit is None
 
 
-def read_budget(c, revision):
-    row = c.execute('''SELECT budget FROM capacity_snapshot WHERE id=1 AND policy_hash=%s
-                       AND expires_at>clock_timestamp()''', (revision,)).fetchone()
-    return row['budget'] if row else None
+def read_budget(c, revision, *, policy=None):
+    row = c.execute('''SELECT budget, dispatch_limits FROM capacity_snapshot JOIN maintenance USING (id)
+                       WHERE id=1 AND policy_hash=%s AND expires_at>clock_timestamp()''', (revision,)).fetchone()
+    if not row:
+        return None
+    budget, caps = row['budget'], row['dispatch_limits']
+    if policy and caps and budget.get('source') == 'gpustack_ready':
+        for key, pool in budget['pools'].items():
+            if key in caps:
+                pool.update(limits(min(pool['total'], caps[key]), policy.pools[key].sync_percent))
+        total = sum(pool['total'] for pool in budget['pools'].values())
+        budget['global'].update(limits(min(total, budget['global']['total'], caps.get('', total)), policy.sync_percent))
+    return budget
 
 
 def report_unknown(c, budget):
@@ -108,7 +117,7 @@ class Admission:
         self.automatic = policy.global_limit is None
         self.gpustack_routed = policy.uses_ready_replicas
         self.revision = revision
-        self.budget = read_budget(c, revision)
+        self.budget = read_budget(c, revision, policy=policy)
         if self.budget and (self.budget.get('source') == 'gpustack_ready') != self.gpustack_routed:
             raise unavailable()
         self.unknown = ()
