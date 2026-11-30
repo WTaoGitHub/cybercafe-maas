@@ -195,8 +195,8 @@ def test_native_document_unknown_retries_with_single_metering(env, monkeypatch, 
     else:
         assert Worker(service).run_once()
         with service.db.transaction() as c:
-            old = {'id': task_id, **c.execute("SELECT token, project FROM backend_activity WHERE task_id=%s",
-                                            (task_id,)).fetchone()}
+            old = c.execute("""SELECT t.id,t.project,b.token FROM backend_activity b
+                JOIN tasks t ON t.id=b.task_id WHERE t.id=%s""", (task_id,)).fetchone()
     assert get()['status'] == ('FAILED' if maximum == 1 else 'RETRY_WAIT')
     with pytest.raises(ServiceError, match='already recorded as unknown'):
         service.complete_backend(old)

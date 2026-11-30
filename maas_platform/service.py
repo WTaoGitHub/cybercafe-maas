@@ -265,7 +265,9 @@ class TaskService:
                     ORDER BY created_at FOR UPDATE OF t SKIP LOCKED LIMIT 1""", (list(blocked), self.settings.max_project_running,)).fetchone()
             if not row: return None
             token = uuid.uuid4().hex
-            row = c.execute("UPDATE tasks SET state='RUNNING',attempts=attempts+1,token=%s,lease_until=now()+%s*interval '1 second',updated_at=now() WHERE id=%s RETURNING *", (token, self.settings.lease_seconds, row['id'])).fetchone()
+            row = c.execute("""UPDATE tasks SET state='RUNNING',attempts=attempts+1,token=%s,
+                lease_until=least(deadline,clock_timestamp()+%s*interval '1 second'),updated_at=now()
+                WHERE id=%s RETURNING *""", (token, self.settings.lease_seconds, row['id'])).fetchone()
             c.execute("INSERT INTO task_attempts(token,task_id,attempt,state) VALUES(%s,%s,%s,'RUNNING')", (token, row['id'], row['attempts']))
             return row
 
@@ -320,7 +322,7 @@ class TaskService:
 
     @staticmethod
     def expire_queued(c):
-        c.execute("UPDATE tasks SET state='FAILED',error_code='DEADLINE_EXCEEDED',updated_at=now() "
+        c.execute("UPDATE tasks SET state='FAILED',error_code='DEADLINE_EXCEEDED',updated_at=clock_timestamp() "
                   "WHERE state IN ('QUEUED','RETRY_WAIT') AND deadline<=clock_timestamp()")
 
     def complete_backend(self, task):
@@ -439,10 +441,10 @@ class TaskService:
             return 0
         ids, tokens = zip(*[(task['id'], task['token']) for task in tasks])
         with self.db.transaction() as c:
-            return c.execute('''UPDATE tasks t SET lease_until=clock_timestamp()+%s*interval '1 second'
+            return c.execute('''UPDATE tasks t SET lease_until=least(t.deadline,clock_timestamp()+%s*interval '1 second')
                 FROM unnest(%s::text[], %s::text[]) AS a(id, token)
                 WHERE t.id=a.id AND t.token=a.token AND t.state IN ('RUNNING','CANCEL_REQUESTED')
-                  AND t.lease_until>clock_timestamp()''',
+                  AND t.lease_until>clock_timestamp() AND t.deadline>clock_timestamp()''',
                 (self.settings.lease_seconds, list(ids), list(tokens))).rowcount
 
     def cancelled(self, task):
@@ -536,7 +538,12 @@ class TaskService:
         with self.db.transaction() as c:
             c.execute('SELECT id FROM maintenance WHERE id=1 FOR UPDATE')
             self.expire_sync(c)
-            rows = c.execute("SELECT * FROM tasks WHERE state IN ('RUNNING','CANCEL_REQUESTED') AND lease_until<=now() FOR UPDATE SKIP LOCKED").fetchall()
+            self.expire_queued(c)
+            # Existing leases issued before the deadline cap can outlive the task.
+            rows = c.execute("""SELECT *, deadline<=clock_timestamp() AS overdue FROM tasks
+                WHERE state IN ('RUNNING','CANCEL_REQUESTED')
+                AND (lease_until<=clock_timestamp() OR deadline<=clock_timestamp())
+                FOR UPDATE SKIP LOCKED""").fetchall()
             for row in rows:
                 activity = c.execute("SELECT state,gpustack_routed FROM backend_activity WHERE token=%s FOR UPDATE", (row['token'],)).fetchone()
                 if activity and activity['state'] in ('DISPATCHING','UNKNOWN'):
@@ -544,11 +551,12 @@ class TaskService:
                 elif activity and activity['state']=='COMPLETED': state, code = 'FAILED', 'RESULT_NOT_COMMITTED'
                 elif activity: state, code = 'FAILED', 'BACKEND_RESULT_UNAVAILABLE'
                 elif row['state'] == 'CANCEL_REQUESTED': state, code = 'CANCELLED', None
-                elif row['deadline'] <= datetime.now(timezone.utc): state, code = 'FAILED', 'DEADLINE_EXCEEDED'
+                elif row['overdue']: state, code = 'FAILED', 'DEADLINE_EXCEEDED'
                 elif c.execute("SELECT count(*) n FROM task_attempts WHERE task_id=%s AND state!='DEFERRED'", (row['id'],)).fetchone()['n'] >= row['max_attempts']: state, code = 'FAILED', 'ATTEMPTS_EXHAUSTED'
                 else: state, code = 'RETRY_WAIT', 'LEASE_EXPIRED'
-                c.execute("UPDATE task_attempts SET state='LEASE_EXPIRED',error_code=%s,ended_at=now() WHERE token=%s", (code, row['token']))
-                c.execute('UPDATE tasks SET state=%s,error_code=%s,token=NULL,lease_until=NULL,next_run=now(),updated_at=now() WHERE id=%s', (state, code, row['id']))
+                attempt_state = state if row['overdue'] else 'LEASE_EXPIRED'
+                c.execute("UPDATE task_attempts SET state=%s,error_code=%s,ended_at=clock_timestamp() WHERE token=%s", (attempt_state, code, row['token']))
+                c.execute('UPDATE tasks SET state=%s,error_code=%s,token=NULL,lease_until=NULL,next_run=now(),updated_at=clock_timestamp() WHERE id=%s', (state, code, row['id']))
             return len(rows)
 
     def cleanup(self, *, blocking=True):
@@ -565,7 +573,8 @@ class TaskService:
     @staticmethod
     def expire_sync(c):
         c.execute("""UPDATE sync_activity SET state=CASE WHEN gpu_finished_at IS NULL THEN 'UNKNOWN' ELSE 'COMPLETED' END,
-                     updated_at=now() WHERE state='DISPATCHING' AND deadline<=clock_timestamp()""")
+                     outcome='UNKNOWN',finished_at=clock_timestamp(),updated_at=clock_timestamp()
+                     WHERE state='DISPATCHING' AND deadline<=clock_timestamp()""")
 
     @staticmethod
     def has_unknown(c):
