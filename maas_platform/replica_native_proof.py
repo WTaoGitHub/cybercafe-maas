@@ -12,7 +12,7 @@ SOURCES = {
 }
 
 
-def approved(path, endpoint, model, rows, *, pending_unreachable_ids=(), retained_ids=()):
+def approved(path, endpoint, model, rows, *, pending_offline_ids=()):
     """Prove the next native removal ranks below every protected Ready instance.
 
     SPREAD healthy scores are nonnegative plus a positive status score. This
@@ -35,19 +35,16 @@ def approved(path, endpoint, model, rows, *, pending_unreachable_ids=(), retaine
             if row.get('deleted_at') or (distributed and distributed.get('subordinate_workers')):
                 return False
             claim = row.get('computed_resource_claim')
-            if row['id'] in retained_ids:
-                # The caller pins worker state and single-GPU assignment to
-                # this snapshot. Unreachable gets positive status, and an
-                # assigned Error on a Ready worker gets positive SPREAD score
-                # even when its status score is zero.
-                if row['state'] == 'error':
-                    if scores['placement'] <= 0:
-                        return False
-                elif row['state'] != 'unreachable':
+            if row['state'] in ('error', 'unreachable'):
+                # The native status scorer gives Error zero and Unreachable
+                # at most half status. Even the maximum other scores must
+                # leave a strict gap below every Ready instance.
+                gap = scores['status'] if row['state'] == 'error' else scores['status'] / 2
+                if gap <= scores['offload'] + scores['placement']:
                     return False
             elif row['state'] == 'pending':
-                if row['id'] in pending_unreachable_ids:
-                    # An assigned resource-Pending on an unreachable worker gets
+                if row['id'] in pending_offline_ids:
+                    # An assigned resource-Pending on an offline worker gets at most
                     # half the status weight. Require a strict gap even if every
                     # other scorer favors this instance, including placement ties.
                     if scores['status'] / 2 <= scores['offload'] + scores['placement']:

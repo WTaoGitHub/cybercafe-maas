@@ -49,7 +49,7 @@ class TargetsTest(unittest.TestCase):
         self.assertEqual(plan['down_preview_limit'], 1)
 
     def test_unknown_allocation_cannot_justify_resource_driven_shrink(self):
-        for change in ({'gpu_indexes': [0, 1]}, {'state': 'error'}, {'deleted_at': 'pending'},
+        for change in ({'gpu_indexes': [0, 1]}, {'state': 'analyzing'}, {'deleted_at': 'pending'},
                        {'computed_resource_claim': {'vram': {'0': 'invalid'}}}):
             row = SimpleNamespace(id=1, model_id=1, state='running', worker_id=4, gpu_indexes=[0])
             row.__dict__.update(change)
@@ -57,8 +57,15 @@ class TargetsTest(unittest.TestCase):
             self.assertEqual(plan['downscale_capacity_proof'], 'allocation_unsettled')
             self.assertEqual(plan['policy_target'], {1: 3})
 
+    def test_unavailable_allocations_are_charged_and_do_not_raise_capacity(self):
+        for state in ('error', 'unreachable'):
+            row = SimpleNamespace(id=1, model_id=1, state=state, worker_id=4, gpu_indexes=[0],
+                                  computed_resource_claim={'vram': {'0': 4}})
+            plan = self.plan(current=1, total=12, allocated=4, instances=[row])
+            self.assertEqual(plan['capacity_target'], {1: 2})
+
     def test_explicit_maximum_can_correct_over_request_even_when_allocation_is_unknown(self):
-        row = SimpleNamespace(id=1, model_id=1, state='error', worker_id=4, gpu_indexes=[0])
+        row = SimpleNamespace(id=1, model_id=1, state='analyzing', worker_id=4, gpu_indexes=[0])
         plan = self.plan(current=3, total=4, allocated=4, instances=[row], maximum=2)
         self.assertEqual(plan['policy_target'], {1: 2})
 

@@ -254,13 +254,12 @@ class ReconcileWriter:
         rules, execution = view['runtime_policy'].effective(None)
         def requires_proof(ident):
             deployment = snapshot.deployments[ident]
-            return any(deployment.healthy) or bool(deployment.retained_instance_ids)
+            return any(deployment.healthy)
 
         def proof_for(ident):
             return native_pending_removal_approved(self.native_proof, getattr(self.request, 'url', ''),
                     view['models'][ident], [r for r in view['instances'].values() if r['model_id'] == ident],
-                    pending_unreachable_ids=snapshot.deployments[ident].pending_unreachable_ids,
-                    retained_ids=snapshot.deployments[ident].retained_instance_ids)
+                    pending_offline_ids=snapshot.deployments[ident].pending_offline_ids)
 
         action = None; pending_contraction = False; missing_proof = False
         waiting_for_retry = False
@@ -288,7 +287,7 @@ class ReconcileWriter:
                 except ValueError:
                     continue
                 action = proposed; pending_contraction = contraction; break
-        isolated = plan.get('isolated_error_ids', {})
+        inactive = plan.get('inactive_instance_ids', {})
         candidates = [key for key, count in plan['current'].items() if plan['policy_target'][key] > count]
         if action is None:
             if not candidates or not plan.get('up_preview_limit'):
@@ -296,14 +295,14 @@ class ReconcileWriter:
                         'downscale_retry_backoff' if waiting_for_retry else
                         'scale_down_service_protected' if down and plan.get('down_preview_limit') else 'idle')
             if (not plan.get('parallel_safe') and any(
-                    sum(snapshot.deployments[key].healthy) + len(isolated.get(key, ())) < count
+                    sum(snapshot.deployments[key].healthy) + len(inactive.get(key, ())) < count
                     for key, count in plan['current'].items())):
                 return 'deployment_changed_or_waiting'
             ident = next((key for key in plan['startup_order'] if key in candidates), None)
             if ident is None:
                 return 'startup_plan_unavailable'
             model = snapshot.deployments[ident]
-            total, local = inflight(snapshot.deployments, self.cluster, isolated_errors=isolated)
+            total, local = inflight(snapshot.deployments, self.cluster, inactive_instances=inactive)
             if total + 1 > global_max or local + 1 > cluster_max:
                 return 'startup_budget_exhausted'
             action = Action(snapshot.revision, snapshot.fingerprint, ident, model.cluster_id,
@@ -327,7 +326,7 @@ class ReconcileWriter:
                             on_confirm=confirm, write_timeout=12, read_timeout=12)
         outcome = await executor.submit(action, floor=rules[action.model_id].auto_scale_down_min_replicas,
                                         batch_max=1, global_max=global_max, cluster_max=cluster_max,
-                                        pending_removal_proven=pending_contraction, isolated_errors=isolated)
+                                        pending_removal_proven=pending_contraction, inactive_instances=inactive)
         if outcome in ('downscale_preflight_unavailable', 'downscale_connect_unavailable', 'downscale_control_busy'):
             failures = self.downscale_retries.get(action.model_id, (0, 0))[0] + 1
             delay = DOWNSCALE_RETRY_DELAYS[min(failures, len(DOWNSCALE_RETRY_DELAYS))-1]

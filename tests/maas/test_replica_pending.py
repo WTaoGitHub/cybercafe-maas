@@ -101,6 +101,23 @@ class PendingTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await self.f.advance(), 'confirmed')
         self.assertEqual(self.f.writes[-1]['replicas'], 4)
 
+    async def test_worker_not_ready_and_unreachable_share_capacity_and_observation(self):
+        self.set_unreachable_pending(2)
+        self.f.rows['workers'][42].update(state='not_ready', unreachable=False)
+        self.assertEqual(await self.observe_for(90), 'pending_observation')
+        first = self.f.observer.view['plan']
+        self.f.rows['workers'][42].update(state='unreachable', unreachable=True)
+        self.assertEqual(await self.observe_for(89), 'pending_observation')
+        second = self.f.observer.view['plan']
+        self.assertEqual(first['capacity_target'], second['capacity_target'])
+        self.assertEqual(first['pending_control'][1]['target'], second['pending_control'][1]['target'])
+        self.f.rows['workers'][42].update(state='not_ready', unreachable=True)
+        self.f.now += 1
+        self.assertEqual(await self.f.advance(), 'confirmed')
+        self.f.now += 1
+        self.assertEqual(await self.f.advance(), 'confirmed')
+        self.assertEqual(set(self.f.rows['model-instances']), {1})
+
     async def test_bound_pending_requires_strict_score_gap_and_unreachable_worker(self):
         self.set_unreachable_pending(2)
         proof = json.loads(self.proof.read_text())
@@ -133,50 +150,49 @@ class PendingTest(unittest.IsolatedAsyncioTestCase):
             row.update(worker_id=4, gpu_indexes=[0], computed_resource_claim={'vram': {'0': 4}})
         row.update(state=state, state_message='Worker or runtime unavailable')
 
-    async def test_mixed_error_preserves_last_schedulable_pending_and_resumes_after_recovery(self):
+    async def test_error_at_floor_holds_then_same_model_can_grow_on_idle_capacity(self):
         self.set_mixed_cohort(ready=0, desired=6, state='error')
         self.assertEqual(await self.observe_for(180), 'confirmed')
-        for _ in range(3):
+        for _ in range(4):
             self.f.now += 1
             self.assertEqual(await self.f.advance(), 'confirmed')
         self.assertEqual(await self.f.advance(), 'pending_hold')
-        self.assertEqual([row['replicas'] for row in self.f.writes], [5, 4, 3, 2])
-        self.assertEqual(self.f.rows['model-instances'][2]['state'], 'pending')
-        self.f.rows['model-instances'][1]['state'] = 'running'
-        self.f.rows['models'][1]['ready_replicas'] = 1
-        self.f.now += 1
-        self.assertEqual(await self.observe_for(180), 'confirmed')
+        self.assertEqual([row['replicas'] for row in self.f.writes], [5, 4, 3, 2, 1])
         self.assertEqual(set(self.f.rows['model-instances']), {1})
-
-    async def test_mixed_unreachable_preserves_healthy_and_uncertain_instances(self):
-        self.set_mixed_cohort(ready=1, desired=4, state='unreachable')
-        self.assertEqual(await self.observe_for(180), 'confirmed')
+        self.assertEqual(self.f.rows['model-instances'][1]['state'], 'error')
+        self.f.rows['workers'][5] = worker(5)
         self.f.now += 1
         self.assertEqual(await self.f.advance(), 'confirmed')
-        self.assertEqual(await self.f.advance(), 'pending_hold')
-        self.assertEqual(set(self.f.rows['model-instances']), {1, 2})
-        decision = self.f.observer.view['plan']['pending_control'][1]
-        self.assertEqual((decision['target'], decision['service_target'], decision['retained_ids']), (2, 1, [2]))
+        self.assertEqual(self.f.writes[-1]['replicas'], 2)
 
-    async def test_zero_ready_error_with_zero_placement_weight_cannot_authorize_deletion(self):
-        self.set_mixed_cohort(ready=0, desired=6, state='error')
+    async def test_unreachable_without_pending_releases_old_target_and_preserves_ready(self):
+        self.set_mixed_cohort(ready=1, desired=2, state='unreachable')
+        await self.f.advance()
+        control = self.f.observer.pending_control
+        data = control.read()
+        data['models']['1'].update(phase='holding', target=2, expected=2)
+        control.path.write_text(json.dumps(data))
+        self.assertEqual(await self.observe_for(179), 'pending_observation')
+        self.assertFalse(self.f.writes)
+        self.f.now += 1
+        self.assertEqual(await self.f.advance(), 'confirmed')
+        self.assertEqual(set(self.f.rows['model-instances']), {1})
+        self.assertEqual(self.f.rows['models'][1]['ready_replicas'], 1)
+        self.assertEqual(await self.f.advance(), 'pending_hold')
+
+    async def test_unreachable_with_spare_capacity_does_not_trigger_contraction(self):
+        self.set_mixed_cohort(ready=1, desired=2, state='unreachable')
+        self.f.rows['workers'][5] = worker(5)
+        await self.observe_for(180)
+        self.assertFalse(any(w['replicas'] < 2 for w in self.f.writes))
+
+    async def test_unreachable_with_possible_score_tie_protects_healthy(self):
+        self.set_mixed_cohort(ready=1, desired=2, state='unreachable')
         proof = json.loads(self.proof.read_text())
-        proof['scores']['placement'] = 0
+        proof['scores']['status'] = 22
         self.proof.write_text(json.dumps(proof))
         self.assertEqual(await self.observe_for(180), 'native_scale_down_proof_required')
-        self.assertEqual(self.f.writes, [])
-
-    async def test_unexpected_mixed_removal_keeps_receipt_unresolved(self):
-        self.set_mixed_cohort(ready=0, desired=6, state='error')
-        rows = self.f.rows['model-instances']
-        # The simulated backend removes the highest ID. Put the retained Error
-        # there to exercise a deletion that contradicts the native proof.
-        rows[1], rows[6] = rows[6], rows[1]
-        rows[1]['id'], rows[6]['id'] = 1, 6
-        self.assertEqual(await self.observe_for(180), 'confirmation_unresolved')
-        self.assertIsNotNone(self.f.journal.read())
-        self.assertEqual(await self.f.advance(), 'confirmation_unresolved')
-        self.assertEqual(len(self.f.writes), 1)
+        self.assertFalse(self.f.writes)
 
     async def enter_native_retry(self):
         await self.observe_for(170)

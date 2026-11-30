@@ -48,6 +48,8 @@ def plan_controlled_capacity(policy, devices, models, instances, *, incremental=
         if row.model_id not in rules:
             continue  # Unmanaged allocations remain in native allocated_vram.
         counts[row.model_id] += 1
+        if row.state in ('error', 'unreachable') and not getattr(row, 'deleted_at', None):
+            continue  # Native claims remain charged. No capacity to reclaim from these rows.
         allocation = row.gpu_indexes or []
         distributed = getattr(row, 'distributed_servers', None)
         if (getattr(row, 'deleted_at', None) or row.state not in (

@@ -85,6 +85,6 @@ T = max(R, L)
 
 服务目标按每个受管部署的健康副本数和配置保底计算。资源不足持续 180 秒后，调节器逐次降低原生期望数，每次减一并读回。原策略上限继续用于后续扩容。模型名称、模型 ID 和 worker ID 均不参与规则选择。
 
-当一个部署同时有未分配的资源 Pending，以及仍绑定失联 worker 的 Unreachable 实例，或在 Ready worker 上关闭自动重启的单卡 Error 实例时，调节器可以先回收已确认的无分配 Pending。发送前复核 GPUStack 版本、SPREAD 放置、评分权重和实例集合，要求所有可能被优先删除的实例都可回收。零 Ready 时也需验证删除顺序，并保留足够可调度实例覆盖配置保底。收到写入结果后核对实际减少的实例 ID；删除结果不符时保留未决写入，停止后续减一。
+worker 的 `unreachable` 和 `not_ready` 对调节器等价，两者均贡献零可用资源，绑定其上的资源 Pending 按同一规则处理。实例的 Error 和 Unreachable 不额外增加期望数。健康数为 0 且策略保底为 1 时，资源持续不足可收敛到 0/1。仅剩一个健康副本时可收敛到 1/1。调节器读取 GPUStack 报告的 Ready 卡和已有显存占用，发现可用资源后按原有优先级、权重和启动预算重新扩容。
 
-在这类混合状态下，控制状态的 `service_target` 表示健康数与保底决定的目标，`target` 表示本轮可安全收缩到的期望数，`retained_ids` 列出需要保留的异常实例。异常实例恢复或被 GPUStack 清理、可用容量变化时，调节器重新评估。实例仍在启动、无法确认资源不足、或最低删除评分与受保护实例并列时，继续等待。见[回归用例](../../tests/maas/test_replica_pending.py)和[现场跟踪](https://github.com/WTaoGitHub/cybercafe-maas/issues/94)。
+调节器只更新模型的 `replicas`。GPUStack 选择实例、worker 和 GPU。每次缩减前复核原生清单，有健康副本时验证 GPUStack 的删除评分能保护它们。每次缩减后读回期望数和实例清单。参见[回归用例](../../tests/maas/test_replica_pending.py)和[现场跟踪](https://github.com/WTaoGitHub/cybercafe-maas/issues/94)。

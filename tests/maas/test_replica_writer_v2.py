@@ -140,38 +140,21 @@ class WriterV2Test(unittest.IsolatedAsyncioTestCase):
         self.writer.model_caps = {1: 2, 2: 2}
         self.state.adopt(self.policy, self.rows['models'], expected_targets={1: 1, 2: 0})
 
-    async def test_parked_error_withholds_whole_card_and_only_other_model_can_start(self):
+    async def test_inactive_instance_charges_only_actual_vram_and_no_startup_slot(self):
         for parallel in (False, True):
-            with self.subTest(parallel=parallel):
-                self.configure_parked_error(parallel)
-                self.rows['workers'] = {4: worker(4)}
-                self.assertEqual(await self.advance(), 'idle')  # Error card still has room.
-                self.rows['workers'][5] = worker(5)
-                self.assertEqual(await self.advance(), 'confirmed')
-                self.assertEqual(self.observer.view['plan']['isolated_error_ids'], {1: [377]})
-                self.assertEqual(self.rows['models'][1]['replicas'], 1)
-                self.assertEqual(self.rows['models'][2]['replicas'], 1)
-                self.assertEqual(await self.advance(), 'idle')  # New unassigned Pending still blocks.
-                self.assign(2, 5)
-                self.rows['workers'][6] = worker(6)
-                self.assertEqual(await self.advance(), 'confirmed' if parallel else 'idle')
-
-    async def test_error_requires_known_claim_card_scope_and_no_automatic_restart(self):
-        self.rows['workers'][5] = worker(5)
-        for parallel in (False, True):
-            self.configure_parked_error(parallel)
-            original = self.rows['model-instances'][377].copy()
-            for edit in ({'worker_id': None}, {'worker_id': 9}, {'gpu_indexes': [0, 1]},
-                         {'computed_resource_claim': None}, {'deleted_at': 'now'},
-                         {'distributed_servers': {'subordinate_workers': [{'worker_id': 5}]}}):
-                self.rows['model-instances'][377] = {**original, **edit}
-                self.assertEqual(await self.advance(), 'idle')
-                self.assertEqual(self.observer.view['plan']['isolated_error_ids'], {})
-            self.rows['model-instances'][377] = original
-            for restart in (True, None):
-                self.rows['models'][1]['restart_on_error'] = restart
-                self.assertEqual(await self.advance(), 'idle')
-        self.assertFalse(self.writes)
+            for state in ('error', 'unreachable'):
+                with self.subTest(parallel=parallel, state=state):
+                    self.configure_parked_error(parallel)
+                    self.rows['model-instances'][377]['state'] = state
+                    self.rows['workers'] = {4: worker(4)}
+                    self.rows['workers'][4]['status']['gpu_devices'][0]['memory']['total'] = (1 << 30) + 4
+                    self.assertEqual(await self.advance(), 'pending_hold')
+                    self.assertEqual(self.observer.view['plan']['cluster_inflight'], 0)
+                    self.rows['workers'][5] = worker(5)
+                    self.assertEqual(await self.advance(), 'confirmed')
+                    self.assertEqual(self.rows['models'][2]['replicas'], 1)
+                    self.assertEqual(await self.advance(), 'idle')
+                    self.assertEqual(self.observer.view['plan']['cluster_inflight'], 1)
 
     async def test_error_recovery_at_final_read_invalidates_exemption(self):
         self.configure_parked_error()
@@ -185,7 +168,7 @@ class WriterV2Test(unittest.IsolatedAsyncioTestCase):
         self.rows['model-instances'][377]['state'] = 'running'
         self.rows['models'][1]['ready_replicas'] = 1
         self.assertEqual(await self.advance(), 'confirmed')
-        self.assertEqual(self.observer.view['plan']['isolated_error_ids'], {})
+        self.assertEqual(self.observer.view['plan']['inactive_instance_ids'], {})
 
     async def test_other_start_in_failed_deployment_and_unknown_write_keep_their_guards(self):
         self.configure_parked_error()
@@ -230,11 +213,11 @@ class WriterV2Test(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(await self.advance(), 'idle')
                 self.assertEqual(len(self.writes), limit)
 
-    async def test_unassigned_absent_surplus_error_and_distributed_pending_never_release_extra_slot(self):
+    async def test_unassigned_absent_surplus_and_distributed_pending_never_release_extra_slot(self):
         self.parallel(); self.rows['workers'][5] = worker(5)
         self.assertEqual(await self.advance(), 'confirmed')
         original = deepcopy(self.rows['model-instances'])
-        changes = ({}, None, {'state': 'error'}, {'worker_id': 99, 'gpu_indexes': [0]},
+        changes = ({}, None, {'worker_id': 99, 'gpu_indexes': [0]},
                    {'worker_id': 4, 'gpu_indexes': [0], 'distributed_servers': {'workers': [5]}},
                    {'worker_id': 4, 'gpu_indexes': [0], 'deleted_at': 'now'})
         for change in changes:

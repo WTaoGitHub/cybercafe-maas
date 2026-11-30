@@ -21,8 +21,8 @@ class Deployment:
     recovery_binding: str | None = None
     instance_ids: tuple[int, ...] = ()
     pending_unassigned_ids: tuple[int, ...] = ()
-    pending_unreachable_ids: tuple[int, ...] = ()
-    retained_instance_ids: tuple[int, ...] = ()
+    pending_offline_ids: tuple[int, ...] = ()
+    unavailable_instance_ids: tuple[int, ...] = ()
 
     def __post_init__(self):
         if type(self.replicas) is not int or self.replicas < 0:
@@ -53,7 +53,7 @@ class Action:
     recovery_binding: str | None = None
 
 
-def inflight(deployments, cluster_id, pending=None, *, isolated_errors=None):
+def inflight(deployments, cluster_id, pending=None, *, inactive_instances=None):
     """Conservatively count desired slots and visible instances once each."""
     global_count = cluster_count = 0
     for key, model in deployments.items():
@@ -61,16 +61,14 @@ def inflight(deployments, cluster_id, pending=None, *, isolated_errors=None):
         if pending is not None and key == pending.model_id:
             target = max(target, pending.after)
         count = max(target, len(model.healthy)) - sum(model.healthy)
-        isolated = (isolated_errors or {}).get(key, ())
-        if isolated:
-            # Caller bound the placement, state, restart policy and VRAM proof
-            # to this exact native fingerprint before passing instance IDs.
+        inactive = (inactive_instances or {}).get(key, ())
+        if inactive:
             unhealthy = {i for i, ok in zip(model.instance_ids, model.healthy) if not ok}
             if (model.cluster_id != cluster_id or len(model.instance_ids) != len(model.healthy)
-                    or len(model.healthy) != model.replicas or len(set(isolated)) != len(isolated)
-                    or not unhealthy.issuperset(isolated)):
-                raise ValueError('Stale isolated Error evidence')
-            count -= len(isolated)
+                    or len(model.healthy) != model.replicas or len(set(inactive)) != len(inactive)
+                    or not (unhealthy & set(model.unavailable_instance_ids)).issuperset(inactive)):
+                raise ValueError('Stale inactive instance evidence')
+            count -= len(inactive)
         global_count += count
         if model.cluster_id == cluster_id:
             cluster_count += count
@@ -80,7 +78,7 @@ def inflight(deployments, cluster_id, pending=None, *, isolated_errors=None):
 
 
 def validate_action(snapshot, action, *, floor, batch_max, global_max, cluster_max,
-                    pending_removal_proven=False, isolated_errors=None):
+                    pending_removal_proven=False, inactive_instances=None):
     if any(type(value) is not int or value < 0
            for value in (floor, batch_max, global_max, cluster_max, action.after)):
         raise ValueError("Invalid execution bounds")
@@ -97,9 +95,7 @@ def validate_action(snapshot, action, *, floor, batch_max, global_max, cluster_m
     if not delta or abs(delta) > batch_max:
         raise ValueError("Action exceeds the batch bounds")
     if delta > 0:
-        if (isolated_errors or {}).get(action.model_id):
-            raise ValueError('Startup blocked for deployment with isolated Error')
-        total, local = inflight(snapshot.deployments, action.cluster_id, isolated_errors=isolated_errors)
+        total, local = inflight(snapshot.deployments, action.cluster_id, inactive_instances=inactive_instances)
         # Visible surplus instances may consume pressure even if the new
         # target does not increase the number of outstanding slots.
         added = max(action.after, len(model.healthy)) - max(action.before, len(model.healthy))
@@ -112,20 +108,13 @@ def validate_action(snapshot, action, *, floor, batch_max, global_max, cluster_m
     worst_case_removals = max(model.replicas, len(model.healthy)) - action.after
     if pending_removal_proven:
         healthy_ids = {ident for ident, ok in zip(model.instance_ids, model.healthy) if ok}
-        pending_ids = set(model.pending_unassigned_ids) | set(model.pending_unreachable_ids)
-        retained = set(model.retained_instance_ids)
-        if retained:
-            # Only unassigned Pending has a proven zero score in a mixed cohort.
-            # Keep sufficient viable instances to cover the service floor.
-            removable = len(model.pending_unassigned_ids) - max(0, floor - healthy)
-            if worst_case_removals > removable:
-                raise ValueError('Native contraction would consume recovery capacity')
+        pending_ids = set(model.pending_unassigned_ids) | set(model.pending_offline_ids)
+        removable = pending_ids | set(model.unavailable_instance_ids)
         if (len(model.instance_ids) == len(model.healthy) == model.replicas
                 and len(set(model.instance_ids)) == model.replicas
-                and healthy_ids.isdisjoint(pending_ids)
-                and retained.isdisjoint(healthy_ids | pending_ids)
-                and healthy_ids | pending_ids | retained == set(model.instance_ids)
-                and worst_case_removals <= len(pending_ids) and action.after >= healthy):
+                and healthy_ids.isdisjoint(removable)
+                and healthy_ids | removable == set(model.instance_ids)
+                and worst_case_removals <= len(removable) and action.after >= healthy):
             return
         raise ValueError('Incomplete native Pending removal proof')
     if healthy and healthy - worst_case_removals < min(healthy, floor):
@@ -224,14 +213,14 @@ class Executor:
             return await self._recover()
 
     async def submit(self, action, *, floor, batch_max, global_max, cluster_max,
-                     pending_removal_proven=False, isolated_errors=None):
+                     pending_removal_proven=False, inactive_instances=None):
         async with self.lock:
             if self.journal.read() is not None:
                 return "unresolved"
             snapshot = await asyncio.wait_for(self.read(), timeout=self.read_timeout)
             validate_action(snapshot, action, floor=floor, batch_max=batch_max,
                             global_max=global_max, cluster_max=cluster_max,
-                            pending_removal_proven=pending_removal_proven, isolated_errors=isolated_errors)
+                            pending_removal_proven=pending_removal_proven, inactive_instances=inactive_instances)
             self.journal.reserve(action)
             try:
                 await asyncio.wait_for(self.write(action), timeout=self.write_timeout)

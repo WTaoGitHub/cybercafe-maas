@@ -88,15 +88,8 @@ class PendingControl:
                 name = str(key); model = models[key]; dep = native.deployments[key]
                 healthy = [ident for ident, ok in zip(dep.instance_ids, dep.healthy) if ok]
                 goal = max(len(healthy), minimum(rule))
-                retained = dep.retained_instance_ids
-                diagnostic = {}
-                signature = [policy.revision, dep.binding, inventory, healthy]
-                if retained:
-                    diagnostic = {'service_target': goal, 'retained_ids': list(retained)}
-                    signature.extend([retained, dep.pending_unreachable_ids])
-                    # In a mixed cohort only plain unassigned Pending may go.
-                    goal += len(retained) + len(dep.pending_unreachable_ids)
-                context = digest(signature)
+                unavailable = dep.unavailable_instance_ids
+                context = digest([policy.revision, dep.binding, inventory, healthy])
                 row = data['models'].get(name)
                 if pending is not None:
                     if row and row['phase'] == 'reanalyzing':
@@ -106,14 +99,13 @@ class PendingControl:
                 # A hold ignores our own Pending deletion/target events, but
                 # releases on real resource/config/Ready changes or external D.
                 if row and row['phase'] == 'holding':
-                    if row['context'] == context and row['expected'] == dep.replicas:
-                        result[key] = {'state': 'holding', 'target': dep.replicas, 'suppress': True, **diagnostic}
+                    if row['context'] == context and row['expected'] == dep.replicas and row['target'] == goal:
+                        result[key] = {'state': 'holding', 'target': dep.replicas, 'suppress': True}
                         continue
                     row = None; data['models'].pop(name, None)
                 rows = selected[key]
                 pending_ids = set(dep.pending_unassigned_ids)
-                if healthy:
-                    pending_ids.update(dep.pending_unreachable_ids)
+                pending_ids.update(dep.pending_offline_ids)
                 pending_rows = [r for r in rows if r['id'] in pending_ids]
                 known_reasons = all(resource_pending(r) for r in pending_rows)
                 selector = model.get('worker_selector') or {}
@@ -121,8 +113,8 @@ class PendingControl:
                             if card.kind == 'cuda' and all(dict(card.labels).get(k) == v for k, v in selector.items()))
                 complete = (len(rows) == dep.replicas == len(dep.instance_ids)
                             and model['ready_replicas'] == len(healthy))
-                eligible = (complete and bool(pending_rows) and known_reasons
-                            and len(healthy) + len(pending_rows) + len(retained) == len(rows))
+                eligible = (complete and bool(pending_rows or unavailable) and known_reasons
+                            and len(healthy) + len(pending_rows) + len(unavailable) == len(rows))
                 max_gap = max(15, 2*policy.reconcile.interval_s+10)
                 same_episode = (row and row['binding'] == dep.binding and row['revision'] == policy.revision
                                 and row['session'] == self.session and 0 <= now-row['last'] <= max_gap)
@@ -136,7 +128,7 @@ class PendingControl:
                 if same_retry and complete and known_reasons and not eligible:
                     analyzing = [r for r in rows if r['state'] == 'analyzing' and unassigned(r)
                                  and not (r.get('distributed_servers') or {}).get('subordinate_workers')]
-                    if analyzing and len(healthy) + len(pending_rows) + len(retained) + len(analyzing) == len(rows):
+                    if analyzing and len(healthy) + len(pending_rows) + len(unavailable) + len(analyzing) == len(rows):
                         row.update(phase='reanalyzing', last=now, last_confirmed=last_confirmed)
                         result[key] = {'state': 'reanalyzing', 'observed_for_s': last_confirmed-row['since'],
                                        'qualified': False, 'suppress': True}
@@ -148,7 +140,7 @@ class PendingControl:
                 if not shortage:
                     data['models'].pop(name, None)
                     if pending_rows or any(r['state'] != 'running' for r in rows):
-                        result[key] = {'state': 'pending_not_confirmed_resource_shortage', 'suppress_down': True, **diagnostic}
+                        result[key] = {'state': 'pending_not_confirmed_resource_shortage', 'suppress_down': True}
                     continue
                 base = {'phase': 'observing', 'since': now, 'last': now, 'session': self.session,
                         'target': goal, 'expected': dep.replicas, 'context': context,
@@ -157,7 +149,7 @@ class PendingControl:
                 # Already at the floor/Ready target: no native action is needed.
                 if goal >= dep.replicas:
                     base['phase'] = 'holding'; data['models'][name] = base
-                    result[key] = {'state': 'holding_minimum', 'target': dep.replicas, 'suppress': True, **diagnostic}
+                    result[key] = {'state': 'holding_minimum', 'target': dep.replicas, 'suppress': True}
                     continue
                 if (same_episode and row['phase'] == 'contracting' and row['context'] != context):
                     same_episode = False
@@ -174,7 +166,7 @@ class PendingControl:
                     base['phase'] = 'contracting'
                 data['models'][name] = base
                 result[key] = {'state': base['phase'], 'observed_for_s': elapsed, 'target': goal,
-                               'qualified': base['phase'] == 'contracting', 'suppress': True, **diagnostic}
+                               'qualified': base['phase'] == 'contracting', 'suppress': True}
             if digest(data) != before:
                 atomic_private(self.path, data)
         return result
@@ -190,9 +182,8 @@ class PendingControl:
         healthy = [ident for ident, ok in zip(dep.instance_ids, dep.healthy) if ok]
         if healthy != row['healthy_ids']:
             raise ValueError('Protected Ready set changed')
-        if dep.retained_instance_ids:
-            row['removable_ids'] = list(dep.pending_unassigned_ids)
-            row['before_ids'] = list(dep.instance_ids)
+        row['removable_ids'] = sorted(set(dep.instance_ids) - set(healthy))
+        row['before_ids'] = list(dep.instance_ids)
         row['request'] = digest(asdict(action))
         atomic_private(self.path, data)
 
@@ -218,7 +209,7 @@ class PendingControl:
             if 'before_ids' in row:
                 removed = set(row['before_ids']) - set(dep.instance_ids)
                 if len(removed) != 1 or not removed.issubset(row['removable_ids']):
-                    raise ValueError('Native removal did not match an approved Pending instance')
+                    raise ValueError('Native removal did not match an approved unavailable instance')
                 row.pop('before_ids'); row.pop('removable_ids')
             row['expected'] = action.after; row['request'] = None
             if action.after <= row['target']:

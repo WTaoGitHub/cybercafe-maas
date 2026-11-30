@@ -114,18 +114,11 @@ class NativeAdapter:
                 raise ValueError("Instance inventory drifted during read")
             rows[instance["model_id"]].append(instance)
         deployments = {}
-        unreachable = {(w['cluster_id'], w['id']) for w in workers if w['state'] == 'unreachable'}
+        offline = {(w['cluster_id'], w['id']) for w in workers
+                   if w['state'] in ('unreachable', 'not_ready')}
         for model in models:
-            retained = []
-            for row in rows[model['id']]:
-                card = (row.get('worker_id'), (row.get('gpu_indexes') or [None])[0])
-                if (row.get('deleted_at') or len(row.get('gpu_indexes') or []) != 1
-                        or (row.get('distributed_servers') or {}).get('subordinate_workers')):
-                    continue
-                if ((row['state'] == 'unreachable' and (model['cluster_id'], card[0]) in unreachable)
-                        or (row['state'] == 'error' and model.get('restart_on_error') is False
-                            and card in gpu_inventory[model['cluster_id']])):
-                    retained.append(row['id'])
+            unavailable = sorted(row['id'] for row in rows[model['id']]
+                                 if row['state'] in ('error', 'unreachable') and not row.get('deleted_at'))
             healthy = tuple(
                 not row.get('deleted_at') and row["state"] == "running" and bool(row.get("gpu_indexes")) and
                 all((row["worker_id"], index) in cards for index in row["gpu_indexes"])
@@ -137,14 +130,14 @@ class NativeAdapter:
                                                    instance_ids=tuple(r['id'] for r in sorted(rows[model['id']], key=lambda r: r['id'])),
                                                    pending_unassigned_ids=tuple(r['id'] for r in rows[model['id']]
                                                        if r['state'] == 'pending' and unassigned(r)),
-                                                   pending_unreachable_ids=tuple(sorted(
+                                                   pending_offline_ids=tuple(sorted(
                                                        r['id'] for r in rows[model['id']] if resource_pending(r)
-                                                       and (model['cluster_id'], r.get('worker_id')) in unreachable
+                                                       and (model['cluster_id'], r.get('worker_id')) in offline
                                                        and not r.get('deleted_at') and len(r.get('gpu_indexes') or []) == 1
                                                        and not (r.get('distributed_servers') or {}).get('subordinate_workers')
-                                                   )), retained_instance_ids=tuple(sorted(retained)))
+                                                   )), unavailable_instance_ids=tuple(unavailable))
         identity = [(i, m.cluster_id, m.owner_id, m.binding, m.replicas, m.healthy,
-                     m.pending_unreachable_ids, m.retained_instance_ids)
+                     m.pending_offline_ids, m.unavailable_instance_ids)
                     for i, m in sorted(deployments.items())]
         ready_counts = sorted((row['id'], row.get('ready_replicas')) for row in models)
         placement = sorted((row["id"], row["model_id"], row["state"], row["worker_id"],

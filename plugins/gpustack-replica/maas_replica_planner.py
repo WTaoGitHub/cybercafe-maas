@@ -96,33 +96,28 @@ def plan_capacity(policy, devices, model_rows, instance_rows, *, event=None, par
             running[instance.model_id] = running.get(instance.model_id, 0) + 1
     current = {key: model.replicas for key, model in models.items()}
     budgets = [card.free_vram for card in cards]
-    isolated = {}
-    isolated_ids = set()
+    inactive = {}
     if incremental:
         for key, model in models.items():
             rows = by_model[key]
-            if any(row.state == 'error' for row in rows):
-                eligible[key] = []  # Never grow a deployment with a failed instance.
-            if (getattr(model, 'restart_on_error', None) is not False or len(rows) != model.replicas
-                    or model.ready_replicas != running.get(key, 0)):
+            if len(rows) != model.replicas or model.ready_replicas != running.get(key, 0):
                 continue
-            for row in rows:
-                card = parked_error_card(row, indexes)
-                if card is not None:
-                    isolated.setdefault(key, []).append(row.id)
-                    isolated_ids.add(row.id)
-                    budgets[card] = 0
+            ids = [row.id for row in rows if row.state in ('error', 'unreachable')
+                   and type(getattr(row, 'id', None)) is int
+                   and not getattr(row, 'deleted_at', None) and not has_subordinates(row)]
+            if ids:
+                inactive[key] = ids
     reservation_reason = 'not_enabled'
     if parallel:
         budgets, reservation_reason = startup_reservations(
-            policy.cluster, cards, model_rows, instance_rows, isolated_ids=isolated_ids)
+            policy.cluster, cards, model_rows, instance_rows, inactive_ids={i for ids in inactive.values() for i in ids})
     if parallel or incremental:
         visible = {m.id: len(by_model[m.id]) for m in model_rows}
         healthy = {m.id: sum(row.state == 'running' and not getattr(row, 'deleted_at', None)
                              for row in by_model[m.id]) for m in model_rows}
-        global_inflight = sum(max(model.replicas, visible[model.id]) - len(isolated.get(model.id, ())) -
+        global_inflight = sum(max(model.replicas, visible[model.id]) - len(inactive.get(model.id, ())) -
                               min(model.ready_replicas, healthy[model.id]) for model in model_rows)
-        cluster_inflight = sum(max(model.replicas, visible[model.id]) - len(isolated.get(model.id, ())) - running.get(model.id, 0)
+        cluster_inflight = sum(max(model.replicas, visible[model.id]) - len(inactive.get(model.id, ())) - running.get(model.id, 0)
                                for model in model_rows if model.cluster_id == policy.cluster)
     else:
         # Preserve the schema-v1/plugin preview contract.
@@ -132,7 +127,7 @@ def plan_capacity(policy, devices, model_rows, instance_rows, *, event=None, par
     # Native pending replicas get first use of capacity. Parallel starts
     # require a known placement and withhold every card with unfinished work.
     waiting = ((parallel and reservation_reason != 'reserved') or
-               (not parallel and any(running.get(key, 0) + len(isolated.get(key, ())) < count
+               (not parallel and any(running.get(key, 0) + len(inactive.get(key, ())) < count
                                      for key, count in current.items())))
     target = current.copy()
     details = {}
@@ -147,7 +142,7 @@ def plan_capacity(policy, devices, model_rows, instance_rows, *, event=None, par
                 rules, budgets, eligible, current, slots, execution.get('solve_timeout_s', 1),
                 minimum_priorities=getattr(policy, 'minimum_start_priorities', None))
         details = {'startup_order': order, 'startup_plan_timed_out': timed_out,
-                   'isolated_error_ids': isolated}
+                   'inactive_instance_ids': inactive}
     elif not waiting:
         target = solve(rules, budgets, eligible, current,
                        execution.get("solve_timeout_s", 1), additive=True)
@@ -205,24 +200,7 @@ def has_subordinates(row):
         or distributed.get('subordinate_workers') not in (None, []))
 
 
-def parked_error_card(row, indexes):
-    """Prove the one card to quarantine. Missing evidence keeps startup accounting conservative."""
-    if (row.state != 'error' or getattr(row, 'deleted_at', None) or has_subordinates(row)
-            or type(getattr(row, 'id', None)) is not int or type(row.worker_id) is not int
-            or not row.gpu_indexes or len(row.gpu_indexes) != 1):
-        return None
-    index = row.gpu_indexes[0]
-    claim = getattr(row, 'computed_resource_claim', None)
-    vram = claim.get('vram') if isinstance(claim, dict) else None
-    if type(index) is not int or index < 0 or not isinstance(vram, dict) or len(vram) != 1:
-        return None
-    amount = vram.get(str(index), vram.get(index))
-    if type(amount) is int and amount > 0:
-        return indexes.get((row.worker_id, index))
-    return None
-
-
-def startup_reservations(cluster, cards, models, instances, *, isolated_ids=()):
+def startup_reservations(cluster, cards, models, instances, *, inactive_ids=()):
     """Reserve entire GPUs with unfinished instances; never guess a placement.
 
     Unassigned/absent/surplus instances or unsupported allocations defer all new
@@ -240,12 +218,13 @@ def startup_reservations(cluster, cards, models, instances, *, isolated_ids=()):
         if len(rows) != model.replicas:
             return budgets, 'instance_count_unsettled'
         for row in rows:
+            if getattr(row, 'id', None) in inactive_ids:
+                continue  # Not a startup. Native allocated VRAM is still charged.
             allocation = row.gpu_indexes
             # v2.2.3 may serialize a default object for an ordinary single-card
             # instance. The actual subordinate inventory determines distribution.
             if (getattr(row, 'deleted_at', None) or has_subordinates(row)
-                    or (row.state not in ('running', 'scheduled', 'initializing', 'downloading', 'starting')
-                        and getattr(row, 'id', None) not in isolated_ids)
+                    or row.state not in ('running', 'scheduled', 'initializing', 'downloading', 'starting')
                     or type(row.worker_id) is not int or not allocation
                     or any(type(index) is not int or index < 0 for index in allocation)
                     or len(set(allocation)) != len(allocation)
