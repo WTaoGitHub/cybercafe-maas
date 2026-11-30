@@ -79,7 +79,7 @@ def test_ovis_plain_text_task_and_receipt(env, monkeypatch, tmp_path, finish_rea
                          content=Path('tests/ovisocr3/fixtures/service-report.png').read_bytes())
     assert upload.status_code == 201
     response = client.post('/maas/v1/tasks', headers=headers(idem='test_agent_ovis_plain'),
-                           json={'model': 'ocr.ovisocr3', 'max_attempts': 1,
+                           json={'model': 'OvisOCR3', 'max_attempts': 1,
                                  'input': {'image': {'artifact_id': upload.json()['id']}}})
     assert response.status_code == 202 and Worker(service).run_once() and len(calls) == 1
     ident = response.json()['id']

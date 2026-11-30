@@ -74,7 +74,15 @@ key须由管理员登记到MaaS credential/project/逻辑模型，并在GPUStack
 | GET | `/maas/v1/models` | 200 | OpenAI 兼容的已授权模型列表 |
 | GET | `/maas/v1/models/{name}/capabilities` | 200 | 查询已授权模型的schema与预算 |
 
-OpenAI 客户端可将 `base_url` 设为 `<MaaS 入口>/maas/v1`，使用现有 Bearer 凭据调用 `client.models.list()`。返回的 `data[].id` 是 MaaS 逻辑模型名，可用于查询该模型的能力。列表按 ID 排序，无匹配模型时返回 `{"object":"list","data":[]}`。每项的 `object` 为 `model`，`created` 为 GPUStack 提供的 Unix 秒时间戳，`owned_by` 为上游报告的所有者。
+OpenAI 客户端可将 `base_url` 设为 `<MaaS 入口>/maas/v1`，使用现有 Bearer 凭据调用 `client.models.list()`。返回的 `data[].id` 是对外模型名，可直接用于能力查询和该模型支持的推理接口。列表按 ID 排序，无匹配模型时返回 `{"object":"list","data":[]}`。每项的 `object` 为 `model`，`created` 为 GPUStack 提供的 Unix 秒时间戳，`owned_by` 为上游报告的所有者。
+
+| 列表展示的模型 ID | 兼容的旧 ID |
+|---|---|
+| `PP-OCRv4` | `ocr.default` |
+| `Unlimited-OCR-2` | `document.unlimited-ocr-2` |
+| `OvisOCR3` | `ocr.ovisocr3` |
+
+名称区分大小写。两种写法共享原 Key 的授权、容量池和计量。异步任务及用量收据使用原逻辑 ID；同一异步请求换用另一种写法重试时，可沿用原幂等键。列表仅展示已授权且上游可用的模型。
 
 ## 3. 同步OCR
 

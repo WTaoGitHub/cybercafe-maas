@@ -23,6 +23,19 @@ from .shutdown_events import router as shutdown_router, periodic_cleanup as shut
 from .pp_ocr_execution import router as pp_ocr_execution_router
 
 
+# The keys remain the IDs used by credential bindings, capacity pools and stored tasks.
+PUBLIC_MODEL_IDS = {
+    'ocr.default': 'PP-OCRv4',
+    'document.unlimited-ocr-2': 'Unlimited-OCR-2',
+    'ocr.ovisocr3': 'OvisOCR3',
+}
+CATALOG_MODEL_IDS = {public: catalog for catalog, public in PUBLIC_MODEL_IDS.items()}
+
+
+def catalog_model_id(name: str) -> str:
+    return CATALOG_MODEL_IDS.get(name, name)
+
+
 def create_app(settings=None, auth=None):
     settings = settings or Settings.from_env()
     service = TaskService(settings, auth or AuthConnector(settings))
@@ -86,6 +99,8 @@ def create_app(settings=None, auth=None):
     async def synchronous(request:Request,who=Depends(identity)):
         try:body=await request.json()
         except ValueError:raise ServiceError('SYNC_INPUT','Request must be JSON',422) from None
+        if isinstance(body, dict) and isinstance(body.get('model'), str):
+            body['model'] = catalog_model_id(body['model'])
         return await app.state.sync_ingress.infer(who,body)
 
     @app.post('/maas/v1/artifacts', status_code=201)
@@ -103,6 +118,7 @@ def create_app(settings=None, auth=None):
         return Response(data,media_type=media,headers={'Cache-Control':'no-store','Content-Disposition':'attachment'})
 
     def submit_task(body, who, idempotency_key):
+        body = body.model_copy(update={'model': catalog_model_id(body.model)})
         row,created=service.submit(who,body,idempotency_key)
         return JSONResponse(jsonable_encoder(row),status_code=202 if created else 200,headers={'Location':'/maas/v1/tasks/'+row['id']})
 
@@ -180,7 +196,8 @@ def create_app(settings=None, auth=None):
         routes = {model.id: model for model in listing.data}
         catalog = settings.catalog()
         visible = []
-        for name in sorted(catalog.keys() & who.models):
+        # Public aliases always resolve to their canonical catalog entry on invocation.
+        for name in (catalog.keys() & who.models) - CATALOG_MODEL_IDS.keys():
             model = catalog[name]
             route = routes.get(model.get('upstream_model'))
             if route is None:
@@ -191,13 +208,16 @@ def create_app(settings=None, auth=None):
                 if exc.code == 'AUTH_DENIED':
                     continue
                 raise
-            visible.append(route.model_copy(update={'id': name}))
+            visible.append(route.model_copy(update={'id': PUBLIC_MODEL_IDS.get(name, name)}))
+        visible.sort(key=lambda model: model.id)
         response.headers['Cache-Control'] = 'no-store'
         return ModelList(object='list', data=visible)
 
     @app.get('/maas/v1/models/{name}/capabilities')
     def capability(name:str,who=Depends(identity)):
-        model=service.model(name);service.auth.authorize(who,name,model)
+        catalog_name = catalog_model_id(name)
+        model = service.model(catalog_name)
+        service.auth.authorize(who, catalog_name, model)
         adapter = adapter_for(model['driver'])
         result = {'model':name,'revision':model['revision'],'execution_modes':['async'],'max_runtime_s':model['max_runtime_s'],'input_schema':adapter.input_schema.model_json_schema(),'parameters_schema':adapter.parameter_schema.model_json_schema()}
         if model['driver'] == 'gpustack.document_ocr':

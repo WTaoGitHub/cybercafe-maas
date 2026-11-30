@@ -17,7 +17,7 @@ for model in (ModelList,TaskCreate,TaskView,ApiError,ConsumerOCRRequest,OCRInput
  schema=model.model_json_schema(ref_template='#/components/schemas/{model}');S.update(schema.pop('$defs',{}));S[model.__name__]=schema
 notes={
 'ModelList':{'object':'列表类型，固定为list。','data':'按逻辑模型ID排序的可用模型，可为空。'},
-'ListedModel':{'id':'MaaS逻辑模型名。','object':'类型固定为model。','created':'上游报告的模型创建时间（Unix秒）。','owned_by':'上游报告的模型所有者。'},
+'ListedModel':{'id':'MaaS 对外模型 ID，区分大小写。','object':'类型固定为model。','created':'上游报告的模型创建时间（Unix秒）。','owned_by':'上游报告的模型所有者。'},
 'TaskCreate':{'model':'已授权逻辑模型名，当前ocr.default。','input':'模型输入，当前OCR支持artifact_id、image_base64、image_url已部署，三个来源互斥，保留旧别名兼容，三个来源互斥。','parameters':'OCR支持布尔型return_boxes，默认true。','timeout_seconds':'自受理开始的任务总期限，含排队；区别于模型单次运行预算。','max_attempts':'最多领取/尝试次数。默认3；OCR不可安全重放，设置3不意味着对未知远端活动自动重试。'},
 'TaskView':{'id':'任务ID。','model':'逻辑模型名。','revision':'提交时绑定的模型版本。','state':'任务状态；HTTP200不代表任务成功。UNKNOWN是内部活动状态，不是任务state。','attempts':'领取次数，不一定等于真实GPU执行次数。','result_artifact_id':'成功结果文件ID，否则为null；需单独下载。','error_code':'失败原因代码，否则可为null。','deadline':'任务总期限。','created_at':'创建时间。','updated_at':'最近更新时间。'},
 'ConsumerOCRRequest':{'model':'已授权逻辑模型名。','image_url':'公开HTTP(S) PNG/JPEG地址，与image_base64恰好一个；不支持私网、鉴权下载及重定向。','image_base64':'严格标准裸base64或PNG/JPEG data URL；与image_url恰好一个。','language':'仅null/auto/zh/en，提示语义，不强制过滤输出或切换模型。','return_boxes':'严格布尔值；false时省略polygon。','request_id':'业务关联ID，禁止控制字符；不是幂等键，不保证去重。'},
@@ -83,8 +83,8 @@ detail.update({
 S['TaskDetail']['required']=[('status' if name=='state' else name) for name in S['TaskDetail']['required'] if name!='error_code']+['error','result','usage']
 add('/maas/v1/tasks/{ident}','get','getTask','查询任务','查询任务状态。status替代state，error替代error_code，包含code和message。成功OCR且结果文件可读时，result为结果文件中的outputs。文件过期或不可读时，result为null，error说明原因，status保留SUCCEEDED。usage在有最终收据时返回，文件过期后仍可查询。','异步任务',{200:('当前任务状态，需检查status。',ref('TaskDetail'))},params=[ident],codes=['404'])
 add('/maas/v1/tasks/{ident}/cancel','post','cancelTask','取消或请求取消任务','无需请求体。QUEUED/RETRY_WAIT→CANCELLED，RUNNING→CANCEL_REQUESTED，终态保持；重复调用不创建任务。不保证立即终止GPU活动。','异步任务',{200:('更新后或已有终态任务。',ref('TaskView'))},params=[ident],codes=['404'])
-add('/maas/v1/models','get','listModels','列出可用模型','按逻辑模型 ID 排序，返回凭据有权使用且 GPUStack 当前列出的模型；没有匹配项时 data 为空数组。created 为上游创建时间（Unix 秒），owned_by 为上游所有者。','模型能力',{200:('OpenAI 兼容模型列表。',ref('ModelList'))})
-S['ModelList']['examples']=[{'object':'list','data':[{'id':'ocr.default','object':'model','created':1700000000,'owned_by':'gpustack'}]}]
+add('/maas/v1/models','get','listModels','列出可用模型','按对外模型 ID 排序。PP-OCRv4、Unlimited-OCR-2、OvisOCR3 分别兼容请求名 ocr.default、document.unlimited-ocr-2、ocr.ovisocr3，沿用同一授权。列表仅展示新名，返回凭据有权使用且 GPUStack 当前列出的模型；没有匹配项时 data 为空数组。created 为上游创建时间（Unix 秒），owned_by 为上游所有者。','模型能力',{200:('OpenAI 兼容模型列表。',ref('ModelList'))})
+S['ModelList']['examples']=[{'object':'list','data':[{'id':'PP-OCRv4','object':'model','created':1700000000,'owned_by':'gpustack'}]}]
 P['/maas/v1/models']['get']['responses']['200']['headers']['Cache-Control']={'schema':{'const':'no-store'}}
 add('/maas/v1/models/{name}/capabilities','get','modelCapabilities','查询已授权模型能力','不是实时推理健康检查。当前execution_modes实际只列async，同步入口仍可独立使用；未知模型404、无权限403。','模型能力',{200:('当前登记的模型版本、预算及输入/参数schema。',ref('Capabilities'))},params=[{'name':'name','in':'path','required':True,'description':'已登记逻辑模型名，当前ocr.default；不是GPUStack内部部署名。','schema':{'type':'string','example':'ocr.default'}}],codes=['404'])
 add('/maas/v1/usage/{ident}','get','getOCRUsage','查询OCR最终用量收据','E16已部署并通过真实OCR验收。使用同步响应X-Usage-ID或异步结果metering.id，按已知ID查询。仅同project；与artifact TTL独立保存，无自动清理/分页列表/价格。不可用404/USAGE_NOT_AVAILABLE；当前PP-OCRv4没有tokens报告，tokens为null及unavailable，不得按tokens结算。','计量',{200:('成功OCR的最终用量事实。',ref('OCRUsage'))},params=[{'name':'ident','in':'path','required':True,'description':'usage_开头的计量ID，不是artifact ID。','schema':{'type':'string'}}],codes=['404'])

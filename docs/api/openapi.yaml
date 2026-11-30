@@ -1591,7 +1591,8 @@ paths:
     get:
       operationId: listModels
       summary: 列出可用模型
-      description: 按逻辑模型 ID 排序，返回凭据有权使用且 GPUStack 当前列出的模型；没有匹配项时 data 为空数组。created 为上游创建时间（Unix 秒），owned_by 为上游所有者。
+      description: 按对外模型 ID 排序。PP-OCRv4、Unlimited-OCR-2、OvisOCR3 分别兼容请求名 ocr.default、document.unlimited-ocr-2、ocr.ovisocr3，沿用同一授权。列表仅展示新名，返回凭据有权使用且
+        GPUStack 当前列出的模型；没有匹配项时 data 为空数组。created 为上游创建时间（Unix 秒），owned_by 为上游所有者。
       tags:
       - 模型能力
       parameters: []
@@ -2890,7 +2891,7 @@ components:
         id:
           title: Id
           type: string
-          description: MaaS逻辑模型名。
+          description: MaaS 对外模型 ID，区分大小写。
         object:
           const: model
           title: Object
@@ -2934,7 +2935,7 @@ components:
       examples:
       - object: list
         data:
-        - id: ocr.default
+        - id: PP-OCRv4
           object: model
           created: 1700000000
           owned_by: gpustack

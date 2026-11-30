@@ -20,10 +20,11 @@ def test_v1_ocr_shares_task_submission_and_idempotency(env, monkeypatch, field, 
     async def fetch(*args):
         return png()
     monkeypatch.setattr('maas_platform.task_image_url.fetch_image', fetch)
-    payload = {'model': 'ocr.default', field: value, **options}
+    payload = {'model': 'PP-OCRv4', field: value, **options}
     key = headers(idem='ocr-alias')
     created = client.post('/maas/v1/ocr', headers=key, json=payload)
     assert created.status_code == 202
+    assert created.json()['model'] == 'ocr.default'
     assert created.headers['location'] == '/maas/v1/tasks/' + created.json()['id']
     replay = client.post('/maas/v1/tasks', headers=key, json={
         'model': 'ocr.default', 'input': {'image': {field: value}}, **options,

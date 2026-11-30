@@ -220,18 +220,19 @@ def test_running_cancellation_with_worker_heartbeat(env):
     assert s.metrics()['successful_tasks']==0
 
 
-def test_model_list_uses_logical_ids_and_credential_visibility(env, monkeypatch):
+def test_model_list_uses_public_ids_and_credential_visibility(env, monkeypatch):
     client, _, settings, auth, _ = env
     path = '/maas/v1/models'
     assert client.get(path).status_code == 401
-    routes = {'ocr.z': 'native-z', 'ocr.a': 'native-a', 'hidden': 'native-hidden',
+    routes = {'document.unlimited-ocr-2': 'native-doc', 'ocr.default': 'native-pp',
+              'ocr.ovisocr3': 'native-ovis', 'PP-OCRv4': 'shadow-route', 'hidden': 'native-hidden',
               'denied': 'native-denied', 'offline': 'native-offline'}
     model = {'driver': 'gpustack.ocr', 'revision': 'test', 'max_runtime_s': 5}
     settings.catalog_file.write_text(json.dumps({
         name: {**model, 'upstream_model': route} for name, route in routes.items()}))
     bindings = json.loads(settings.bindings_file.read_text())
-    bindings['credentials'][0]['models'] = ['ocr.z', 'ocr.a', 'denied', 'offline', 'unregistered']
-    bindings['credentials'][1]['models'] = ['offline']
+    bindings['credentials'][0]['models'] = ['ocr.default', 'document.unlimited-ocr-2', 'ocr.ovisocr3', 'PP-OCRv4', 'denied', 'offline', 'unregistered']
+    bindings['credentials'][1]['models'] = ['PP-OCRv4', 'offline']
     settings.bindings_file.write_text(json.dumps(bindings))
 
     metadata = {'object': 'model', 'created': 1700000000, 'owned_by': 'gpustack'}
@@ -248,7 +249,16 @@ def test_model_list_uses_logical_ids_and_credential_visibility(env, monkeypatch)
     response = client.get(path, headers=headers())
     assert response.status_code == 200 and response.headers['cache-control'] == 'no-store'
     assert response.json() == {'object': 'list', 'data': [
-        dict(metadata, id='ocr.a'), dict(metadata, id='ocr.z')]}
+        dict(metadata, id='OvisOCR3'), dict(metadata, id='PP-OCRv4'), dict(metadata, id='Unlimited-OCR-2')]}
+    for public, internal in [('OvisOCR3', 'ocr.ovisocr3'), ('PP-OCRv4', 'ocr.default'),
+                             ('Unlimited-OCR-2', 'document.unlimited-ocr-2')]:
+        for name in (public, internal):
+            url = f'{path}/{name}/capabilities'
+            assert client.get(url, headers=headers()).json()['model'] == name
+            assert client.get(url, headers=headers('b')).status_code == 403
+    assert client.get(path+'/pp-ocrv4/capabilities', headers=headers()).status_code == 404
+    rows[:] = [r for r in rows if r['id'] != 'native-ovis']
+    assert [m['id'] for m in client.get(path, headers=headers()).json()['data']] == ['PP-OCRv4', 'Unlimited-OCR-2']
     assert client.get(path, headers=headers('b')).json() == {'object': 'list', 'data': []}
 
 
