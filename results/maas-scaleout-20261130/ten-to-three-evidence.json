@@ -1,0 +1,578 @@
+{
+  "release": {
+    "worker_ids": [
+      "31",
+      "35",
+      "36",
+      "37",
+      "38",
+      "39",
+      "40",
+      "41",
+      "42",
+      "43"
+    ],
+    "selection": "administrator_selected",
+    "shape": [
+      8,
+      7,
+      5,
+      [
+        1,
+        2
+      ]
+    ],
+    "stable_s": 248.0
+  },
+  "observed_worker_ids": [
+    41,
+    43
+  ],
+  "departed_ids": [
+    31,
+    35,
+    36,
+    37,
+    38,
+    39,
+    40
+  ],
+  "model_order": [
+    "ocr.default",
+    "ocr.ovisocr3",
+    "document.unlimited-ocr-2"
+  ],
+  "final_ready_desired": {
+    "14": [
+      0,
+      6
+    ],
+    "13": [
+      1,
+      4
+    ],
+    "1": [
+      3,
+      14
+    ]
+  },
+  "final_budget": {
+    "total": 4,
+    "async_limit": 3,
+    "sync_reserved": 1
+  },
+  "final_pool_limits": {
+    "ocr.default": [
+      3,
+      1,
+      2
+    ],
+    "ocr.ovisocr3": [
+      0,
+      0,
+      0
+    ],
+    "document.unlimited-ocr-2": [
+      1,
+      0,
+      1
+    ]
+  },
+  "last_native_sample": "16:14:13.748",
+  "native_sample_count": 866,
+  "native_errors": 0,
+  "fast_sample_count": 3196,
+  "max_gap_near_drop_s": 0.501,
+  "old_shape": {
+    "sync_sent": 12,
+    "async_sent": 9,
+    "async_queued": 4,
+    "async_held_unsent": 0,
+    "sent_attempt_budgets": [
+      1,
+      2
+    ]
+  },
+  "first_low_shape": {
+    "sync_sent": 10,
+    "async_sent": 9,
+    "async_queued": 4,
+    "async_held_unsent": 0,
+    "sent_attempt_budgets": [
+      1,
+      2
+    ]
+  },
+  "intermediate_ready_changes": [
+    [
+      "15:58:58.635",
+      [
+        14,
+        5,
+        4
+      ]
+    ],
+    [
+      "15:58:59.181",
+      [
+        9,
+        3,
+        4
+      ]
+    ],
+    [
+      "15:58:59.717",
+      [
+        5,
+        2,
+        2
+      ]
+    ],
+    [
+      "15:59:00.176",
+      [
+        2,
+        0,
+        2
+      ]
+    ],
+    [
+      "16:04:27.701",
+      [
+        2,
+        0,
+        1
+      ]
+    ],
+    [
+      "16:05:00.703",
+      [
+        3,
+        0,
+        1
+      ]
+    ]
+  ],
+  "budget_changes": [
+    [
+      "15:59:00.176",
+      [
+        14,
+        5,
+        4
+      ]
+    ],
+    [
+      "15:59:00.645",
+      [
+        2,
+        0,
+        2
+      ]
+    ],
+    [
+      "16:04:28.709",
+      [
+        2,
+        0,
+        1
+      ]
+    ],
+    [
+      "16:05:02.196",
+      [
+        3,
+        0,
+        1
+      ]
+    ]
+  ],
+  "controller_confirmations": [],
+  "first_native_reduction": "15:58:59.181",
+  "final_native_low_first": "15:59:00.176",
+  "observer_round_started": "15:59:00.267",
+  "last_old_budget_read": "15:59:00.176",
+  "first_low_budget_read": "15:59:00.645",
+  "observation_to_budget_upper_s": 0.378,
+  "first_native_change_to_low_budget_read_s": 1.464,
+  "first_limited_sync": {
+    "start": "15:59:00.701",
+    "response": "15:59:00.778",
+    "since_observer_s": 0.511
+  },
+  "async_queue_with_old_spare": {
+    "at": "15:59:01.186",
+    "since_observer_s": 0.919,
+    "shape": {
+      "sync_sent": 10,
+      "async_sent": 8,
+      "async_queued": 4,
+      "async_held_unsent": 0,
+      "sent_attempt_budgets": [
+        1,
+        2
+      ]
+    }
+  },
+  "first_new_dispatch_after_budget": {
+    "ocr.default": "16:00:26.602",
+    "ocr.ovisocr3": null,
+    "document.unlimited-ocr-2": "16:00:35.340"
+  },
+  "postdrop_business_successes": {
+    "ocr.default": 387,
+    "ocr.ovisocr3": 0,
+    "document.unlimited-ocr-2": 107
+  },
+  "postdrop_first_verified": {
+    "ocr.default": "16:00:27.416",
+    "ocr.ovisocr3": null,
+    "document.unlimited-ocr-2": "16:00:53.801"
+  },
+  "postdrop_results": {
+    "ocr.default": {
+      "HTTP_429_SYNC_CAPACITY": 1711,
+      "OK": 387
+    },
+    "ocr.ovisocr3": {
+      "TASK_FAILED_": 12
+    },
+    "document.unlimited-ocr-2": {
+      "OK": 107,
+      "TASK_FAILED_": 5
+    }
+  },
+  "all_business_results": {
+    "ocr.default": {
+      "HTTP_429_SYNC_CAPACITY": 2301,
+      "HTTP_503_UNKNOWN_BACKEND_ACTIVITY": 108,
+      "OK": 7219
+    },
+    "ocr.ovisocr3": {
+      "OK": 2118,
+      "TASK_FAILED_": 27
+    },
+    "document.unlimited-ocr-2": {
+      "OK": 564,
+      "TASK_FAILED_": 19
+    }
+  },
+  "customer_verified_unique_receipts": 9901,
+  "verified_count": 9901,
+  "intent_count": 12356,
+  "unknown_existing": [
+    1,
+    0
+  ],
+  "unknown_latest": [
+    109,
+    35
+  ],
+  "project_sync_unknown": 108,
+  "unknown_async_attempts": 35,
+  "unknown_async_tasks": 32,
+  "unknown_attempt_outcomes": {
+    "(1, 'FAILED', 'DEADLINE_EXCEEDED')": 10,
+    "(1, 'FAILED', 'UNKNOWN_BACKEND_ACTIVITY')": 8,
+    "(2, 'FAILED', 'DEADLINE_EXCEEDED')": 9,
+    "(2, 'FAILED', 'UNKNOWN_BACKEND_ACTIVITY')": 3,
+    "(2, 'RETRY_WAIT', 'UNKNOWN_BACKEND_ACTIVITY')": 5
+  },
+  "retry_eligible": 5,
+  "retried_with_new_token": 3,
+  "waited_then_expired": 2,
+  "retry_task_results": {
+    "FAILED": 5
+  },
+  "deferred_unsent": 0,
+  "task_end_states": {
+    "FAILED": 46,
+    "SUCCEEDED": 2682
+  },
+  "failed_task_codes": {
+    "DEADLINE_EXCEEDED": 35,
+    "UNKNOWN_BACKEND_ACTIVITY": 11
+  },
+  "max_attempts_violations": 0,
+  "failed_tasks_with_result": 0,
+  "current_stable_s": 552.1,
+  "stable_budget_frames_125s": 63,
+  "survivor_healthy_before": [
+    [
+      547,
+      13,
+      43
+    ],
+    [
+      546,
+      13,
+      42
+    ],
+    [
+      541,
+      1,
+      41
+    ],
+    [
+      533,
+      1,
+      41
+    ]
+  ],
+  "survivor_healthy_after": [
+    [
+      550,
+      1,
+      43
+    ],
+    [
+      547,
+      13,
+      43
+    ],
+    [
+      541,
+      1,
+      41
+    ],
+    [
+      533,
+      1,
+      41
+    ]
+  ],
+  "ending_pending": {
+    "1": {
+      "state": "pending_not_confirmed_resource_shortage",
+      "suppress_down": true
+    },
+    "13": {
+      "state": "pending_not_confirmed_resource_shortage",
+      "suppress_down": true
+    },
+    "14": {
+      "state": "pending_not_confirmed_resource_shortage",
+      "suppress_down": true
+    }
+  },
+  "snapshot_complete": true,
+  "unresolved_write": false,
+  "worker_changes": [
+    [
+      "15:45:23.537",
+      [
+        31,
+        35,
+        36,
+        37,
+        38,
+        39,
+        40,
+        41,
+        42,
+        43
+      ]
+    ],
+    [
+      "15:58:59.636",
+      [
+        41,
+        42,
+        43
+      ]
+    ],
+    [
+      "16:04:27.672",
+      [
+        41,
+        43
+      ]
+    ]
+  ],
+  "three_ready_seconds": 328.036,
+  "later_lost_ids": [
+    42
+  ],
+  "desired_changes": [
+    [
+      "15:45:23.537",
+      [
+        14,
+        6,
+        4
+      ]
+    ]
+  ],
+  "controller_pending_states": {
+    "ocr.default": {
+      "pending_not_confirmed_resource_shortage": 458
+    },
+    "ocr.ovisocr3": {
+      "pending_not_confirmed_resource_shortage": 458
+    },
+    "document.unlimited-ocr-2": {
+      "pending_not_confirmed_resource_shortage": 458
+    }
+  },
+  "last_instance_states": {
+    "ocr.default": {
+      "pending": 11,
+      "running": 3
+    },
+    "ocr.ovisocr3": {
+      "error": 1,
+      "pending": 5
+    },
+    "document.unlimited-ocr-2": {
+      "pending": 2,
+      "running": 1,
+      "unreachable": 1
+    }
+  },
+  "first_three_healthy": [
+    [
+      547,
+      13,
+      43
+    ],
+    [
+      546,
+      13,
+      42
+    ],
+    [
+      541,
+      1,
+      41
+    ],
+    [
+      533,
+      1,
+      41
+    ]
+  ],
+  "successful_requests_during_three": {
+    "ocr.default": 124,
+    "ocr.ovisocr3": 0,
+    "document.unlimited-ocr-2": 1
+  },
+  "successful_requests_after_two": {
+    "ocr.default": 263,
+    "ocr.ovisocr3": 0,
+    "document.unlimited-ocr-2": 106
+  },
+  "predrop_sent_sync_final": {
+    "UNKNOWN": 12
+  },
+  "predrop_async_cohorts": {
+    "sent": {
+      "('FAILED', 'DEADLINE_EXCEEDED', 1)": 6,
+      "('FAILED', 'UNKNOWN_BACKEND_ACTIVITY', 1)": 3
+    },
+    "queued": {
+      "('FAILED', 'DEADLINE_EXCEEDED', 0)": 2,
+      "('FAILED', 'DEADLINE_EXCEEDED', 1)": 1,
+      "('SUCCEEDED', None, 1)": 1
+    }
+  },
+  "no_attempt_expired": {
+    "ocr.ovisocr3": 14
+  },
+  "first_sync_unknown": "15:58:24.983",
+  "sync_unknown_before_first_native_drop": 93,
+  "sync_503_first": "15:58:24.991",
+  "unknown_history_recheck": {
+    "sync_checked": 108,
+    "async_checked": 25,
+    "sync_changed": 0,
+    "async_changed": 0
+  },
+  "usage_crosscheck": {
+    "failed_with_receipt": 0,
+    "duplicate_receipt_groups": 0,
+    "total_receipts": 9901
+  },
+  "worker42_diagnosis": {
+    "ssh_host_online": true,
+    "runtime_failure_before_drill": "12:36:25",
+    "docker_error": "bolt invalid meta pages",
+    "docker_restart_failures": "runtimes readdirent bad message",
+    "kernel": "ext4 inode and directory checksum errors",
+    "later_heartbeat_while_unreachable": true,
+    "maintenance_performed": false
+  },
+  "sample_end": "16:14:13.748",
+  "audit": {
+    "before": {
+      "tasks": 2728,
+      "succeeded": 2682,
+      "open_tasks": 0,
+      "attempts": 2717,
+      "task_usage": 2682,
+      "sync_calls": 7327,
+      "open_sync": 0,
+      "sync_usage": 7219,
+      "task_receipts": 2682,
+      "sync_receipts": 7219,
+      "artifacts": 2684
+    },
+    "after": {
+      "tasks": 0,
+      "succeeded": 0,
+      "open_tasks": 0,
+      "attempts": 0,
+      "task_usage": 0,
+      "sync_calls": 0,
+      "open_sync": 0,
+      "sync_usage": 0,
+      "task_receipts": 0,
+      "sync_receipts": 0,
+      "artifacts": 0
+    }
+  },
+  "cleanup_errors": [],
+  "native_usage_removed": {
+    "model_usages": 3,
+    "model_usage_details": 9993,
+    "model_usage_details_archive": 0
+  },
+  "cleanup_checks": {
+    "bindings_restored": true,
+    "secret_removed": true,
+    "container_removed": true,
+    "network_removed": true,
+    "worker_run_dir_removed": true,
+    "capture_processes_stopped": true,
+    "native_user_removed": true,
+    "route_grants_removed": true
+  },
+  "observed_concurrency": {
+    "per_model": {
+      "ocr.default": {
+        "occupancy_first_lower_budget": 10,
+        "first_at_or_below_cap": "15:59:03.148",
+        "later_sampled_excess_frames": 0,
+        "pre_drop_peak": 14,
+        "max_occupancy_in_three_after_drain": 2
+      },
+      "ocr.ovisocr3": {
+        "occupancy_first_lower_budget": 5,
+        "first_at_or_below_cap": "15:59:24.162",
+        "later_sampled_excess_frames": 0,
+        "pre_drop_peak": 5,
+        "max_occupancy_in_three_after_drain": 0
+      },
+      "document.unlimited-ocr-2": {
+        "occupancy_first_lower_budget": 4,
+        "first_at_or_below_cap": "16:00:32.153",
+        "later_sampled_excess_frames": 0,
+        "pre_drop_peak": 4,
+        "max_occupancy_in_three_after_drain": 2
+      }
+    },
+    "pre_drop_global_peak": 23,
+    "first_lower_budget_occupied": 19,
+    "global_first_at_or_below_cap": "15:59:24.162",
+    "later_global_excess_frames": 0
+  }
+}
