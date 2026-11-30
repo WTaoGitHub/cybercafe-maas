@@ -1,0 +1,126 @@
+{
+  "date": "2026-11-30",
+  "timezone": "Asia/Shanghai",
+  "deployed_fix": "f6fcdd6",
+  "service_sha256": "52a304182a0a99e3d523e943635904301bd93aca1846f33647f3cee36c646ae3",
+  "lease_seconds": 30,
+  "heartbeat_seconds": 5,
+  "executor_slots_setting": 8,
+  "source_model_id": 14,
+  "source_model": "ocr.ovisocr3",
+  "observed_ready_replicas": 0,
+  "clock": "PostgreSQL 16 WAL transaction COMMIT timestamp minus task deadline",
+  "rounds": [
+    {
+      "round": 1,
+      "slots": 10,
+      "samples": 52,
+      "generations": 6,
+      "held": 10,
+      "queued": 10,
+      "new_claims": 0,
+      "full_positive_heartbeats": 8,
+      "last_heartbeat": 0,
+      "commit_delay_s": {
+        "stuck": [
+          0.123101,
+          0.036013,
+          0.092608,
+          0.151226,
+          0.502202,
+          0.061113,
+          0.118957,
+          0.534441,
+          0.065187,
+          0.181798
+        ],
+        "queued": [
+          0.470704,
+          0.029005,
+          0.523598,
+          0.087321,
+          0.055793,
+          0.439096,
+          0.408481,
+          0.492305,
+          0.460841,
+          0.024936
+        ]
+      }
+    },
+    {
+      "round": 2,
+      "slots": 10,
+      "samples": 52,
+      "generations": 6,
+      "held": 10,
+      "queued": 10,
+      "new_claims": 0,
+      "full_positive_heartbeats": 8,
+      "last_heartbeat": 0,
+      "commit_delay_s": {
+        "stuck": [
+          0.49322,
+          0.071118,
+          0.08233,
+          0.01872,
+          0.04198,
+          0.463421,
+          0.046591,
+          0.102424,
+          0.523246,
+          0.020476
+        ],
+        "queued": [
+          0.438358,
+          0.50431,
+          0.015062,
+          0.478532,
+          0.451397,
+          0.423819,
+          0.411131,
+          0.383867,
+          0.499814,
+          0.472625
+        ]
+      }
+    },
+    {
+      "round": 3,
+      "slots": 10,
+      "samples": 52,
+      "generations": 7,
+      "held": 10,
+      "queued": 10,
+      "new_claims": 0,
+      "full_positive_heartbeats": 8,
+      "last_heartbeat": 0,
+      "commit_delay_s": {
+        "stuck": [
+          0.061546,
+          0.126128,
+          0.502854,
+          0.032443,
+          0.027893,
+          0.093741,
+          0.094644,
+          0.471884,
+          0.158428,
+          0.536585
+        ],
+        "queued": [
+          0.379253,
+          0.06275,
+          0.441495,
+          0.432163,
+          0.494362,
+          0.032525,
+          0.410494,
+          0.462402,
+          0.524651,
+          0.524715
+        ]
+      }
+    }
+  ]
+}
