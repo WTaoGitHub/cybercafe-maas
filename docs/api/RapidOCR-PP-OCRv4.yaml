@@ -12,13 +12,7 @@ paths:
       operationId: recognizeImage
       summary: 识别单张图片中的文字
       parameters:
-        - name: X-MaaS-Execution-Attempt
-          in: header
-          required: false
-          description: 启用执行守卫时须提供已授权的 MaaS 执行尝试标识，格式为 task. 或 sync. 加 32 位小写十六进制字符。
-          schema:
-            type: string
-            pattern: '^(task|sync)\.[0-9a-f]{32}$'
+        - $ref: '#/components/parameters/ExecutionAttempt'
       requestBody:
         required: true
         content:
@@ -68,60 +62,237 @@ paths:
               example:
                 detail: image exceeds 20 megapixels
         '403':
-          description: 执行守卫已启用，执行尝试标识缺失或格式无效。
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorDetail'
-              example:
-                detail: A MaaS execution attempt is required
+          $ref: '#/components/responses/ExecutionAttemptRequired'
         '409':
-          description: 执行守卫未获得执行授权，或记录执行完成时收到冲突。
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorDetail'
-              example:
-                detail: Execution not granted
+          $ref: '#/components/responses/ExecutionConflict'
         '422':
-          description: FastAPI 请求体验证失败，例如请求体缺失、JSON 格式错误或根节点不是对象。
+          $ref: '#/components/responses/InvalidRequestBody'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ExecutionAuthorityUnavailable'
+  /v1/chat/completions:
+    post:
+      operationId: createOcrChatCompletion
+      summary: 通过 Chat Completions 格式识别图片
+      description: 使用与 POST /ocr 相同的单图识别流程。消息中的角色和文字内容不影响识别。
+      parameters:
+        - $ref: '#/components/parameters/ExecutionAttempt'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [messages]
+              properties:
+                model:
+                  type: string
+                  description: 响应中的模型名称。省略时使用后端启动时配置的模型名。此字段仅用于回显。
+                stream:
+                  type: boolean
+                  default: false
+                  description: 为 true 时返回 SSE，为 false 或省略时返回 JSON。
+                messages:
+                  type: array
+                  minItems: 1
+                  description: 至少提供一个 image_url 项。出现多个 image_url 项时，使用最后一项。
+                  items:
+                    type: object
+                    properties:
+                      role:
+                        type: string
+                      content:
+                        oneOf:
+                          - type: string
+                          - type: array
+                            items:
+                              type: object
+                              properties:
+                                type:
+                                  type: string
+                                  description: 值为 image_url 的项用于识别图片。
+                                image_url:
+                                  type: object
+                                  required: [url]
+                                  properties:
+                                    url:
+                                      type: string
+                                      pattern: '^data:image/'
+                                      description: >-
+                                        Base64 图片 data URL。解码后最多 10 MiB，宽乘高最多 20,000,000 像素。
+            example:
+              stream: false
+              messages:
+                - role: user
+                  content:
+                    - type: image_url
+                      image_url:
+                        url: data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAQAAAADCAIAAAA7ljmRAAAAE0lEQVR4nGP8//8/AwwwwVnoHABvLQMDNeDq7AAAAABJRU5ErkJggg==
+      responses:
+        '200':
+          description: 识别完成。响应媒体类型由请求中的 stream 决定。
+          headers:
+            Cache-Control:
+              description: SSE 响应设置为 no-cache。
+              schema:
+                const: no-cache
+            X-Accel-Buffering:
+              description: SSE 响应设置为 no，通知代理关闭响应缓冲。
+              schema:
+                const: 'no'
           content:
             application/json:
               schema:
-                type: object
-                required: [detail]
-                properties:
-                  detail:
-                    type: array
-                    items:
-                      type: object
-                      required: [loc, msg, type]
-                      properties:
-                        loc:
-                          type: array
-                          items:
-                            type: [string, integer]
-                        msg:
-                          type: string
-                        type:
-                          type: string
-        '500':
-          description: 推理或结果序列化发生未处理的服务端错误。
-          content:
-            text/plain:
+                $ref: '#/components/schemas/OcrChatCompletion'
+              example:
+                id: ocr-0123456789abcdef0123456789abcdef
+                object: chat.completion
+                created: 1796083200
+                model: rapidocr-gpu
+                choices:
+                  - index: 0
+                    message:
+                      role: assistant
+                      content: >-
+                        {"text":"示例文字","lines":[{"box":[[12,18],[130,18],[130,42],[12,42]],"text":"示例文字","score":0.99}],"elapsed_ms":24.15,"node":"example-worker"}
+                    finish_reason: stop
+            text/event-stream:
               schema:
                 type: string
-              example: Internal Server Error
-        '503':
-          description: 执行守卫无法从授权服务确认执行或完成状态。
+                description: >-
+                  识别完成后依次发送角色、包含全文的 delta.content、带有 finish_reason 为 stop 和
+                  ocr_metadata 的结束分片，以及 data: [DONE]。ocr_metadata 包含 node 和 elapsed_ms。
+                  流式结果仅提供全文及执行元数据，行坐标和置信度由 JSON 响应提供。
+              example: |+
+                data: {"id":"ocr-0123456789abcdef0123456789abcdef","object":"chat.completion.chunk","created":1796083200,"model":"rapidocr-gpu","choices":[{"index":0,"delta":{"role":"assistant","content":""},"finish_reason":null}]}
+
+                data: {"id":"ocr-0123456789abcdef0123456789abcdef","object":"chat.completion.chunk","created":1796083200,"model":"rapidocr-gpu","choices":[{"index":0,"delta":{"content":"示例文字"},"finish_reason":null}]}
+
+                data: {"id":"ocr-0123456789abcdef0123456789abcdef","object":"chat.completion.chunk","created":1796083200,"model":"rapidocr-gpu","choices":[{"index":0,"delta":{},"finish_reason":"stop"}],"ocr_metadata":{"node":"example-worker","elapsed_ms":24.15}}
+
+                data: [DONE]
+
+        '400':
+          description: 缺少图片 data URL，或 Base64、图片解码或大小校验失败。
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorDetail'
               example:
-                detail: Execution authority unavailable
+                detail: supply a base64 image data URL
+        '403':
+          $ref: '#/components/responses/ExecutionAttemptRequired'
+        '409':
+          $ref: '#/components/responses/ExecutionConflict'
+        '422':
+          $ref: '#/components/responses/InvalidRequestBody'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ExecutionAuthorityUnavailable'
 components:
+  parameters:
+    ExecutionAttempt:
+      name: X-MaaS-Execution-Attempt
+      in: header
+      required: false
+      description: 启用执行守卫时须提供已授权的 MaaS 执行尝试标识，格式为 task. 或 sync. 加 32 位小写十六进制字符。
+      schema:
+        type: string
+        pattern: '^(task|sync)\.[0-9a-f]{32}$'
+  responses:
+    ExecutionAttemptRequired:
+      description: 执行守卫已启用，执行尝试标识缺失或格式无效。
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorDetail'
+          example:
+            detail: A MaaS execution attempt is required
+    ExecutionConflict:
+      description: 执行守卫未获得执行授权，或记录执行完成时收到冲突。
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorDetail'
+          example:
+            detail: Execution not granted
+    InvalidRequestBody:
+      description: FastAPI 请求体验证失败，例如请求体缺失、JSON 格式错误或根节点不是对象。
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [detail]
+            properties:
+              detail:
+                type: array
+                items:
+                  type: object
+                  required: [loc, msg, type]
+                  properties:
+                    loc:
+                      type: array
+                      items:
+                        type: [string, integer]
+                    msg:
+                      type: string
+                    type:
+                      type: string
+    InternalError:
+      description: 推理或结果序列化发生未处理的服务端错误。
+      content:
+        text/plain:
+          schema:
+            type: string
+          example: Internal Server Error
+    ExecutionAuthorityUnavailable:
+      description: 执行守卫无法从授权服务确认执行或完成状态。
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorDetail'
+          example:
+            detail: Execution authority unavailable
   schemas:
+    OcrChatCompletion:
+      type: object
+      required: [id, object, created, model, choices]
+      properties:
+        id:
+          type: string
+        object:
+          const: chat.completion
+        created:
+          type: integer
+          description: 响应创建时间的 Unix 时间戳（秒）。
+        model:
+          type: string
+        choices:
+          type: array
+          minItems: 1
+          maxItems: 1
+          items:
+            type: object
+            required: [index, message, finish_reason]
+            properties:
+              index:
+                const: 0
+              message:
+                type: object
+                required: [role, content]
+                properties:
+                  role:
+                    const: assistant
+                  content:
+                    type: string
+                    description: JSON 字符串。将其解析为 OcrResult 后可读取全文、行坐标和置信度。
+                    contentMediaType: application/json
+                    contentSchema:
+                      $ref: '#/components/schemas/OcrResult'
+              finish_reason:
+                const: stop
     OcrResult:
       type: object
       required: [text, lines, elapsed_ms, node]
