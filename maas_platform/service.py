@@ -232,12 +232,16 @@ class TaskService:
                 if any(r['dispatch_route'] is None for r in admission.unknown):
                     return None
                 ready = "state IN ('QUEUED','RETRY_WAIT') AND next_run<=clock_timestamp() AND deadline>clock_timestamp()"
-                pairs = c.execute(f'SELECT DISTINCT project, model FROM tasks WHERE {ready}').fetchall()
+                pairs = c.execute(f'''SELECT DISTINCT ON (project, model) project, model, id
+                    FROM tasks WHERE {ready} ORDER BY project, model, created_at, id''').fetchall()
                 catalog = self.settings.catalog() if admission.unknown else {}
-                eligible = [(r['project'], r['model']) for r in pairs
-                            if admission.allows(r['model'], r['project'], asynchronous=True)
-                            and (admission.gpustack_routed or
-                                 admission.dispatch(r['model'], catalog.get(r['model'], {}).get('upstream_model', ''))[2] is None)]
+                eligible = []
+                for r in pairs:
+                    if not admission.allows(r['model'], r['project'], asynchronous=True):
+                        admission.record('async_claim', r['model'], r['project'], 'CAPACITY_REDUCED', task_id=r['id'])
+                    elif (admission.gpustack_routed or
+                          admission.dispatch(r['model'], catalog.get(r['model'], {}).get('upstream_model', ''))[2] is None):
+                        eligible.append((r['project'], r['model']))
                 if not eligible:
                     return None
                 projects, models = zip(*eligible)
@@ -269,6 +273,8 @@ class TaskService:
                 lease_until=least(deadline,clock_timestamp()+%s*interval '1 second'),updated_at=now()
                 WHERE id=%s RETURNING *""", (token, self.settings.lease_seconds, row['id'])).fetchone()
             c.execute("INSERT INTO task_attempts(token,task_id,attempt,state) VALUES(%s,%s,%s,'RUNNING')", (token, row['id'], row['attempts']))
+            if revision:
+                admission.record('async_claim', row['model'], row['project'], 'claimed', task_id=row['id'], token=token)
             return row
 
     def begin_backend(self, task, draining=None):
@@ -315,9 +321,15 @@ class TaskService:
                     AND lease_until>clock_timestamp() AND deadline>clock_timestamp()''',
                     (route, pool_id, model.get('execution_guard', False), gpu, scope, routed, task['id'])).rowcount
                 if inserted:
+                    if admission:
+                        admission.record('async_dispatch', row['model'], row['project'], 'authorized',
+                                         task_id=row['id'], token=row['token'])
                     return route
             if not (revision or reason) or not self._defer(c, row, reason or 'CAPACITY_REDUCED'):
                 raise ServiceError('INTERRUPTED', 'Attempt is no longer eligible for dispatch')
+            if admission:
+                admission.record('async_dispatch', row['model'], row['project'], reason or 'CAPACITY_REDUCED',
+                                 task_id=row['id'], token=row['token'])
         raise ServiceError('DISPATCH_DEFERRED', 'Unsent dispatch has been deferred', 503, True)
 
     @staticmethod

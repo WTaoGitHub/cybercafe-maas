@@ -36,7 +36,8 @@ async def publish(conn, policy, observed, payload):
             WHERE capacity_snapshot.observed_at < excluded.observed_at
               AND excluded.expires_at > clock_timestamp()
             RETURNING generation''', {'policy': policy, 'observed': observed, 'ttl': TTL, 'budget': Jsonb(payload)})
-        return await cursor.fetchone()
+        row = await cursor.fetchone()
+    return row
 
 
 def status(db):
@@ -230,6 +231,7 @@ async def sample(client, conn, catalog_file, source, policy, changed, stop, repo
             if policy.uses_ready_replicas:
                 async with asyncio.timeout(READ_TIMEOUT):
                     budget = ready_replica_budget(policy, await listing(client, 'models'))
+                    detected_at = time.time()
             else:
                 native = await read_snapshot(client)
                 candidates, reasons = ready_candidates(policy, names, *native)
@@ -241,6 +243,7 @@ async def sample(client, conn, catalog_file, source, policy, changed, stop, repo
                 proofs = await verify_processes(policy, names, native, candidates, reasons, guard_keys,
                                                 os.getenv('MAAS_GATEWAY_SCOPE_FILE'))
                 budget = capacity.update(observed.timestamp(), candidates, reasons, proofs)
+                detected_at = time.time()
             # The native lists and catalog are not a transactional snapshot.
             if changed.is_set() or names != catalog_routes(policy, json.loads(catalog_file.read_text())):
                 raise ValueError('Bindings or topology changed during capacity observation')
@@ -249,7 +252,16 @@ async def sample(client, conn, catalog_file, source, policy, changed, stop, repo
                 capacity.interrupted()
             code = 'capacity_observation_unavailable'
         else:
-            code = None if await publish(conn, revision, observed, budget) else 'capacity_observation_stale'
+            published = await publish(conn, revision, observed, budget)
+            code = None if published else 'capacity_observation_stale'
+            if published:
+                LOG.info('capacity_published %s', json.dumps({
+                    'generation': published['generation'], 'observed_at': observed.timestamp(),
+                    'detected_at': detected_at, 'commit_ack_at': time.time(),
+                    'global': budget['global'],
+                    'pools': {name: {key: pool[key] for key in ('total', 'async_limit', 'ready_replicas') if key in pool}
+                              for name, pool in budget['pools'].items()},
+                }, separators=(',', ':')))
         if code != reported and code:
             LOG.warning(code)
         reported = code

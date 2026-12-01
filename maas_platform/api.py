@@ -101,7 +101,7 @@ def create_app(settings=None, auth=None):
         except ValueError:raise ServiceError('SYNC_INPUT','Request must be JSON',422) from None
         if isinstance(body, dict) and isinstance(body.get('model'), str):
             body['model'] = catalog_model_id(body['model'])
-        return await app.state.sync_ingress.infer(who,body)
+        return await app.state.sync_ingress.infer(who,body,request_id=request.state.request_id)
 
     @app.post('/maas/v1/artifacts', status_code=201)
     async def upload(request: Request, who=Depends(identity)):

@@ -19,12 +19,7 @@ from maas_platform.worker import Worker
 from test_integration import env, headers, submit, sync_setup
 
 
-@pytest.mark.parametrize('start_delay', [0, .2, .4])
-def test_deadlines_with_stuck_execution_and_full_local_slots(env, tmp_path, monkeypatch, start_delay):
-    client, service, settings = sync_setup(env, monkeypatch, None)
-    settings.lease_seconds = 1
-    settings.heartbeat_seconds = .15
-    name = 'ocr.default'
+def ready_capacity(settings, tmp_path, name):
     settings.capacity_policy_file = tmp_path / 'ready.json'
     settings.capacity_policy_file.write_text(json.dumps(dict(replica_source='gpustack_ready', sync_percent=0,
         pools={name: dict(cluster_id=1, model_id=1, owner_principal_id=1, routes={name: 1}, queue_limit=8)})))
@@ -37,6 +32,17 @@ def test_deadlines_with_stuck_execution_and_full_local_slots(env, tmp_path, monk
         async with await psycopg.AsyncConnection.connect(settings.database_url) as db:
             observed = (await (await db.execute('SELECT clock_timestamp()')).fetchone())[0]
             assert await publish(db, revision, observed, budget)
+
+    return replicas
+
+
+@pytest.mark.parametrize('start_delay', [0, .2, .4])
+def test_deadlines_with_stuck_execution_and_full_local_slots(env, tmp_path, monkeypatch, start_delay):
+    client, service, settings = sync_setup(env, monkeypatch, None)
+    settings.lease_seconds = 1
+    settings.heartbeat_seconds = .15
+    name = 'ocr.default'
+    replicas = ready_capacity(settings, tmp_path, name)
 
     upload = client.post('/maas/v1/artifacts', headers={**headers(), 'Content-Type': 'image/png'},
                          content=b'\x89PNG\r\n\x1a\nfixture')
@@ -110,6 +116,64 @@ def test_deadlines_with_stuck_execution_and_full_local_slots(env, tmp_path, monk
             assert db.execute('SELECT count(*) n FROM ocr_usage_records').fetchone()['n'] == 0
 
     asyncio.run(exercise())
+
+
+@pytest.mark.parametrize('max_attempts', [1, 2])
+def test_zero_capacity_late_attempt_cannot_replace_terminal_or_retry_result(env, tmp_path, monkeypatch, max_attempts):
+    from maas_platform.errors import ServiceError
+    from maas_platform.metering import receipt
+
+    client, service, settings = sync_setup(env, monkeypatch, None)
+    name = 'ocr.default'
+    replicas = ready_capacity(settings, tmp_path, name)
+    asyncio.run(replicas(1))
+    service.pause(True)
+    service.set_capacity_mode(True)
+    service.pause(False)
+    upload = client.post('/maas/v1/artifacts', headers={**headers(), 'Content-Type': 'image/png'},
+                         content=b'\x89PNG\r\n\x1a\nfixture')
+    assert upload.status_code == 201
+    response = submit(client, 'test_agent_late_attempt', model=name, max_attempts=max_attempts,
+                      input={'image': {'artifact_id': upload.json()['id']}})
+    assert response.status_code == 202
+    task_id = response.json()['id']
+    original = service.claim()
+    service.begin_backend(original)
+
+    asyncio.run(replicas(0))
+    assert service.finish(original, error=ServiceError('UNKNOWN_BACKEND_ACTIVITY', 'Isolated transport loss'))
+    with service.db.transaction() as db:
+        state = db.execute('SELECT state FROM tasks WHERE id=%s', (task_id,)).fetchone()['state']
+    assert state == ('RETRY_WAIT' if max_attempts == 2 else 'FAILED')
+    assert service.claim() is None
+
+    expected_usage = max_attempts - 1
+    if expected_usage:
+        asyncio.run(replicas(1))
+        retry = service.claim()
+        assert retry['id'] == task_id and retry['token'] != original['token']
+        service.begin_backend(retry)
+        service.complete_backend(retry)
+        usage = receipt('task', task_id, name, retry['revision'], {})
+        assert service.finish(retry, output={'text': 'accepted retry'}, metering=usage)
+
+    def snapshot():
+        with service.db.transaction() as db:
+            row = db.execute('SELECT state,error_code,result_artifact_id FROM tasks WHERE id=%s', (task_id,)).fetchone()
+            if row['result_artifact_id']:
+                assert json.loads(service.store.path(row['result_artifact_id']).read_bytes()) == {'text': 'accepted retry'}
+            for table in ('task_usage_events', 'ocr_usage_records'):
+                assert db.execute(f'SELECT count(*) AS n FROM {table}').fetchone()['n'] == expected_usage
+            assert db.execute("SELECT state FROM backend_activity WHERE token=%s", (original['token'],)).fetchone()['state'] == 'UNKNOWN'
+            return row
+
+    before = snapshot()
+    assert before['state'] == ('SUCCEEDED' if expected_usage else 'FAILED')
+    with pytest.raises(ServiceError) as late:
+        service.complete_backend(original)
+    assert late.value.code == 'UNKNOWN_BACKEND_ACTIVITY'
+    assert not service.finish(original, output={'text': 'stale original'})
+    assert snapshot() == before
 
 
 @pytest.mark.parametrize('cancel', [False, True])

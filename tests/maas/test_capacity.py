@@ -2,6 +2,7 @@ import asyncio
 from datetime import timedelta
 from hashlib import sha256
 import json
+import logging
 from threading import Event
 
 import httpx
@@ -247,7 +248,8 @@ def test_publication_uses_real_postgres_lock_and_expires(env):
     assert all(pool['total'] == 0 and not pool['ready_ids'] for pool in view['pools'].values())
 
 
-def test_observer_polls_when_watch_unavailable_and_keeps_generation_on_failed_read(env, monkeypatch, tmp_path):
+def test_observer_polls_when_watch_unavailable_and_keeps_generation_on_failed_read(env, monkeypatch, tmp_path, caplog):
+    caplog.set_level(logging.INFO, logger='maas_platform.capacity_observe')
     _, service, settings, *_ = env
     raw, catalog, native = topology(2)
     settings.catalog_file.write_text(json.dumps(catalog))
@@ -289,3 +291,8 @@ def test_observer_polls_when_watch_unavailable_and_keeps_generation_on_failed_re
     assert [view['generation'] for view in views] == [1, 2, 2, 3]
     assert [view['global']['total'] for view in views] == [0, 2, 2, 1]
     assert views[1]['expires_at'] == views[2]['expires_at']
+    trace = [json.loads(r.getMessage().removeprefix('capacity_published '))
+             for r in caplog.records if r.getMessage().startswith('capacity_published ')]
+    assert [event['generation'] for event in trace] == [1, 2, 3]
+    assert [event['global']['total'] for event in trace] == [0, 2, 1]
+    assert all(e['observed_at'] <= e['detected_at'] <= e['commit_ack_at'] for e in trace)

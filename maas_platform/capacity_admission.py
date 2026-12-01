@@ -1,8 +1,11 @@
 """Shared PostgreSQL admission accounting, called under the maintenance row lock."""
 from collections import Counter
 import json
+import logging
+import time
 
 from .capacity import Policy, catalog_routes, policy_hash, limits
+from .capacity_trace import LOG, attempt_ref
 from .config import private_text
 from .errors import ServiceError
 from .quarantine import blocks, unresolved
@@ -38,10 +41,15 @@ def follows_ready_capacity(settings):
 
 
 def read_budget(c, revision, *, policy=None):
-    row = c.execute('''SELECT budget, dispatch_limits FROM capacity_snapshot JOIN maintenance USING (id)
+    budget, _ = read_budget_snapshot(c, revision, policy=policy)
+    return budget
+
+
+def read_budget_snapshot(c, revision, *, policy=None):
+    row = c.execute('''SELECT capacity_snapshot.generation, budget, dispatch_limits FROM capacity_snapshot JOIN maintenance USING (id)
                        WHERE id=1 AND policy_hash=%s AND expires_at>clock_timestamp()''', (revision,)).fetchone()
     if not row:
-        return None
+        return None, None
     budget, caps = row['budget'], row['dispatch_limits']
     if policy and caps and budget.get('source') == 'gpustack_ready':
         for key, pool in budget['pools'].items():
@@ -49,7 +57,7 @@ def read_budget(c, revision, *, policy=None):
                 pool.update(limits(min(pool['total'], caps[key]), policy.pools[key].sync_percent))
         total = sum(pool['total'] for pool in budget['pools'].values())
         budget['global'].update(limits(min(total, budget['global']['total'], caps.get('', total)), policy.sync_percent))
-    return budget
+    return budget, row['generation']
 
 
 def report_unknown(c, budget):
@@ -117,7 +125,7 @@ class Admission:
         self.automatic = policy.global_limit is None
         self.gpustack_routed = policy.uses_ready_replicas
         self.revision = revision
-        self.budget = read_budget(c, revision, policy=policy)
+        self.budget, self.generation = read_budget_snapshot(c, revision, policy=policy)
         if self.budget and (self.budget.get('source') == 'gpustack_ready') != self.gpustack_routed:
             raise unavailable()
         self.unknown = ()
@@ -191,6 +199,25 @@ class Admission:
             if load < pool.slots_per_replica:
                 return name, gpu, None
         return None, None, 'BACKEND_QUARANTINED' if candidates and not free else 'CAPACITY_REDUCED'
+
+    def record(self, gate, model, project, decision, *, request_id=None, task_id=None, token=None):
+        if not LOG.isEnabledFor(logging.INFO):
+            return
+        pool_key = self.aliases.get(model)
+        pool = self.pool(model)
+        total = self.budget['global'] if self.budget else {}
+        event = {
+            'gate': gate, 'decision': decision, 'decision_at': time.time(),
+            'generation': self.generation, 'model': model, 'pool': pool_key,
+            'request_id': request_id, 'task_id': task_id,
+            'attempt_ref': attempt_ref(token) if token else None,
+            'global': [getattr(self, 'total', 0), total.get('total')],
+            'global_async': [getattr(self, 'async_total', 0), total.get('async_limit')],
+            'pool_total': [self.claimed[pool_key], pool.get('total')],
+            'pool_async': [self.asynchronous[pool_key], pool.get('async_limit')],
+            'project_total': [self.project[project], self.project_limit],
+        }
+        LOG.info('capacity_admission %s', json.dumps(event, separators=(',', ':')))
 
     def allows(self, model, project, *, asynchronous):
         pool = self.pool(model)

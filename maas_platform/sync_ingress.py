@@ -9,6 +9,7 @@ import httpx
 from fastapi.responses import Response
 from starlette.concurrency import run_in_threadpool
 from .capacity_admission import Admission, follows_ready_capacity, unavailable
+from .capacity_trace import record_transport
 from .controller_capacity import local_slots
 from .errors import ServiceError
 from .pp_ocr_execution import ATTEMPT_HEADER, check_success_headers, finished
@@ -32,7 +33,7 @@ class SyncIngress:
         token, _ = self.begin_dispatch(who, name, runtime, probe, expected_model)
         return token
 
-    def begin_dispatch(self, who, name, runtime, probe=False, expected_model=None):
+    def begin_dispatch(self, who, name, runtime, probe=False, expected_model=None, request_id=None):
         with self.service.db.transaction() as c:
             maintenance=c.execute('SELECT * FROM maintenance WHERE id=1 FOR UPDATE').fetchone()
             self.service.expire_sync(c)
@@ -53,12 +54,15 @@ class SyncIngress:
             if reason != 'BACKEND_QUARANTINED':
                 if admission:
                     if not admission.pool(name).get('total') or not admission.fresh(c):
+                        admission.record('sync', name, who.project, 'CAPACITY_UNAVAILABLE', request_id=request_id)
                         raise unavailable()
                     allowed = reason is None and admission.allows(name, who.project, asynchronous=False)
                 else:
                     slots=c.execute("SELECT count(*) total,count(*) FILTER (WHERE project=%s) own FROM inference_slots",(who.project,)).fetchone()
                     allowed = slots['total'] < self.service.settings.max_running and slots['own'] < self.service.settings.max_project_running
                 if not allowed:
+                    if admission:
+                        admission.record('sync', name, who.project, 'SYNC_CAPACITY', request_id=request_id)
                     raise ServiceError('SYNC_CAPACITY','Synchronous admission capacity reached',429,True)
                 scope = save_scope(c, admission.pool(name)) if admission else None
                 routed = bool(admission and admission.gpustack_routed)
@@ -69,6 +73,8 @@ class SyncIngress:
                     execution_guard,dispatch_gpu_uuid,guard_scope,gpustack_routed)
                     VALUES(%s,%s,%s,'DISPATCHING',clock_timestamp()+%s*interval '1 second',%s,%s,%s,%s,%s,%s,%s)""",
                     (token,who.project,name,runtime,probe,route,pool_id,model.get('execution_guard',False),gpu,scope,routed))
+                if admission:
+                    admission.record('sync', name, who.project, 'authorized', request_id=request_id, token=token)
                 return token, route
         raise ServiceError('BACKEND_QUARANTINED','Unresolved backend activity blocks this inference scope',503)
 
@@ -90,19 +96,19 @@ class SyncIngress:
                     persist(c,row['project'],metering)
             return row and row['state'] == 'RESOLVED'
 
-    async def infer(self,who,body,probe=False,prepare_input=None,map_output=None):
+    async def infer(self,who,body,probe=False,prepare_input=None,map_output=None,request_id=None):
         slots = self.request_slots
         if slots is None:
-            return await self._infer(who, body, probe, prepare_input, map_output)
+            return await self._infer(who, body, probe, prepare_input, map_output, request_id)
         if not slots.acquire(blocking=False):
             raise ServiceError('SYNC_CONTROLLER_CAPACITY',
                                f'Synchronous controller capacity is full ({self.request_capacity_basis})',429,True)
         try:
-            return await self._infer(who, body, probe, prepare_input, map_output)
+            return await self._infer(who, body, probe, prepare_input, map_output, request_id)
         finally:
             slots.release()
 
-    async def _infer(self,who,body,probe,prepare_input,map_output):
+    async def _infer(self,who,body,probe,prepare_input,map_output,request_id):
         if not isinstance(body,dict) or not isinstance(body.get('model'),str) or body.get('stream',False) is not False:
             raise ServiceError('SYNC_INPUT','Use a registered logical model and stream=false',422)
         name=body['model'];model=self.service.model(name)
@@ -117,13 +123,13 @@ class SyncIngress:
                 raise ServiceError('SYNC_CAPACITY','Synchronous input preparation is full',429,True)
             try:
                 body = await self.prepare(prepare_input)
-                token, route = await run_in_threadpool(self.begin_dispatch, who, name, runtime, probe, model)
+                token, route = await run_in_threadpool(self.begin_dispatch, who, name, runtime, probe, model, request_id)
             finally:
                 if input_slots is not None:
                     input_slots.release()
             prepare_input = None
         else:
-            token,route=await run_in_threadpool(self.begin_dispatch,who,name,runtime+(10 if prepare_input else 0),probe,model)
+            token,route=await run_in_threadpool(self.begin_dispatch,who,name,runtime+(10 if prepare_input else 0),probe,model,request_id)
         confirmed=True;successful=False;metering=None
         guarded=model.get('execution_guard',False)
         headers={'Authorization':'Bearer '+key,'Accept-Encoding':'identity'}
@@ -135,6 +141,8 @@ class SyncIngress:
             confirmed=False
             async with asyncio.timeout(runtime):
                 async with self.client_factory(trust_env=False,follow_redirects=False,timeout=httpx.Timeout(runtime,connect=min(5,runtime))) as client:
+                    if getattr(self.service.settings, 'capacity_policy_file', None):
+                        record_transport('sync', token)
                     async with client.stream('POST',self.service.settings.gpustack_url+'/v1/chat/completions',
                         headers=headers,json={**body,'model':route}) as response:
                         gpu_ended = False

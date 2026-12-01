@@ -7,6 +7,7 @@ import json
 import time
 import httpx
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, AliasChoices, StrictBool
+from .capacity_trace import record_transport
 from .errors import ServiceError
 from .pp_ocr_execution import ATTEMPT_HEADER, check_success_headers, finished
 
@@ -145,6 +146,8 @@ class OCRAdapter:
         try:
             async with asyncio.timeout(max(0, budget)):
                 # Send once per MaaS attempt. The task queue owns any subsequent attempt.
+                if getattr(ctx.service.settings, 'capacity_policy_file', None):
+                    record_transport('async_dispatch', ctx.task['token'])
                 async with client.stream('POST', ctx.service.settings.gpustack_url+'/v1/chat/completions',
                                          headers=headers, content=body, timeout=timeout) as response:
                     if guarded and 200 <= response.status_code < 300:

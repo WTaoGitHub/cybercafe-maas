@@ -1,7 +1,9 @@
 """A 3-10-3 topology against real PostgreSQL, with held upstream HTTP calls."""
 import asyncio
 import json
+import logging
 from threading import Event
+import time
 
 import httpx
 import psycopg
@@ -43,7 +45,8 @@ def test_local_slots_reports_memory_or_descriptor_limit(monkeypatch, meminfo):
     assert local_slots(128 * mib, 1) == (0, 'file_descriptors')
 
 
-def test_automatic_capacity_scales_actual_dispatch_without_reconfiguration(env, tmp_path, monkeypatch):
+def test_automatic_capacity_scales_actual_dispatch_without_reconfiguration(env, tmp_path, monkeypatch, caplog):
+    caplog.set_level(logging.INFO, logger="uvicorn.error.capacity_admission")
     client, service, settings, auth, _ = env
     raw, catalog, native = topology(10)
     workers, models, instances, routes, targets = native
@@ -154,6 +157,14 @@ def test_automatic_capacity_scales_actual_dispatch_without_reconfiguration(env, 
             assert [high['pools'][name]['total'] for name in names] == [12, 9, 8]
             await asyncio.wait_for(peak.wait(), 15)
             assert sent.count('upstream-1') == 12 and sent.count('upstream-2') == 9
+            assert service.claim() is None
+            gates = [json.loads(r.getMessage().removeprefix('capacity_admission '))
+                     for r in caplog.records if r.getMessage().startswith('capacity_admission ')]
+            assert any(event['gate'] == 'async_claim' and event['model'] == c
+                       and event['decision'] == 'CAPACITY_REDUCED' and event['task_id']
+                       and event['global_async'] == [21, 21]
+                       and event['pool_async'][0] < event['pool_async'][1]
+                       for event in gates)
             assert ingress.request_slots.acquire(blocking=False)
             try:
                 assert sync(c).json()['error']['code'] == 'SYNC_CONTROLLER_CAPACITY'
@@ -161,17 +172,45 @@ def test_automatic_capacity_scales_actual_dispatch_without_reconfiguration(env, 
                 ingress.request_slots.release()
             assert sync(a).status_code == 429  # Its own pool is full.
             holds.extend(ingress.begin(identity, c, 60) for _ in range(7))
-            assert sync(c).status_code == 200  # Shared project already has over eight requests.
+            admitted = sync(c)  # Shared project already has over eight requests.
+            assert admitted.status_code == 200
             holds.append(ingress.begin(identity, c, 60))
             assert sync(c).status_code == 429
             assert sync_sent == ['upstream-3']
 
+            ingress.finish(holds.pop(), True)
             for num, worker in workers.items():
                 worker['unreachable'] = num not in {4, 7, 9}
+            started = time.time()
             reduced = await observe(9)
             assert reduced['global'] == {'total': 9, 'sync_reserved': 3, 'async_limit': 6}
             assert [reduced['pools'][name]['total'] for name in names] == [3, 3, 3]
-            assert sync(c).status_code == 429 and service.claim() is None and len(sent) == 21
+            with service.db.transaction() as db:
+                generation = db.execute('SELECT generation FROM capacity_snapshot').fetchone()['generation']
+            blocked = sync(c)
+            assert blocked.status_code == 429 and service.claim() is None and len(sent) == 21
+            gates = [json.loads(r.getMessage().removeprefix('capacity_admission '))
+                     for r in caplog.records if r.getMessage().startswith('capacity_admission ')]
+            transports = [json.loads(r.getMessage().removeprefix('capacity_transport '))
+                          for r in caplog.records if r.getMessage().startswith('capacity_transport ')]
+            sync_acceptance = next(e for e in gates if e['gate'] == 'sync' and e['decision'] == 'authorized'
+                                   and e['request_id'] == admitted.headers['X-Request-ID'])
+            assert any(e['gate'] == 'sync' and e['attempt_ref'] == sync_acceptance['attempt_ref']
+                       and e['start_at'] >= sync_acceptance['decision_at'] for e in transports)
+            async_attempts = {e['attempt_ref'] for e in gates if e['gate'] == 'async_dispatch'
+                              and e['decision'] == 'authorized'}
+            assert len(async_attempts) == 21
+            assert {e['attempt_ref'] for e in transports if e['gate'] == 'async_dispatch'} == async_attempts
+            sync_denial = next(e for e in gates if e['gate'] == 'sync' and e['decision'] == 'SYNC_CAPACITY'
+                               and e['generation'] == generation and e['request_id'] == blocked.headers['X-Request-ID'])
+            async_denial = next(e for e in gates if e['gate'] == 'async_claim' and e['decision'] == 'CAPACITY_REDUCED'
+                                and e['generation'] == generation and e['task_id'])
+            assert sync_denial['global'] == [28, 9]
+            assert async_denial['global_async'] == [21, 6]
+            for decision in (sync_denial, async_denial):
+                lag = decision['decision_at'] - started
+                assert 0 <= lag <= 15
+                print(f"isolated_downgrade_to_{decision['gate']} {lag:.6f}s")
             for token in holds:
                 ingress.finish(token, True)
             holds.clear()
