@@ -1,0 +1,168 @@
+openapi: 3.1.0
+info:
+  title: RapidOCR PP-OCRv4 后端 API
+  version: '0.3'
+  description: RapidOCR ONNX Runtime 1.4.4 与 PP-OCRv4 的单张图片同步识别接口。
+servers:
+  - url: /
+    description: 推理后端根路径
+paths:
+  /ocr:
+    post:
+      operationId: recognizeImage
+      summary: 识别单张图片中的文字
+      parameters:
+        - name: X-MaaS-Execution-Attempt
+          in: header
+          required: false
+          description: 启用执行守卫时须提供已授权的 MaaS 执行尝试标识，格式为 task. 或 sync. 加 32 位小写十六进制字符。
+          schema:
+            type: string
+            pattern: '^(task|sync)\.[0-9a-f]{32}$'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [image_base64]
+              properties:
+                image_base64:
+                  type: string
+                  minLength: 1
+                  description: >-
+                    裸 Base64 或图片 data URL，例如 data:image/png;base64,...。
+                    使用标准 Base64 字母表和所需填充，编码内容中不能有空白。
+                    后端根据解码后的字节识别图片格式。解码后最多 10 MiB，宽乘高最多 20,000,000 像素。
+            example:
+              image_base64: data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAQAAAADCAIAAAA7ljmRAAAAE0lEQVR4nGP8//8/AwwwwVnoHABvLQMDNeDq7AAAAABJRU5ErkJggg==
+      responses:
+        '200':
+          description: 识别完成。没有检测到文字时，text 为空字符串且 lines 为空数组。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OcrResult'
+              examples:
+                recognized:
+                  value:
+                    text: 示例文字
+                    lines:
+                      - box: [[12, 18], [130, 18], [130, 42], [12, 42]]
+                        text: 示例文字
+                        score: 0.99
+                    elapsed_ms: 24.15
+                    node: example-worker
+                empty:
+                  value:
+                    text: ''
+                    lines: []
+                    elapsed_ms: 8.42
+                    node: example-worker
+        '400':
+          description: 图片字段缺失或无效、Base64 或图片解码失败，或图片超过字节数或像素数上限。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+              example:
+                detail: image exceeds 20 megapixels
+        '403':
+          description: 执行守卫已启用，执行尝试标识缺失或格式无效。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+              example:
+                detail: A MaaS execution attempt is required
+        '409':
+          description: 执行守卫未获得执行授权，或记录执行完成时收到冲突。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+              example:
+                detail: Execution not granted
+        '422':
+          description: FastAPI 请求体验证失败，例如请求体缺失、JSON 格式错误或根节点不是对象。
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [detail]
+                properties:
+                  detail:
+                    type: array
+                    items:
+                      type: object
+                      required: [loc, msg, type]
+                      properties:
+                        loc:
+                          type: array
+                          items:
+                            type: [string, integer]
+                        msg:
+                          type: string
+                        type:
+                          type: string
+        '500':
+          description: 推理或结果序列化发生未处理的服务端错误。
+          content:
+            text/plain:
+              schema:
+                type: string
+              example: Internal Server Error
+        '503':
+          description: 执行守卫无法从授权服务确认执行或完成状态。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+              example:
+                detail: Execution authority unavailable
+components:
+  schemas:
+    OcrResult:
+      type: object
+      required: [text, lines, elapsed_ms, node]
+      properties:
+        text:
+          type: string
+          description: 按 lines 顺序用换行符拼接的全文。
+        lines:
+          type: array
+          items:
+            type: object
+            required: [box, text, score]
+            properties:
+              box:
+                type: array
+                description: 原图像素坐标中的四边形，由四个 [x, y] 点组成。
+                minItems: 4
+                maxItems: 4
+                items:
+                  type: array
+                  minItems: 2
+                  maxItems: 2
+                  items:
+                    type: number
+              text:
+                type: string
+              score:
+                type: number
+                description: 该行的文字识别置信度。
+                minimum: 0
+                maximum: 1
+        elapsed_ms:
+          type: number
+          minimum: 0
+          description: 从图片解码完成到组装结果时的后端耗时（毫秒），包含等待推理锁的时间。
+        node:
+          type: string
+          description: 执行识别的后端节点标识。
+    ErrorDetail:
+      type: object
+      required: [detail]
+      properties:
+        detail:
+          type: string
