@@ -1,0 +1,170 @@
+{
+  "model": "Unlimited-OCR-2",
+  "model_id": 13,
+  "original_ready": 1,
+  "ready_worker": 43,
+  "api_calls_accepted": 6,
+  "formal_executor_wire_proof": true,
+  "wire_post": "2026-12-01T10:58:18.258163+08:00",
+  "last_submission_ack": "2026-12-01T10:58:17.859462+08:00",
+  "scale_requested": "2026-12-01T10:58:18.763287+08:00",
+  "scale_ack": "2026-12-01T10:58:18.785963+08:00",
+  "first_zero_sample": "2026-12-01T10:58:20.076622+08:00",
+  "first_zero_maas_budget": "2026-12-01T10:58:20.076622+08:00",
+  "last_zero_sample": "2026-12-01T10:59:23.731215+08:00",
+  "all_zero_after_first": true,
+  "zero_samples": 68,
+  "rows": [
+    {
+      "sequence": 1,
+      "cohort": "inflight",
+      "state_at_cut": "RUNNING",
+      "state_at_first_zero": "RUNNING",
+      "end_state": "FAILED",
+      "attempt_count": 1,
+      "task_code": "UNKNOWN_BACKEND_ACTIVITY",
+      "deadline": "2026-12-01T10:59:12.580002+08:00",
+      "terminal_commit": "2026-12-01T10:58:21.721627+08:00",
+      "signed_deadline_to_commit_s": -50.858375,
+      "first_zero_to_commit_s": 1.645005,
+      "attempts": [
+        {
+          "number": 1,
+          "backend": "UNKNOWN",
+          "dispatch_registered": "2026-12-01T10:58:18.248028+08:00",
+          "attempt_state": "FAILED",
+          "attempt_code": "UNKNOWN_BACKEND_ACTIVITY"
+        }
+      ]
+    },
+    {
+      "sequence": 2,
+      "cohort": "queued",
+      "state_at_cut": "QUEUED",
+      "state_at_first_zero": "QUEUED",
+      "end_state": "FAILED",
+      "attempt_count": 0,
+      "task_code": "DEADLINE_EXCEEDED",
+      "deadline": "2026-12-01T10:59:14.614029+08:00",
+      "terminal_commit": "2026-12-01T10:59:15.062134+08:00",
+      "signed_deadline_to_commit_s": 0.448105,
+      "first_zero_to_commit_s": 54.985512,
+      "attempts": []
+    },
+    {
+      "sequence": 3,
+      "cohort": "queued",
+      "state_at_cut": "QUEUED",
+      "state_at_first_zero": "QUEUED",
+      "end_state": "FAILED",
+      "attempt_count": 0,
+      "task_code": "DEADLINE_EXCEEDED",
+      "deadline": "2026-12-01T10:59:16.652296+08:00",
+      "terminal_commit": "2026-12-01T10:59:17.123949+08:00",
+      "signed_deadline_to_commit_s": 0.471653,
+      "first_zero_to_commit_s": 57.047327,
+      "attempts": []
+    },
+    {
+      "sequence": 4,
+      "cohort": "queued",
+      "state_at_cut": "QUEUED",
+      "state_at_first_zero": "QUEUED",
+      "end_state": "FAILED",
+      "attempt_count": 0,
+      "task_code": "DEADLINE_EXCEEDED",
+      "deadline": "2026-12-01T10:59:18.689118+08:00",
+      "terminal_commit": "2026-12-01T10:59:18.701496+08:00",
+      "signed_deadline_to_commit_s": 0.012378,
+      "first_zero_to_commit_s": 58.624874,
+      "attempts": []
+    },
+    {
+      "sequence": 5,
+      "cohort": "queued",
+      "state_at_cut": "QUEUED",
+      "state_at_first_zero": "QUEUED",
+      "end_state": "FAILED",
+      "attempt_count": 0,
+      "task_code": "DEADLINE_EXCEEDED",
+      "deadline": "2026-12-01T10:59:20.812678+08:00",
+      "terminal_commit": "2026-12-01T10:59:21.311839+08:00",
+      "signed_deadline_to_commit_s": 0.499161,
+      "first_zero_to_commit_s": 61.235217,
+      "attempts": []
+    },
+    {
+      "sequence": 6,
+      "cohort": "queued",
+      "state_at_cut": "QUEUED",
+      "state_at_first_zero": "QUEUED",
+      "end_state": "FAILED",
+      "attempt_count": 0,
+      "task_code": "DEADLINE_EXCEEDED",
+      "deadline": "2026-12-01T10:59:22.852780+08:00",
+      "terminal_commit": "2026-12-01T10:59:22.854441+08:00",
+      "signed_deadline_to_commit_s": 0.001661,
+      "first_zero_to_commit_s": 62.777819,
+      "attempts": []
+    }
+  ],
+  "tenant_max_attempts_by_sequence": [
+    1,
+    2,
+    1,
+    2,
+    1,
+    2
+  ],
+  "cohort_billing": {
+    "tasks": 6,
+    "result_references": 0,
+    "successful_usage_events": 0,
+    "receipts": 0
+  },
+  "recovery_and_teardown": {
+    "binding_hash_restored": true,
+    "test_tenant_removed": true,
+    "test_key_removed": true,
+    "route_grant_removed": true,
+    "db_counts_after": {
+      "tasks": 0,
+      "succeeded": 0,
+      "open_tasks": 0,
+      "attempts": 0,
+      "task_usage": 0,
+      "sync_calls": 0,
+      "open_sync": 0,
+      "sync_usage": 0,
+      "task_receipts": 0,
+      "sync_receipts": 0,
+      "artifacts": 0
+    },
+    "db_counts_before": {
+      "tasks": 8,
+      "succeeded": 2,
+      "open_tasks": 0,
+      "attempts": 3,
+      "task_usage": 2,
+      "sync_calls": 0,
+      "open_sync": 0,
+      "sync_usage": 0,
+      "task_receipts": 2,
+      "sync_receipts": 0,
+      "artifacts": 6
+    },
+    "native_usage_removed": {
+      "model_usages": 1,
+      "model_usage_details": 3,
+      "model_usage_details_archive": 0
+    },
+    "target_and_ready": [
+      1,
+      1
+    ],
+    "regulator_paused": false,
+    "pre_and_post_success": true,
+    "api_healthy": true,
+    "executor_running": true
+  }
+}
