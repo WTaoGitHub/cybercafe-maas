@@ -196,6 +196,8 @@ doc['paths']={'/maas/v1/ocr':P['/maas/v1/ocr'],**{path:item for path,item in P.i
 merge_batch(doc)
 from merge_document_openapi import merge_document
 merge_document(doc)
+from merge_ovis_openapi import merge_ovis
+merge_ovis(doc)
 chat_alias = copy.deepcopy(doc['paths']['/gpustack/v1/chat/completions']['post'])
 chat_alias['operationId'] = 'maasChatOCR'
 doc['paths']['/maas/v1/chat/completions'] = {'post': chat_alias}

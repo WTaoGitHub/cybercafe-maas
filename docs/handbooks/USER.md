@@ -236,3 +236,80 @@ GPUStack Playground是管理员诊断工具，不能绕过暂停/额度作为普
 ## 消费者兼容同步OCR（2026-10-27）
 
 新增POST /ocr（别名/v1/ocr），请求model=ocr.default及image_base64或image_url二选一，直接返回顶层lines；不需要先上传artifact。只接受PNG/JPEG，远程URL仅公开HTTP(S)80/443且无重定向；原Chat/异步方式保留。request_id只是关联字段，没有同步幂等；不要对未知完成直接重发。参数、示例和错误见[完整契约](../api/CONSUMER-OCR.md)。私有访问地址与受限key由管理员提供，不将001回环地址直接填给另一台机器。
+
+## 8. OvisOCR3 多模态异步任务示例（2026-12-02）
+
+需要自定义提示词（`prompt`）、指定字段抽取或 JSON 结构化输出时，使用逻辑模型 `OvisOCR3`（兼容旧名 `ocr.ovisocr3`）并统一通过 **`POST /maas/v1/tasks`** 提交（快捷入口 `POST /maas/v1/ocr` 仅受理 `PP-OCRv4`）。
+
+- **输入（`input`）**：`image` 支持 `artifact_id`、`image_base64`（严格 PNG/JPEG 裸 base64 或 data URL）或公开 `image_url` 三选一；可选 `prompt`（1–8000 字符，省略时默认输出纯文本 OCR）。
+- **生成参数（`parameters`）**：`max_tokens`（整数 `1..8192`，默认 `4096`）、`temperature`（`0.0..1.0`，默认 `0.0`）、`response_format`（`{"type": "text"}`、`{"type": "json_object"}` 或不超过 16384 字节的 `{"type": "json_schema", "json_schema": ...}`）。`enable_thinking` 固定关闭，不对外开放。
+- **结果与计量**：轮询 `GET /maas/v1/tasks/{task_id}` 至 `SUCCEEDED` 后，直接从 `result["text"]` 读取文本/JSON 结果；按任务查询真实 token 用量可调用 `GET /maas/v1/tasks/{task_id}/usage?usage_type=tokens`。
+
+```python
+from pathlib import Path
+import base64
+import json
+import ssl
+import time
+import uuid
+import httpx
+
+BASE_URL = "https://127.0.0.1:18832"
+KEY_FILE = Path("/private/path/inference-key")
+CERT_FILE = Path("/private/path/server.crt")
+IMAGE_FILE = Path("/private/path/sample.png")
+
+raw = IMAGE_FILE.read_bytes()
+if not raw or len(raw) > 10 * 1024 * 1024:
+    raise ValueError("图片必须非空且不超过10MiB")
+
+context = ssl.create_default_context(cafile=str(CERT_FILE))
+headers = {"Authorization": "Bearer " + KEY_FILE.read_text().strip()}
+idem_key = "ovis-" + uuid.uuid4().hex  # 重试同一请求时务必复用同一个 Idempotency-Key
+
+payload = {
+    "model": "OvisOCR3",
+    "input": {
+        "image": {
+            "image_base64": "data:image/png;base64," + base64.b64encode(raw).decode(),
+        },
+        "prompt": "提取图中的报告编号（report_id）和状态（status），以 JSON 返回。",
+    },
+    "parameters": {
+        "max_tokens": 1024,
+        "temperature": 0,
+        # 如需强字段类型约束，也可改用 {"type": "json_schema", "json_schema": {...}}
+        "response_format": {"type": "json_object"},
+    },
+    "timeout_seconds": 120,
+    "max_attempts": 1,
+}
+
+with httpx.Client(base_url=BASE_URL, verify=context, headers=headers,
+                  timeout=40, trust_env=False, follow_redirects=False) as client:
+    submitted = client.post("/maas/v1/tasks", json=payload, headers={"Idempotency-Key": idem_key})
+    submitted.raise_for_status()
+    task_id = submitted.json()["id"]
+
+    until = time.monotonic() + 120
+    while True:
+        detail = client.get(f"/maas/v1/tasks/{task_id}")
+        detail.raise_for_status()
+        task = detail.json()
+        if task["status"] in ("SUCCEEDED", "FAILED", "CANCELLED"):
+            break
+        if time.monotonic() >= until:
+            raise TimeoutError("等待超时；请保留 task_id 继续轮询")
+        time.sleep(1.5)
+
+    if task["status"] != "SUCCEEDED":
+        raise RuntimeError((task["status"], task.get("error")))
+
+    extracted = json.loads(task["result"]["text"])
+    tokens = client.get(f"/maas/v1/tasks/{task_id}/usage", params={"usage_type": "tokens"})
+    tokens.raise_for_status()
+    print("extracted:", extracted)
+    print("tokens:", tokens.json())
+```
+
+若图片位于公网，将 `input.image` 替换为 `{"image_url": "https://<图片站点>/<图片路径>"}`（提交时先抢下载槽并在 10 秒内完成下载，失败不建任务）；若本地已有上传文件，也可替换为 `{"artifact_id": "art_..."}`。

@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Cybercafe MaaS OCR与文档异步API",
-    "version": "2026-11-16",
+    "version": "2026-12-02",
     "description": "代码契约。/v1/ocr异步提交待部署。2026-11-02现网基线：artifact_id/image_base64/image_url三种输入、E16成功图片计量收据及两个查询接口均已部署并完成真实OCR验收。当前PP-OCRv4无真实token报告，tokens实际为null/unavailable。所有操作要求管理员登记且具有相应权限的Bearer推理key；资源按project隔离，客户端身份头不选择project。用量查询支持usage_type参数；下载的图片URL可有查询参数，但不得包含用户密码或片段。当前入口≤20MiB、同步JSON默认≤20MiB、异步引用JSON≤64KiB、内嵌任务JSON≤20MiB、原图≤10MiB；入口错误可能返回HTML/plain text而非ApiError。2026-11-02验收配置为8副本/8执行器、执行并发8/8、等待队列25/25，均可调整且不构成SLA。单次模型运行预算与总任务期限不同。未开放/v1/models、/healthz、管理API、Swagger UI或/openapi.json；此文件用于Swagger Editor/UI离线或自行托管导入。内嵌提交已发布，保留原artifact引用兼容。 成功及部分错误响应示例取自2026-11-02真实验收，自建文字测试图与默认白图请求不同；节点已脱敏，历史测试ID不可复用，不包含凭据或真实连接地址。 E2 批次接口及文件接口的 JSONL/ZIP 扩展为待实现草案。 文档异步模型为独立受控M2试点，使用运维提供的独立Base URL，能力和许可依入口catalog为准；旧OCR入口不会自动切换。文档仅JSON、单份执行，PDF≤10页/10MiB，默认150DPI、最高300DPI、每页≤10MP/总≤50MP，600秒执行/900秒总期限，max_attempts=1；token用量不可用。 2026-11-16中文场景质量未达门槛的失败记录保留；用户明确豁免该发布阻断后，M2已完成容量、恢复/回退和受控开放。仅当前试点项目、单文档执行，中文场景质量仍为已知限制。文档请求使用独立document Server，原OCR入口继续保留。"
   },
   "servers": [
@@ -75,7 +75,7 @@
       "post": {
         "operationId": "submitOcrTask",
         "summary": "提交异步OCR任务（待部署）",
-        "description": "将顶层图片字段转换为任务input.image。新任务返回202，幂等复用返回200。按Idempotency-Key、X-Request-ID、请求体request_id顺序取键，均缺失时生成新键。超过128字符的备用ID使用SHA-256映射。若需安全重试，请由调用方提供稳定键，与任务入口共享项目内幂等空间。language仍为提示。通过Location查询任务，再下载结果。",
+        "description": "仅受理标准 OCR 驱动（PP-OCRv4 / ocr.default）；提交 OvisOCR3 或其他模型返回 422/INPUT_INVALID，请直接使用 POST /maas/v1/tasks。将顶层图片字段转换为任务input.image。新任务返回202，幂等复用返回200。按Idempotency-Key、X-Request-ID、请求体request_id顺序取键，均缺失时生成新键。超过128字符的备用ID使用SHA-256映射。若需安全重试，请由调用方提供稳定键，与任务入口共享项目内幂等空间。language仍为提示。通过Location查询任务，再下载结果。",
         "tags": [
           "异步任务"
         ],
@@ -1337,7 +1337,7 @@
       "post": {
         "operationId": "createTask",
         "summary": "提交异步任务",
-        "description": "input.image支持artifact_id、image_base64或image_url三选一。三种规范输入已部署，兼容旧data_url/url别名。新版本保留data_url/url为弃用别名，新旧别名不可同时提供。image_base64接受严格PNG/JPEG裸base64或data URL。URL下载在202前完成，整体10秒，沿用公网限制，失败不创建任务；下载无持久任务ID。已受理同键不重下载，同键正在下载返回409/IDEMPOTENCY_IN_PROGRESS；下载容量全局4、每project4，满额429/IMAGE_FETCH_CAPACITY。无全局锁网络等待；同URL新key可获取不同内容。引用及URL请求仍≤65536字节；内嵌请求默认≤20MiB，解码图片≤10MiB且≤20MP。内部原子登记输入及任务，幂等复用不重复保存输入。新任务202、幂等复用200；受理只表示入队。维护暂停时仍可能入队；等待队列满429不创建任务。\n\n生成curl前：选择正确Server，配置HTTP Bearer认证并检查Authorization头，填写新的Idempotency-Key；选择artifactReference时替换真实文件ID，inlineBase64可直接提交单张图片。Accept包含text/html仅表示可能遇到入口HTML错误；客户端须先检查HTTP状态和Content-Type。 文档模型复用此路径：input.document.artifact_id引用同project的PDF/PNG/JPEG；不接受内嵌/URL文档、多文件批次、外部处理器或流式响应。单个结果JSON含全部页及Markdown，任一页不完整则整体失败，无最终成功页收据。",
+        "description": "input.image支持artifact_id、image_base64或image_url三选一。三种规范输入已部署，兼容旧data_url/url别名。新版本保留data_url/url为弃用别名，新旧别名不可同时提供。image_base64接受严格PNG/JPEG裸base64或data URL。URL下载在202前完成，整体10秒，沿用公网限制，失败不创建任务；下载无持久任务ID。已受理同键不重下载，同键正在下载返回409/IDEMPOTENCY_IN_PROGRESS；下载容量全局4、每project4，满额429/IMAGE_FETCH_CAPACITY。无全局锁网络等待；同URL新key可获取不同内容。引用及URL请求仍≤65536字节；内嵌请求默认≤20MiB，解码图片≤10MiB且≤20MP。内部原子登记输入及任务，幂等复用不重复保存输入。新任务202、幂等复用200；受理只表示入队。维护暂停时仍可能入队；等待队列满429不创建任务。\n\n生成curl前：选择正确Server，配置HTTP Bearer认证并检查Authorization头，填写新的Idempotency-Key；选择artifactReference时替换真实文件ID，inlineBase64可直接提交单张图片。Accept包含text/html仅表示可能遇到入口HTML错误；客户端须先检查HTTP状态和Content-Type。 文档模型复用此路径：input.document.artifact_id引用同project的PDF/PNG/JPEG；不接受内嵌/URL文档、多文件批次、外部处理器或流式响应。单个结果JSON含全部页及Markdown，任一页不完整则整体失败，无最终成功页收据。 OvisOCR3（ocr.ovisocr3）同样使用此接口：input 支持三类单张图片及可选 prompt（1–8000 字符），parameters 支持 max_tokens（1–8192）、temperature（0.0–1.0）和 response_format（text / json_object / ≤16384B json_schema），enable_thinking 固定关闭；成功后 result 为 OvisOCRResult（{\"text\": \"...\"}），计量同时记录 successful_images 与真实上游 tokens。",
         "tags": [
           "异步任务"
         ],
@@ -1816,6 +1816,78 @@
                     "timeout_seconds": 900,
                     "max_attempts": 1
                   }
+                },
+                "ovisJsonObject": {
+                  "summary": "OvisOCR3：公网 image_url + 自定义 prompt + json_object",
+                  "description": "提交 OvisOCR3 多模态任务，使用公网图片地址、自定义抽取指令和 JSON 对象输出约束。",
+                  "value": {
+                    "model": "OvisOCR3",
+                    "input": {
+                      "image": {
+                        "image_url": "https://example.org/replace-with-public-invoice.png"
+                      },
+                      "prompt": "Extract report_id, ticket_count, average_resolution_time, and status as JSON."
+                    },
+                    "parameters": {
+                      "max_tokens": 1024,
+                      "temperature": 0,
+                      "response_format": {
+                        "type": "json_object"
+                      }
+                    },
+                    "timeout_seconds": 120,
+                    "max_attempts": 1
+                  }
+                },
+                "ovisJsonSchema": {
+                  "summary": "OvisOCR3：artifact_id + 自定义 prompt + json_schema",
+                  "description": "提交 OvisOCR3 多模态任务，使用已上传图片 artifact 与受约束 JSON Schema 解码。",
+                  "value": {
+                    "model": "OvisOCR3",
+                    "input": {
+                      "image": {
+                        "artifact_id": "art_REPLACE_WITH_UPLOADED_ID"
+                      },
+                      "prompt": "Extract Report ID, Ticket count (integer), Average resolution time, and Status from the image."
+                    },
+                    "parameters": {
+                      "max_tokens": 1024,
+                      "temperature": 0,
+                      "response_format": {
+                        "type": "json_schema",
+                        "json_schema": {
+                          "name": "service_report_fields",
+                          "strict": true,
+                          "schema": {
+                            "type": "object",
+                            "properties": {
+                              "report_id": {
+                                "type": "string"
+                              },
+                              "ticket_count": {
+                                "type": "integer"
+                              },
+                              "average_resolution_time": {
+                                "type": "string"
+                              },
+                              "status": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "report_id",
+                              "ticket_count",
+                              "average_resolution_time",
+                              "status"
+                            ],
+                            "additionalProperties": false
+                          }
+                        }
+                      }
+                    },
+                    "timeout_seconds": 120,
+                    "max_attempts": 1
+                  }
                 }
               }
             }
@@ -1836,6 +1908,11 @@
             "lang": "Shell",
             "label": "curl：远程图片URL",
             "source": "# 异步image_url已部署；下载完成后才返回202。\n# 替换为服务器可下载的公开PNG/JPEG地址。\n# 先设置MAAS_BASE_URL、MAAS_API_KEY；同次重试保持原幂等键和原JSON。\nIDEMPOTENCY_KEY=\"$(python3 -c 'import uuid; print(uuid.uuid4())')\"\ncurl -i --request POST \\\n  --url \"$MAAS_BASE_URL/maas/v1/tasks\" \\\n  --header \"Authorization: Bearer $MAAS_API_KEY\" \\\n  --header 'Accept: application/json' \\\n  --header 'Content-Type: application/json' \\\n  --header \"Idempotency-Key: $IDEMPOTENCY_KEY\" \\\n  --data '{\n  \"model\": \"ocr.default\",\n  \"input\": {\n    \"image\": {\n      \"image_url\": \"https://example.org/replace-with-public-image.png\"\n    }\n  },\n  \"parameters\": {},\n  \"timeout_seconds\": 120,\n  \"max_attempts\": 1\n}'\n"
+          },
+          {
+            "lang": "Shell",
+            "label": "curl：OvisOCR3 结构化抽取",
+            "source": "# OvisOCR3（ocr.ovisocr3）统一走 /maas/v1/tasks。\nIDEMPOTENCY_KEY=\"$(python3 -c 'import uuid; print(uuid.uuid4())')\"\ncurl -i --request POST \\\n  --url \"$MAAS_BASE_URL/maas/v1/tasks\" \\\n  --header \"Authorization: Bearer $MAAS_API_KEY\" \\\n  --header 'Accept: application/json' \\\n  --header 'Content-Type: application/json' \\\n  --header \"Idempotency-Key: $IDEMPOTENCY_KEY\" \\\n  --data '{\n  \"model\": \"OvisOCR3\",\n  \"input\": {\n    \"image\": {\n      \"image_url\": \"https://example.org/replace-with-public-invoice.png\"\n    },\n    \"prompt\": \"Extract report_id, ticket_count, average_resolution_time, and status as JSON.\"\n  },\n  \"parameters\": {\n    \"max_tokens\": 1024,\n    \"temperature\": 0,\n    \"response_format\": {\n      \"type\": \"json_object\"\n    }\n  },\n  \"timeout_seconds\": 120,\n  \"max_attempts\": 1\n}'\n"
           }
         ]
       }
@@ -2586,7 +2663,7 @@
             "name": "name",
             "in": "path",
             "required": true,
-            "description": "已授权逻辑模型名，如ocr.default或受控文档入口的document.unlimited-ocr-2。",
+            "description": "已授权逻辑模型名（对外 ID 或内部逻辑名均可），如 PP-OCRv4（ocr.default）、OvisOCR3（ocr.ovisocr3）或受控文档入口的 Unlimited-OCR-2（document.unlimited-ocr-2）。",
             "schema": {
               "type": "string",
               "example": "ocr.default"
@@ -4471,17 +4548,21 @@
             "minLength": 1,
             "title": "Model",
             "type": "string",
-            "description": "已授权逻辑模型名：ocr.default 或受控试点 document.unlimited-ocr-2。"
+            "description": "已授权逻辑模型名：PP-OCRv4（ocr.default）、OvisOCR3（ocr.ovisocr3）或受控试点 Unlimited-OCR-2（document.unlimited-ocr-2）。"
           },
           "input": {
-            "oneOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/OCRInput"
               },
               {
+                "$ref": "#/components/schemas/OvisOCRInput"
+              },
+              {
                 "$ref": "#/components/schemas/DocumentInput"
               }
-            ]
+            ],
+            "description": "按 model 校验：PP-OCRv4 使用 OCRInput，OvisOCR3 使用 OvisOCRInput，Unlimited-OCR-2 使用 DocumentInput。"
           },
           "parameters": {
             "anyOf": [
@@ -4489,11 +4570,14 @@
                 "$ref": "#/components/schemas/OCRParameters"
               },
               {
+                "$ref": "#/components/schemas/OvisOCRParameters"
+              },
+              {
                 "$ref": "#/components/schemas/DocumentParameters"
               }
             ],
             "default": {},
-            "description": "按model校验。文档仅支持dpi（默认150，72–300）；不接受客户端处理器或SSE选项。"
+            "description": "按 model 校验。PP-OCRv4 支持 return_boxes；OvisOCR3 支持 max_tokens、temperature、response_format；Unlimited-OCR-2 支持 dpi。"
           },
           "timeout_seconds": {
             "default": 120,
@@ -4504,7 +4588,7 @@
             "description": "自受理开始的任务总期限，含排队；区别于模型单次运行预算。 文档省略时900秒，显式值不得超过900秒。"
           },
           "max_attempts": {
-            "default": 3,
+            "default": 2,
             "maximum": 3,
             "minimum": 1,
             "title": "Max Attempts",
@@ -4564,6 +4648,70 @@
               "dpi": 150
             },
             "timeout_seconds": 900,
+            "max_attempts": 1
+          },
+          {
+            "model": "OvisOCR3",
+            "input": {
+              "image": {
+                "image_url": "https://example.org/replace-with-public-invoice.png"
+              },
+              "prompt": "Extract report_id, ticket_count, average_resolution_time, and status as JSON."
+            },
+            "parameters": {
+              "max_tokens": 1024,
+              "temperature": 0,
+              "response_format": {
+                "type": "json_object"
+              }
+            },
+            "timeout_seconds": 120,
+            "max_attempts": 1
+          },
+          {
+            "model": "OvisOCR3",
+            "input": {
+              "image": {
+                "artifact_id": "art_REPLACE_WITH_UPLOADED_ID"
+              },
+              "prompt": "Extract Report ID, Ticket count (integer), Average resolution time, and Status from the image."
+            },
+            "parameters": {
+              "max_tokens": 1024,
+              "temperature": 0,
+              "response_format": {
+                "type": "json_schema",
+                "json_schema": {
+                  "name": "service_report_fields",
+                  "strict": true,
+                  "schema": {
+                    "type": "object",
+                    "properties": {
+                      "report_id": {
+                        "type": "string"
+                      },
+                      "ticket_count": {
+                        "type": "integer"
+                      },
+                      "average_resolution_time": {
+                        "type": "string"
+                      },
+                      "status": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "report_id",
+                      "ticket_count",
+                      "average_resolution_time",
+                      "status"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              }
+            },
+            "timeout_seconds": 120,
             "max_attempts": 1
           }
         ]
@@ -5127,6 +5275,9 @@
                 "$ref": "#/components/schemas/OCRResult"
               },
               {
+                "$ref": "#/components/schemas/OvisOCRResult"
+              },
+              {
                 "$ref": "#/components/schemas/DocumentResult"
               }
             ]
@@ -5320,18 +5471,29 @@
                 "max_total_pixels": 50000000,
                 "max_image_pixels": 20000000,
                 "default_timeout_seconds": 900,
-                "max_attempts": 1,
+                "default_max_attempts": 2,
+                "max_attempts": 3,
                 "max_running_documents": 1
               }
             ]
           },
           "output_schema_version": {
-            "const": "unlimited-ocr-2.document.v1"
+            "type": "string",
+            "enum": [
+              "unlimited-ocr-2.document.v1",
+              "ovisocr3.text.v1"
+            ],
+            "description": "部分模型返回输出契约版本号（如 ovisocr3.text.v1 或 unlimited-ocr-2.document.v1）。"
           },
           "usage_types": {
             "type": "array",
             "items": {
-              "const": "pages"
+              "type": "string",
+              "enum": [
+                "images",
+                "pages",
+                "tokens"
+              ]
             }
           }
         },
@@ -5777,6 +5939,23 @@
             "type": "string",
             "description": "最近更新时间。"
           },
+          "execution_state": {
+            "description": "最近一次领取的后台活动状态，尚无派发记录时为 null。可随迟到的完成回执更新。",
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "DISPATCHING",
+                  "UNKNOWN",
+                  "COMPLETED",
+                  "RESOLVED"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "status": {
             "enum": [
               "QUEUED",
@@ -5822,6 +6001,9 @@
               },
               {
                 "$ref": "#/components/schemas/DocumentResult"
+              },
+              {
+                "$ref": "#/components/schemas/OvisOCRResult"
               },
               {
                 "type": "null"
@@ -5874,23 +6056,6 @@
                   "successful_pages"
                 ],
                 "additionalProperties": false
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "execution_state": {
-            "description": "最近一次领取的后台活动状态，尚无派发记录时为 null。可随迟到的完成回执更新。",
-            "anyOf": [
-              {
-                "type": "string",
-                "enum": [
-                  "DISPATCHING",
-                  "UNKNOWN",
-                  "COMPLETED",
-                  "RESOLVED"
-                ]
               },
               {
                 "type": "null"
@@ -6628,6 +6793,224 @@
             "minimum": 1
           }
         }
+      },
+      "OvisOCRInput": {
+        "additionalProperties": false,
+        "properties": {
+          "image": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ImageReference"
+              },
+              {
+                "$ref": "#/components/schemas/InlineImage"
+              },
+              {
+                "$ref": "#/components/schemas/URLImage"
+              }
+            ],
+            "title": "Image",
+            "description": "单张 PNG/JPEG 图片：artifact_id、image_base64 或 image_url 三选一。"
+          },
+          "prompt": {
+            "anyOf": [
+              {
+                "maxLength": 8000,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Prompt",
+            "description": "可选自定义提示词（1–8000 字符，禁止纯空白）；省略时默认执行纯文本 OCR。"
+          }
+        },
+        "required": [
+          "image"
+        ],
+        "title": "OvisOCRInput",
+        "type": "object",
+        "description": "OvisOCR3 单图多模态输入（支持 artifact_id、image_base64 或 image_url，及可选自定义 prompt）。"
+      },
+      "JsonObjectResponseFormat": {
+        "additionalProperties": false,
+        "properties": {
+          "type": {
+            "const": "json_object",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type"
+        ],
+        "title": "JsonObjectResponseFormat",
+        "type": "object"
+      },
+      "JsonSchemaResponseFormat": {
+        "additionalProperties": false,
+        "properties": {
+          "type": {
+            "const": "json_schema",
+            "title": "Type",
+            "type": "string"
+          },
+          "json_schema": {
+            "$ref": "#/components/schemas/JsonSchemaSpec"
+          }
+        },
+        "required": [
+          "type",
+          "json_schema"
+        ],
+        "title": "JsonSchemaResponseFormat",
+        "type": "object"
+      },
+      "JsonSchemaSpec": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "schema": {
+            "additionalProperties": true,
+            "title": "Schema",
+            "type": "object"
+          },
+          "strict": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Strict"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "maxLength": 512,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Description"
+          }
+        },
+        "required": [
+          "name",
+          "schema"
+        ],
+        "title": "JsonSchemaSpec",
+        "type": "object"
+      },
+      "TextResponseFormat": {
+        "additionalProperties": false,
+        "properties": {
+          "type": {
+            "const": "text",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type"
+        ],
+        "title": "TextResponseFormat",
+        "type": "object"
+      },
+      "OvisOCRParameters": {
+        "additionalProperties": false,
+        "properties": {
+          "max_tokens": {
+            "default": 4096,
+            "maximum": 8192,
+            "minimum": 1,
+            "title": "Max Tokens",
+            "type": "integer",
+            "description": "最大输出 token 数（1–8192，默认 4096；转发上游时映射为 max_completion_tokens）。"
+          },
+          "temperature": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "default": 0.0,
+            "ge": 0,
+            "le": 1,
+            "title": "Temperature",
+            "description": "采样温度（0.0–1.0，默认 0.0）。"
+          },
+          "response_format": {
+            "anyOf": [
+              {
+                "discriminator": {
+                  "mapping": {
+                    "json_object": "#/components/schemas/JsonObjectResponseFormat",
+                    "json_schema": "#/components/schemas/JsonSchemaResponseFormat",
+                    "text": "#/components/schemas/TextResponseFormat"
+                  },
+                  "propertyName": "type"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/TextResponseFormat"
+                  },
+                  {
+                    "$ref": "#/components/schemas/JsonObjectResponseFormat"
+                  },
+                  {
+                    "$ref": "#/components/schemas/JsonSchemaResponseFormat"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Response Format",
+            "description": "可选输出格式约束：text、json_object 或 json_schema（json_schema 序列化后不超过 16384 字节）。"
+          }
+        },
+        "title": "OvisOCRParameters",
+        "type": "object",
+        "description": "OvisOCR3 生成控制参数（enable_thinking 固定关闭，不对外开放）。"
+      },
+      "OvisOCRResult": {
+        "type": "object",
+        "description": "OvisOCR3 异步任务识别输出（仅在 finish_reason=stop 时成功返回）。",
+        "required": [
+          "text"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "text": {
+            "type": "string",
+            "description": "模型返回的纯文本、Markdown 或 JSON 字符串内容。"
+          }
+        },
+        "examples": [
+          {
+            "text": "{\"report_id\":\"QSR-2026-0410\",\"ticket_count\":128}"
+          }
+        ]
       }
     }
   }
