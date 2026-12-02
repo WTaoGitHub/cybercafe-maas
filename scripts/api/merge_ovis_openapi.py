@@ -157,6 +157,14 @@ def merge_ovis(doc):
         '请直接使用 POST /maas/v1/tasks。' + ocr_shortcut['description']
     )
 
+    paths['/maas/v1/tasks/{ident}']['get']['description'] += (
+        ' OvisOCR3 成功时 result 为 OvisOCRResult；省略 usage_type 仍默认返回 successful_images，'
+        '获取真实 token 请传 usage_type=tokens 或查 /usage。'
+    )
+    paths['/maas/v1/tasks/{ident}/usage']['get']['description'] += (
+        ' OvisOCR3 同时记录 successful_images 与真实上游 tokens（input_tokens 已含图片视觉 token 与 prompt token），'
+        '收据 model 统一为 ocr.ovisocr3，请按收据 id 去重；截断或失败任务不计费。'
+    )
     paths['/maas/v1/models/{name}/capabilities']['get']['parameters'][0]['description'] = (
         '已授权逻辑模型名（对外 ID 或内部逻辑名均可），如 PP-OCRv4（ocr.default）、OvisOCR3（ocr.ovisocr3）'
         '或受控文档入口的 Unlimited-OCR-2（document.unlimited-ocr-2）。'

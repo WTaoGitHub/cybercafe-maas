@@ -414,6 +414,10 @@ retryable表示错误类型的建议，不是无限重试许可。同步发送�
   - `temperature`：数值 `0.0..1.0`，默认 `0.0`。
   - `response_format`：支持 `{"type":"text"}`、`{"type":"json_object"}` 或 `{"type":"json_schema","json_schema":{"name":"...","schema":{...},"strict":true}}`（其中 `json_schema` 序列化后不超过 16384 字节）。`enable_thinking` 固定关闭，不对外开放。
 - 结果与能力：`GET /maas/v1/models/OvisOCR3/capabilities` 返回 `output_schema_version: "ovisocr3.text.v1"` 及精确的输入/参数 JSON Schema；任务成功后 `result`（及下载文件 `outputs`）为 `{"text": "..."}`。
+- 用量与计费口径：
+  - `GET /maas/v1/tasks/{id}` 省略 `usage_type` 时默认只返回 `{"successful_images": 1}`；若需在轮询时直接取 token 用量，请传 `?usage_type=tokens`（返回 `{"input_tokens": ..., "output_tokens": ...}`），或调用 `GET /maas/v1/tasks/{id}/usage` 获取完整收据并按收据 `id` 去重。
+  - `input_tokens` 已包含图片编码后的视觉 token 与 `prompt` token；截断（`finish_reason="length"`）等失败任务不产生收据；收据中的 `model` 字段统一记录规范逻辑名 `ocr.ovisocr3`。
+  - 因支持自定义 `prompt` 与最高 `8192` 的 `max_tokens`，单图 token 消耗差异较大，建议下游按 `tokens` 计费（或在下游侧约束用户可用的 `max_tokens`）。
 
 ```json
 {

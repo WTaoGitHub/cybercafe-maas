@@ -1293,7 +1293,8 @@ paths:
       operationId: getTask
       summary: 查询任务
       description: 查询任务状态。status替代state，error替代error_code，包含code和message。成功OCR且结果文件可读时，result为结果文件中的outputs。文件过期或不可读时，result为null，error说明原因，status保留SUCCEEDED。usage在有最终收据时返回，文件过期后仍可查询。
-        文档成功时result为DocumentResult，默认usage为successful_pages。
+        文档成功时result为DocumentResult，默认usage为successful_pages。 OvisOCR3 成功时 result 为 OvisOCRResult；省略 usage_type 仍默认返回
+        successful_images，获取真实 token 请传 usage_type=tokens 或查 /usage。
       tags:
       - 异步任务
       parameters:
@@ -2135,6 +2136,8 @@ paths:
       operationId: getTaskOCRUsage
       summary: 按任务查询OCR最终用量
       description: E16已部署并通过真实OCR验收。无需先下载结果即可查询；待执行、失败、取消或旧任务无新账本时404/USAGE_NOT_AVAILABLE，不回填推算。跨project任务404，文件过期不删除已有收据。
+        OvisOCR3 同时记录 successful_images 与真实上游 tokens（input_tokens 已含图片视觉 token 与 prompt token），收据 model 统一为 ocr.ovisocr3，请按收据
+        id 去重；截断或失败任务不计费。
       tags:
       - 计量
       parameters:
