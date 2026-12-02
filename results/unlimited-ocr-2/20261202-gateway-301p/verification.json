@@ -1,0 +1,73 @@
+{
+  "test": "301-page synthetic PDF through the authorized GPUStack model route",
+  "model": {
+    "route": "unlimited-ocr-2-nfs",
+    "id": 13,
+    "backend": "Unlimited-OCR-2-SGLang-engine-custom",
+    "version": "native-entry-r1",
+    "instance_observed_serving": 626,
+    "ready_replicas_before": [
+      626,
+      630
+    ]
+  },
+  "input": {
+    "page_count": 301,
+    "pdf_bytes": 9763134,
+    "pdf_sha256": "26d53dfe60249c4a138d4918ab02940bbb0eb1caff23becdf7477d01558f19d6",
+    "dpi": 150,
+    "pypdfium2": "5.15.2",
+    "Pillow": "13.0.0",
+    "reportlab": "4.4.9",
+    "png_bytes_total": 36941088,
+    "request_bytes": 49280879,
+    "request_sha256": "b22de2f26c636846477edb8b8e4bd628fcebb7d4e66b462f39ea2bb3307f029c"
+  },
+  "rendered_page_dimensions": [
+    1241,
+    1754
+  ],
+  "total_rendered_pixels": 655190914,
+  "timing": {
+    "pdf_generation_seconds": 0.1916,
+    "render_and_encode_seconds": 5.5238,
+    "local_to_controller_staging_seconds": 317.742,
+    "http_seconds": 282.431,
+    "http_body_send_seconds": 0.038,
+    "http_headers_seconds": 282.398,
+    "render_encode_plus_http_seconds": 287.9548,
+    "post_start_utc": "2026-12-02T12:21:39.443246+00:00",
+    "response_end_utc": "2026-12-02T12:26:21.874084+00:00"
+  },
+  "response": {
+    "http_status": 200,
+    "client_posts": 1,
+    "response_bytes": 66805,
+    "response_sha256": "8237bd3369d22d4acea734b6ea195ef53adf9733ad998f73d48b23641a365cb1",
+    "model_text_utf8_bytes": 47850,
+    "layout_blocks": 903,
+    "planned_windows": 101,
+    "reused_windows": 100,
+    "incomplete_windows": [],
+    "unstarted_windows": [],
+    "budget_exhausted": false
+  },
+  "verification": {
+    "verified": true,
+    "expected_pages": 301,
+    "expected_windows": 101,
+    "finish_reason": "stop",
+    "doc_split_complete": true,
+    "doc_split_batches": 101,
+    "returned_pages": 301,
+    "page_order_correct": true,
+    "check_order_correct": true,
+    "anchors_before_first_page": false,
+    "pages_with_both_anchors_in_position": 301,
+    "missing_record_ids": [],
+    "duplicated_record_ids": [],
+    "unexpected_record_ids": [],
+    "incorrect_marker_positions": [],
+    "incorrect_check_positions": []
+  }
+}
