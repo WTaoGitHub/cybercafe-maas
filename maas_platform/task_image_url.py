@@ -9,7 +9,7 @@ from .consumer_ocr import validate_image
 from .task_cutover import existing_submission
 
 MAX_GLOBAL_DOWNLOADS = 4
-MAX_PROJECT_DOWNLOADS = 2
+MAX_PROJECT_DOWNLOADS = 4
 DOWNLOAD_SECONDS = 10
 
 

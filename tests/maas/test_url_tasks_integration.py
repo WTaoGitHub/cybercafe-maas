@@ -109,16 +109,22 @@ def test_cross_process_idempotency_lock_and_release(env):
     with download_slot(s.db.url,'cross-process','shared'):pass
 
 
-def test_project_and_global_download_slots(env):
+def test_project_and_global_download_slots(env, monkeypatch):
     _,s,*_=env
     with ExitStack() as stack:
-        for n in range(2):stack.enter_context(download_slot(s.db.url,'project',str(n)))
+        for n in range(4):stack.enter_context(download_slot(s.db.url,'project',str(n)))
         with pytest.raises(ServiceError) as exc:
-            with download_slot(s.db.url,'project','third'):pass
+            with download_slot(s.db.url,'project','fifth'):pass
         assert exc.value.code=='IMAGE_FETCH_CAPACITY'
     with ExitStack() as stack:
         for n in range(4):stack.enter_context(download_slot(s.db.url,'project-'+str(n),str(n)))
         with pytest.raises(ServiceError) as exc:
             with download_slot(s.db.url,'fifth','key'):pass
+        assert exc.value.code=='IMAGE_FETCH_CAPACITY'
+    monkeypatch.setattr('maas_platform.task_image_url.MAX_PROJECT_DOWNLOADS', 2)
+    with ExitStack() as stack:
+        for n in range(2):stack.enter_context(download_slot(s.db.url,'project-capped',str(n)))
+        with pytest.raises(ServiceError) as exc:
+            with download_slot(s.db.url,'project-capped','third'):pass
         assert exc.value.code=='IMAGE_FETCH_CAPACITY'
     with download_slot(s.db.url,'fifth','key'):pass
