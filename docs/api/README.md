@@ -404,6 +404,34 @@ retryable表示错误类型的建议，不是无限重试许可。同步发送�
 
 说明：capabilities查询描述异步TaskAdapter的input/parameters及execution_modes，不是消费者同步门面的schema；同步字段以[消费者OCR契约](CONSUMER-OCR.md)为准。
 
+### OvisOCR3 异步任务补充说明
+
+`OvisOCR3`（逻辑名 `ocr.ovisocr3`）通过 `POST /maas/v1/tasks` 暴露单图多模态能力（不使用 `POST /maas/v1/ocr` 快捷入口）：
+
+- `input`：`image` 支持 `artifact_id`、`image_base64`、`image_url` 三选一；可选 `prompt`（1–8000 字符，禁止纯空白，省略时执行默认纯文本 OCR）。
+- `parameters`（均可选，未声明字段返回 422）：
+  - `max_tokens`：整数 `1..8192`，默认 `4096`（转发上游时映射为 `max_completion_tokens`）。
+  - `temperature`：数值 `0.0..1.0`，默认 `0.0`。
+  - `response_format`：支持 `{"type":"text"}`、`{"type":"json_object"}` 或 `{"type":"json_schema","json_schema":{"name":"...","schema":{...},"strict":true}}`（其中 `json_schema` 序列化后不超过 16384 字节）。`enable_thinking` 固定关闭，不对外开放。
+- 结果与能力：`GET /maas/v1/models/OvisOCR3/capabilities` 返回 `output_schema_version: "ovisocr3.text.v1"` 及精确的输入/参数 JSON Schema；任务成功后 `result`（及下载文件 `outputs`）为 `{"text": "..."}`。
+
+```json
+{
+  "model": "OvisOCR3",
+  "input": {
+    "image": { "image_url": "https://example.com/invoice.png" },
+    "prompt": "提取发票号码、开票日期和总金额，返回 JSON。"
+  },
+  "parameters": {
+    "max_tokens": 2048,
+    "temperature": 0,
+    "response_format": { "type": "json_object" }
+  },
+  "timeout_seconds": 120,
+  "max_attempts": 1
+}
+```
+
 ## 12. 可选择的端到端验收
 
 当前接口可使用[模块化E2E框架](../../e2e/README.md)回归，支持按case_id、模块、label筛选和全目录执行，输出JSON/JUnit/Markdown。真实推理和数据写入需显式启用；测试沿用当前鉴权，不自动修改授权、维护或部署。详见[65项用例目录](../../e2e/CATALOG.md)。

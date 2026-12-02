@@ -130,6 +130,11 @@ def create_app(settings=None, auth=None):
     def submit_ocr(body:AsyncConsumerOCRRequest, request:Request, who=Depends(identity), idempotency_key:str|None=Header(default=None)):
         if body.request_id is not None:
             logging.getLogger('uvicorn.error').info('ocr request=%s consumer_request=%r',request.state.request_id,body.request_id)
+        catalog_name = catalog_model_id(body.model)
+        model = service.model(catalog_name)
+        service.auth.authorize(who, catalog_name, model)
+        if model['driver'] != 'gpustack.ocr':
+            raise ServiceError('INPUT_INVALID', 'This shortcut endpoint only supports the standard OCR connector; use /maas/v1/tasks', 422)
         image = {'image_url': body.image_url} if body.image_url is not None else {'image_base64': body.image_base64}
         parameters = {} if body.return_boxes else {'return_boxes': False}
         attempts = body.model_dump(include={'max_attempts'}, exclude_unset=True)
@@ -223,7 +228,7 @@ def create_app(settings=None, auth=None):
         if model['driver'] == 'gpustack.document_ocr':
             result.update(input_limits=adapter.input_limits, output_schema_version='unlimited-ocr-2.document.v1', usage_types=['pages'])
         elif model['driver'] == 'gpustack.ovisocr3':
-            result.update(output_schema_version='ovisocr3.plain-text.v1', usage_types=['images', 'tokens'])
+            result.update(output_schema_version='ovisocr3.text.v1', usage_types=['images', 'tokens'])
         return result
 
     return app

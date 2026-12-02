@@ -84,11 +84,11 @@ class TaskService:
             inp, params, art_id = adapter_for(model['driver']).validate(body.input, body.parameters)
         except ValidationError:
             raise ServiceError('INPUT_INVALID', 'Input or parameters do not match model schema', 422)
-        if model['driver'] == 'gpustack.ocr' and 'image_url' in inp['image']:
+        if model['driver'] in ('gpustack.ocr', 'gpustack.ovisocr3') and 'image_url' in inp['image']:
             from .task_image_url import submit_url
             return submit_url(self,identity,body,idem,model,inp,params)
         inline = None
-        if model['driver'] == 'gpustack.ocr' and 'image_base64' in inp['image']:
+        if model['driver'] in ('gpustack.ocr', 'gpustack.ovisocr3') and 'image_base64' in inp['image']:
             from .consumer_ocr import decode_base64, validate_image
             value = inp['image']['image_base64']
             raw, declared = decode_base64(value, self.settings.max_input_bytes)
@@ -122,7 +122,7 @@ class TaskService:
                     c.execute("INSERT INTO artifacts(id,project,kind,media_type,size,sha256,expires_at) VALUES(%s,%s,'input',%s,%s,%s,now()+%s*interval '1 second')",
                               (record['id'], identity.project, media, record['size'], record['sha256'], self.settings.input_ttl_seconds))
                     art_id = record['id']
-                    inp = {'image': {'artifact_id': art_id}}
+                    inp = {**inp, 'image': {'artifact_id': art_id}}
                     # Never delete on an ambiguous commit; orphan GC reconciles unreferenced files.
                 if art_id:
                     row = c.execute('SELECT * FROM artifacts WHERE id=%s AND project=%s AND kind=\'input\' AND deleted_at IS NULL AND expires_at>now() FOR UPDATE', (art_id, identity.project)).fetchone()
