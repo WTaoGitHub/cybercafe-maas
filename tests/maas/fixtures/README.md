@@ -11,3 +11,11 @@ PP 的同步、异步入口和 Ovis 的异步入口共用[固定图片](../../ov
 ```sh
 python3 tests/maas/fixtures/verify_ocr_result.py document.unlimited-ocr-2 result.json receipt.json
 ```
+
+## E9 仓库补充包
+
+在私有工作目录先用项目备份工具的 `mac()` 比对密文与受控回执中的 `hmac_sha256`。匹配后使用该工具相同的 OpenSSL 参数、既有备份密钥和 `umask 077` 解密为 `supplement.tar`。以下命令只读归档，检查所有随包对象的摘要、大小、清单引用和标签归属，并报告需另行核验的缓存对象数。核验后清理临时明文。[认证与解密参数](../../../scripts/maas/backup_transfer.py)
+
+```sh
+python3 tests/maas/fixtures/verify_registry_supplement.py /path/to/private/supplement.tar
+```
