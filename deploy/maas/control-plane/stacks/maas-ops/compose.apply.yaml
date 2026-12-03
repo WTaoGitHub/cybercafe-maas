@@ -1,0 +1,28 @@
+# Add this file only after the original writer exits and its pending journal is clear.
+services:
+  replica-controller:
+    command: [python, -u, -m, maas_platform.replica_regulator, apply]
+    environment:
+      MAAS_REPLICA_ENABLE_APPLY: '1'
+      MAAS_REPLICA_APPLY_CLUSTER: ${E17_APPLY_CLUSTER:?set E17_APPLY_CLUSTER}
+      MAAS_REPLICA_APPLY_MODEL_CAPS: ${E17_MODEL_CAPS:?set E17_MODEL_CAPS}
+      MAAS_REPLICA_MANAGEMENT_URL: ${MAAS_GPUSTACK_URL:?set MAAS_GPUSTACK_URL}
+      MAAS_REPLICA_MANAGEMENT_KEY_FILE: /run/maas-replica-management/key
+      MAAS_REPLICA_NATIVE_SCALE_DOWN_PROOF_FILE: /run/maas-native-proof/proof.json
+      MAAS_REPLICA_WRITE_JOURNAL: /var/lib/maas-replica/write.json
+      MAAS_REPLICA_STATE_DIR: /var/lib/maas-replica/state
+    volumes:
+      - type: bind
+        source: ${E17_MANAGEMENT_KEY:?set E17_MANAGEMENT_KEY}
+        target: /run/maas-replica-management/key
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ${E17_NATIVE_PROOF:?set E17_NATIVE_PROOF}
+        target: /run/maas-native-proof/proof.json
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ${E17_JOURNAL_DIR:?set E17_JOURNAL_DIR}
+        target: /var/lib/maas-replica
+        bind: {create_host_path: false}

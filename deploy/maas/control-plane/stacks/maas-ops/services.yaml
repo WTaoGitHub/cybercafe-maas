@@ -3,6 +3,18 @@
 schema_version: 1
 kind: service-inventory
 group: maas-ops
+active_after_batch_3:
+  project: maas-ops
+  observe_definition: compose.yaml
+  apply_definitions: [compose.yaml, compose.apply.yaml]
+  release_source: 8d08625f563bb4d8910249d53bf8c0009045bf41
+  sampler_image_id: sha256:ebf2efeed10c268c58a8bbc6bf65167e3323dbca6000a0835734a10f90136222
+  reporter_and_controller_image_id: sha256:3a9ba62de65dcb699a7cd330169f9cf1f2ec4faec4c8ed05d7b22719ed936be3
+  roles:
+    gpu-uptime-sampler: {db_user: maas_e17_sampler, exclusive_pg_lock: 842125217}
+    gpu-daily-reporter: {db_user: maas_e17_reporter, exclusive_pg_lock: 842125218}
+    replica-controller: {apply_lock: regulator.lock, lock_location: shared journal directory, database: null}
+# The inventory below preserves pre-handoff ownership and recovery references.
 baseline_rechecked: "2026-12-03T14:39+08:00"
 batch_1_starts: []
 current_containers:

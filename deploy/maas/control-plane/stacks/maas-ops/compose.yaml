@@ -1,0 +1,74 @@
+name: maas-ops
+
+x-service: &service
+  network_mode: host
+  restart: unless-stopped
+  pull_policy: never
+  user: '10001'
+  stop_grace_period: 60s
+
+x-read-api: &read-api
+  MAAS_GPUSTACK_URL: ${MAAS_GPUSTACK_URL:?set MAAS_GPUSTACK_URL}
+  E17_GPUSTACK_KEY_FILE: /run/e17/gpustack-key
+
+x-reader-key: &reader-key
+  type: bind
+  source: ${E17_READER_KEY:?set E17_READER_KEY}
+  target: /run/e17/gpustack-key
+  read_only: true
+  bind: {create_host_path: false}
+
+services:
+  gpu-uptime-sampler:
+    <<: *service
+    image: ${E17_SAMPLER_IMAGE:?set E17_SAMPLER_IMAGE}
+    command: [python, -u, -m, maas_platform.gpu_time, sample, --loop]
+    environment:
+      <<: *read-api
+      MAAS_DATABASE_URL: ${E17_SAMPLER_DSN:?set E17_SAMPLER_DSN}
+      PGPASSFILE: /run/e17/pgpass
+    volumes:
+      - *reader-key
+      - type: bind
+        source: ${E17_SAMPLER_PGPASS:?set E17_SAMPLER_PGPASS}
+        target: /run/e17/pgpass
+        read_only: true
+        bind: {create_host_path: false}
+
+  gpu-daily-reporter:
+    <<: *service
+    image: ${E17_SPLIT_IMAGE:?set E17_SPLIT_IMAGE}
+    command: [python, -u, -m, maas_platform.gpu_daily_watch, --daily-only]
+    environment:
+      <<: *read-api
+      MAAS_DATABASE_URL: ${E17_REPORTER_DSN:?set E17_REPORTER_DSN}
+      PGPASSFILE: /run/e17/pgpass
+      MAAS_CATALOG_FILE: /app/catalog.json
+    volumes:
+      - *reader-key
+      - type: bind
+        source: ${E17_REPORTER_PGPASS:?set E17_REPORTER_PGPASS}
+        target: /run/e17/pgpass
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ${E17_CATALOG:?set E17_CATALOG}
+        target: /app/catalog.json
+        read_only: true
+        bind: {create_host_path: false}
+
+  replica-controller:
+    <<: *service
+    image: ${E17_SPLIT_IMAGE:?set E17_SPLIT_IMAGE}
+    command: [python, -u, -m, maas_platform.replica_regulator, observe]
+    environment:
+      <<: *read-api
+      MAAS_REPLICA_OBSERVE_POLICY_PATH: /run/maas-replica/policy.json
+      MAAS_REPLICA_PRESSURE_FILE: /run/maas-replica/pressure.json
+    volumes:
+      - *reader-key
+      - type: bind
+        source: ${E17_POLICY_DIR:?set E17_POLICY_DIR}
+        target: /run/maas-replica
+        read_only: true
+        bind: {create_host_path: false}
