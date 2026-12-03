@@ -1,0 +1,14 @@
+# Render after compose.yaml. Verify MAAS_BUSINESS_IMAGE against config/maas-core/release.yaml.
+services:
+  api:
+    image: ${MAAS_BUSINESS_IMAGE:?set MAAS_BUSINESS_IMAGE}
+    build: !reset null
+    pull_policy: never
+  executor:
+    image: ${MAAS_BUSINESS_IMAGE:?set MAAS_BUSINESS_IMAGE}
+    build: !reset null
+    pull_policy: never
+  observer:
+    image: ${MAAS_BUSINESS_IMAGE:?set MAAS_BUSINESS_IMAGE}
+    build: !reset null
+    pull_policy: never

@@ -1,0 +1,37 @@
+# The running daily writer has its own single-service definition and no profile.
+name: maas-control
+
+services:
+  e17-daily:
+    image: ${MAAS_E17_DAILY_IMAGE:?set MAAS_E17_DAILY_IMAGE}
+    network_mode: host
+    user: '10001'
+    restart: unless-stopped
+    command: [python, -u, -m, maas_platform.gpu_daily_watch]
+    environment:
+      E17_GPUSTACK_KEY_FILE: /run/e17/gpustack-key
+      GPG_KEY: ${BASELINE_GPG_KEY:?set BASELINE_GPG_KEY}
+      LANG: ${BASELINE_LANG:?set BASELINE_LANG}
+      MAAS_CATALOG_FILE: /app/catalog.json
+      MAAS_DATABASE_URL: postgresql://maas:${MAAS_DB_PASSWORD:?set MAAS_DB_PASSWORD}@127.0.0.1:18835/maas
+      MAAS_GPUSTACK_URL: ${MAAS_GPUSTACK_URL:?set MAAS_GPUSTACK_URL}
+      MAAS_REPLICA_APPLY_CLUSTER: ${MAAS_REPLICA_APPLY_CLUSTER:?set MAAS_REPLICA_APPLY_CLUSTER}
+      MAAS_REPLICA_APPLY_MODEL_CAPS: ${MAAS_REPLICA_APPLY_MODEL_CAPS:?set MAAS_REPLICA_APPLY_MODEL_CAPS}
+      MAAS_REPLICA_ENABLE_APPLY: '1'
+      MAAS_REPLICA_MANAGEMENT_KEY_FILE: /run/maas-replica-management/key
+      MAAS_REPLICA_MANAGEMENT_URL: ${MAAS_REPLICA_MANAGEMENT_URL:?set MAAS_REPLICA_MANAGEMENT_URL}
+      MAAS_REPLICA_NATIVE_SCALE_DOWN_PROOF_FILE: /run/maas-native-proof/proof.json
+      MAAS_REPLICA_OBSERVE_POLICY_PATH: /run/maas-replica/policy.json
+      MAAS_REPLICA_PRESSURE_FILE: /run/maas-replica/pressure.json
+      MAAS_REPLICA_STATE_DIR: /var/lib/maas-replica/state
+      MAAS_REPLICA_WRITE_JOURNAL: /var/lib/maas-replica/write.json
+      PATH: ${BASELINE_PATH:?set BASELINE_PATH}
+      PYTHON_SHA256: ${BASELINE_PYTHON_SHA256:?set BASELINE_PYTHON_SHA256}
+      PYTHON_VERSION: ${BASELINE_PYTHON_VERSION:?set BASELINE_PYTHON_VERSION}
+    volumes:
+    - ${MAAS_REPLICA_OBSERVE_DIR:?set MAAS_REPLICA_OBSERVE_DIR}:/run/maas-replica:ro
+    - ${MAAS_REPLICA_DAILY_STATE_DIR:?set MAAS_REPLICA_DAILY_STATE_DIR}:/var/lib/maas-replica
+    - ${MAAS_REPLICA_NATIVE_PROOF_PATH:?set MAAS_REPLICA_NATIVE_PROOF_PATH}:/run/maas-native-proof/proof.json:ro
+    - ${MAAS_REPLICA_MANAGEMENT_KEY_PATH:?set MAAS_REPLICA_MANAGEMENT_KEY_PATH}:/run/maas-replica-management/key:ro
+    - ${MAAS_CATALOG_PATH_E17_DAILY:?set MAAS_CATALOG_PATH_E17_DAILY}:/app/catalog.json:ro
+    - ${E17_GPUSTACK_KEY_PATH:?set E17_GPUSTACK_KEY_PATH}:/run/e17/gpustack-key:ro

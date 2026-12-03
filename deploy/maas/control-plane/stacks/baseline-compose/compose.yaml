@@ -1,0 +1,188 @@
+# Retain the original project name so its named volumes and service identities resolve identically.
+name: maas-control
+
+x-core: &core
+  build:
+    context: ${MAAS_BUILD_CONTEXT:?set MAAS_BUILD_CONTEXT}
+    dockerfile: deploy/maas/Dockerfile
+  network_mode: host
+  pull_policy: never
+  restart: unless-stopped
+  depends_on:
+    db:
+      condition: service_healthy
+
+x-core-environment: &core-environment
+  E17_QUERY_KEY_FILE: ''
+  MAAS_ARTIFACT_ROOT: /var/lib/maas/artifacts
+  MAAS_BINDINGS_FILE: /run/maas-three-model-bindings.json
+  MAAS_CAPACITY_POLICY_FILE: /run/maas-capacity/policy.json
+  MAAS_CATALOG_FILE: /app/catalog.json
+  MAAS_CLEANUP_BATCH_SIZE: '200'
+  MAAS_CLEANUP_INTERVAL_SECONDS: '5'
+  MAAS_CLEANUP_TIME_BUDGET_MS: '100'
+  MAAS_DATABASE_URL: postgresql://maas:${MAAS_DB_PASSWORD:?set MAAS_DB_PASSWORD}@127.0.0.1:18835/maas
+  MAAS_EXECUTOR_SLOTS: '8'
+  MAAS_GPUSTACK_URL: ${MAAS_GPUSTACK_URL:?set MAAS_GPUSTACK_URL}
+  MAAS_HEARTBEAT_SECONDS: '5'
+  MAAS_INPUT_TTL_SECONDS: '86400'
+  MAAS_LEASE_SECONDS: '30'
+  MAAS_MAX_INPUT_BYTES: '10485760'
+  MAAS_MAX_OUTPUT_BYTES: '20971520'
+  MAAS_MAX_PROJECT_QUEUED: '100'
+  MAAS_MAX_PROJECT_RUNNING: '8'
+  MAAS_MAX_PROJECT_STORAGE_BYTES: '2147483648'
+  MAAS_MAX_QUEUED: '1000'
+  MAAS_MAX_RUNNING: '8'
+  MAAS_MAX_STORAGE_BYTES: '10737418240'
+  MAAS_MIN_FREE_BYTES: '2147483648'
+  MAAS_ORPHAN_GRACE_SECONDS: '3600'
+  MAAS_PEPPER_FILE: /run/secrets/pepper
+  MAAS_PP_OCR_WORKER_KEYS_FILE: ''
+  MAAS_REQUIRE_MODEL_RECOVERY: '0'
+  MAAS_RESULT_TTL_SECONDS: '86400'
+  MAAS_RUNTIME_BOOT_KEYS_DIR: ''
+
+services:
+  db:
+    image: ${MAAS_DB_IMAGE:?set MAAS_DB_IMAGE}
+    network_mode: host
+    restart: unless-stopped
+    command: [postgres, -c, listen_addresses=127.0.0.1, -p, '18835']
+    healthcheck:
+      test: [CMD-SHELL, pg_isready -h 127.0.0.1 -p 18835 -U maas -d maas]
+      interval: 3s
+      retries: 20
+    environment:
+      POSTGRES_DB: maas
+      POSTGRES_PASSWORD: ${MAAS_DB_PASSWORD:?set MAAS_DB_PASSWORD}
+      POSTGRES_USER: maas
+    volumes:
+    - postgres:/var/lib/postgresql/data
+
+  api:
+    <<: *core
+    image: ${MAAS_API_IMAGE:?set MAAS_API_IMAGE}
+    command: [uvicorn, 'maas_platform.api:create_app', --factory, --host, 127.0.0.1, --port, '18830']
+    healthcheck:
+      test: [CMD, python, -c, 'import urllib.request; urllib.request.urlopen(''http://127.0.0.1:18830/healthz'',timeout=3)']
+      timeout: 4s
+      interval: 5s
+      retries: 12
+      start_period: 10s
+    environment:
+      <<: *core-environment
+      MAAS_BOOT_OBSERVE_CLUSTER: ''
+      MAAS_DISPATCH_LIMIT_KEY_FILE: /run/maas-dispatch-limit/key
+      MAAS_REPLICA_CONTROL_JOURNAL_PATH: /run/replica-journal/write.json
+      MAAS_REPLICA_CONTROL_KEY_FILE: /run/replica-operator/key
+      MAAS_REPLICA_CONTROL_POLICY_PATH: /run/replica-policy/policy.json
+      MAAS_REPLICA_CONTROL_STATE_DIR: /var/lib/replica-control
+      MAAS_RETRY_UNSTARTED_MODELS: ''
+      MAAS_RUNTIME_PROOF_APPLY_ROUTES: ''
+      MAAS_RUNTIME_PROOF_KEYS_FILE: ''
+      MAAS_SHUTDOWN_EVENT_KEY_FILE: /run/secrets/shutdown-event-key
+    volumes:
+    - ${MAAS_SECRET_DIR:?set MAAS_SECRET_DIR}:/run/secrets:ro
+    - type: bind
+      source: ${MAAS_CATALOG_PATH:?set MAAS_CATALOG_PATH}
+      target: /app/catalog.json
+      read_only: true
+    - ${MAAS_PROBE_DIR:?set MAAS_PROBE_DIR}:/run/maas-probe:ro
+    - artifacts:/var/lib/maas/artifacts
+    - type: bind
+      source: ${MAAS_REPLICA_OBSERVE_DIR:?set MAAS_REPLICA_OBSERVE_DIR}
+      target: /run/replica-policy
+      read_only: true
+    - type: bind
+      source: ${MAAS_REPLICA_JOURNAL_DIR:?set MAAS_REPLICA_JOURNAL_DIR}
+      target: /run/replica-journal
+      read_only: true
+    - type: bind
+      source: ${MAAS_REPLICA_CONTROL_STATE_DIR:?set MAAS_REPLICA_CONTROL_STATE_DIR}
+      target: /var/lib/replica-control
+    - type: bind
+      source: ${MAAS_REPLICA_CONTROL_KEY_PATH:?set MAAS_REPLICA_CONTROL_KEY_PATH}
+      target: /run/replica-operator/key
+      read_only: true
+    - ${MAAS_BINDINGS_PATH:?set MAAS_BINDINGS_PATH}:/run/maas-three-model-bindings.json:ro
+    - type: bind
+      source: ${MAAS_CAPACITY_POLICY_PATH:?set MAAS_CAPACITY_POLICY_PATH}
+      target: /run/maas-capacity/policy.json
+      read_only: true
+    - ${MAAS_DISPATCH_LIMIT_KEY_PATH:?set MAAS_DISPATCH_LIMIT_KEY_PATH}:/run/maas-dispatch-limit/key:ro
+
+  executor:
+    <<: *core
+    image: ${MAAS_EXECUTOR_IMAGE:?set MAAS_EXECUTOR_IMAGE}
+    stop_grace_period: 2m0s
+    deploy:
+      replicas: 1
+    command: [python, -m, maas_platform.worker]
+    environment:
+      <<: *core-environment
+      MAAS_RETRY_UNSTARTED_MODELS: ''
+      MAAS_RUNTIME_PROOF_KEYS_FILE: ''
+    volumes:
+    - ${MAAS_SECRET_DIR:?set MAAS_SECRET_DIR}:/run/secrets:ro
+    - type: bind
+      source: ${MAAS_CATALOG_PATH:?set MAAS_CATALOG_PATH}
+      target: /app/catalog.json
+      read_only: true
+    - ${MAAS_PROBE_DIR:?set MAAS_PROBE_DIR}:/run/maas-probe:ro
+    - artifacts:/var/lib/maas/artifacts
+    - ${MAAS_BINDINGS_PATH:?set MAAS_BINDINGS_PATH}:/run/maas-three-model-bindings.json:ro
+    - type: bind
+      source: ${MAAS_CAPACITY_POLICY_PATH:?set MAAS_CAPACITY_POLICY_PATH}
+      target: /run/maas-capacity/policy.json
+      read_only: true
+
+  observer:
+    <<: *core
+    image: ${MAAS_OBSERVER_IMAGE:?set MAAS_OBSERVER_IMAGE}
+    command: [python, -m, maas_platform.observe, --loop, --output, /var/lib/maas/artifacts/.observability]
+    environment:
+      <<: *core-environment
+      MAAS_CAPACITY_GPUSTACK_KEY_FILE: /run/maas-capacity/gpustack-key
+      MAAS_GATEWAY_SCOPE_FILE: ''
+      MAAS_PP_GATEWAY_INTENT_FILE: ''
+    volumes:
+    - ${MAAS_SECRET_DIR:?set MAAS_SECRET_DIR}:/run/secrets:ro
+    - type: bind
+      source: ${MAAS_CATALOG_PATH:?set MAAS_CATALOG_PATH}
+      target: /app/catalog.json
+      read_only: true
+    - ${MAAS_PROBE_DIR:?set MAAS_PROBE_DIR}:/run/maas-probe:ro
+    - artifacts:/var/lib/maas/artifacts
+    - ${MAAS_BINDINGS_PATH:?set MAAS_BINDINGS_PATH}:/run/maas-three-model-bindings.json:ro
+    - type: bind
+      source: ${MAAS_CAPACITY_POLICY_PATH:?set MAAS_CAPACITY_POLICY_PATH}
+      target: /run/maas-capacity/policy.json
+      read_only: true
+    - ${MAAS_CAPACITY_GPUSTACK_KEY_PATH:?set MAAS_CAPACITY_GPUSTACK_KEY_PATH}:/run/maas-capacity/gpustack-key:ro
+
+  e17-sampler:
+    profiles: [e17]
+    image: ${MAAS_E17_SAMPLER_IMAGE:?set MAAS_E17_SAMPLER_IMAGE}
+    build:
+      context: ${MAAS_BUILD_CONTEXT:?set MAAS_BUILD_CONTEXT}
+      dockerfile: deploy/maas/Dockerfile
+    network_mode: host
+    restart: unless-stopped
+    stop_grace_period: 1m0s
+    depends_on:
+      api:
+        condition: service_healthy
+    command: [python, -u, -m, maas_platform.gpu_time, sample, --loop]
+    environment:
+      E17_GPUSTACK_KEY_FILE: /run/e17/gpustack-key
+      MAAS_DATABASE_URL: postgresql://maas:${MAAS_DB_PASSWORD:?set MAAS_DB_PASSWORD}@127.0.0.1:18835/maas
+      MAAS_GPUSTACK_URL: ${MAAS_GPUSTACK_URL:?set MAAS_GPUSTACK_URL}
+    volumes:
+    - ${E17_GPUSTACK_KEY_PATH:?set E17_GPUSTACK_KEY_PATH}:/run/e17/gpustack-key:ro
+
+volumes:
+  artifacts:
+    name: ${MAAS_ARTIFACTS_VOLUME:?set MAAS_ARTIFACTS_VOLUME}
+  postgres:
+    name: ${MAAS_POSTGRES_VOLUME:?set MAAS_POSTGRES_VOLUME}
