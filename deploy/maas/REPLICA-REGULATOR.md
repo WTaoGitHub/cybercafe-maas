@@ -20,6 +20,8 @@
 
 ## 监控和恢复
 
+2026-12-03，第 6 批已归档并停用旧的 `maas-replica-pressure.service`。现役调节器由 `maas-ops` 管理，当前策略未启用压力采样。以下 SSH 采样步骤适用于明确恢复了对应压力策略和输入的历史部署。[现役调节器运维](control-plane/stacks/maas-ops/README.md) · [第 6 批验收](../../results/maas-control-plane-batch6-20261203/REPORT.md)
+
 - 压力采样用 `--source WORKER_ID=SSH_HOST` 指定来源。添加或替换克隆时，从管理 API 重新核对 worker ID，再通过受信通道更新 SSH 主机公钥、限权采样公钥和采集服务。可调度 worker 未覆盖时停写。维护采集清单时核对 Worker 的 ID、地址和主机公钥，避免沿用旧身份。
 - 状态检查运行 `python maas_replica_status.py --policy … --pressure … --journal … --credential-expiry … --management-key … --worker-id …`，每个采集节点传入一个 `--worker-id`。管理凭据仅用于读取回环 API，检查实际 Ready GPU 覆盖和部署实例是否长期未就绪。凭据到期文件存 Unix 秒，权限 0600。正式环境的 `maas-replica-status.timer` 每分钟运行，非零退出及 `alerts` 数组写入 systemd 日志。插件日志反映实际门槛恢复和在途状态。
 - 需要停写时先热更新 `observe` 并核对生效修订。此操作保留已经发出的请求及其对账。持续不可用、请求结果未知、实例长时间未就绪时核对原生部署、实例和 worker 状态。保留写入日志，核清原生副本目标及请求状态后再决定处置。

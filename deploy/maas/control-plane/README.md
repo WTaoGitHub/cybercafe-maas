@@ -12,6 +12,8 @@
 
 各组 `services.yaml` 记录现役容器到目标角色的对应关系。需要渲染第 0 批六个 Compose 角色的原始有效配置时使用 [baseline-compose](stacks/baseline-compose/README.md)。通过 `config/maas-core/` 中的[发布锁定清单](config/maas-core/release.yaml)选择统一候选或各角色的原版本。
 
+第 6 批收尾后，14 个运行容器的职责、启动方和回退入口见[现役清单](../../../results/maas-control-plane-batch6-20261203/REPORT.md#现役-14-个容器)。已回收的历史容器可从[原机归档](archive/README.md)重建。
+
 `config/` 保存可公开的部署配置和构建材料。`secrets/<role>/` 和 `state/<service>/` 是部署侧目录，实际值保存在受控位置。候选的本机目录映射已建在运维工作区，第 1 批保留生产路径、权限和原命名卷。将 26 个源目录中的某一项迁走时，逐项核对源所有者、读写者、容器目标路径及其对应批次。[26 项目录映射](DIRECTORIES.md) · [原机归档与回退](archive/README.md)
 
 ## 核验业务镜像

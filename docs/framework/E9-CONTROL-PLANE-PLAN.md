@@ -1,6 +1,6 @@
 # E9 新 PC 控制平面整改方案
 
-**第 5 批已完成入口交接。** 普通 worker、无盘 worker 和仓库 TLS 入口已由 `maas-worker-gateway` 管理。worker 56 的注册恢复继续按 E9-INC-001 跟踪。第 6 批尚未开始。[第 5 批现场记录](../../results/maas-control-plane-batch5-20261203/REPORT.md) · [第 4 批现场记录](../../results/maas-control-plane-batch4-20261203/REPORT.md) · [第 3 批现场与隔离验收](../../results/maas-control-plane-batch3-20261203/REPORT.md) · [第 2 批现场验收及回退](../../results/maas-control-plane-batch2-20261203/REPORT.md) · [第 1 批验收及候选版本](../../results/maas-control-plane-batch1-20261203/REPORT.md) · [原机回退顺序及实测](../../results/maas-control-plane-baseline-20261203/SAME-HOST-ROLLBACK.md) · [逐容器基线](../../results/maas-control-plane-baseline-20261203/REPORT.md) · [五项恢复结果](../../results/maas-control-plane-baseline-20261203/CONTROL-STATE-RESTORE.md) · [E9 / #10](https://github.com/WTaoGitHub/cybercafe-maas/issues/10) · [E8 交互边界](https://github.com/WTaoGitHub/cybercafe-maas/issues/9) · [动态并发准入](https://github.com/WTaoGitHub/cybercafe-maas/issues/60)
+**第 6 批已完成退役与验收。** 普通 Bootstrap 继续提供兼容引导，MaaS / GPUStack 维持 14 个运行容器。worker 56 的注册恢复继续按 E9-INC-001 跟踪。[第 6 批现场记录](../../results/maas-control-plane-batch6-20261203/REPORT.md) · [第 5 批现场记录](../../results/maas-control-plane-batch5-20261203/REPORT.md) · [第 4 批现场记录](../../results/maas-control-plane-batch4-20261203/REPORT.md) · [第 3 批现场与隔离验收](../../results/maas-control-plane-batch3-20261203/REPORT.md) · [第 2 批现场验收及回退](../../results/maas-control-plane-batch2-20261203/REPORT.md) · [第 1 批验收及候选版本](../../results/maas-control-plane-batch1-20261203/REPORT.md) · [原机回退顺序及实测](../../results/maas-control-plane-baseline-20261203/SAME-HOST-ROLLBACK.md) · [逐容器基线](../../results/maas-control-plane-baseline-20261203/REPORT.md) · [五项恢复结果](../../results/maas-control-plane-baseline-20261203/CONTROL-STATE-RESTORE.md) · [E9 / #10](https://github.com/WTaoGitHub/cybercafe-maas/issues/10) · [E8 交互边界](https://github.com/WTaoGitHub/cybercafe-maas/issues/9) · [动态并发准入](https://github.com/WTaoGitHub/cybercafe-maas/issues/60)
 
 **本轮数据范围。** 迁移、验收和回退以控制平面能恢复服务为准。现网业务数据（已有及切换期间新增的客户任务、输入文件、结果、幂等键、收据和用量记录）无需备份、迁移或对账。MaaS 业务库及文件卷可使用与旧版本兼容的批前基线恢复。功能验收用本轮新建的测试请求。服务身份与权限绑定、模型配置、GPUStack 与 worker 身份、引导签发状态、副本调节器未确认写入仍按各批要求恢复和核对。
 
@@ -180,6 +180,8 @@ GPUStack 已按受控重启方式交接。切换期间冻结新预登记和接�
 - **回退**：将受影响监听恢复至原代理及原鉴权配置，核对入口和证书信任后复验注册、拉镜像与业务探针。若某项 E8 替代仍缺验收，保留原专用代理并暂缓该项合并。
 
 ### 第 6 批　退役遗留项并演练恢复
+
+已完成 11 个历史容器的归档重建与回收，停用旧 GC 和压力采样。普通 Bootstrap 继续运行，原机保留第 2–5 批回退容器。[第 6 批报告](../../results/maas-control-plane-batch6-20261203/REPORT.md)
 
 - **实施**：先对历史 GC、普通 Bootstrap、压力采样及失效单元逐项核对所有者、历史用户、旧母版、恢复用途、数据及定时触发关系。先归档再停用。逐个核对 11 个退出容器的镜像、可重建定义、挂载和归档位置后回收。仅移走已经消除引用的旧目录，保留仍在使用的数据库与文件卷挂载、仓库镜像、引导签名材料和控制状态恢复点。
 - **验收**：在维护窗口逐项演练原机回退，确认旧定义能用本机镜像接回原卷和监听，再清理该项旧资源。通过原仓库读取固定摘要，并验证签名发布。用新建测试任务核验两个 MaaS 入口、结果读写、单池动态准入和计量。记录每项归档的恢复证据、剩余引用与服务总数。普通 Bootstrap 仍有消费者或恢复用途时维持 14 个；能够证明兼容路径已迁移并通过退役验收时为 13 个。

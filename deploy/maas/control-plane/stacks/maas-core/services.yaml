@@ -150,9 +150,10 @@ resource_owners:
 legacy:
   document-history-gc:
     current_containers: [maas-document-history-gc]
-    purpose: 旧 M2 文档历史文件过期清理；原 Docker 容器仍在运行。
+    state: retired_retained_for_rollback
+    purpose: 旧 M2 文档历史文件过期清理。第 6 批已停止原 Docker 容器并禁用自动重启。
     runtime_dependencies: [旧文档库连接配置, 旧文件 bind mount, 旧清理和生命周期锁]
-    write_authority: 当前唯一活动挂载旧文档文件目录的容器，写入 /var/lib/maas-document/artifacts。
+    write_authority: 旧文件目录仅保留回退引用，当前无活动容器写入。
     permission_scope: 使用旧 M2 服务身份和原文件权限。
     handoff_batch: 6
     handoff: 核对旧调用者、主机恢复脚本和写入引用，完成原机回退验收后才能退役。
