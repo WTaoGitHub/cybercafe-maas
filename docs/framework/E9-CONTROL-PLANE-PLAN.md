@@ -67,6 +67,7 @@ flowchart TB
     Regulator -->|"经授权接口读取状态、更新期望数"| GS
     GS -->|"选卡、部署、路由推理"| Worker
     Worker -->|"注册、获取引导配置、拉取镜像"| Gateway
+    Gateway -.->|"worker 关机预告，仅入库记录"| API
     Gateway -->|"18080 原生入口、18444 受信 HTTPS 注册"| GS
     Diskless -->|"经 GPUStack 接口预登记、发证和接续"| GS
     Publisher -->|"受控发布入口"| Gateway
@@ -162,6 +163,8 @@ flowchart TB
 
 ### 第 5 批　合并 worker 侧三个代理
 
+- **保留关机通知**。无盘 worker 入口继续转发 `POST /maas/internal/worker-shutdown-events`。MaaS 仅记录收到的关机预告，允许漏报，暂不据此自动调低并发上限。
+- **待删除执行回调代理规则**。PP-OCRv4、OvisOCR3 和 Unlimited-OCR-2 均已停用执行回调。无盘 worker 入口中将 `POST /maas/internal/pp-ocr-execution` 转发到 MaaS API 的规则列入本批删除项，待实施。
 - **实施**：把普通 worker 入口、无盘 worker 入口和 registry TLS 入口迁入一个网关，每个监听独立声明绑定、来源、路径、TLS 证书、认证和后端。保留普通 GPUStack、普通 Bootstrap、Registry、无盘 Bootstrap、原生 HTTPS 注册五类现役监听；核对本机仓库发布客户端和无盘 worker 长连接。将现网依赖逐项对应 [E8 交互清单](ENHANCEMENTS.md#e8-231-interaction-boundary)，涉及替代接口的监听或调用在 E8 验收通过后再迁。
 - **验收**：从受信 worker 验证配置验签、首次注册、重连/接续及长连接；从合法仓库发布与只读身份分别验授权，拒绝匿名读和只读账号写，复验 worker 冷拉固定摘要。核对外部不能访问内部注册、接续和退役接口，非授权网络不能连接受限后端。业务与运维入口独立复验。
 - **回退**：将受影响监听恢复至原代理及原鉴权配置，核对入口和证书信任后复验注册、拉镜像与业务探针。若某项 E8 替代仍缺验收，保留原专用代理并暂缓该项合并。
