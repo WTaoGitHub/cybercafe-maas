@@ -1,5 +1,6 @@
 """New PC supervisor for the endurance workload and its owned test resources."""
 
+from dataclasses import dataclass
 from http.cookiejar import CookieJar
 import json
 import os
@@ -18,7 +19,6 @@ from urllib.error import HTTPError
 from urllib.request import HTTPCookieProcessor, ProxyHandler, Request, build_opener
 
 
-SERVICES = ('api', 'executor', 'observer')
 MODELS = ('ocr.default', 'ocr.ovisocr3', 'document.unlimited-ocr-2')
 GATEWAY = 'http://127.0.0.1:18080'
 
@@ -27,6 +27,92 @@ def command(*argv, **options):
     kwargs = dict(stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True, timeout=120)
     kwargs.update(options)
     return subprocess.run(argv, **kwargs).stdout
+
+
+@dataclass
+class BusinessDeployment:
+    compose: tuple
+    services: tuple
+    containers: dict
+    images: dict
+    binding_targets: dict
+    binding_file: Path
+    secrets_dir: Path
+
+    def require_current(self, control):
+        if active_deployment(control) != self:
+            raise RuntimeError('Business deployment changed during endurance run')
+
+    def reload_bindings(self, control):
+        self.require_current(control)
+        command(*self.compose, 'up', '--no-deps', '--force-recreate', '--no-build', '--pull', 'never',
+                '--wait', '--wait-timeout', '90', *self.services)
+        self.require_current(control)
+        expected = self.binding_file.read_bytes()
+        for service in self.services:
+            actual = command('docker', 'exec', self.containers[service], 'cat', self.binding_targets[service])
+            if actual != expected:
+                raise RuntimeError('Binding mount did not converge')
+
+
+def active_deployment(control):
+    release = json.loads((control / 'ACTIVE-MAAS-RELEASE.json').read_text())['capacity_admission']
+    services = tuple(release['services'])
+    if sorted(services) not in (['api', 'capacity-observer', 'executor'], ['api', 'executor', 'observer']):
+        raise RuntimeError('Expected exactly the three business services')
+    project = release['project']
+    directory = release['project_directory']
+    files = release['compose_files']
+    env_files = release['env_files'] if 'env_files' in release else [release['env_file']]
+    if not (isinstance(files, list) and files and isinstance(env_files, list) and env_files):
+        raise RuntimeError('Expected an ordered list of release files')
+    compose = ['docker', 'compose', '-p', project, '--project-directory', directory]
+    for option, paths in (('--env-file', env_files), ('-f', files)):
+        for path in paths:
+            compose.extend((option, path))
+    config = json.loads(command(*compose, 'config', '--format', 'json'))
+    if config['name'] != project:
+        raise RuntimeError('Effective Compose project differs from the release')
+    images, containers, targets = {}, {}, {}
+    binding_files = set()
+    for service in services:
+        ids = command('docker', 'ps', '--quiet', '--no-trunc', '--filter',
+                      'label=com.docker.compose.project=' + project, '--filter',
+                      'label=com.docker.compose.service=' + service).decode().split()
+        if len(ids) != 1:
+            raise RuntimeError(f'Expected one running container for {project}/{service}')
+        current = json.loads(command('docker', 'inspect', ids[0]))[0]
+        labels = current['Config']['Labels']
+        if (not current['State']['Running'] or not current['Name'].startswith('/')
+                or labels['com.docker.compose.project'] != project or labels['com.docker.compose.service'] != service
+                or labels.get('com.docker.compose.oneoff', '').lower() == 'true'
+                or labels['com.docker.compose.project.working_dir'] != directory
+                or labels['com.docker.compose.project.config_files'].split(',') != files):
+            raise RuntimeError(f'Running Compose labels differ from the release for {service}')
+        effective = config['services'][service]
+        image = effective['image']
+        wanted = release['service_image_ids'][service] if 'service_image_ids' in release else release['image_id']
+        if (current['Config']['Image'] != image or current['Image'] != wanted
+                or command('docker', 'image', 'inspect', '--format', '{{.Id}}', image).decode().strip() != wanted):
+            raise RuntimeError(f'Active release and effective image differ for {service}')
+        images[service] = wanted
+        containers[service] = current['Name'].removeprefix('/')
+        env = dict(item.split('=', 1) for item in current['Config']['Env'])
+        target = targets[service] = env['MAAS_BINDINGS_FILE']
+        mounts = {m['Destination']: Path(m['Source']) for m in current['Mounts'] if m['Type'] == 'bind'}
+        effective_mounts = {m['target']: Path(m['source']) for m in effective['volumes'] if m['type'] == 'bind'}
+        binding_file = mounts[target].resolve(strict=True)
+        if (effective['environment']['MAAS_BINDINGS_FILE'] != target
+                or effective_mounts[target].resolve(strict=True) != binding_file):
+            raise RuntimeError(f'Effective binding mount differs from the running service for {service}')
+        binding_files.add(binding_file)
+        if service == 'api':
+            secrets_dir = mounts['/run/secrets'].resolve(strict=True)
+            if effective_mounts['/run/secrets'].resolve(strict=True) != secrets_dir:
+                raise RuntimeError('Effective secret directory differs from the running API')
+    if len(binding_files) != 1:
+        raise RuntimeError('Business services use different binding files')
+    return BusinessDeployment(tuple(compose), services, containers, images, targets, binding_files.pop(), secrets_dir)
 
 
 def private_write(path, data, uid=0, gid=0):
@@ -65,7 +151,6 @@ def supervise(root, control, dense_pp=False):
     if root.name != 'tmp_agent_endurance_' + run_id or not re.fullmatch(r'[a-z0-9]{8,24}', run_id):
         raise ValueError('Dedicated run directory required')
     project = 'test_agent_endurance_' + run_id
-    api = 'maas-control-api-1'
     stop = threading.Event()
     for sig in (signal.SIGTERM, signal.SIGINT):
         signal.signal(sig, lambda *_: stop.set())
@@ -82,34 +167,14 @@ def supervise(root, control, dense_pp=False):
     network = container = False
     bindings_written = False
     cleanup_errors = []
-    reference = json.loads(command('docker', 'inspect', api))[0]
-    labels = reference['Config']['Labels']
-    release = json.loads((control / 'ACTIVE-MAAS-RELEASE.json').read_text())['capacity_admission']
-    compose = ['docker', 'compose', '--env-file', release['env_file'], '-p', labels['com.docker.compose.project'],
-               '--project-directory', labels['com.docker.compose.project.working_dir']]
-    for path in labels['com.docker.compose.project.config_files'].split(','):
-        compose.extend(('-f', path))
-    effective = json.loads(command(*compose, 'config', '--format', 'json'))['services']
-    for service in SERVICES:
-        svc = json.loads(command('docker', 'inspect', f'maas-control-{service}-1'))[0]
-        if effective[service]['image'] != svc['Config']['Image']:
-            raise RuntimeError('Active release and effective image differ')
-    mounts = {m['Destination']: Path(m['Source']) for m in reference['Mounts']}
-    bindings_path = mounts['/run/maas-three-model-bindings.json']
+    deployment = active_deployment(control)
+    api = deployment.containers['api']
+    bindings_path = deployment.binding_file
     original = bindings_path.read_bytes()
     ownership = bindings_path.stat()
-    secrets_path = mounts['/run/secrets'] / project
+    secrets_path = deployment.secrets_dir / project
     uid, gid = (int(v) for v in command('docker', 'exec', api, 'python', '-B', '-c',
                                        'import os;print(os.getuid(),os.getgid())').split())
-
-    def reload_bindings():
-        command(*compose, 'up', '--no-deps', '--force-recreate', '--no-build', '--pull', 'never',
-                '--wait', '--wait-timeout', '90', *SERVICES)
-        expected = bindings_path.read_bytes()
-        for service in SERVICES:
-            actual = command('docker', 'exec', f'maas-control-{service}-1', 'cat', '/run/maas-three-model-bindings.json')
-            if actual != expected:
-                raise RuntimeError('Binding mount did not converge')
 
     def app_script(name, *args):
         return json.loads(command('docker', 'exec', '-i', api, 'python', '-B', '-', *args,
@@ -137,6 +202,7 @@ def supervise(root, control, dense_pp=False):
             return False
 
     def cleanup_app():
+        deployment.require_current(control)
         report['reconciliation'] = audit('cleanup')
         numbers = report['reconciliation']['before']
         known = status.get('verified', {})
@@ -147,12 +213,13 @@ def supervise(root, control, dense_pp=False):
                 == numbers['sync_usage'] == known.get('sync'))
 
     def unbind():
+        deployment.require_current(control)
         current = bindings_path.read_bytes()
         data = json.loads(current)
         data['credentials'] = [binding for binding in data['credentials'] if binding['id'] != project]
         restored = original if json.loads(original) == data else json_bytes(data)
         private_write(bindings_path, restored, ownership.st_uid, ownership.st_gid)
-        reload_bindings()
+        deployment.reload_bindings(control)
 
     def cleanup_native_usage():
         # GPUStack batches usage writes at intervals of up to ten seconds.
@@ -219,11 +286,12 @@ def supervise(root, control, dense_pp=False):
         private_write(secrets_path, key.encode() + b'\n', uid, gid)
         binding_data['credentials'].append({'id': project, 'project': project, 'enabled': True,
                                             'models': list(MODELS), 'secret_file': '/run/secrets/' + project})
+        deployment.require_current(control)
         if bindings_path.read_bytes() != original or stop.is_set() or not idle():
             raise RuntimeError('Binding changed during preparation or stop requested')
         private_write(bindings_path, json_bytes(binding_data), ownership.st_uid, ownership.st_gid)
         bindings_written = True
-        reload_bindings()
+        deployment.reload_bindings(control)
         config = {'project': project, 'fixtures': '/run/maas-code', 'key_file': '/run/maas-test/key', 'pp_dense': dense_pp}
         private_write(config_dir / 'workload.json', json_bytes(config), uid, gid)
         with (code / 'endurance_24h_observe.py').open('rb') as sampler:
@@ -248,7 +316,7 @@ def supervise(root, control, dense_pp=False):
                 '--security-opt', 'no-new-privileges', '--user', f'{uid}:{gid}', '--entrypoint', 'python',
                 '-v', f'{code}:/run/maas-code:ro', '-v', f'{config_dir}:/run/maas-test:ro',
                 '-v', f'{stats_dir}:/run/maas-observe:ro', '-v', f'{stage}:/var/log/maas-endurance',
-                reference['Image'], '-B', '/run/maas-code/endurance_24h.py', '/run/maas-test/workload.json',
+                deployment.images['api'], '-B', '/run/maas-code/endurance_24h.py', '/run/maas-test/workload.json',
                 '/var/log/maas-endurance', '/run/maas-observe/snapshot.json')
         container = True
         print(json.dumps({'phase': 'CONTAINER_STARTED', 'run_id': run_id}), flush=True)
