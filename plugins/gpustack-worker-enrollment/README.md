@@ -23,4 +23,12 @@ P2 验收覆盖新发起的 HTTP 注册和状态请求。系统凭据对受管 w
 
 `verify_p1.py` 和 `verify_p2.py` 分别在全新、仅容器回环可达的 GPUStack v2.2.3 实例中运行。Server 启动前装入 wheel，使用临时 PostgreSQL、首次创建的 Docker 集群、禁用内嵌 worker，并在容器环境中设置 `GPUSTACK_BOOTSTRAP_PASSWORD` 和上述插件配置。P1 使用默认模式。P2 需要将两个验证脚本放在同一目录，并启用 `required` 模式。脚本使用合成 GPU 清单，P2 仅通过临时数据库模拟心跳和许可超时。
 
+### 复现 E9-INC-001
+
+`verify_restart.py` 使用含现行插件的 GPUStack 2.2.3 镜像、全新专属数据库卷和 `--network none`，没有主机发布端口。以 `--advertise-address 127.0.0.1 --gateway-mode embedded --port 80 --api-port 30080 --disable-worker` 启动。将 `verify_restart.py`、`verify_p1.py` 和合成的 `enrollment.key` 放在容器内 `/run/e9-lab`，仅在测试容器中使用该目录和专属数据库卷。设置集群 ID 1、许可检查 `required`、登记密钥文件 `/run/e9-lab/enrollment.key`，使用以 `LabOnly-` 开头的独立管理员口令。
+
+容器内执行 `python -B /run/e9-lab/verify_restart.py setup`。等待结束后，停止并重新启动同一个测试容器，沿用专属数据库卷。回环 API 恢复后执行 `python -B /run/e9-lab/verify_restart.py verify`。脚本只对本轮合成记录模拟过期和离线，最终汇报已注册、有效许可、过期许可和未签发四种状态。完成后清除该测试容器、数据库卷和测试目录。
+
+当前复现预期为有效许可仍可注册，过期许可的重发及尚未签发记录的首次签发均返回 409。这套用例确认已知问题能复现；改动后的上线验收还需证明等待首次注册的身份和有效许可可跨重启，过期许可可通过受支持流程重新发放，同时旧凭据仍被拒绝。[现场状态](../../results/maas-control-plane-batch4-20261203/REPORT.md#重试核对与隔离复现)
+
 [E5.F3 跟踪记录](https://github.com/WTaoGitHub/cybercafe-maas/issues/16)
