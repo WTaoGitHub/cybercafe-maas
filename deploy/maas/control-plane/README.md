@@ -1,15 +1,15 @@
 # MaaS 控制平面部署清单
 
-这份清单用于在原机分批整理服务。第 1 批建立部署定义、统一业务镜像候选和回退版本。第 2 批已将容量观察器、API、执行器及运维 HTTPS 交给独立的 maas-core 项目，数据库与客户入口沿用原启动方。[现役启动与回退](stacks/maas-core/README.md) · [第 2 批现场验收](../../../results/maas-control-plane-batch2-20261203/REPORT.md) · [已采纳方案](../../../docs/framework/E9-CONTROL-PLANE-PLAN.md) · [第 1 批验收](../../../results/maas-control-plane-batch1-20261203/REPORT.md)
+这份清单用于在原机分批整理服务。第 1 批建立部署定义、统一业务镜像候选和回退版本。第 2 批已将容量观察器、API、执行器及运维 HTTPS 交给独立的 maas-core 项目，数据库与客户入口沿用原启动方。第 3 批已将计量和副本调节拆成三个独立角色。[第 3 批现场验收](../../../results/maas-control-plane-batch3-20261203/REPORT.md) · [现役启动与回退](stacks/maas-core/README.md) · [第 2 批现场验收](../../../results/maas-control-plane-batch2-20261203/REPORT.md) · [已采纳方案](../../../docs/framework/E9-CONTROL-PLANE-PLAN.md) · [第 1 批验收](../../../results/maas-control-plane-batch1-20261203/REPORT.md)
 
 | 分组 | 目标角色 | 从哪里查启动方、权限及回退 |
 | --- | --- | --- |
 | GPUStack | Server、原生模型网关和自有数据库共用原状态卷。 | [gpustack-core](stacks/gpustack-core/services.yaml) |
 | MaaS 核心 | API、执行器、容量观察器、PostgreSQL、客户入口、运维入口。客户入口沿用 systemd。 | [maas-core](stacks/maas-core/services.yaml) |
-| 观测与调节 | 在线采样、日报、副本调节。当前日报和调节仍共用同一进程。 | [maas-ops](stacks/maas-ops/services.yaml) |
+| 观测与调节 | 在线采样、日报、副本调节各有独立进程和写入锁。 | [maas-ops](stacks/maas-ops/README.md) |
 | worker 基础服务 | 普通引导、无盘引导、镜像仓库和 worker 网关。普通、无盘和仓库 TLS 入口由三个现役代理分别持有。 | [maas-worker-infra](stacks/maas-worker-infra/services.yaml) |
 
-各组 `services.yaml` 记录现役容器到目标角色的对应关系。需要渲染六个现役 Compose 角色时使用 [baseline-compose](stacks/baseline-compose/README.md)。通过 `config/maas-core/` 中的[发布锁定清单](config/maas-core/release.yaml)选择统一候选或各角色的原版本。
+各组 `services.yaml` 记录现役容器到目标角色的对应关系。需要渲染第 0 批六个 Compose 角色的原始有效配置时使用 [baseline-compose](stacks/baseline-compose/README.md)。通过 `config/maas-core/` 中的[发布锁定清单](config/maas-core/release.yaml)选择统一候选或各角色的原版本。
 
 `config/` 保存可公开的部署配置和构建材料。`secrets/<role>/` 和 `state/<service>/` 是部署侧目录，实际值保存在受控位置。候选的本机目录映射已建在运维工作区，第 1 批保留生产路径、权限和原命名卷。将 26 个源目录中的某一项迁走时，逐项核对源所有者、读写者、容器目标路径及其对应批次。[26 项目录映射](DIRECTORIES.md) · [原机归档与回退](archive/README.md)
 
