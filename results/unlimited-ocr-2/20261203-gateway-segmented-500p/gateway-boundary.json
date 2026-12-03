@@ -1,0 +1,44 @@
+{
+  "gpustack": "2.2.3",
+  "gpustack-higress-plugins": "0.3.0",
+  "active_model_router": true,
+  "chat_in_enabled_path_suffixes": true,
+  "explicit_maxBodyBytes": [],
+  "router_plugin_version": null,
+  "model_router_precedes_mapper": true,
+  "model": "unlimited-ocr-2-nfs",
+  "endpoint": "POST /v1/chat/completions",
+  "envoy_stat": "sum of HTTP connection managers downstream_rq_too_large",
+  "control_method": "One valid single-page OCR JSON body at temperature 0, followed by ordinary JSON whitespace to the exact Content-Length. No HTTP compression or retries.",
+  "controls": [
+    {
+      "http_status": 200,
+      "phase": "finished",
+      "body_bytes_sent": 104857600,
+      "request_bytes": 104857600,
+      "response_bytes": 646,
+      "response_server": "istio-envoy",
+      "elapsed_seconds": 2.394,
+      "response_sha256": "6c08be36d3f8938ad69b4ea08705c00f092b4c64acbe3190138de9693f72e66b",
+      "client_posts": 1,
+      "counter_before": 2,
+      "counter_after": 2,
+      "finish_reason": "stop",
+      "one_page": true
+    },
+    {
+      "http_status": 413,
+      "phase": "finished",
+      "body_bytes_sent": 104857601,
+      "request_bytes": 104857601,
+      "response_bytes": 17,
+      "response_server": "istio-envoy",
+      "elapsed_seconds": 0.091,
+      "response_sha256": "59db9cdfa4e0e45d2d5229654f7b4d0b015b9dff35ed89c65597eb88836a473c",
+      "client_posts": 1,
+      "counter_before": 2,
+      "counter_after": 3,
+      "error": "Payload Too Large"
+    }
+  ]
+}

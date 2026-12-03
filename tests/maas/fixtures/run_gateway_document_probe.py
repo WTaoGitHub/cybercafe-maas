@@ -86,6 +86,7 @@ def submit(request, directory, base_url, token, timeout):
             with conn.getresponse() as response:
                 state['http_status'] = response.status
                 state['response_content_type'] = response.getheader('Content-Type')
+                state['response_server'] = response.getheader('Server')
                 state['headers_elapsed_seconds'] = round(time.monotonic() - started, 3)
                 digest = hashlib.sha256()
                 partial = directory / 'response.part'
