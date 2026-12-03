@@ -4,10 +4,12 @@ schema_version: 1
 kind: service-inventory
 group: gpustack-core
 batch_4:
-  state: rolled_back
-  candidate: compose.yaml
-  active_server: maas-control-gpustack-observe
-  remaining_gate: prove that startup preserves a reserved worker without a native principal
+  state: completed_controlled_restart
+  compose: compose.yaml
+  profile: migration-candidate
+  active_server: gpustack-core-server-1
+  rollback_server: maas-control-gpustack-observe
+  known_incident: E9-INC-001
 baseline_rechecked: "2026-12-03T14:39+08:00"
 batch_1_starts: []
 current_containers:
@@ -24,14 +26,14 @@ roles:
     current_containers: [maas-control-gpustack-observe]
     purpose: GPUStack 2.2.3 Server 和内嵌 Higress 网关，接受 worker 注册并为逻辑模型选择可用副本。
     runtime_dependencies: [GPUStack 原生数据库和身份状态卷, 现役登记及副本管理扩展与授权, worker 原生注册与心跳]
-    write_authority: 原 Server 独占 GPUStack 状态卷；模型部署字段由受授权的 GPUStack 接口处理。
+    write_authority: gpustack-core-server-1 独占 GPUStack 状态卷。模型部署字段由受授权的 GPUStack 接口处理。
     permission_scope: 运维凭据管理模型与注册；MaaS 使用推理和控制角色各自的授权范围。
     handoff_batch: 4
     handoff: 保留现役版本和扩展组合，停旧 Server 并确认卷写入释放后再让候选接卷。
     rollback: 停候选，用原 Docker 定义、本机镜像、原卷和原后端网络恢复唯一 Server。
-    verify_at_handoff: 对照 worker 身份和模型路由、就绪数，验证注册、心跳及一次授权推理与计量。
+    verify_at_handoff: 冻结新登记和接续，核对原有身份、许可、模型路由及就绪数。已知异常 56 单列跟踪。
 resource_owners:
   networks:
     maas-backend: 宿主 Docker 管理的专用 bridge，与仓库后端共用；Server 发布到宿主回环。
   volumes:
-    maas-control-gpustack: maas-control-gpustack-observe 独占读写；MaaS 数据库另有独立卷。
+    maas-control-gpustack: gpustack-core-server-1 独占读写。MaaS 数据库另有独立卷。

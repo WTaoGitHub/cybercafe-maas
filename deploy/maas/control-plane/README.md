@@ -4,7 +4,7 @@
 
 | 分组 | 目标角色 | 从哪里查启动方、权限及回退 |
 | --- | --- | --- |
-| GPUStack | Server、原生模型网关和自有数据库共用原状态卷。第 4 批已试切并接回原 Server。 | [gpustack-core](stacks/gpustack-core/services.yaml) |
+| GPUStack | Server 和原生网关由 `gpustack-core` 启动，继续使用原状态卷。 | [gpustack-core](stacks/gpustack-core/services.yaml) · [受控切换与回退](../../../results/maas-control-plane-batch4-20261203/REPORT.md#受控重启交接) |
 | MaaS 核心 | API、执行器、容量观察器、PostgreSQL、客户入口、运维入口。客户入口沿用 systemd。 | [maas-core](stacks/maas-core/services.yaml) |
 | 观测与调节 | 在线采样、日报、副本调节各有独立进程和写入锁。 | [maas-ops](stacks/maas-ops/README.md) |
 | worker 基础服务 | 普通引导、无盘引导、镜像仓库和 worker 网关。第 4 批交接镜像仓库后端和无盘 Bootstrap；三个入口仍各有代理。 | [maas-worker-infra](stacks/maas-worker-infra/README.md) |
