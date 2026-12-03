@@ -1,0 +1,3235 @@
+{
+  "gpu_stack": {
+    "ready": 2,
+    "target": 2,
+    "backend_version": "native-entry-r1",
+    "instances": [
+      {
+        "id": 626,
+        "state": "running",
+        "restart_count": 0,
+        "worker_id": 57
+      },
+      {
+        "id": 630,
+        "state": "running",
+        "restart_count": 0,
+        "worker_id": 58
+      }
+    ]
+  },
+  "inputs": [
+    {
+      "name": "pdf-50mb.pdf",
+      "max_bytes": 50000000,
+      "pdf_bytes": 49788337,
+      "pdf_sha256": "97d8f20f321e7f6b7441601bb2fb71ce0175ac79b265644fba9c525293052020"
+    },
+    {
+      "name": "pdf-90mb.pdf",
+      "max_bytes": 90000000,
+      "pdf_bytes": 89553368,
+      "pdf_sha256": "d7e0d5bc2f99b13f4fc9104f0887051744016019d64754993ea60ea71e775025"
+    }
+  ],
+  "mix": {
+    "A4/dense": 63,
+    "A3/dense": 63,
+    "A4/sparse": 189,
+    "A3/sparse": 185
+  },
+  "arms": {
+    "short-150": {
+      "dpi": 150,
+      "source_pdf_sha256": "97d8f20f321e7f6b7441601bb2fb71ce0175ac79b265644fba9c525293052020",
+      "pdf_bytes": 49788337,
+      "renderer": {
+        "pypdfium2": "5.15.2",
+        "Pillow": "13.0.0"
+      },
+      "geometry": {
+        "A4": [
+          [
+            1241,
+            1754
+          ]
+        ],
+        "A3": [
+          [
+            1754,
+            2481
+          ]
+        ]
+      },
+      "total_rendered_pixels": 39170328,
+      "png_bytes_total": 5636905,
+      "sum_requests_bytes": 7518640,
+      "max_request_bytes": 2322305,
+      "render_seconds": 0.9709,
+      "http_seconds": 37.769,
+      "sum_phases_seconds": 38.7399,
+      "http_min_seconds": 2.859,
+      "http_max_seconds": 15.974,
+      "source_pages": 500,
+      "native_complete_parts": 4,
+      "planned_parts": 4,
+      "planned_pages": 12,
+      "scored_pages": 12,
+      "all_planned_pages_in_order": true,
+      "groups": {
+        "150/A3/dense": {
+          "expected_pages": 3,
+          "homogeneous_http_parts": 1,
+          "homogeneous_http_pages": 3,
+          "homogeneous_http_seconds": 15.974,
+          "scored_pages": 3,
+          "records_in_position": 3,
+          "checks_in_position": 3,
+          "both_markers_in_position": 3,
+          "expected_han": 663,
+          "ordered_matched_han": 663,
+          "expected_paragraphs": 6,
+          "exact_paragraphs": 6,
+          "expected_rows": 9,
+          "correctly_ordered_table_pages": 3,
+          "expected_cells": 36,
+          "exact_rows": 9,
+          "exact_cells": 36,
+          "exact_station_codes": 9,
+          "exact_numeric_values": 9
+        },
+        "150/A3/sparse": {
+          "expected_pages": 3,
+          "homogeneous_http_parts": 1,
+          "homogeneous_http_pages": 3,
+          "homogeneous_http_seconds": 2.972,
+          "scored_pages": 3,
+          "records_in_position": 3,
+          "checks_in_position": 3,
+          "both_markers_in_position": 3,
+          "expected_rows": 0,
+          "correctly_ordered_table_pages": 0
+        },
+        "150/A4/dense": {
+          "expected_pages": 3,
+          "homogeneous_http_parts": 1,
+          "homogeneous_http_pages": 3,
+          "homogeneous_http_seconds": 15.895,
+          "scored_pages": 3,
+          "records_in_position": 3,
+          "checks_in_position": 3,
+          "both_markers_in_position": 3,
+          "expected_han": 663,
+          "ordered_matched_han": 663,
+          "expected_paragraphs": 6,
+          "exact_paragraphs": 6,
+          "expected_rows": 9,
+          "correctly_ordered_table_pages": 3,
+          "expected_cells": 36,
+          "exact_rows": 9,
+          "exact_cells": 36,
+          "exact_station_codes": 9,
+          "exact_numeric_values": 9
+        },
+        "150/A4/sparse": {
+          "expected_pages": 3,
+          "homogeneous_http_parts": 1,
+          "homogeneous_http_pages": 3,
+          "homogeneous_http_seconds": 2.859,
+          "scored_pages": 3,
+          "records_in_position": 3,
+          "checks_in_position": 3,
+          "both_markers_in_position": 3,
+          "expected_rows": 0,
+          "correctly_ordered_table_pages": 0
+        }
+      },
+      "parts": [
+        {
+          "part": 1,
+          "source_pages": [
+            1,
+            3
+          ],
+          "groups": {
+            "150/A4/dense": 3
+          },
+          "dpi": 150,
+          "status": "complete",
+          "seconds": 15.895,
+          "http_status": 200,
+          "request_bytes": 1485765,
+          "request_sha256": "3141fa409e44ff44ebdc525710a19bcc61ed0f5db6b0b6c95a34217d6843be12",
+          "response_bytes": 6050,
+          "response_sha256": "8f3bdbe126cb897e13ca92a1b8b85fba2811e9f60aa8a7d5708dc2c7a8909d9b",
+          "native_and_markers": {
+            "verified": true,
+            "expected_pages": 3,
+            "expected_windows": 1,
+            "finish_reason": "stop",
+            "doc_split_complete": true,
+            "doc_split_batches": 1,
+            "returned_pages": 3,
+            "page_order_correct": true,
+            "check_order_correct": true,
+            "anchors_before_first_page": false,
+            "pages_with_both_anchors_in_position": 3,
+            "missing_record_ids": [],
+            "duplicated_record_ids": [],
+            "unexpected_record_ids": [],
+            "incorrect_marker_positions": [],
+            "incorrect_check_positions": []
+          },
+          "native_complete": true
+        },
+        {
+          "part": 2,
+          "source_pages": [
+            4,
+            6
+          ],
+          "groups": {
+            "150/A3/dense": 3
+          },
+          "dpi": 150,
+          "status": "complete",
+          "seconds": 15.974,
+          "http_status": 200,
+          "request_bytes": 1566189,
+          "request_sha256": "b95e868a46dd670e51c641567ef9807e422a4d14f472fd525859016ac5ba11ee",
+          "response_bytes": 6058,
+          "response_sha256": "8b684106be2a7e656736c7497a3fadcc6b43f2a434f98479e4055716fb92326b",
+          "native_and_markers": {
+            "verified": true,
+            "expected_pages": 3,
+            "expected_windows": 1,
+            "finish_reason": "stop",
+            "doc_split_complete": true,
+            "doc_split_batches": 1,
+            "returned_pages": 3,
+            "page_order_correct": true,
+            "check_order_correct": true,
+            "anchors_before_first_page": false,
+            "pages_with_both_anchors_in_position": 3,
+            "missing_record_ids": [],
+            "duplicated_record_ids": [],
+            "unexpected_record_ids": [],
+            "incorrect_marker_positions": [],
+            "incorrect_check_positions": []
+          },
+          "native_complete": true
+        },
+        {
+          "part": 3,
+          "source_pages": [
+            7,
+            9
+          ],
+          "groups": {
+            "150/A4/sparse": 3
+          },
+          "dpi": 150,
+          "status": "complete",
+          "seconds": 2.859,
+          "http_status": 200,
+          "request_bytes": 2144381,
+          "request_sha256": "7f3dd66937849959683511f6a3043bac1681d8a94b36c13607e7a2aa20eb1ec1",
+          "response_bytes": 2131,
+          "response_sha256": "19d4032446761c890d077446aeb7af3de3df6c36a6d6171f4b278490f92ccabb",
+          "native_and_markers": {
+            "verified": true,
+            "expected_pages": 3,
+            "expected_windows": 1,
+            "finish_reason": "stop",
+            "doc_split_complete": true,
+            "doc_split_batches": 1,
+            "returned_pages": 3,
+            "page_order_correct": true,
+            "check_order_correct": true,
+            "anchors_before_first_page": false,
+            "pages_with_both_anchors_in_position": 3,
+            "missing_record_ids": [],
+            "duplicated_record_ids": [],
+            "unexpected_record_ids": [],
+            "incorrect_marker_positions": [],
+            "incorrect_check_positions": []
+          },
+          "native_complete": true
+        },
+        {
+          "part": 4,
+          "source_pages": [
+            16,
+            18
+          ],
+          "groups": {
+            "150/A3/sparse": 3
+          },
+          "dpi": 150,
+          "status": "complete",
+          "seconds": 2.972,
+          "http_status": 200,
+          "request_bytes": 2322305,
+          "request_sha256": "b3b7fd322d39f3adedf489b7e6c7978050adb338d0b72aaa155f32923f3b7eb9",
+          "response_bytes": 2134,
+          "response_sha256": "2a65f3d2dd075d38a1950bce87c954b1dbfde8141b0abbb47a813dc9c28ac81d",
+          "native_and_markers": {
+            "verified": true,
+            "expected_pages": 3,
+            "expected_windows": 1,
+            "finish_reason": "stop",
+            "doc_split_complete": true,
+            "doc_split_batches": 1,
+            "returned_pages": 3,
+            "page_order_correct": true,
+            "check_order_correct": true,
+            "anchors_before_first_page": false,
+            "pages_with_both_anchors_in_position": 3,
+            "missing_record_ids": [],
+            "duplicated_record_ids": [],
+            "unexpected_record_ids": [],
+            "incorrect_marker_positions": [],
+            "incorrect_check_positions": []
+          },
+          "native_complete": true
+        }
+      ],
+      "continuations": [
+        {
+          "pages": [
+            3,
+            4
+          ],
+          "mode": "across_requests",
+          "rows_complete_in_position": true,
+          "single_table_correct_sequence": false,
+          "single_table_exact": false
+        }
+      ]
+    },
+    "short-200": {
+      "dpi": 200,
+      "source_pdf_sha256": "97d8f20f321e7f6b7441601bb2fb71ce0175ac79b265644fba9c525293052020",
+      "pdf_bytes": 49788337,
+      "renderer": {
+        "pypdfium2": "5.15.2",
+        "Pillow": "13.0.0"
+      },
+      "geometry": {
+        "A4": [
+          [
+            1654,
+            2339
+          ]
+        ],
+        "A3": [
+          [
+            2339,
+            3308
+          ]
+        ]
+      },
+      "total_rendered_pixels": 69636708,
+      "png_bytes_total": 8637987,
+      "sum_requests_bytes": 11520092,
+      "max_request_bytes": 3424673,
+      "render_seconds": 1.6445,
+      "http_seconds": 38.109,
+      "sum_phases_seconds": 39.7535,
+      "http_min_seconds": 2.987,
+      "http_max_seconds": 16.162,
+      "source_pages": 500,
+      "native_complete_parts": 4,
+      "planned_parts": 4,
+      "planned_pages": 12,
+      "scored_pages": 12,
+      "all_planned_pages_in_order": true,
+      "groups": {
+        "200/A3/dense": {
+          "expected_pages": 3,
+          "homogeneous_http_parts": 1,
+          "homogeneous_http_pages": 3,
+          "homogeneous_http_seconds": 16.162,
+          "scored_pages": 3,
+          "records_in_position": 3,
+          "checks_in_position": 3,
+          "both_markers_in_position": 3,
+          "expected_han": 663,
+          "ordered_matched_han": 663,
+          "expected_paragraphs": 6,
+          "exact_paragraphs": 6,
+          "expected_rows": 9,
+          "correctly_ordered_table_pages": 3,
+          "expected_cells": 36,
+          "exact_rows": 9,
+          "exact_cells": 36,
+          "exact_station_codes": 9,
+          "exact_numeric_values": 9
+        },
+        "200/A3/sparse": {
+          "expected_pages": 3,
+          "homogeneous_http_parts": 1,
+          "homogeneous_http_pages": 3,
+          "homogeneous_http_seconds": 3.128,
+          "scored_pages": 3,
+          "records_in_position": 3,
+          "checks_in_position": 3,
+          "both_markers_in_position": 3,
+          "expected_rows": 0,
+          "correctly_ordered_table_pages": 0
+        },
+        "200/A4/dense": {
+          "expected_pages": 3,
+          "homogeneous_http_parts": 1,
+          "homogeneous_http_pages": 3,
+          "homogeneous_http_seconds": 15.729,
+          "scored_pages": 3,
+          "records_in_position": 3,
+          "checks_in_position": 3,
+          "both_markers_in_position": 3,
+          "expected_han": 663,
+          "ordered_matched_han": 663,
+          "expected_paragraphs": 6,
+          "exact_paragraphs": 6,
+          "expected_rows": 9,
+          "correctly_ordered_table_pages": 3,
+          "expected_cells": 36,
+          "exact_rows": 9,
+          "exact_cells": 36,
+          "exact_station_codes": 9,
+          "exact_numeric_values": 9
+        },
+        "200/A4/sparse": {
+          "expected_pages": 3,
+          "homogeneous_http_parts": 1,
+          "homogeneous_http_pages": 3,
+          "homogeneous_http_seconds": 2.987,
+          "scored_pages": 3,
+          "records_in_position": 3,
+          "checks_in_position": 3,
+          "both_markers_in_position": 3,
+          "expected_rows": 0,
+          "correctly_ordered_table_pages": 0
+        }
+      },
+      "parts": [
+        {
+          "part": 1,
+          "source_pages": [
+            1,
+            3
+          ],
+          "groups": {
+            "200/A4/dense": 3
+          },
+          "dpi": 200,
+          "status": "complete",
+          "seconds": 15.729,
+          "http_status": 200,
+          "request_bytes": 2383045,
+          "request_sha256": "7d2b9ed0d31c0385fc185d5a8ed86aa23f357a77eb12a0666252466f0e7bd296",
+          "response_bytes": 6050,
+          "response_sha256": "4d4217b44331d885eaa390d992282d644661514752379a3c4ca5224ba396eb31",
+          "native_and_markers": {
+            "verified": true,
+            "expected_pages": 3,
+            "expected_windows": 1,
+            "finish_reason": "stop",
+            "doc_split_complete": true,
+            "doc_split_batches": 1,
+            "returned_pages": 3,
+            "page_order_correct": true,
+            "check_order_correct": true,
+            "anchors_before_first_page": false,
+            "pages_with_both_anchors_in_position": 3,
+            "missing_record_ids": [],
+            "duplicated_record_ids": [],
+            "unexpected_record_ids": [],
+            "incorrect_marker_positions": [],
+            "incorrect_check_positions": []
+          },
+          "native_complete": true
+        },
+        {
+          "part": 2,
+          "source_pages": [
+            4,
+            6
+          ],
+          "groups": {
+            "200/A3/dense": 3
+          },
+          "dpi": 200,
+          "status": "complete",
+          "seconds": 16.162,
+          "http_status": 200,
+          "request_bytes": 2536789,
+          "request_sha256": "11c8b6ad0b3f743d2194c13414b06a1c2587235a52ea99600ee824d0be17461a",
+          "response_bytes": 6058,
+          "response_sha256": "eec33aa571369e3ebdf2a383b945ee222d9e5f29b01f3889d6fb71f81728acf5",
+          "native_and_markers": {
+            "verified": true,
+            "expected_pages": 3,
+            "expected_windows": 1,
+            "finish_reason": "stop",
+            "doc_split_complete": true,
+            "doc_split_batches": 1,
+            "returned_pages": 3,
+            "page_order_correct": true,
+            "check_order_correct": true,
+            "anchors_before_first_page": false,
+            "pages_with_both_anchors_in_position": 3,
+            "missing_record_ids": [],
+            "duplicated_record_ids": [],
+            "unexpected_record_ids": [],
+            "incorrect_marker_positions": [],
+            "incorrect_check_positions": []
+          },
+          "native_complete": true
+        },
+        {
+          "part": 3,
+          "source_pages": [
+            7,
+            9
+          ],
+          "groups": {
+            "200/A4/sparse": 3
+          },
+          "dpi": 200,
+          "status": "complete",
+          "seconds": 2.987,
+          "http_status": 200,
+          "request_bytes": 3175585,
+          "request_sha256": "e10dcec41529442510bd1d20a88c32473815f0e213951b11850ababcb30ed765",
+          "response_bytes": 2131,
+          "response_sha256": "c2f524a987bac947394cb2c7ad51f4564eb95446d058d3812ab7c2140eb07571",
+          "native_and_markers": {
+            "verified": true,
+            "expected_pages": 3,
+            "expected_windows": 1,
+            "finish_reason": "stop",
+            "doc_split_complete": true,
+            "doc_split_batches": 1,
+            "returned_pages": 3,
+            "page_order_correct": true,
+            "check_order_correct": true,
+            "anchors_before_first_page": false,
+            "pages_with_both_anchors_in_position": 3,
+            "missing_record_ids": [],
+            "duplicated_record_ids": [],
+            "unexpected_record_ids": [],
+            "incorrect_marker_positions": [],
+            "incorrect_check_positions": []
+          },
+          "native_complete": true
+        },
+        {
+          "part": 4,
+          "source_pages": [
+            16,
+            18
+          ],
+          "groups": {
+            "200/A3/sparse": 3
+          },
+          "dpi": 200,
+          "status": "complete",
+          "seconds": 3.128,
+          "http_status": 200,
+          "request_bytes": 3424673,
+          "request_sha256": "d86cd8d5308a5cf1c36784c42ef6bcc6f3189d6d24f21c6a23bc8990be0a25cc",
+          "response_bytes": 2134,
+          "response_sha256": "e4bb79f188ef976189f4fb61324e0519f3093a52147f4d6f8bc769797d913363",
+          "native_and_markers": {
+            "verified": true,
+            "expected_pages": 3,
+            "expected_windows": 1,
+            "finish_reason": "stop",
+            "doc_split_complete": true,
+            "doc_split_batches": 1,
+            "returned_pages": 3,
+            "page_order_correct": true,
+            "check_order_correct": true,
+            "anchors_before_first_page": false,
+            "pages_with_both_anchors_in_position": 3,
+            "missing_record_ids": [],
+            "duplicated_record_ids": [],
+            "unexpected_record_ids": [],
+            "incorrect_marker_positions": [],
+            "incorrect_check_positions": []
+          },
+          "native_complete": true
+        }
+      ],
+      "continuations": [
+        {
+          "pages": [
+            3,
+            4
+          ],
+          "mode": "across_requests",
+          "rows_complete_in_position": true,
+          "single_table_correct_sequence": false,
+          "single_table_exact": false
+        }
+      ]
+    },
+    "short-300": {
+      "dpi": 300,
+      "source_pdf_sha256": "97d8f20f321e7f6b7441601bb2fb71ce0175ac79b265644fba9c525293052020",
+      "pdf_bytes": 49788337,
+      "renderer": {
+        "pypdfium2": "5.15.2",
+        "Pillow": "13.0.0"
+      },
+      "geometry": {
+        "A4": [
+          [
+            2481,
+            3508
+          ]
+        ],
+        "A3": [
+          [
+            3508,
+            4961
+          ]
+        ]
+      },
+      "total_rendered_pixels": 156639216,
+      "png_bytes_total": 15029402,
+      "sum_requests_bytes": 20041976,
+      "max_request_bytes": 5850201,
+      "render_seconds": 3.6186,
+      "http_seconds": 39.808,
+      "sum_phases_seconds": 43.4266,
+      "http_min_seconds": 3.186,
+      "http_max_seconds": 16.657,
+      "source_pages": 500,
+      "native_complete_parts": 4,
+      "planned_parts": 4,
+      "planned_pages": 12,
+      "scored_pages": 12,
+      "all_planned_pages_in_order": true,
+      "groups": {
+        "300/A3/dense": {
+          "expected_pages": 3,
+          "homogeneous_http_parts": 1,
+          "homogeneous_http_pages": 3,
+          "homogeneous_http_seconds": 16.657,
+          "scored_pages": 3,
+          "records_in_position": 3,
+          "checks_in_position": 3,
+          "both_markers_in_position": 3,
+          "expected_han": 663,
+          "ordered_matched_han": 663,
+          "expected_paragraphs": 6,
+          "exact_paragraphs": 6,
+          "expected_rows": 9,
+          "correctly_ordered_table_pages": 3,
+          "expected_cells": 36,
+          "exact_rows": 9,
+          "exact_cells": 36,
+          "exact_station_codes": 9,
+          "exact_numeric_values": 9
+        },
+        "300/A3/sparse": {
+          "expected_pages": 3,
+          "homogeneous_http_parts": 1,
+          "homogeneous_http_pages": 3,
+          "homogeneous_http_seconds": 3.602,
+          "scored_pages": 3,
+          "records_in_position": 3,
+          "checks_in_position": 3,
+          "both_markers_in_position": 3,
+          "expected_rows": 0,
+          "correctly_ordered_table_pages": 0
+        },
+        "300/A4/dense": {
+          "expected_pages": 3,
+          "homogeneous_http_parts": 1,
+          "homogeneous_http_pages": 3,
+          "homogeneous_http_seconds": 16.267,
+          "scored_pages": 3,
+          "records_in_position": 3,
+          "checks_in_position": 3,
+          "both_markers_in_position": 3,
+          "expected_han": 663,
+          "ordered_matched_han": 663,
+          "expected_paragraphs": 6,
+          "exact_paragraphs": 6,
+          "expected_rows": 9,
+          "correctly_ordered_table_pages": 3,
+          "expected_cells": 36,
+          "exact_rows": 9,
+          "exact_cells": 36,
+          "exact_station_codes": 9,
+          "exact_numeric_values": 9
+        },
+        "300/A4/sparse": {
+          "expected_pages": 3,
+          "homogeneous_http_parts": 1,
+          "homogeneous_http_pages": 3,
+          "homogeneous_http_seconds": 3.186,
+          "scored_pages": 3,
+          "records_in_position": 3,
+          "checks_in_position": 3,
+          "both_markers_in_position": 3,
+          "expected_rows": 0,
+          "correctly_ordered_table_pages": 0
+        }
+      },
+      "parts": [
+        {
+          "part": 1,
+          "source_pages": [
+            1,
+            3
+          ],
+          "groups": {
+            "300/A4/dense": 3
+          },
+          "dpi": 300,
+          "status": "complete",
+          "seconds": 16.267,
+          "http_status": 200,
+          "request_bytes": 4120293,
+          "request_sha256": "dbf9fa9ed35b9105f55970b7e1c4695ff56773efc6470ce263718b4797b00403",
+          "response_bytes": 6050,
+          "response_sha256": "06578ac4b2c15743aacb7326d34a34eb88964cca51afd066a66c2a3d9f4aaae4",
+          "native_and_markers": {
+            "verified": true,
+            "expected_pages": 3,
+            "expected_windows": 1,
+            "finish_reason": "stop",
+            "doc_split_complete": true,
+            "doc_split_batches": 1,
+            "returned_pages": 3,
+            "page_order_correct": true,
+            "check_order_correct": true,
+            "anchors_before_first_page": false,
+            "pages_with_both_anchors_in_position": 3,
+            "missing_record_ids": [],
+            "duplicated_record_ids": [],
+            "unexpected_record_ids": [],
+            "incorrect_marker_positions": [],
+            "incorrect_check_positions": []
+          },
+          "native_complete": true
+        },
+        {
+          "part": 2,
+          "source_pages": [
+            4,
+            6
+          ],
+          "groups": {
+            "300/A3/dense": 3
+          },
+          "dpi": 300,
+          "status": "complete",
+          "seconds": 16.657,
+          "http_status": 200,
+          "request_bytes": 4438773,
+          "request_sha256": "c44bf3d6e0b7c81b3d7efeb1bd5a29e35b6707b1d197649c541e8c2d2dd9cc41",
+          "response_bytes": 6058,
+          "response_sha256": "10c24718a33228db24e4af76ff1b38b5700e0ff5f62ce00affe973f5bc67796a",
+          "native_and_markers": {
+            "verified": true,
+            "expected_pages": 3,
+            "expected_windows": 1,
+            "finish_reason": "stop",
+            "doc_split_complete": true,
+            "doc_split_batches": 1,
+            "returned_pages": 3,
+            "page_order_correct": true,
+            "check_order_correct": true,
+            "anchors_before_first_page": false,
+            "pages_with_both_anchors_in_position": 3,
+            "missing_record_ids": [],
+            "duplicated_record_ids": [],
+            "unexpected_record_ids": [],
+            "incorrect_marker_positions": [],
+            "incorrect_check_positions": []
+          },
+          "native_complete": true
+        },
+        {
+          "part": 3,
+          "source_pages": [
+            7,
+            9
+          ],
+          "groups": {
+            "300/A4/sparse": 3
+          },
+          "dpi": 300,
+          "status": "complete",
+          "seconds": 3.186,
+          "http_status": 200,
+          "request_bytes": 5632709,
+          "request_sha256": "7e39d09be25427cee7cc552d9cbccccc948d12f5376881a490f4da0f2f0d168d",
+          "response_bytes": 2131,
+          "response_sha256": "bf9cfb7cf4e076590c1f18ce24aa6e1ff05dc41cff5429d81ba1ce9dcf4c8537",
+          "native_and_markers": {
+            "verified": true,
+            "expected_pages": 3,
+            "expected_windows": 1,
+            "finish_reason": "stop",
+            "doc_split_complete": true,
+            "doc_split_batches": 1,
+            "returned_pages": 3,
+            "page_order_correct": true,
+            "check_order_correct": true,
+            "anchors_before_first_page": false,
+            "pages_with_both_anchors_in_position": 3,
+            "missing_record_ids": [],
+            "duplicated_record_ids": [],
+            "unexpected_record_ids": [],
+            "incorrect_marker_positions": [],
+            "incorrect_check_positions": []
+          },
+          "native_complete": true
+        },
+        {
+          "part": 4,
+          "source_pages": [
+            16,
+            18
+          ],
+          "groups": {
+            "300/A3/sparse": 3
+          },
+          "dpi": 300,
+          "status": "complete",
+          "seconds": 3.602,
+          "http_status": 200,
+          "request_bytes": 5850201,
+          "request_sha256": "77ce17fd2ea23015f55eab24eefc3bb124fab906adb7e641de46adcaaa37fc57",
+          "response_bytes": 2134,
+          "response_sha256": "746fab90db61f24d6d014053b773f7a90902e117b59317b1e5a8ec2dfbc62ab2",
+          "native_and_markers": {
+            "verified": true,
+            "expected_pages": 3,
+            "expected_windows": 1,
+            "finish_reason": "stop",
+            "doc_split_complete": true,
+            "doc_split_batches": 1,
+            "returned_pages": 3,
+            "page_order_correct": true,
+            "check_order_correct": true,
+            "anchors_before_first_page": false,
+            "pages_with_both_anchors_in_position": 3,
+            "missing_record_ids": [],
+            "duplicated_record_ids": [],
+            "unexpected_record_ids": [],
+            "incorrect_marker_positions": [],
+            "incorrect_check_positions": []
+          },
+          "native_complete": true
+        }
+      ],
+      "continuations": [
+        {
+          "pages": [
+            3,
+            4
+          ],
+          "mode": "across_requests",
+          "rows_complete_in_position": true,
+          "single_table_correct_sequence": false,
+          "single_table_exact": false
+        }
+      ]
+    },
+    "short-200-repeat": {
+      "dpi": 200,
+      "source_pdf_sha256": "97d8f20f321e7f6b7441601bb2fb71ce0175ac79b265644fba9c525293052020",
+      "pdf_bytes": 49788337,
+      "renderer": {
+        "pypdfium2": "5.15.2",
+        "Pillow": "13.0.0"
+      },
+      "geometry": {
+        "A4": [
+          [
+            1654,
+            2339
+          ]
+        ],
+        "A3": [
+          [
+            2339,
+            3308
+          ]
+        ]
+      },
+      "total_rendered_pixels": 69636708,
+      "png_bytes_total": 8637987,
+      "sum_requests_bytes": 11520092,
+      "max_request_bytes": 3424673,
+      "render_seconds": 1.6445,
+      "http_seconds": 37.498,
+      "sum_phases_seconds": 39.1425,
+      "http_min_seconds": 2.809,
+      "http_max_seconds": 15.923,
+      "source_pages": 500,
+      "native_complete_parts": 4,
+      "planned_parts": 4,
+      "planned_pages": 12,
+      "scored_pages": 12,
+      "all_planned_pages_in_order": true,
+      "groups": {
+        "200/A3/dense": {
+          "expected_pages": 3,
+          "homogeneous_http_parts": 1,
+          "homogeneous_http_pages": 3,
+          "homogeneous_http_seconds": 15.923,
+          "scored_pages": 3,
+          "records_in_position": 3,
+          "checks_in_position": 3,
+          "both_markers_in_position": 3,
+          "expected_han": 663,
+          "ordered_matched_han": 663,
+          "expected_paragraphs": 6,
+          "exact_paragraphs": 6,
+          "expected_rows": 9,
+          "correctly_ordered_table_pages": 3,
+          "expected_cells": 36,
+          "exact_rows": 9,
+          "exact_cells": 36,
+          "exact_station_codes": 9,
+          "exact_numeric_values": 9
+        },
+        "200/A3/sparse": {
+          "expected_pages": 3,
+          "homogeneous_http_parts": 1,
+          "homogeneous_http_pages": 3,
+          "homogeneous_http_seconds": 3.141,
+          "scored_pages": 3,
+          "records_in_position": 3,
+          "checks_in_position": 3,
+          "both_markers_in_position": 3,
+          "expected_rows": 0,
+          "correctly_ordered_table_pages": 0
+        },
+        "200/A4/dense": {
+          "expected_pages": 3,
+          "homogeneous_http_parts": 1,
+          "homogeneous_http_pages": 3,
+          "homogeneous_http_seconds": 15.524,
+          "scored_pages": 3,
+          "records_in_position": 3,
+          "checks_in_position": 3,
+          "both_markers_in_position": 3,
+          "expected_han": 663,
+          "ordered_matched_han": 663,
+          "expected_paragraphs": 6,
+          "exact_paragraphs": 6,
+          "expected_rows": 9,
+          "correctly_ordered_table_pages": 3,
+          "expected_cells": 36,
+          "exact_rows": 9,
+          "exact_cells": 36,
+          "exact_station_codes": 9,
+          "exact_numeric_values": 9
+        },
+        "200/A4/sparse": {
+          "expected_pages": 3,
+          "homogeneous_http_parts": 1,
+          "homogeneous_http_pages": 3,
+          "homogeneous_http_seconds": 2.809,
+          "scored_pages": 3,
+          "records_in_position": 3,
+          "checks_in_position": 3,
+          "both_markers_in_position": 3,
+          "expected_rows": 0,
+          "correctly_ordered_table_pages": 0
+        }
+      },
+      "parts": [
+        {
+          "part": 1,
+          "source_pages": [
+            1,
+            3
+          ],
+          "groups": {
+            "200/A4/dense": 3
+          },
+          "dpi": 200,
+          "status": "complete",
+          "seconds": 15.524,
+          "http_status": 200,
+          "request_bytes": 2383045,
+          "request_sha256": "7d2b9ed0d31c0385fc185d5a8ed86aa23f357a77eb12a0666252466f0e7bd296",
+          "response_bytes": 6050,
+          "response_sha256": "a107460567334ea4c7d2f0ad65f8c689230a432cf5927795fb7b14e4a189a868",
+          "native_and_markers": {
+            "verified": true,
+            "expected_pages": 3,
+            "expected_windows": 1,
+            "finish_reason": "stop",
+            "doc_split_complete": true,
+            "doc_split_batches": 1,
+            "returned_pages": 3,
+            "page_order_correct": true,
+            "check_order_correct": true,
+            "anchors_before_first_page": false,
+            "pages_with_both_anchors_in_position": 3,
+            "missing_record_ids": [],
+            "duplicated_record_ids": [],
+            "unexpected_record_ids": [],
+            "incorrect_marker_positions": [],
+            "incorrect_check_positions": []
+          },
+          "native_complete": true
+        },
+        {
+          "part": 2,
+          "source_pages": [
+            4,
+            6
+          ],
+          "groups": {
+            "200/A3/dense": 3
+          },
+          "dpi": 200,
+          "status": "complete",
+          "seconds": 15.923,
+          "http_status": 200,
+          "request_bytes": 2536789,
+          "request_sha256": "11c8b6ad0b3f743d2194c13414b06a1c2587235a52ea99600ee824d0be17461a",
+          "response_bytes": 6058,
+          "response_sha256": "06036a368c7452f700d9aee094b400631a7f8aaee471852be1a284c935dea21d",
+          "native_and_markers": {
+            "verified": true,
+            "expected_pages": 3,
+            "expected_windows": 1,
+            "finish_reason": "stop",
+            "doc_split_complete": true,
+            "doc_split_batches": 1,
+            "returned_pages": 3,
+            "page_order_correct": true,
+            "check_order_correct": true,
+            "anchors_before_first_page": false,
+            "pages_with_both_anchors_in_position": 3,
+            "missing_record_ids": [],
+            "duplicated_record_ids": [],
+            "unexpected_record_ids": [],
+            "incorrect_marker_positions": [],
+            "incorrect_check_positions": []
+          },
+          "native_complete": true
+        },
+        {
+          "part": 3,
+          "source_pages": [
+            7,
+            9
+          ],
+          "groups": {
+            "200/A4/sparse": 3
+          },
+          "dpi": 200,
+          "status": "complete",
+          "seconds": 2.809,
+          "http_status": 200,
+          "request_bytes": 3175585,
+          "request_sha256": "e10dcec41529442510bd1d20a88c32473815f0e213951b11850ababcb30ed765",
+          "response_bytes": 2131,
+          "response_sha256": "542ad5de571d111789dd5b9ceff29249361a585e8517a64648b44625ee78191c",
+          "native_and_markers": {
+            "verified": true,
+            "expected_pages": 3,
+            "expected_windows": 1,
+            "finish_reason": "stop",
+            "doc_split_complete": true,
+            "doc_split_batches": 1,
+            "returned_pages": 3,
+            "page_order_correct": true,
+            "check_order_correct": true,
+            "anchors_before_first_page": false,
+            "pages_with_both_anchors_in_position": 3,
+            "missing_record_ids": [],
+            "duplicated_record_ids": [],
+            "unexpected_record_ids": [],
+            "incorrect_marker_positions": [],
+            "incorrect_check_positions": []
+          },
+          "native_complete": true
+        },
+        {
+          "part": 4,
+          "source_pages": [
+            16,
+            18
+          ],
+          "groups": {
+            "200/A3/sparse": 3
+          },
+          "dpi": 200,
+          "status": "complete",
+          "seconds": 3.141,
+          "http_status": 200,
+          "request_bytes": 3424673,
+          "request_sha256": "d86cd8d5308a5cf1c36784c42ef6bcc6f3189d6d24f21c6a23bc8990be0a25cc",
+          "response_bytes": 2134,
+          "response_sha256": "8b7709b255e056ad7813340e84d7a6a2a05fbc8b3e6eca0cf413a3614bc5e349",
+          "native_and_markers": {
+            "verified": true,
+            "expected_pages": 3,
+            "expected_windows": 1,
+            "finish_reason": "stop",
+            "doc_split_complete": true,
+            "doc_split_batches": 1,
+            "returned_pages": 3,
+            "page_order_correct": true,
+            "check_order_correct": true,
+            "anchors_before_first_page": false,
+            "pages_with_both_anchors_in_position": 3,
+            "missing_record_ids": [],
+            "duplicated_record_ids": [],
+            "unexpected_record_ids": [],
+            "incorrect_marker_positions": [],
+            "incorrect_check_positions": []
+          },
+          "native_complete": true
+        }
+      ],
+      "continuations": [
+        {
+          "pages": [
+            3,
+            4
+          ],
+          "mode": "across_requests",
+          "rows_complete_in_position": true,
+          "single_table_correct_sequence": false,
+          "single_table_exact": false
+        }
+      ]
+    },
+    "full-50": {
+      "dpi": 150,
+      "source_pdf_sha256": "97d8f20f321e7f6b7441601bb2fb71ce0175ac79b265644fba9c525293052020",
+      "pdf_bytes": 49788337,
+      "renderer": {
+        "pypdfium2": "5.15.2",
+        "Pillow": "13.0.0"
+      },
+      "geometry": {
+        "A4": [
+          [
+            1241,
+            1754
+          ]
+        ],
+        "A3": [
+          [
+            1754,
+            2481
+          ]
+        ]
+      },
+      "total_rendered_pixels": 1627747080,
+      "png_bytes_total": 256763386,
+      "sum_requests_bytes": 342401318,
+      "max_request_bytes": 21100614,
+      "render_seconds": 41.8009,
+      "http_seconds": 999.258,
+      "sum_phases_seconds": 1041.0589,
+      "http_min_seconds": 44.023,
+      "http_max_seconds": 79.987,
+      "source_pages": 500,
+      "native_complete_parts": 17,
+      "planned_parts": 17,
+      "planned_pages": 500,
+      "scored_pages": 500,
+      "all_planned_pages_in_order": true,
+      "groups": {
+        "150/A3/dense": {
+          "expected_pages": 63,
+          "scored_pages": 63,
+          "records_in_position": 63,
+          "checks_in_position": 63,
+          "both_markers_in_position": 63,
+          "expected_han": 13923,
+          "ordered_matched_han": 13923,
+          "expected_paragraphs": 126,
+          "exact_paragraphs": 126,
+          "expected_rows": 189,
+          "correctly_ordered_table_pages": 63,
+          "expected_cells": 756,
+          "exact_rows": 189,
+          "exact_cells": 756,
+          "exact_station_codes": 189,
+          "exact_numeric_values": 189
+        },
+        "150/A3/sparse": {
+          "expected_pages": 185,
+          "scored_pages": 185,
+          "records_in_position": 185,
+          "checks_in_position": 184,
+          "both_markers_in_position": 184,
+          "expected_rows": 0,
+          "correctly_ordered_table_pages": 0
+        },
+        "150/A4/dense": {
+          "expected_pages": 63,
+          "scored_pages": 63,
+          "records_in_position": 63,
+          "checks_in_position": 63,
+          "both_markers_in_position": 63,
+          "expected_han": 13923,
+          "ordered_matched_han": 13923,
+          "expected_paragraphs": 126,
+          "exact_paragraphs": 126,
+          "expected_rows": 189,
+          "correctly_ordered_table_pages": 63,
+          "expected_cells": 756,
+          "exact_rows": 189,
+          "exact_cells": 756,
+          "exact_station_codes": 189,
+          "exact_numeric_values": 189
+        },
+        "150/A4/sparse": {
+          "expected_pages": 189,
+          "scored_pages": 189,
+          "records_in_position": 189,
+          "checks_in_position": 189,
+          "both_markers_in_position": 189,
+          "expected_rows": 0,
+          "correctly_ordered_table_pages": 0
+        }
+      },
+      "parts": [
+        {
+          "part": 1,
+          "source_pages": [
+            1,
+            30
+          ],
+          "groups": {
+            "150/A4/dense": 6,
+            "150/A3/dense": 6,
+            "150/A4/sparse": 9,
+            "150/A3/sparse": 9
+          },
+          "dpi": 150,
+          "status": "complete",
+          "seconds": 79.586,
+          "http_status": 200,
+          "request_bytes": 19501898,
+          "request_sha256": "d6dcfab2a199eeff95fb13951d74187e857c02ab10bbe5740bb6cc0a9a5ba9f0",
+          "response_bytes": 23155,
+          "response_sha256": "e853e909c61d6422f050f23cdec7992aae5289ba67836f05a961c821990fc064",
+          "native_and_markers": {
+            "verified": true,
+            "expected_pages": 30,
+            "expected_windows": 10,
+            "finish_reason": "stop",
+            "doc_split_complete": true,
+            "doc_split_batches": 10,
+            "returned_pages": 30,
+            "page_order_correct": true,
+            "check_order_correct": true,
+            "anchors_before_first_page": false,
+            "pages_with_both_anchors_in_position": 30,
+            "missing_record_ids": [],
+            "duplicated_record_ids": [],
+            "unexpected_record_ids": [],
+            "incorrect_marker_positions": [],
+            "incorrect_check_positions": []
+          },
+          "native_complete": true
+        },
+        {
+          "part": 2,
+          "source_pages": [
+            31,
+            60
+          ],
+          "groups": {
+            "150/A4/sparse": 15,
+            "150/A3/sparse": 9,
+            "150/A4/dense": 3,
+            "150/A3/dense": 3
+          },
+          "dpi": 150,
+          "status": "complete",
+          "seconds": 53.494,
+          "http_status": 200,
+          "request_bytes": 20737850,
+          "request_sha256": "25209a94a33c267ae807b5ae751f6b13e8630a0cdef494ac5ac871b61202d03f",
+          "response_bytes": 15302,
+          "response_sha256": "98a5b759dee5e7f32984a9612d3a1241f9926ff9473846408ec3bc95f124024c",
+          "native_and_markers": {
+            "verified": true,
+            "expected_pages": 30,
+            "expected_windows": 10,
+            "finish_reason": "stop",
+            "doc_split_complete": true,
+            "doc_split_batches": 10,
+            "returned_pages": 30,
+            "page_order_correct": true,
+            "check_order_correct": true,
+            "anchors_before_first_page": false,
+            "pages_with_both_anchors_in_position": 30,
+            "missing_record_ids": [],
+            "duplicated_record_ids": [],
+            "unexpected_record_ids": [],
+            "incorrect_marker_positions": [],
+            "incorrect_check_positions": []
+          },
+          "native_complete": true
+        },
+        {
+          "part": 3,
+          "source_pages": [
+            61,
+            90
+          ],
+          "groups": {
+            "150/A4/sparse": 12,
+            "150/A3/sparse": 12,
+            "150/A4/dense": 3,
+            "150/A3/dense": 3
+          },
+          "dpi": 150,
+          "status": "complete",
+          "seconds": 53.603,
+          "http_status": 200,
+          "request_bytes": 20923126,
+          "request_sha256": "f1eb90f872b26bbbb7b4c0cf677f8aa73f383e795c139a0dd6ffa415ad12489b",
+          "response_bytes": 15302,
+          "response_sha256": "e7291dea902a05580f4a24ea45ad0ee4d04b6e6e5afd97a1040ed87b4be2d6fb",
+          "native_and_markers": {
+            "verified": true,
+            "expected_pages": 30,
+            "expected_windows": 10,
+            "finish_reason": "stop",
+            "doc_split_complete": true,
+            "doc_split_batches": 10,
+            "returned_pages": 30,
+            "page_order_correct": true,
+            "check_order_correct": true,
+            "anchors_before_first_page": false,
+            "pages_with_both_anchors_in_position": 30,
+            "missing_record_ids": [],
+            "duplicated_record_ids": [],
+            "unexpected_record_ids": [],
+            "incorrect_marker_positions": [],
+            "incorrect_check_positions": []
+          },
+          "native_complete": true
+        },
+        {
+          "part": 4,
+          "source_pages": [
+            91,
+            120
+          ],
+          "groups": {
+            "150/A3/sparse": 15,
+            "150/A4/dense": 3,
+            "150/A3/dense": 3,
+            "150/A4/sparse": 9
+          },
+          "dpi": 150,
+          "status": "complete",
+          "seconds": 52.516,
+          "http_status": 200,
+          "request_bytes": 21081542,
+          "request_sha256": "b2446a5f18702a2cab6f7d86d99e549d9744f56b418831f2e5764b78ad955231",
+          "response_bytes": 15302,
+          "response_sha256": "924606bdab2188870cb5e69dac0329ecef1fb93f2a52f7cdd707bac3cc1400e1",
+          "native_and_markers": {
+            "verified": true,
+            "expected_pages": 30,
+            "expected_windows": 10,
+            "finish_reason": "stop",
+            "doc_split_complete": true,
+            "doc_split_batches": 10,
+            "returned_pages": 30,
+            "page_order_correct": true,
+            "check_order_correct": true,
+            "anchors_before_first_page": false,
+            "pages_with_both_anchors_in_position": 30,
+            "missing_record_ids": [],
+            "duplicated_record_ids": [],
+            "unexpected_record_ids": [],
+            "incorrect_marker_positions": [],
+            "incorrect_check_positions": []
+          },
+          "native_complete": true
+        },
+        {
+          "part": 5,
+          "source_pages": [
+            121,
+            150
+          ],
+          "groups": {
+            "150/A4/dense": 6,
+            "150/A3/dense": 6,
+            "150/A4/sparse": 9,
+            "150/A3/sparse": 9
+          },
+          "dpi": 150,
+          "status": "complete",
+          "seconds": 78.201,
+          "http_status": 200,
+          "request_bytes": 19502030,
+          "request_sha256": "661535316ddc272ed7ace7adfc4358ab8b7eaab014c9d8ba050a284cc7cb47ac",
+          "response_bytes": 23155,
+          "response_sha256": "8200af252eba141e9b4492388770c07d3ce0fd84b98e7e759ab8b262b68fb695",
+          "native_and_markers": {
+            "verified": true,
+            "expected_pages": 30,
+            "expected_windows": 10,
+            "finish_reason": "stop",
+            "doc_split_complete": true,
+            "doc_split_batches": 10,
+            "returned_pages": 30,
+            "page_order_correct": true,
+            "check_order_correct": true,
+            "anchors_before_first_page": false,
+            "pages_with_both_anchors_in_position": 30,
+            "missing_record_ids": [],
+            "duplicated_record_ids": [],
+            "unexpected_record_ids": [],
+            "incorrect_marker_positions": [],
+            "incorrect_check_positions": []
+          },
+          "native_complete": true
+        },
+        {
+          "part": 6,
+          "source_pages": [
+            151,
+            180
+          ],
+          "groups": {
+            "150/A4/sparse": 15,
+            "150/A3/sparse": 9,
+            "150/A4/dense": 3,
+            "150/A3/dense": 3
+          },
+          "dpi": 150,
+          "status": "complete",
+          "seconds": 53.418,
+          "http_status": 200,
+          "request_bytes": 20734202,
+          "request_sha256": "b747a935178980907e344f28882479a02d0fab73290e1c913fb56c752f179f0b",
+          "response_bytes": 15302,
+          "response_sha256": "15f9c7b4686c7376135b2a2a31ea3da23b8563a5526ea038e93c6d8744cc2243",
+          "native_and_markers": {
+            "verified": true,
+            "expected_pages": 30,
+            "expected_windows": 10,
+            "finish_reason": "stop",
+            "doc_split_complete": true,
+            "doc_split_batches": 10,
+            "returned_pages": 30,
+            "page_order_correct": true,
+            "check_order_correct": true,
+            "anchors_before_first_page": false,
+            "pages_with_both_anchors_in_position": 30,
+            "missing_record_ids": [],
+            "duplicated_record_ids": [],
+            "unexpected_record_ids": [],
+            "incorrect_marker_positions": [],
+            "incorrect_check_positions": []
+          },
+          "native_complete": true
+        },
+        {
+          "part": 7,
+          "source_pages": [
+            181,
+            210
+          ],
+          "groups": {
+            "150/A4/sparse": 12,
+            "150/A3/sparse": 12,
+            "150/A4/dense": 3,
+            "150/A3/dense": 3
+          },
+          "dpi": 150,
+          "status": "complete",
+          "seconds": 53.475,
+          "http_status": 200,
+          "request_bytes": 20912614,
+          "request_sha256": "fd9dbef5682fa474e3ff641931e41e0c54b4cfb9d89342e1775a47c8c9570fee",
+          "response_bytes": 15302,
+          "response_sha256": "4897fa8dd98bcc479c0e5cc85d848785843045057177854e5d8d7720324c52de",
+          "native_and_markers": {
+            "verified": false,
+            "expected_pages": 30,
+            "expected_windows": 10,
+            "finish_reason": "stop",
+            "doc_split_complete": true,
+            "doc_split_batches": 10,
+            "returned_pages": 30,
+            "page_order_correct": true,
+            "check_order_correct": false,
+            "anchors_before_first_page": false,
+            "pages_with_both_anchors_in_position": 29,
+            "missing_record_ids": [],
+            "duplicated_record_ids": [],
+            "unexpected_record_ids": [],
+            "incorrect_marker_positions": [],
+            "incorrect_check_positions": [
+              186
+            ]
+          },
+          "native_complete": true
+        },
+        {
+          "part": 8,
+          "source_pages": [
+            211,
+            240
+          ],
+          "groups": {
+            "150/A3/sparse": 15,
+            "150/A4/dense": 3,
+            "150/A3/dense": 3,
+            "150/A4/sparse": 9
+          },
+          "dpi": 150,
+          "status": "complete",
+          "seconds": 53.707,
+          "http_status": 200,
+          "request_bytes": 21100614,
+          "request_sha256": "ab7b28067621fb22e10f71a102d6b1dafe2dab2a1a1f2f105c44d100805088d3",
+          "response_bytes": 15302,
+          "response_sha256": "1fecee1c60125ac0b64b10c036e8eca01685ded3ef9d576f6fa3e5875a9b9350",
+          "native_and_markers": {
+            "verified": true,
+            "expected_pages": 30,
+            "expected_windows": 10,
+            "finish_reason": "stop",
+            "doc_split_complete": true,
+            "doc_split_batches": 10,
+            "returned_pages": 30,
+            "page_order_correct": true,
+            "check_order_correct": true,
+            "anchors_before_first_page": false,
+            "pages_with_both_anchors_in_position": 30,
+            "missing_record_ids": [],
+            "duplicated_record_ids": [],
+            "unexpected_record_ids": [],
+            "incorrect_marker_positions": [],
+            "incorrect_check_positions": []
+          },
+          "native_complete": true
+        },
+        {
+          "part": 9,
+          "source_pages": [
+            241,
+            270
+          ],
+          "groups": {
+            "150/A4/dense": 6,
+            "150/A3/dense": 6,
+            "150/A4/sparse": 9,
+            "150/A3/sparse": 9
+          },
+          "dpi": 150,
+          "status": "complete",
+          "seconds": 78.267,
+          "http_status": 200,
+          "request_bytes": 19520014,
+          "request_sha256": "da77d52032664ff69fa4b0d818083806b864e07a81be23155672a5175c72135b",
+          "response_bytes": 23155,
+          "response_sha256": "e7329d192f44968927288c555df6ad495dd7d04462937d9105cbd1ecc35fbc10",
+          "native_and_markers": {
+            "verified": true,
+            "expected_pages": 30,
+            "expected_windows": 10,
+            "finish_reason": "stop",
+            "doc_split_complete": true,
+            "doc_split_batches": 10,
+            "returned_pages": 30,
+            "page_order_correct": true,
+            "check_order_correct": true,
+            "anchors_before_first_page": false,
+            "pages_with_both_anchors_in_position": 30,
+            "missing_record_ids": [],
+            "duplicated_record_ids": [],
+            "unexpected_record_ids": [],
+            "incorrect_marker_positions": [],
+            "incorrect_check_positions": []
+          },
+          "native_complete": true
+        },
+        {
+          "part": 10,
+          "source_pages": [
+            271,
+            300
+          ],
+          "groups": {
+            "150/A4/sparse": 15,
+            "150/A3/sparse": 9,
+            "150/A4/dense": 3,
+            "150/A3/dense": 3
+          },
+          "dpi": 150,
+          "status": "complete",
+          "seconds": 52.44,
+          "http_status": 200,
+          "request_bytes": 20742978,
+          "request_sha256": "08332fb2dc05b70559f4c441eee121fcbf581234bea17c94e98b8c5136bcaef4",
+          "response_bytes": 15302,
+          "response_sha256": "0c2082615c11993d684f1064241e4afdafd1ba736a03652169f7e1cdeda7293d",
+          "native_and_markers": {
+            "verified": true,
+            "expected_pages": 30,
+            "expected_windows": 10,
+            "finish_reason": "stop",
+            "doc_split_complete": true,
+            "doc_split_batches": 10,
+            "returned_pages": 30,
+            "page_order_correct": true,
+            "check_order_correct": true,
+            "anchors_before_first_page": false,
+            "pages_with_both_anchors_in_position": 30,
+            "missing_record_ids": [],
+            "duplicated_record_ids": [],
+            "unexpected_record_ids": [],
+            "incorrect_marker_positions": [],
+            "incorrect_check_positions": []
+          },
+          "native_complete": true
+        },
+        {
+          "part": 11,
+          "source_pages": [
+            301,
+            330
+          ],
+          "groups": {
+            "150/A4/sparse": 12,
+            "150/A3/sparse": 12,
+            "150/A4/dense": 3,
+            "150/A3/dense": 3
+          },
+          "dpi": 150,
+          "status": "complete",
+          "seconds": 53.592,
+          "http_status": 200,
+          "request_bytes": 20916118,
+          "request_sha256": "3ca774ed34e3adf03cf36058d2af24d59af96d0d2a88679b28e46367a399c5ab",
+          "response_bytes": 15302,
+          "response_sha256": "cab34bac56508950ecdfeccd7ad59d281afc76fde6ea044e0c971f664828d5c3",
+          "native_and_markers": {
+            "verified": true,
+            "expected_pages": 30,
+            "expected_windows": 10,
+            "finish_reason": "stop",
+            "doc_split_complete": true,
+            "doc_split_batches": 10,
+            "returned_pages": 30,
+            "page_order_correct": true,
+            "check_order_correct": true,
+            "anchors_before_first_page": false,
+            "pages_with_both_anchors_in_position": 30,
+            "missing_record_ids": [],
+            "duplicated_record_ids": [],
+            "unexpected_record_ids": [],
+            "incorrect_marker_positions": [],
+            "incorrect_check_positions": []
+          },
+          "native_complete": true
+        },
+        {
+          "part": 12,
+          "source_pages": [
+            331,
+            360
+          ],
+          "groups": {
+            "150/A3/sparse": 15,
+            "150/A4/dense": 3,
+            "150/A3/dense": 3,
+            "150/A4/sparse": 9
+          },
+          "dpi": 150,
+          "status": "complete",
+          "seconds": 52.611,
+          "http_status": 200,
+          "request_bytes": 21098214,
+          "request_sha256": "1eed217900ee0ccfff059e60f8c405c38a31b42ca65b6512b17e0b1f66b82dff",
+          "response_bytes": 15302,
+          "response_sha256": "5f48a4924dda0b12a590555cf0acc87741b271eef712f7b4d5a28bd091674b73",
+          "native_and_markers": {
+            "verified": true,
+            "expected_pages": 30,
+            "expected_windows": 10,
+            "finish_reason": "stop",
+            "doc_split_complete": true,
+            "doc_split_batches": 10,
+            "returned_pages": 30,
+            "page_order_correct": true,
+            "check_order_correct": true,
+            "anchors_before_first_page": false,
+            "pages_with_both_anchors_in_position": 30,
+            "missing_record_ids": [],
+            "duplicated_record_ids": [],
+            "unexpected_record_ids": [],
+            "incorrect_marker_positions": [],
+            "incorrect_check_positions": []
+          },
+          "native_complete": true
+        },
+        {
+          "part": 13,
+          "source_pages": [
+            361,
+            390
+          ],
+          "groups": {
+            "150/A4/dense": 6,
+            "150/A3/dense": 6,
+            "150/A4/sparse": 9,
+            "150/A3/sparse": 9
+          },
+          "dpi": 150,
+          "status": "complete",
+          "seconds": 79.987,
+          "http_status": 200,
+          "request_bytes": 19511278,
+          "request_sha256": "1289eefe965aacfcb8de69af3cbe2aaf4676abe22d73479b6732f29465c360bb",
+          "response_bytes": 23155,
+          "response_sha256": "69d15b847275cea5fbaa745630d271f0eeda2cb0bac5cc09d93ffad8a37ed173",
+          "native_and_markers": {
+            "verified": true,
+            "expected_pages": 30,
+            "expected_windows": 10,
+            "finish_reason": "stop",
+            "doc_split_complete": true,
+            "doc_split_batches": 10,
+            "returned_pages": 30,
+            "page_order_correct": true,
+            "check_order_correct": true,
+            "anchors_before_first_page": false,
+            "pages_with_both_anchors_in_position": 30,
+            "missing_record_ids": [],
+            "duplicated_record_ids": [],
+            "unexpected_record_ids": [],
+            "incorrect_marker_positions": [],
+            "incorrect_check_positions": []
+          },
+          "native_complete": true
+        },
+        {
+          "part": 14,
+          "source_pages": [
+            391,
+            420
+          ],
+          "groups": {
+            "150/A4/sparse": 15,
+            "150/A3/sparse": 9,
+            "150/A4/dense": 3,
+            "150/A3/dense": 3
+          },
+          "dpi": 150,
+          "status": "complete",
+          "seconds": 52.504,
+          "http_status": 200,
+          "request_bytes": 20727386,
+          "request_sha256": "5f7b6d45c107f22d52b1035e2af4ec07fbb1309c466fff1ace55c5d621fd1a43",
+          "response_bytes": 15302,
+          "response_sha256": "bb707aeb7e435490aa65aab06244225612a7bafa2b940012bc0229899a2fb599",
+          "native_and_markers": {
+            "verified": true,
+            "expected_pages": 30,
+            "expected_windows": 10,
+            "finish_reason": "stop",
+            "doc_split_complete": true,
+            "doc_split_batches": 10,
+            "returned_pages": 30,
+            "page_order_correct": true,
+            "check_order_correct": true,
+            "anchors_before_first_page": false,
+            "pages_with_both_anchors_in_position": 30,
+            "missing_record_ids": [],
+            "duplicated_record_ids": [],
+            "unexpected_record_ids": [],
+            "incorrect_marker_positions": [],
+            "incorrect_check_positions": []
+          },
+          "native_complete": true
+        },
+        {
+          "part": 15,
+          "source_pages": [
+            421,
+            450
+          ],
+          "groups": {
+            "150/A4/sparse": 12,
+            "150/A3/sparse": 12,
+            "150/A4/dense": 3,
+            "150/A3/dense": 3
+          },
+          "dpi": 150,
+          "status": "complete",
+          "seconds": 53.586,
+          "http_status": 200,
+          "request_bytes": 20904906,
+          "request_sha256": "e88dcaf346d1a914efeeeff3f0589abc7a08ed3a06d1a8b8f8ff18e2041a9d84",
+          "response_bytes": 15302,
+          "response_sha256": "a8c61b15e17d434664fca639c4e6c17805c58e145c50eeed580e66198e02a171",
+          "native_and_markers": {
+            "verified": true,
+            "expected_pages": 30,
+            "expected_windows": 10,
+            "finish_reason": "stop",
+            "doc_split_complete": true,
+            "doc_split_batches": 10,
+            "returned_pages": 30,
+            "page_order_correct": true,
+            "check_order_correct": true,
+            "anchors_before_first_page": false,
+            "pages_with_both_anchors_in_position": 30,
+            "missing_record_ids": [],
+            "duplicated_record_ids": [],
+            "unexpected_record_ids": [],
+            "incorrect_marker_positions": [],
+            "incorrect_check_positions": []
+          },
+          "native_complete": true
+        },
+        {
+          "part": 16,
+          "source_pages": [
+            451,
+            480
+          ],
+          "groups": {
+            "150/A3/sparse": 15,
+            "150/A4/dense": 3,
+            "150/A3/dense": 3,
+            "150/A4/sparse": 9
+          },
+          "dpi": 150,
+          "status": "complete",
+          "seconds": 53.759,
+          "http_status": 200,
+          "request_bytes": 21094762,
+          "request_sha256": "45c9f88603bdb29633a7d1150d26b3167afa80566e447bc863255af9f1192158",
+          "response_bytes": 15361,
+          "response_sha256": "375076b31e5419c2ae6d8490ff5740d1d2ec9b138fc986d2d6f553d2f1ccaf00",
+          "native_and_markers": {
+            "verified": true,
+            "expected_pages": 30,
+            "expected_windows": 10,
+            "finish_reason": "stop",
+            "doc_split_complete": true,
+            "doc_split_batches": 10,
+            "returned_pages": 30,
+            "page_order_correct": true,
+            "check_order_correct": true,
+            "anchors_before_first_page": false,
+            "pages_with_both_anchors_in_position": 30,
+            "missing_record_ids": [],
+            "duplicated_record_ids": [],
+            "unexpected_record_ids": [],
+            "incorrect_marker_positions": [],
+            "incorrect_check_positions": []
+          },
+          "native_complete": true
+        },
+        {
+          "part": 17,
+          "source_pages": [
+            481,
+            500
+          ],
+          "groups": {
+            "150/A4/dense": 3,
+            "150/A3/dense": 3,
+            "150/A4/sparse": 9,
+            "150/A3/sparse": 5
+          },
+          "dpi": 150,
+          "status": "complete",
+          "seconds": 44.023,
+          "http_status": 200,
+          "request_bytes": 13391786,
+          "request_sha256": "316a5c6361e910cc557719ed0ec88f57930811720595dbc8574aaab47dff3eef",
+          "response_bytes": 13400,
+          "response_sha256": "3ad8b62252be4ce4ce9d1fbe2004b1381a4bc5b280951f37f5c78bc2cf1b4455",
+          "native_and_markers": {
+            "verified": true,
+            "expected_pages": 20,
+            "expected_windows": 7,
+            "finish_reason": "stop",
+            "doc_split_complete": true,
+            "doc_split_batches": 7,
+            "returned_pages": 20,
+            "page_order_correct": true,
+            "check_order_correct": true,
+            "anchors_before_first_page": false,
+            "pages_with_both_anchors_in_position": 20,
+            "missing_record_ids": [],
+            "duplicated_record_ids": [],
+            "unexpected_record_ids": [],
+            "incorrect_marker_positions": [],
+            "incorrect_check_positions": []
+          },
+          "native_complete": true
+        }
+      ],
+      "continuations": [
+        {
+          "pages": [
+            3,
+            4
+          ],
+          "mode": "across_windows",
+          "rows_complete_in_position": true,
+          "single_table_correct_sequence": true,
+          "single_table_exact": true
+        },
+        {
+          "pages": [
+            27,
+            28
+          ],
+          "mode": "across_windows",
+          "rows_complete_in_position": true,
+          "single_table_correct_sequence": true,
+          "single_table_exact": true
+        },
+        {
+          "pages": [
+            51,
+            52
+          ],
+          "mode": "across_windows",
+          "rows_complete_in_position": true,
+          "single_table_correct_sequence": true,
+          "single_table_exact": true
+        },
+        {
+          "pages": [
+            75,
+            76
+          ],
+          "mode": "across_windows",
+          "rows_complete_in_position": true,
+          "single_table_correct_sequence": true,
+          "single_table_exact": true
+        },
+        {
+          "pages": [
+            99,
+            100
+          ],
+          "mode": "across_windows",
+          "rows_complete_in_position": true,
+          "single_table_correct_sequence": true,
+          "single_table_exact": true
+        },
+        {
+          "pages": [
+            123,
+            124
+          ],
+          "mode": "across_windows",
+          "rows_complete_in_position": true,
+          "single_table_correct_sequence": true,
+          "single_table_exact": true
+        },
+        {
+          "pages": [
+            147,
+            148
+          ],
+          "mode": "across_windows",
+          "rows_complete_in_position": true,
+          "single_table_correct_sequence": true,
+          "single_table_exact": true
+        },
+        {
+          "pages": [
+            171,
+            172
+          ],
+          "mode": "across_windows",
+          "rows_complete_in_position": true,
+          "single_table_correct_sequence": true,
+          "single_table_exact": true
+        },
+        {
+          "pages": [
+            195,
+            196
+          ],
+          "mode": "across_windows",
+          "rows_complete_in_position": true,
+          "single_table_correct_sequence": true,
+          "single_table_exact": true
+        },
+        {
+          "pages": [
+            219,
+            220
+          ],
+          "mode": "across_windows",
+          "rows_complete_in_position": true,
+          "single_table_correct_sequence": true,
+          "single_table_exact": true
+        },
+        {
+          "pages": [
+            243,
+            244
+          ],
+          "mode": "across_windows",
+          "rows_complete_in_position": true,
+          "single_table_correct_sequence": true,
+          "single_table_exact": true
+        },
+        {
+          "pages": [
+            267,
+            268
+          ],
+          "mode": "across_windows",
+          "rows_complete_in_position": true,
+          "single_table_correct_sequence": true,
+          "single_table_exact": true
+        },
+        {
+          "pages": [
+            291,
+            292
+          ],
+          "mode": "across_windows",
+          "rows_complete_in_position": true,
+          "single_table_correct_sequence": true,
+          "single_table_exact": true
+        },
+        {
+          "pages": [
+            315,
+            316
+          ],
+          "mode": "across_windows",
+          "rows_complete_in_position": true,
+          "single_table_correct_sequence": true,
+          "single_table_exact": true
+        },
+        {
+          "pages": [
+            339,
+            340
+          ],
+          "mode": "across_windows",
+          "rows_complete_in_position": true,
+          "single_table_correct_sequence": true,
+          "single_table_exact": true
+        },
+        {
+          "pages": [
+            363,
+            364
+          ],
+          "mode": "across_windows",
+          "rows_complete_in_position": true,
+          "single_table_correct_sequence": true,
+          "single_table_exact": true
+        },
+        {
+          "pages": [
+            387,
+            388
+          ],
+          "mode": "across_windows",
+          "rows_complete_in_position": true,
+          "single_table_correct_sequence": true,
+          "single_table_exact": true
+        },
+        {
+          "pages": [
+            411,
+            412
+          ],
+          "mode": "across_windows",
+          "rows_complete_in_position": true,
+          "single_table_correct_sequence": true,
+          "single_table_exact": true
+        },
+        {
+          "pages": [
+            435,
+            436
+          ],
+          "mode": "across_windows",
+          "rows_complete_in_position": true,
+          "single_table_correct_sequence": true,
+          "single_table_exact": true
+        },
+        {
+          "pages": [
+            459,
+            460
+          ],
+          "mode": "across_windows",
+          "rows_complete_in_position": true,
+          "single_table_correct_sequence": false,
+          "single_table_exact": false
+        },
+        {
+          "pages": [
+            483,
+            484
+          ],
+          "mode": "across_windows",
+          "rows_complete_in_position": true,
+          "single_table_correct_sequence": true,
+          "single_table_exact": true
+        }
+      ]
+    },
+    "full-90": {
+      "dpi": 200,
+      "source_pdf_sha256": "d7e0d5bc2f99b13f4fc9104f0887051744016019d64754993ea60ea71e775025",
+      "pdf_bytes": 89553368,
+      "renderer": {
+        "pypdfium2": "5.15.2",
+        "Pillow": "13.0.0"
+      },
+      "geometry": {
+        "A4": [
+          [
+            1654,
+            2339
+          ]
+        ],
+        "A3": [
+          [
+            2339,
+            3308
+          ]
+        ]
+      },
+      "total_rendered_pixels": 2893792088,
+      "png_bytes_total": 385949284,
+      "sum_requests_bytes": 514649154,
+      "max_request_bytes": 31570762,
+      "render_seconds": 71.9452,
+      "http_seconds": 1008.342,
+      "sum_phases_seconds": 1080.2872,
+      "http_min_seconds": 45.13,
+      "http_max_seconds": 80.363,
+      "source_pages": 500,
+      "native_complete_parts": 17,
+      "planned_parts": 17,
+      "planned_pages": 500,
+      "scored_pages": 500,
+      "all_planned_pages_in_order": true,
+      "groups": {
+        "200/A3/dense": {
+          "expected_pages": 63,
+          "scored_pages": 63,
+          "records_in_position": 63,
+          "checks_in_position": 63,
+          "both_markers_in_position": 63,
+          "expected_han": 13923,
+          "ordered_matched_han": 13923,
+          "expected_paragraphs": 126,
+          "exact_paragraphs": 126,
+          "expected_rows": 189,
+          "correctly_ordered_table_pages": 63,
+          "expected_cells": 756,
+          "exact_rows": 189,
+          "exact_cells": 756,
+          "exact_station_codes": 189,
+          "exact_numeric_values": 189
+        },
+        "200/A3/sparse": {
+          "expected_pages": 185,
+          "scored_pages": 185,
+          "records_in_position": 185,
+          "checks_in_position": 184,
+          "both_markers_in_position": 184,
+          "expected_rows": 0,
+          "correctly_ordered_table_pages": 0
+        },
+        "200/A4/dense": {
+          "expected_pages": 63,
+          "scored_pages": 63,
+          "records_in_position": 63,
+          "checks_in_position": 63,
+          "both_markers_in_position": 63,
+          "expected_han": 13923,
+          "ordered_matched_han": 13923,
+          "expected_paragraphs": 126,
+          "exact_paragraphs": 126,
+          "expected_rows": 189,
+          "correctly_ordered_table_pages": 63,
+          "expected_cells": 756,
+          "exact_rows": 186,
+          "exact_cells": 753,
+          "exact_station_codes": 189,
+          "exact_numeric_values": 189
+        },
+        "200/A4/sparse": {
+          "expected_pages": 189,
+          "scored_pages": 189,
+          "records_in_position": 189,
+          "checks_in_position": 189,
+          "both_markers_in_position": 189,
+          "expected_rows": 0,
+          "correctly_ordered_table_pages": 0
+        }
+      },
+      "parts": [
+        {
+          "part": 1,
+          "source_pages": [
+            1,
+            30
+          ],
+          "groups": {
+            "200/A4/dense": 6,
+            "200/A3/dense": 6,
+            "200/A4/sparse": 9,
+            "200/A3/sparse": 9
+          },
+          "dpi": 200,
+          "status": "complete",
+          "seconds": 78.61,
+          "http_status": 200,
+          "request_bytes": 29651110,
+          "request_sha256": "e679984fa014ece4d8d297689c134e0cd698d02b3fe418861a5ebab6605a0be1",
+          "response_bytes": 23155,
+          "response_sha256": "4dc5ac51b93d8a04c42526294bc40782a1cde5b430fd3e97b60fd5a0df6f39be",
+          "native_and_markers": {
+            "verified": true,
+            "expected_pages": 30,
+            "expected_windows": 10,
+            "finish_reason": "stop",
+            "doc_split_complete": true,
+            "doc_split_batches": 10,
+            "returned_pages": 30,
+            "page_order_correct": true,
+            "check_order_correct": true,
+            "anchors_before_first_page": false,
+            "pages_with_both_anchors_in_position": 30,
+            "missing_record_ids": [],
+            "duplicated_record_ids": [],
+            "unexpected_record_ids": [],
+            "incorrect_marker_positions": [],
+            "incorrect_check_positions": []
+          },
+          "native_complete": true
+        },
+        {
+          "part": 2,
+          "source_pages": [
+            31,
+            60
+          ],
+          "groups": {
+            "200/A4/sparse": 15,
+            "200/A3/sparse": 9,
+            "200/A4/dense": 3,
+            "200/A3/dense": 3
+          },
+          "dpi": 200,
+          "status": "complete",
+          "seconds": 53.921,
+          "http_status": 200,
+          "request_bytes": 31081550,
+          "request_sha256": "dc6ce47a4873cbace586e303edc4e421226a99c3a7aab3c1313586b336cbc45a",
+          "response_bytes": 15302,
+          "response_sha256": "3e8325d43250adb0cc5344845fbe930b140c2f3fc2f4647a324b564ef7405d51",
+          "native_and_markers": {
+            "verified": true,
+            "expected_pages": 30,
+            "expected_windows": 10,
+            "finish_reason": "stop",
+            "doc_split_complete": true,
+            "doc_split_batches": 10,
+            "returned_pages": 30,
+            "page_order_correct": true,
+            "check_order_correct": true,
+            "anchors_before_first_page": false,
+            "pages_with_both_anchors_in_position": 30,
+            "missing_record_ids": [],
+            "duplicated_record_ids": [],
+            "unexpected_record_ids": [],
+            "incorrect_marker_positions": [],
+            "incorrect_check_positions": []
+          },
+          "native_complete": true
+        },
+        {
+          "part": 3,
+          "source_pages": [
+            61,
+            90
+          ],
+          "groups": {
+            "200/A4/sparse": 12,
+            "200/A3/sparse": 12,
+            "200/A4/dense": 3,
+            "200/A3/dense": 3
+          },
+          "dpi": 200,
+          "status": "complete",
+          "seconds": 53.848,
+          "http_status": 200,
+          "request_bytes": 31341482,
+          "request_sha256": "ed1485cd4a3ec3fc819ce98afb5e2df3dac3eeef0449f53df5087d8fc60b05a9",
+          "response_bytes": 15302,
+          "response_sha256": "5913ef5e5c206e9f60f780d10204fb2ffde43e68875e198384f21c4c634a635b",
+          "native_and_markers": {
+            "verified": true,
+            "expected_pages": 30,
+            "expected_windows": 10,
+            "finish_reason": "stop",
+            "doc_split_complete": true,
+            "doc_split_batches": 10,
+            "returned_pages": 30,
+            "page_order_correct": true,
+            "check_order_correct": true,
+            "anchors_before_first_page": false,
+            "pages_with_both_anchors_in_position": 30,
+            "missing_record_ids": [],
+            "duplicated_record_ids": [],
+            "unexpected_record_ids": [],
+            "incorrect_marker_positions": [],
+            "incorrect_check_positions": []
+          },
+          "native_complete": true
+        },
+        {
+          "part": 4,
+          "source_pages": [
+            91,
+            120
+          ],
+          "groups": {
+            "200/A3/sparse": 15,
+            "200/A4/dense": 3,
+            "200/A3/dense": 3,
+            "200/A4/sparse": 9
+          },
+          "dpi": 200,
+          "status": "complete",
+          "seconds": 52.835,
+          "http_status": 200,
+          "request_bytes": 31555366,
+          "request_sha256": "74461b0172e5fade9f3018bc26ff124b65b54675331c4b402ebf14879bc5b4c9",
+          "response_bytes": 15302,
+          "response_sha256": "2aace5ba46ebc73c7b1a7e20ba323adccf0512adadc30fe9819dd57bad8e3c50",
+          "native_and_markers": {
+            "verified": true,
+            "expected_pages": 30,
+            "expected_windows": 10,
+            "finish_reason": "stop",
+            "doc_split_complete": true,
+            "doc_split_batches": 10,
+            "returned_pages": 30,
+            "page_order_correct": true,
+            "check_order_correct": true,
+            "anchors_before_first_page": false,
+            "pages_with_both_anchors_in_position": 30,
+            "missing_record_ids": [],
+            "duplicated_record_ids": [],
+            "unexpected_record_ids": [],
+            "incorrect_marker_positions": [],
+            "incorrect_check_positions": []
+          },
+          "native_complete": true
+        },
+        {
+          "part": 5,
+          "source_pages": [
+            121,
+            150
+          ],
+          "groups": {
+            "200/A4/dense": 6,
+            "200/A3/dense": 6,
+            "200/A4/sparse": 9,
+            "200/A3/sparse": 9
+          },
+          "dpi": 200,
+          "status": "complete",
+          "seconds": 80.304,
+          "http_status": 200,
+          "request_bytes": 29624398,
+          "request_sha256": "9f915d056828f7927afa1404a0903d3b3298b67595c26c569499c1fcd87bff14",
+          "response_bytes": 23155,
+          "response_sha256": "41c9d80daeb5b635dad3e4bbf79de8f03b49b2046c5879f033a8dee43317df3d",
+          "native_and_markers": {
+            "verified": true,
+            "expected_pages": 30,
+            "expected_windows": 10,
+            "finish_reason": "stop",
+            "doc_split_complete": true,
+            "doc_split_batches": 10,
+            "returned_pages": 30,
+            "page_order_correct": true,
+            "check_order_correct": true,
+            "anchors_before_first_page": false,
+            "pages_with_both_anchors_in_position": 30,
+            "missing_record_ids": [],
+            "duplicated_record_ids": [],
+            "unexpected_record_ids": [],
+            "incorrect_marker_positions": [],
+            "incorrect_check_positions": []
+          },
+          "native_complete": true
+        },
+        {
+          "part": 6,
+          "source_pages": [
+            151,
+            180
+          ],
+          "groups": {
+            "200/A4/sparse": 15,
+            "200/A3/sparse": 9,
+            "200/A4/dense": 3,
+            "200/A3/dense": 3
+          },
+          "dpi": 200,
+          "status": "complete",
+          "seconds": 52.791,
+          "http_status": 200,
+          "request_bytes": 31080694,
+          "request_sha256": "c6d247fe8a18dbe38e732f73ba49a1530c5b86ed2a1565602077e917f89aed91",
+          "response_bytes": 15302,
+          "response_sha256": "1f614f6c306c7836ca4d3b6b6f4061b6af54365016ebe154704fb1573cf93b6d",
+          "native_and_markers": {
+            "verified": true,
+            "expected_pages": 30,
+            "expected_windows": 10,
+            "finish_reason": "stop",
+            "doc_split_complete": true,
+            "doc_split_batches": 10,
+            "returned_pages": 30,
+            "page_order_correct": true,
+            "check_order_correct": true,
+            "anchors_before_first_page": false,
+            "pages_with_both_anchors_in_position": 30,
+            "missing_record_ids": [],
+            "duplicated_record_ids": [],
+            "unexpected_record_ids": [],
+            "incorrect_marker_positions": [],
+            "incorrect_check_positions": []
+          },
+          "native_complete": true
+        },
+        {
+          "part": 7,
+          "source_pages": [
+            181,
+            210
+          ],
+          "groups": {
+            "200/A4/sparse": 12,
+            "200/A3/sparse": 12,
+            "200/A4/dense": 3,
+            "200/A3/dense": 3
+          },
+          "dpi": 200,
+          "status": "complete",
+          "seconds": 53.886,
+          "http_status": 200,
+          "request_bytes": 31318234,
+          "request_sha256": "6f49f06e372660b4f18f68da6156369d95a0ac553655cf8b14cb834b358f1917",
+          "response_bytes": 15302,
+          "response_sha256": "8059aa1a94dcf02523d67a7a10a579cd3098b9679bfef05f687279b8712b1d1c",
+          "native_and_markers": {
+            "verified": false,
+            "expected_pages": 30,
+            "expected_windows": 10,
+            "finish_reason": "stop",
+            "doc_split_complete": true,
+            "doc_split_batches": 10,
+            "returned_pages": 30,
+            "page_order_correct": true,
+            "check_order_correct": false,
+            "anchors_before_first_page": false,
+            "pages_with_both_anchors_in_position": 29,
+            "missing_record_ids": [],
+            "duplicated_record_ids": [],
+            "unexpected_record_ids": [],
+            "incorrect_marker_positions": [],
+            "incorrect_check_positions": [
+              186
+            ]
+          },
+          "native_complete": true
+        },
+        {
+          "part": 8,
+          "source_pages": [
+            211,
+            240
+          ],
+          "groups": {
+            "200/A3/sparse": 15,
+            "200/A4/dense": 3,
+            "200/A3/dense": 3,
+            "200/A4/sparse": 9
+          },
+          "dpi": 200,
+          "status": "complete",
+          "seconds": 54.197,
+          "http_status": 200,
+          "request_bytes": 31567078,
+          "request_sha256": "db1cfc90cafc193605b73196aa715af288a17000ee01d3698691b96e4c206d9e",
+          "response_bytes": 15302,
+          "response_sha256": "c1ca9ac1d3ab0f23ae83827d744919ca1361f5fd3f878dd0759517a9667cfe8f",
+          "native_and_markers": {
+            "verified": true,
+            "expected_pages": 30,
+            "expected_windows": 10,
+            "finish_reason": "stop",
+            "doc_split_complete": true,
+            "doc_split_batches": 10,
+            "returned_pages": 30,
+            "page_order_correct": true,
+            "check_order_correct": true,
+            "anchors_before_first_page": false,
+            "pages_with_both_anchors_in_position": 30,
+            "missing_record_ids": [],
+            "duplicated_record_ids": [],
+            "unexpected_record_ids": [],
+            "incorrect_marker_positions": [],
+            "incorrect_check_positions": []
+          },
+          "native_complete": true
+        },
+        {
+          "part": 9,
+          "source_pages": [
+            241,
+            270
+          ],
+          "groups": {
+            "200/A4/dense": 6,
+            "200/A3/dense": 6,
+            "200/A4/sparse": 9,
+            "200/A3/sparse": 9
+          },
+          "dpi": 200,
+          "status": "complete",
+          "seconds": 80.363,
+          "http_status": 200,
+          "request_bytes": 29651086,
+          "request_sha256": "7369194bdd2910a003b726bf37087a8dcec7e1596fb621c75bd9fd1b43a96bc9",
+          "response_bytes": 23155,
+          "response_sha256": "86922ab894932cfbbcf7454704d19ccc8d994b572faf5e3ed51b7dd388b8177a",
+          "native_and_markers": {
+            "verified": true,
+            "expected_pages": 30,
+            "expected_windows": 10,
+            "finish_reason": "stop",
+            "doc_split_complete": true,
+            "doc_split_batches": 10,
+            "returned_pages": 30,
+            "page_order_correct": true,
+            "check_order_correct": true,
+            "anchors_before_first_page": false,
+            "pages_with_both_anchors_in_position": 30,
+            "missing_record_ids": [],
+            "duplicated_record_ids": [],
+            "unexpected_record_ids": [],
+            "incorrect_marker_positions": [],
+            "incorrect_check_positions": []
+          },
+          "native_complete": true
+        },
+        {
+          "part": 10,
+          "source_pages": [
+            271,
+            300
+          ],
+          "groups": {
+            "200/A4/sparse": 15,
+            "200/A3/sparse": 9,
+            "200/A4/dense": 3,
+            "200/A3/dense": 3
+          },
+          "dpi": 200,
+          "status": "complete",
+          "seconds": 53.867,
+          "http_status": 200,
+          "request_bytes": 31086118,
+          "request_sha256": "8704e3a454e59f6f6014ffaab92652cd414d95a03786216f7bc8cb82bc0bda3d",
+          "response_bytes": 15302,
+          "response_sha256": "627749fb2030b70841b53b19a18c6acc82cda75584316c9eed7b625a9d367360",
+          "native_and_markers": {
+            "verified": true,
+            "expected_pages": 30,
+            "expected_windows": 10,
+            "finish_reason": "stop",
+            "doc_split_complete": true,
+            "doc_split_batches": 10,
+            "returned_pages": 30,
+            "page_order_correct": true,
+            "check_order_correct": true,
+            "anchors_before_first_page": false,
+            "pages_with_both_anchors_in_position": 30,
+            "missing_record_ids": [],
+            "duplicated_record_ids": [],
+            "unexpected_record_ids": [],
+            "incorrect_marker_positions": [],
+            "incorrect_check_positions": []
+          },
+          "native_complete": true
+        },
+        {
+          "part": 11,
+          "source_pages": [
+            301,
+            330
+          ],
+          "groups": {
+            "200/A4/sparse": 12,
+            "200/A3/sparse": 12,
+            "200/A4/dense": 3,
+            "200/A3/dense": 3
+          },
+          "dpi": 200,
+          "status": "complete",
+          "seconds": 53.921,
+          "http_status": 200,
+          "request_bytes": 31324586,
+          "request_sha256": "f2bfac7b33ac0cb92cf209dd516fd1b64799110a89fea8d628c47b3b274b359e",
+          "response_bytes": 15302,
+          "response_sha256": "87ff0f9e7fcdc965206b0b5200a1764579f18dc744727d6c62fafecb7f51064c",
+          "native_and_markers": {
+            "verified": true,
+            "expected_pages": 30,
+            "expected_windows": 10,
+            "finish_reason": "stop",
+            "doc_split_complete": true,
+            "doc_split_batches": 10,
+            "returned_pages": 30,
+            "page_order_correct": true,
+            "check_order_correct": true,
+            "anchors_before_first_page": false,
+            "pages_with_both_anchors_in_position": 30,
+            "missing_record_ids": [],
+            "duplicated_record_ids": [],
+            "unexpected_record_ids": [],
+            "incorrect_marker_positions": [],
+            "incorrect_check_positions": []
+          },
+          "native_complete": true
+        },
+        {
+          "part": 12,
+          "source_pages": [
+            331,
+            360
+          ],
+          "groups": {
+            "200/A3/sparse": 15,
+            "200/A4/dense": 3,
+            "200/A3/dense": 3,
+            "200/A4/sparse": 9
+          },
+          "dpi": 200,
+          "status": "complete",
+          "seconds": 52.982,
+          "http_status": 200,
+          "request_bytes": 31557770,
+          "request_sha256": "cc404e1c27b0640d41c57f68a54fd60b0f247defd40d77f088fd8aedfbcecdae",
+          "response_bytes": 15302,
+          "response_sha256": "edf1c540722aaa657b8a61295c7a366aa956ff7748a2858c3182cf6d55d32352",
+          "native_and_markers": {
+            "verified": true,
+            "expected_pages": 30,
+            "expected_windows": 10,
+            "finish_reason": "stop",
+            "doc_split_complete": true,
+            "doc_split_batches": 10,
+            "returned_pages": 30,
+            "page_order_correct": true,
+            "check_order_correct": true,
+            "anchors_before_first_page": false,
+            "pages_with_both_anchors_in_position": 30,
+            "missing_record_ids": [],
+            "duplicated_record_ids": [],
+            "unexpected_record_ids": [],
+            "incorrect_marker_positions": [],
+            "incorrect_check_positions": []
+          },
+          "native_complete": true
+        },
+        {
+          "part": 13,
+          "source_pages": [
+            361,
+            390
+          ],
+          "groups": {
+            "200/A4/dense": 6,
+            "200/A3/dense": 6,
+            "200/A4/sparse": 9,
+            "200/A3/sparse": 9
+          },
+          "dpi": 200,
+          "status": "complete",
+          "seconds": 80.292,
+          "http_status": 200,
+          "request_bytes": 29658374,
+          "request_sha256": "9026398cf48e2f4c1831731ff0bed620b6b1f000d11ed8f5d6c54a2acccac0ec",
+          "response_bytes": 23155,
+          "response_sha256": "6f214d52f03ddc7e9d44b6d5b40f72755f9ae6b303e6f12ab811fddd7a63f2ce",
+          "native_and_markers": {
+            "verified": true,
+            "expected_pages": 30,
+            "expected_windows": 10,
+            "finish_reason": "stop",
+            "doc_split_complete": true,
+            "doc_split_batches": 10,
+            "returned_pages": 30,
+            "page_order_correct": true,
+            "check_order_correct": true,
+            "anchors_before_first_page": false,
+            "pages_with_both_anchors_in_position": 30,
+            "missing_record_ids": [],
+            "duplicated_record_ids": [],
+            "unexpected_record_ids": [],
+            "incorrect_marker_positions": [],
+            "incorrect_check_positions": []
+          },
+          "native_complete": true
+        },
+        {
+          "part": 14,
+          "source_pages": [
+            391,
+            420
+          ],
+          "groups": {
+            "200/A4/sparse": 15,
+            "200/A3/sparse": 9,
+            "200/A4/dense": 3,
+            "200/A3/dense": 3
+          },
+          "dpi": 200,
+          "status": "complete",
+          "seconds": 53.926,
+          "http_status": 200,
+          "request_bytes": 31064238,
+          "request_sha256": "132334c2bbc375695eac254385dbbcd6dbadc09de1f97e02c0b7b78d471abc66",
+          "response_bytes": 15302,
+          "response_sha256": "1481ad46cdc05c07a0040d6b8189ae0ab93acfa9689592f98f70cb78862fd918",
+          "native_and_markers": {
+            "verified": true,
+            "expected_pages": 30,
+            "expected_windows": 10,
+            "finish_reason": "stop",
+            "doc_split_complete": true,
+            "doc_split_batches": 10,
+            "returned_pages": 30,
+            "page_order_correct": true,
+            "check_order_correct": true,
+            "anchors_before_first_page": false,
+            "pages_with_both_anchors_in_position": 30,
+            "missing_record_ids": [],
+            "duplicated_record_ids": [],
+            "unexpected_record_ids": [],
+            "incorrect_marker_positions": [],
+            "incorrect_check_positions": []
+          },
+          "native_complete": true
+        },
+        {
+          "part": 15,
+          "source_pages": [
+            421,
+            450
+          ],
+          "groups": {
+            "200/A4/sparse": 12,
+            "200/A3/sparse": 12,
+            "200/A4/dense": 3,
+            "200/A3/dense": 3
+          },
+          "dpi": 200,
+          "status": "complete",
+          "seconds": 52.765,
+          "http_status": 200,
+          "request_bytes": 31312566,
+          "request_sha256": "f974eb4e693a2771e61d2d042f3737c048ddc1e9d8d0f0f7a3473153056aadb5",
+          "response_bytes": 15302,
+          "response_sha256": "0af72975853d8febd401b97b638d5faa32cbc7fda4421345af8abd72d5320c8e",
+          "native_and_markers": {
+            "verified": true,
+            "expected_pages": 30,
+            "expected_windows": 10,
+            "finish_reason": "stop",
+            "doc_split_complete": true,
+            "doc_split_batches": 10,
+            "returned_pages": 30,
+            "page_order_correct": true,
+            "check_order_correct": true,
+            "anchors_before_first_page": false,
+            "pages_with_both_anchors_in_position": 30,
+            "missing_record_ids": [],
+            "duplicated_record_ids": [],
+            "unexpected_record_ids": [],
+            "incorrect_marker_positions": [],
+            "incorrect_check_positions": []
+          },
+          "native_complete": true
+        },
+        {
+          "part": 16,
+          "source_pages": [
+            451,
+            480
+          ],
+          "groups": {
+            "200/A3/sparse": 15,
+            "200/A4/dense": 3,
+            "200/A3/dense": 3,
+            "200/A4/sparse": 9
+          },
+          "dpi": 200,
+          "status": "complete",
+          "seconds": 54.249,
+          "http_status": 200,
+          "request_bytes": 31570762,
+          "request_sha256": "25af7aa6df1b01470996c22738ea4df6d60b1c1913dd718b06b554f1938c046d",
+          "response_bytes": 15356,
+          "response_sha256": "e94c92d87212a4d8341416cc981cf80e460eb0b9c858c0eea03323133f920e5a",
+          "native_and_markers": {
+            "verified": true,
+            "expected_pages": 30,
+            "expected_windows": 10,
+            "finish_reason": "stop",
+            "doc_split_complete": true,
+            "doc_split_batches": 10,
+            "returned_pages": 30,
+            "page_order_correct": true,
+            "check_order_correct": true,
+            "anchors_before_first_page": false,
+            "pages_with_both_anchors_in_position": 30,
+            "missing_record_ids": [],
+            "duplicated_record_ids": [],
+            "unexpected_record_ids": [],
+            "incorrect_marker_positions": [],
+            "incorrect_check_positions": []
+          },
+          "native_complete": true
+        },
+        {
+          "part": 17,
+          "source_pages": [
+            481,
+            500
+          ],
+          "groups": {
+            "200/A4/dense": 3,
+            "200/A3/dense": 3,
+            "200/A4/sparse": 9,
+            "200/A3/sparse": 5
+          },
+          "dpi": 200,
+          "status": "complete",
+          "seconds": 45.13,
+          "http_status": 200,
+          "request_bytes": 20203742,
+          "request_sha256": "3f405b2fd7c349a09f7cbc2d987922ec37365d3dc0b46b9330556aedd0004e78",
+          "response_bytes": 13400,
+          "response_sha256": "63e629f6b2fd103fcfc827b7bb54e44be4f1fd54c9b10e1c234a45a8007a33ee",
+          "native_and_markers": {
+            "verified": true,
+            "expected_pages": 20,
+            "expected_windows": 7,
+            "finish_reason": "stop",
+            "doc_split_complete": true,
+            "doc_split_batches": 7,
+            "returned_pages": 20,
+            "page_order_correct": true,
+            "check_order_correct": true,
+            "anchors_before_first_page": false,
+            "pages_with_both_anchors_in_position": 20,
+            "missing_record_ids": [],
+            "duplicated_record_ids": [],
+            "unexpected_record_ids": [],
+            "incorrect_marker_positions": [],
+            "incorrect_check_positions": []
+          },
+          "native_complete": true
+        }
+      ],
+      "continuations": [
+        {
+          "pages": [
+            3,
+            4
+          ],
+          "mode": "across_windows",
+          "rows_complete_in_position": true,
+          "single_table_correct_sequence": true,
+          "single_table_exact": true
+        },
+        {
+          "pages": [
+            27,
+            28
+          ],
+          "mode": "across_windows",
+          "rows_complete_in_position": false,
+          "single_table_correct_sequence": true,
+          "single_table_exact": false
+        },
+        {
+          "pages": [
+            51,
+            52
+          ],
+          "mode": "across_windows",
+          "rows_complete_in_position": true,
+          "single_table_correct_sequence": true,
+          "single_table_exact": true
+        },
+        {
+          "pages": [
+            75,
+            76
+          ],
+          "mode": "across_windows",
+          "rows_complete_in_position": true,
+          "single_table_correct_sequence": true,
+          "single_table_exact": true
+        },
+        {
+          "pages": [
+            99,
+            100
+          ],
+          "mode": "across_windows",
+          "rows_complete_in_position": true,
+          "single_table_correct_sequence": true,
+          "single_table_exact": true
+        },
+        {
+          "pages": [
+            123,
+            124
+          ],
+          "mode": "across_windows",
+          "rows_complete_in_position": true,
+          "single_table_correct_sequence": true,
+          "single_table_exact": true
+        },
+        {
+          "pages": [
+            147,
+            148
+          ],
+          "mode": "across_windows",
+          "rows_complete_in_position": false,
+          "single_table_correct_sequence": true,
+          "single_table_exact": false
+        },
+        {
+          "pages": [
+            171,
+            172
+          ],
+          "mode": "across_windows",
+          "rows_complete_in_position": true,
+          "single_table_correct_sequence": true,
+          "single_table_exact": true
+        },
+        {
+          "pages": [
+            195,
+            196
+          ],
+          "mode": "across_windows",
+          "rows_complete_in_position": true,
+          "single_table_correct_sequence": true,
+          "single_table_exact": true
+        },
+        {
+          "pages": [
+            219,
+            220
+          ],
+          "mode": "across_windows",
+          "rows_complete_in_position": true,
+          "single_table_correct_sequence": true,
+          "single_table_exact": true
+        },
+        {
+          "pages": [
+            243,
+            244
+          ],
+          "mode": "across_windows",
+          "rows_complete_in_position": true,
+          "single_table_correct_sequence": true,
+          "single_table_exact": true
+        },
+        {
+          "pages": [
+            267,
+            268
+          ],
+          "mode": "across_windows",
+          "rows_complete_in_position": false,
+          "single_table_correct_sequence": true,
+          "single_table_exact": false
+        },
+        {
+          "pages": [
+            291,
+            292
+          ],
+          "mode": "across_windows",
+          "rows_complete_in_position": true,
+          "single_table_correct_sequence": true,
+          "single_table_exact": true
+        },
+        {
+          "pages": [
+            315,
+            316
+          ],
+          "mode": "across_windows",
+          "rows_complete_in_position": true,
+          "single_table_correct_sequence": true,
+          "single_table_exact": true
+        },
+        {
+          "pages": [
+            339,
+            340
+          ],
+          "mode": "across_windows",
+          "rows_complete_in_position": true,
+          "single_table_correct_sequence": true,
+          "single_table_exact": true
+        },
+        {
+          "pages": [
+            363,
+            364
+          ],
+          "mode": "across_windows",
+          "rows_complete_in_position": true,
+          "single_table_correct_sequence": true,
+          "single_table_exact": true
+        },
+        {
+          "pages": [
+            387,
+            388
+          ],
+          "mode": "across_windows",
+          "rows_complete_in_position": true,
+          "single_table_correct_sequence": true,
+          "single_table_exact": true
+        },
+        {
+          "pages": [
+            411,
+            412
+          ],
+          "mode": "across_windows",
+          "rows_complete_in_position": true,
+          "single_table_correct_sequence": true,
+          "single_table_exact": true
+        },
+        {
+          "pages": [
+            435,
+            436
+          ],
+          "mode": "across_windows",
+          "rows_complete_in_position": true,
+          "single_table_correct_sequence": true,
+          "single_table_exact": true
+        },
+        {
+          "pages": [
+            459,
+            460
+          ],
+          "mode": "across_windows",
+          "rows_complete_in_position": true,
+          "single_table_correct_sequence": true,
+          "single_table_exact": true
+        },
+        {
+          "pages": [
+            483,
+            484
+          ],
+          "mode": "across_windows",
+          "rows_complete_in_position": true,
+          "single_table_correct_sequence": true,
+          "single_table_exact": true
+        }
+      ]
+    }
+  },
+  "gpu_stack_after": {
+    "ready": 2,
+    "target": 2,
+    "backend_version": "native-entry-r1",
+    "instances": [
+      {
+        "id": 626,
+        "state": "running",
+        "restart_count": 0,
+        "worker_id": 57
+      },
+      {
+        "id": 630,
+        "state": "running",
+        "restart_count": 0,
+        "worker_id": 58
+      }
+    ],
+    "envoy_downstream_rq_too_large": 0,
+    "progress": "finished"
+  },
+  "independent_html_check": {
+    "full-50": {
+      "total_numbered_rows": 378,
+      "unseen_row_ids": [],
+      "unexpected_row_ids": [],
+      "duplicated_row_ids": [],
+      "unrelated_source_tables_combined": [],
+      "expected_combined_tables": 21,
+      "combined_tables_in_order": 20
+    },
+    "full-90": {
+      "total_numbered_rows": 378,
+      "unseen_row_ids": [],
+      "unexpected_row_ids": [],
+      "duplicated_row_ids": [],
+      "unrelated_source_tables_combined": [],
+      "expected_combined_tables": 21,
+      "combined_tables_in_order": 21
+    }
+  },
+  "full_document_page_186": {
+    "reference": "0499",
+    "full-50": "9499",
+    "full-90": "9499"
+  },
+  "exact_original_window_control": {
+    "full-50": {
+      "source_pages": [
+        184,
+        186
+      ],
+      "dpi": 150,
+      "state": {
+        "phase": "finished",
+        "http_status": 200,
+        "elapsed_seconds": 2.984,
+        "request_sha256": "bb2de3d6f6dc6081b3eb1ca6081a34b3beae2c092b185b8de6997c75d72e87ca",
+        "response_sha256": "d244d93e5a56af80ac0a83a32570b561dd11db9ce6066549b789b69fa863e33e",
+        "request_bytes": 2320473,
+        "client_posts": 1,
+        "response_bytes": 2134
+      },
+      "markers": {
+        "verified": true,
+        "expected_pages": 3,
+        "expected_windows": 1,
+        "finish_reason": "stop",
+        "doc_split_complete": true,
+        "doc_split_batches": 1,
+        "returned_pages": 3,
+        "page_order_correct": true,
+        "check_order_correct": true,
+        "anchors_before_first_page": false,
+        "pages_with_both_anchors_in_position": 3,
+        "missing_record_ids": [],
+        "duplicated_record_ids": [],
+        "unexpected_record_ids": [],
+        "incorrect_marker_positions": [],
+        "incorrect_check_positions": []
+      },
+      "diagnostics": {
+        "returned_page_markers": 3,
+        "counts": {
+          "record_correct": 3,
+          "check_correct": 3,
+          "both_correct": 3,
+          "either_correct_without_known_conflict": 3
+        },
+        "anchors_before_first_page": false,
+        "mismatch_examples": []
+      }
+    },
+    "full-90": {
+      "source_pages": [
+        184,
+        186
+      ],
+      "dpi": 200,
+      "state": {
+        "phase": "finished",
+        "http_status": 200,
+        "elapsed_seconds": 3.119,
+        "request_sha256": "9d7780aaee6c138a21cb41e6d1994645fe3d23b298c8fb7477710df5f94afc10",
+        "response_sha256": "2b0f86554f54db05af0a58dfe39a8e97f48385e9edefe37080f060c63cfeeacf",
+        "request_bytes": 3423653,
+        "client_posts": 1,
+        "response_bytes": 2134
+      },
+      "markers": {
+        "verified": true,
+        "expected_pages": 3,
+        "expected_windows": 1,
+        "finish_reason": "stop",
+        "doc_split_complete": true,
+        "doc_split_batches": 1,
+        "returned_pages": 3,
+        "page_order_correct": true,
+        "check_order_correct": true,
+        "anchors_before_first_page": false,
+        "pages_with_both_anchors_in_position": 3,
+        "missing_record_ids": [],
+        "duplicated_record_ids": [],
+        "unexpected_record_ids": [],
+        "incorrect_marker_positions": [],
+        "incorrect_check_positions": []
+      },
+      "diagnostics": {
+        "returned_page_markers": 3,
+        "counts": {
+          "record_correct": 3,
+          "check_correct": 3,
+          "both_correct": 3,
+          "either_correct_without_known_conflict": 3
+        },
+        "anchors_before_first_page": false,
+        "mismatch_examples": []
+      }
+    }
+  }
+}
