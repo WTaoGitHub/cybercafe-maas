@@ -1,6 +1,6 @@
 # 仓库后端和无盘 Bootstrap
 
-`maas-worker-infra` 接管仓库后端和无盘 Bootstrap。普通 Bootstrap 保留原启动方，三个 worker 入口代理仍由原 Docker 定义管理。现役 Compose、环境文件和原容器归档登记在原机 `ACTIVE-MAAS-RELEASE.json` 的 `worker_infra` 段。[现役清单](compose.yaml) · [角色与依赖](services.yaml)
+`maas-worker-infra` 管理仓库后端和无盘 Bootstrap。普通 Bootstrap 保留原启动方。三个 worker 入口代理已交给 `maas-worker-gateway`。原机 `ACTIVE-MAAS-RELEASE.json` 的 `worker_infra` 和 `worker_gateway` 分别登记后端与入口的现役定义和回退点。[后端清单](compose.yaml) · [角色与依赖](services.yaml) · [统一网关](../worker-gateway/README.md)
 
 仓库后端独占原镜像卷，沿用专用网桥和回环端口。验收走原 TLS 代理，读者以固定摘要读取原清单，并验证匿名读取和读者写入被拒。发布者用一次空上传测写入权限，保留 Registry 返回的完整上传地址及查询串，随后取消并确认该上传已清除。
 

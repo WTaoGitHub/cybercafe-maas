@@ -9,6 +9,9 @@ active_after_batch_4:
   services: [registry-store, bootstrap-diskless]
   standard_bootstrap: maas-control-bootstrap
   ingress_batch: 5
+active_after_batch_5:
+  worker_gateway: maas-worker-gateway-gateway-1
+  definition: ../worker-gateway/compose.yaml
 baseline_rechecked: "2026-12-03T14:39+08:00"
 batch_1_starts: []
 current_containers:
@@ -99,7 +102,7 @@ roles:
     current_containers: [maas-control-registry-store]
     purpose: Distribution 2.8.3 保存镜像清单、配置和层，通过原仓库代理向调用方提供服务。
     runtime_dependencies: [原仓库卷, maas-backend 专用网络]
-    write_authority: 原后端独占仓库卷。读写请求经过原 TLS 代理按读者与发布者分别鉴权。
+    write_authority: 仓库后端独占仓库卷。统一网关的仓库 TLS 监听分别校验读者与发布者。
     permission_scope: 仅向回环发布后端，保留原代理、读写角色和 TLS 信任。
     handoff_batch: 4
     handoff: 停旧卷写入者后候选才接同一卷；代理监听在第 5 批交接。
@@ -109,14 +112,15 @@ roles:
     current_containers: [maas-control-worker-edge, maas-control-worker-edge-diskless, maas-control-registry-tls]
     purpose: 按监听转发普通和无盘 worker 注册、引导与仓库流量，保留服务各自的授权边界。
     runtime_dependencies: [gpustack-core/server, bootstrap-standard, bootstrap-diskless, registry-store, maas-core/api, 证书和仓库读写授权]
-    write_authority: 三个现役 Docker 代理分别持有自己的监听；仓库写入仍由 registry-store 处理。
+    active_container: maas-worker-gateway-gateway-1
+    write_authority: 统一网关持有六个监听。仓库写入由 registry-store 处理。
     permission_scope: 每个监听单独限制来源、路径及 TLS。无盘侧只允许既有公开路径，内部登记和管理接口在外部不可达。
-    current_routes:
+    baseline_routes:
       maas-control-worker-edge: 普通 GPUStack、普通 Bootstrap、仓库 worker 侧监听，按监听和来源转发。
       maas-control-worker-edge-diskless: 无盘引导、GPUStack 原生 HTTPS 与长连接；现行关机预告及旧 PP 执行回调转到 MaaS API。
       maas-control-registry-tls: 原仓库 TLS 终止和认证；经鉴权后将 worker 读或受权发布者写转到仓库后端。
     handoff_batch: 5
-    handoff: 逐监听停旧后接新，分别保留来源、TLS 和授权。旧执行回调按 E8 验收后移除，关机预告仅登记。
+    handoff: 按仓库 TLS、普通、无盘三组交接，分别保留来源、TLS 和授权。旧执行回调已移除，关机预告按原接口登记。
     rollback: 逐监听恢复原专用代理和鉴权配置；尚无合格替代的 E8 路径由原代理继续提供。
     verify_at_handoff: 普通和无盘引导验签，worker 注册、接续及长连接可用；授权发布、读者冷拉与越权拒绝分别验证。
 resource_owners:

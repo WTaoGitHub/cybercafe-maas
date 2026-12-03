@@ -1,6 +1,6 @@
 # E9 新 PC 控制平面整改方案
 
-**第 4 批已完成编排交接。** 仓库后端和无盘 Bootstrap 由 `maas-worker-infra` 管理，GPUStack Server 经受控重启交给 `gpustack-core`。worker 56 的注册恢复继续按 E9-INC-001 跟踪。第 5–6 批尚未开始。[第 4 批现场记录](../../results/maas-control-plane-batch4-20261203/REPORT.md) · [第 3 批现场与隔离验收](../../results/maas-control-plane-batch3-20261203/REPORT.md) · [第 2 批现场验收及回退](../../results/maas-control-plane-batch2-20261203/REPORT.md) · [第 1 批验收及候选版本](../../results/maas-control-plane-batch1-20261203/REPORT.md) · [原机回退顺序及实测](../../results/maas-control-plane-baseline-20261203/SAME-HOST-ROLLBACK.md) · [逐容器基线](../../results/maas-control-plane-baseline-20261203/REPORT.md) · [五项恢复结果](../../results/maas-control-plane-baseline-20261203/CONTROL-STATE-RESTORE.md) · [E9 / #10](https://github.com/WTaoGitHub/cybercafe-maas/issues/10) · [E8 交互边界](https://github.com/WTaoGitHub/cybercafe-maas/issues/9) · [动态并发准入](https://github.com/WTaoGitHub/cybercafe-maas/issues/60)
+**第 5 批已完成入口交接。** 普通 worker、无盘 worker 和仓库 TLS 入口已由 `maas-worker-gateway` 管理。worker 56 的注册恢复继续按 E9-INC-001 跟踪。第 6 批尚未开始。[第 5 批现场记录](../../results/maas-control-plane-batch5-20261203/REPORT.md) · [第 4 批现场记录](../../results/maas-control-plane-batch4-20261203/REPORT.md) · [第 3 批现场与隔离验收](../../results/maas-control-plane-batch3-20261203/REPORT.md) · [第 2 批现场验收及回退](../../results/maas-control-plane-batch2-20261203/REPORT.md) · [第 1 批验收及候选版本](../../results/maas-control-plane-batch1-20261203/REPORT.md) · [原机回退顺序及实测](../../results/maas-control-plane-baseline-20261203/SAME-HOST-ROLLBACK.md) · [逐容器基线](../../results/maas-control-plane-baseline-20261203/REPORT.md) · [五项恢复结果](../../results/maas-control-plane-baseline-20261203/CONTROL-STATE-RESTORE.md) · [E9 / #10](https://github.com/WTaoGitHub/cybercafe-maas/issues/10) · [E8 交互边界](https://github.com/WTaoGitHub/cybercafe-maas/issues/9) · [动态并发准入](https://github.com/WTaoGitHub/cybercafe-maas/issues/60)
 
 **本轮数据范围。** 迁移、验收和回退以控制平面能恢复服务为准。现网业务数据（已有及切换期间新增的客户任务、输入文件、结果、幂等键、收据和用量记录）无需备份、迁移或对账。MaaS 业务库及文件卷可使用与旧版本兼容的批前基线恢复。功能验收用本轮新建的测试请求。服务身份与权限绑定、模型配置、GPUStack 与 worker 身份、引导签发状态、副本调节器未确认写入仍按各批要求恢复和核对。
 
@@ -44,15 +44,18 @@ flowchart TB
         GS["server · GPUStack、内置网关与自有数据库"]
     end
 
-    subgraph Infra["maas-worker-infra · 节点接入与镜像分发"]
+    subgraph Edge["maas-worker-gateway · worker 入口"]
         Gateway["worker-gateway · 各监听独立鉴权"]
+    end
+
+    subgraph Infra["maas-worker-infra · 引导与镜像后端"]
         Diskless["bootstrap-diskless · 无盘节点"]
         Standard["bootstrap-standard · 普通节点，过渡保留"]
         Registry[("registry-store · 镜像存储")]
-        Gateway -->|"18841 无盘引导"| Diskless
-        Gateway -->|"18840 普通引导"| Standard
-        Gateway -->|"18443 仓库鉴权后转发"| Registry
     end
+    Gateway -->|"18841 无盘引导"| Diskless
+    Gateway -->|"18840 普通引导"| Standard
+    Gateway -->|"18443 仓库鉴权后转发"| Registry
 
     Downstream --> Customer
     Operator --> Ops
@@ -85,7 +88,8 @@ flowchart TB
 | `gpustack-core` | `server` | GPUStack Server 含原生模型网关，独占现有数据卷。GPUStack 根据原生状态选择 worker 和模型副本。 |
 | `maas-core` | `db`、`api`、`executor`、`capacity-observer`、`customer-http`、`ops-https` | 数据库维护业务账本和额度快照。观察器继续承担既有业务观测。两个代理分别维护业务与运维监听、路径和授权。`customer-http` 保留原 systemd 单元与防火墙策略的启动依赖，其余服务按部署清单管理。 |
 | `maas-ops` | `gpu-uptime-sampler`、`gpu-daily-reporter`、`replica-controller` | 在线采样和日报各自只读 GPUStack，写入相应计量记录。调节器持有单独的副本数写授权和持久写入日志。 |
-| `maas-worker-infra` | `worker-gateway`、`bootstrap-diskless`、`bootstrap-standard`、`registry-store` | 网关分别处理 GPUStack 注册、引导和镜像拉取。两种引导各自保留活动发布与信任配置。仓库沿用镜像层、清单和数据卷。 |
+| `maas-worker-infra` | `bootstrap-diskless`、`bootstrap-standard`、`registry-store` | 两种引导各自保留活动发布与信任配置。仓库沿用镜像层、清单和数据卷。 |
+| `maas-worker-gateway` | `gateway` | 一个代理接管注册、引导和镜像拉取的监听。入口可独立重载和回退。 |
 
 **并发额度和副本目标是两条控制链。** 调节器调整期望副本数，GPUStack 放置实例并报告实际就绪数。容量观察器按集群和部署绑定模型池，将同一部署的别名归入同一池。各独立模型池的原始并发上限等于该部署的 `ready_replicas`，全局原始上限为各池之和。观察器将额度写入带有效期的 PostgreSQL 快照。API 和执行器在自己的派发事务中读取额度并扣除占用。实际可派发量还受运维上限、全局/项目边界、同步预留与执行器本地槽位约束。按单池对照 GPUStack 的 `ready_replicas`、快照代次、原始与有效额度和派发日志，才能区分副本未就绪、人工限额和已占满。[当前并发设计](DYNAMIC-CONCURRENCY-IMPLEMENTATION.md#1-当前设计与实施方案2026-11-27) · [运维上限](../api/DISPATCH-LIMITS.md)
 
@@ -108,9 +112,9 @@ flowchart TB
 | `maas-control-bootstrap-diskless` | 运行 | `maas-worker-infra/bootstrap-diskless` | 无盘 worker 引导、预登记、发证和接续。保留签名发布、授权记录和状态。 |
 | `maas-control-bootstrap` | 运行 | `maas-worker-infra/bootstrap-standard` | 普通 worker 与既有母版使用的独立引导。先纳入部署清单，待客户端与恢复依赖验收后决定退役。 |
 | `maas-control-registry-store` | 运行 | `maas-worker-infra/registry-store` | 保存镜像清单和层，沿用原持久数据、回环后端及隔离网络。 |
-| `maas-control-registry-tls` | 运行 | `maas-worker-infra/worker-gateway` | 搬迁仓库 TLS、读写鉴权和发布路径，保留本机调用方及 worker 拉取行为。 |
-| `maas-control-worker-edge` | 运行 | `maas-worker-infra/worker-gateway` | 搬迁普通 GPUStack、普通 Bootstrap 和仓库的 worker 侧监听，逐监听保留来源限制。 |
-| `maas-control-worker-edge-diskless` | 运行 | `maas-worker-infra/worker-gateway` | 搬迁无盘引导及 GPUStack 原生 HTTPS 注册与长连接，外部仍无法访问内部登记接口。 |
+| `maas-control-registry-tls` | 运行 | `maas-worker-gateway/gateway` | 搬迁仓库 TLS、读写鉴权和发布路径，保留本机调用方及 worker 拉取行为。 |
+| `maas-control-worker-edge` | 运行 | `maas-worker-gateway/gateway` | 搬迁普通 GPUStack、普通 Bootstrap 和仓库的 worker 侧监听，逐监听保留来源限制。 |
+| `maas-control-worker-edge-diskless` | 运行 | `maas-worker-gateway/gateway` | 搬迁无盘引导及 GPUStack 原生 HTTPS 注册与长连接，外部仍无法访问内部登记接口。 |
 | `maas-control-edge` | 运行 | `maas-core/ops-https` | 回环运维 TLS，保留运维认证、探针和对业务路径的拒绝。 |
 | `maas-consumer-private` | 运行 | `maas-core/customer-http` | 下游唯一业务 HTTP 入口，保留原 systemd 所有者、网桥策略和路由白名单。 |
 | `maas-warm-execution-r1` | 退出 | 热启动试点归档 | 保存试验定义、镜像摘要及验收证据，核实无活动引用后回收容器。 |
@@ -167,8 +171,10 @@ GPUStack 已按受控重启方式交接。切换期间冻结新预登记和接�
 
 ### 第 5 批　合并 worker 侧三个代理
 
+三个原代理的监听已交给 `maas-worker-gateway`。三台现役 worker 经该网关重连，原代理保留为原机回退点。[第 5 批现场与隔离验收](../../results/maas-control-plane-batch5-20261203/REPORT.md)
+
 - **保留关机通知**。无盘 worker 入口继续转发 `POST /maas/internal/worker-shutdown-events`。MaaS 仅记录收到的关机预告，允许漏报，暂不据此自动调低并发上限。
-- **待删除执行回调代理规则**。PP-OCRv4、OvisOCR3 和 Unlimited-OCR-2 均已停用执行回调。无盘 worker 入口中将 `POST /maas/internal/pp-ocr-execution` 转发到 MaaS API 的规则列入本批删除项，待实施。
+- **已删除旧执行回调代理规则**。PP-OCRv4、OvisOCR3 和 Unlimited-OCR-2 均已停用执行回调。无盘入口的 `POST /maas/internal/pp-ocr-execution` 返回 404。
 - **实施**：把普通 worker 入口、无盘 worker 入口和 registry TLS 入口迁入一个网关，每个监听独立声明绑定、来源、路径、TLS 证书、认证和后端。保留普通 GPUStack、普通 Bootstrap、Registry、无盘 Bootstrap、原生 HTTPS 注册五类现役监听；核对本机仓库发布客户端和无盘 worker 长连接。将现网依赖逐项对应 [E8 交互清单](ENHANCEMENTS.md#e8-231-interaction-boundary)，涉及替代接口的监听或调用在 E8 验收通过后再迁。
 - **验收**：从受信 worker 验证配置验签、首次注册、重连/接续及长连接；从合法仓库发布与只读身份分别验授权，拒绝匿名读和只读账号写，复验 worker 冷拉固定摘要。核对外部不能访问内部注册、接续和退役接口，非授权网络不能连接受限后端。业务与运维入口独立复验。
 - **回退**：将受影响监听恢复至原代理及原鉴权配置，核对入口和证书信任后复验注册、拉镜像与业务探针。若某项 E8 替代仍缺验收，保留原专用代理并暂缓该项合并。
