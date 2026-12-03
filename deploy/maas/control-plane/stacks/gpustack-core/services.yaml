@@ -3,6 +3,11 @@
 schema_version: 1
 kind: service-inventory
 group: gpustack-core
+batch_4:
+  state: rolled_back
+  candidate: compose.yaml
+  active_server: maas-control-gpustack-observe
+  remaining_gate: prove that startup preserves a reserved worker without a native principal
 baseline_rechecked: "2026-12-03T14:39+08:00"
 batch_1_starts: []
 current_containers:

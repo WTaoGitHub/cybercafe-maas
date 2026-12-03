@@ -1,0 +1,83 @@
+name: maas-worker-infra
+
+services:
+  registry-store:
+    image: ${REGISTRY_IMAGE:?set REGISTRY_IMAGE}
+    pull_policy: never
+    restart: unless-stopped
+    ports: ['127.0.0.1:18500:5000']
+    logging:
+      driver: json-file
+      options: {max-size: 10m, max-file: '3'}
+    environment:
+      REGISTRY_HTTP_RELATIVEURLS: 'true'
+    networks:
+      backend:
+        ipv4_address: ${REGISTRY_BACKEND_ADDRESS:?set REGISTRY_BACKEND_ADDRESS}
+    volumes:
+      - registry-data:/var/lib/registry
+
+  bootstrap-diskless:
+    image: ${BOOTSTRAP_IMAGE:?set BOOTSTRAP_IMAGE}
+    pull_policy: never
+    restart: unless-stopped
+    network_mode: host
+    user: '10001:10001'
+    entrypoint: [python]
+    command: [-m, uvicorn, 'maas_bootstrap.service:create_app', --factory, --host, '127.0.0.1', --port, '18841', --ssl-certfile, /run/pilot-tls/tls.crt, --ssl-keyfile, /run/pilot-tls/tls.key, --no-access-log]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges]
+    tmpfs: ['/tmp:rw,noexec,nosuid,nodev,mode=1777,size=8388608']
+    environment:
+      MAAS_BOOTSTRAP_STATE: ${BOOTSTRAP_STATE:?set BOOTSTRAP_STATE}
+      MAAS_BOOTSTRAP_WORKER_START_STATE: ${BOOTSTRAP_WORKER_START_STATE:?set BOOTSTRAP_WORKER_START_STATE}
+      MAAS_BOOTSTRAP_NATIVE_ENROLLMENT_URL: ${BOOTSTRAP_ENROLLMENT_URL:?set BOOTSTRAP_ENROLLMENT_URL}
+      MAAS_BOOTSTRAP_NATIVE_ENROLLMENT_KEY_FILE: /run/maas-enrollment.key
+      MAAS_BOOTSTRAP_SHUTDOWN_EVENT_KEY_FILE: /run/maas-shutdown-event.key
+      MAAS_BOOTSTRAP_EXECUTION_KEYS_DIR: /run/e5-execution-keys
+      PYTHONDONTWRITEBYTECODE: '1'
+    volumes:
+      - type: bind
+        source: ${BOOTSTRAP_CODE:?set BOOTSTRAP_CODE}
+        target: /app/maas_bootstrap
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ${BOOTSTRAP_RELEASES:?set BOOTSTRAP_RELEASES}
+        target: /run/bootstrap
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ${BOOTSTRAP_APPROVAL:?set BOOTSTRAP_APPROVAL}
+        target: /run/approval
+        bind: {create_host_path: false}
+      - type: bind
+        source: ${BOOTSTRAP_EXECUTION_KEYS:?set BOOTSTRAP_EXECUTION_KEYS}
+        target: /run/e5-execution-keys
+        bind: {create_host_path: false}
+      - type: bind
+        source: ${BOOTSTRAP_TLS:?set BOOTSTRAP_TLS}
+        target: /run/pilot-tls
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ${ENROLLMENT_KEY:?set ENROLLMENT_KEY}
+        target: /run/maas-enrollment.key
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ${BOOTSTRAP_SHUTDOWN_KEY:?set BOOTSTRAP_SHUTDOWN_KEY}
+        target: /run/maas-shutdown-event.key
+        read_only: true
+        bind: {create_host_path: false}
+
+volumes:
+  registry-data:
+    external: true
+    name: maas-control-registry
+
+networks:
+  backend:
+    external: true
+    name: maas-backend

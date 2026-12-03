@@ -1,0 +1,41 @@
+name: gpustack-core
+
+services:
+  server:
+    # GPUStack 2.2.3 can create a legacy principal for a reserved worker on boot.
+    profiles: [migration-candidate]
+    image: ${GPUSTACK_IMAGE:?set GPUSTACK_IMAGE}
+    pull_policy: never
+    restart: unless-stopped
+    hostname: ${GPUSTACK_HOSTNAME:?set GPUSTACK_HOSTNAME}
+    command: [--system-default-container-registry, quay.io, --gateway-mode, embedded, --port, '80', --api-port, '30080']
+    stop_grace_period: 90s
+    ports: ['127.0.0.1:18080:80']
+    logging:
+      driver: json-file
+      options: {max-size: 20m, max-file: '3'}
+    networks:
+      backend:
+        ipv4_address: ${GPUSTACK_BACKEND_ADDRESS:?set GPUSTACK_BACKEND_ADDRESS}
+    volumes:
+      - gpustack-state:/var/lib/gpustack
+      - type: bind
+        source: ${GPUSTACK_REPLICA_POLICY_DIR:?set GPUSTACK_REPLICA_POLICY_DIR}
+        target: /run/maas-replica
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ${ENROLLMENT_KEY:?set ENROLLMENT_KEY}
+        target: /run/maas-enrollment.key
+        read_only: true
+        bind: {create_host_path: false}
+
+volumes:
+  gpustack-state:
+    external: true
+    name: maas-control-gpustack
+
+networks:
+  backend:
+    external: true
+    name: maas-backend

@@ -3,6 +3,12 @@
 schema_version: 1
 kind: service-inventory
 group: maas-worker-infra
+active_after_batch_4:
+  project: maas-worker-infra
+  compose: compose.yaml
+  services: [registry-store, bootstrap-diskless]
+  standard_bootstrap: maas-control-bootstrap
+  ingress_batch: 5
 baseline_rechecked: "2026-12-03T14:39+08:00"
 batch_1_starts: []
 current_containers:
