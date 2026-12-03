@@ -1,6 +1,6 @@
 # MaaS 控制平面部署清单
 
-这份清单用于在原机分批整理服务。第 1 批建立部署定义、统一业务镜像候选和回退版本。生产仍由原启动方管理。[已采纳方案](../../../docs/framework/E9-CONTROL-PLANE-PLAN.md) · [第 1 批验收](../../../results/maas-control-plane-batch1-20261203/REPORT.md)
+这份清单用于在原机分批整理服务。第 1 批建立部署定义、统一业务镜像候选和回退版本。第 2 批已将容量观察器、API、执行器及运维 HTTPS 交给独立的 maas-core 项目，数据库与客户入口沿用原启动方。[现役启动与回退](stacks/maas-core/README.md) · [第 2 批现场验收](../../../results/maas-control-plane-batch2-20261203/REPORT.md) · [已采纳方案](../../../docs/framework/E9-CONTROL-PLANE-PLAN.md) · [第 1 批验收](../../../results/maas-control-plane-batch1-20261203/REPORT.md)
 
 | 分组 | 目标角色 | 从哪里查启动方、权限及回退 |
 | --- | --- | --- |
@@ -28,4 +28,4 @@ git archive --format=tar.gz "$RELEASE_COMMIT" \
     -t cybercafe-maas-control:e9-b1-unified-20261203 -
 ```
 
-使用一次性 PostgreSQL 数据库运行[兼容用例](config/maas-core/compatibility-tests.txt)。测试夹具会重建该测试数据库的 schema。工作目录需包含仓库的测试与样例，产品模块从候选镜像的 `/app` 导入。交接前再核对容量观察器已发布新鲜额度、只有一个执行器派发、客户和运维入口权限正确。第 2 批实施和回切顺序见[原机回退报告](../../../results/maas-control-plane-baseline-20261203/SAME-HOST-ROLLBACK.md)。
+使用一次性 PostgreSQL 数据库运行[兼容用例](config/maas-core/compatibility-tests.txt)。测试夹具会重建该测试数据库的 schema。工作目录需包含仓库的测试与样例，产品模块从候选镜像的 `/app` 导入。交接前再核对容量观察器已发布新鲜额度、只有一个执行器派发、客户和运维入口权限正确。第 2 批的现役容器、旧容器和回切顺序见[原机回退手册](stacks/maas-core/README.md#原机回退)。

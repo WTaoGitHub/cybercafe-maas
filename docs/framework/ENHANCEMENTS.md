@@ -840,11 +840,11 @@ E5优先复用GPUStack身份、注册与资源上报，仅补无盘还原/克隆
 
 ## E9：生产组件编排优化与MaaS入口收敛
 
-### 2026-12-03 新 PC 控制平面整改已完成第 1 批发布基线
+### 2026-12-03 新 PC 控制平面整改已切换第 2 批核心服务
 
 本轮迁移、回退与验收无需保留或对账现网业务数据，包括切换期间新增的业务记录。业务库与文件卷可恢复到兼容的批前基线，用新建测试任务验证服务。GPUStack 身份与授权、模型配置和调节器未确认写入按控制状态核对。本口径取代下方历史方案中保证现网业务数据无损的要求。
 
-[已采纳方案](E9-CONTROL-PLANE-PLAN.md)记录目标服务调用图、27 个现有容器的逐项去向，以及第 0–6 批迁移的验收和回退条件。容量观察器按 GPUStack 报告的各模型就绪副本数发布并发额度，API 在同步发送前检查，执行器在异步领取时检查并在发送前复核。副本调节器另行管理期望副本数。[第 0 批报告](../../results/maas-control-plane-baseline-20261203/REPORT.md)记录了部署基线和各服务回退点。[第 1 批](../../results/maas-control-plane-batch1-20261203/REPORT.md)已完成六角色配置核对与统一候选镜像验证，现网仍使用原版本，第 2–6 批尚未开始。进展在 [Issue #10](https://github.com/WTaoGitHub/cybercafe-maas/issues/10) 跟踪。下文保留旧 001 拓扑与优先级调整的历史记录。
+[已采纳方案](E9-CONTROL-PLANE-PLAN.md)记录目标服务调用图、27 个现有容器的逐项去向，以及第 0–6 批迁移的验收和回退条件。容量观察器按 GPUStack 报告的各模型就绪副本数发布并发额度，API 在同步发送前检查，执行器在异步领取时检查并在发送前复核。副本调节器另行管理期望副本数。[第 0 批报告](../../results/maas-control-plane-baseline-20261203/REPORT.md)记录了部署基线和各服务回退点。[第 1 批](../../results/maas-control-plane-batch1-20261203/REPORT.md)已完成六角色配置核对与统一候选镜像验证。[第 2 批](../../results/maas-control-plane-batch2-20261203/REPORT.md)已切换核心三角色和运维代理，并从实际下游验证客户入口。第 3–6 批尚未开始。进展在 [Issue #10](https://github.com/WTaoGitHub/cybercafe-maas/issues/10) 跟踪。下文保留旧 001 拓扑与优先级调整的历史记录。
 
 第 0 批按整改失败后的原机回退收口。已补齐 MaaS 两项密钥，把当前 GPUStack 授权同无盘签发及撤销对应，并核实仓库原卷及原鉴权入口可接回。各批的写入权交接和实际回切验收见[原机回退报告](../../results/maas-control-plane-baseline-20261203/SAME-HOST-ROLLBACK.md)。
 
