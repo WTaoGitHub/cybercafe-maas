@@ -1,0 +1,26 @@
+# These are Docker image IDs on the original host. Check locally before handoff.
+candidate:
+  local_ref: cybercafe-maas-control:e9-b1-unified-20261203
+  platform: linux/amd64
+  roles: [api, executor, observer]
+  image_index: sha256:44ffff44185fc28b9f8787753ac0c5c99f99c15abc6d4987548093ad79ec16ad
+  platform_manifest: sha256:620a12163252822dcebd70b2209a2c3795099ed904661a6790da4766c8b25191
+  config_digest: sha256:e4b23409e7027a350994e210ad8d83361067f6d30ba72fcbcebd8245edeea077
+  archive_sha256: ee6d7220a74ce8f887cab203559207baf4d546ba6a2857bd27f1074c629c3aae
+  archive_bytes: 83486026
+  base_index_digest: sha256:4e111e9ba10ff9f0c4ee4c3f1d13152414c5b71595890ddc3071d264a5cc3fda
+  base_platform_manifest: sha256:132015ced20ec887bf7da7f0d94b4ae1bf592ee4762f823186ee4a0333d6b51f
+  base_config_digest: sha256:c0858844038c4286a71d00145c14b4819a7257e07404cd98119f2cbc871352f5
+  copied_files:
+    maas_platform/capacity_observe.py: sha256:4f5f5a64e11401bc2d15760990cb7921a65a4e75740ca1b76f8d0f7cb10adb99
+    maas_platform/ocr_connector.py: sha256:74aa996badaa9a1a1eea843a27b61f4f90fc8973495a289a36cc97697c3a6270
+rollback:
+  api:
+    local_ref: cybercafe-maas-control:ovisocr3-download-slots-abd979b-api
+    image_id: sha256:4e111e9ba10ff9f0c4ee4c3f1d13152414c5b71595890ddc3071d264a5cc3fda
+  executor:
+    local_ref: cybercafe-maas-control:ovisocr3-multimodal-eb7ff21-executor
+    image_id: sha256:7b6619d3c67e3b01b5b6f818e5ce3f26f5041bfcfdb77d78e2e98e38128ffb2a
+  observer:
+    local_ref: cybercafe-maas-control:capacity-trace-cbd80ff-observer
+    image_id: sha256:414790766e0c129565c06fd9819732e43b8e32002f2551e25bcf26ac0edc4f24
