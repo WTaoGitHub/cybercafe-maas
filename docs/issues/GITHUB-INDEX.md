@@ -15,7 +15,7 @@ Issue正文包含当前状态、既有优先级/排期、待办、验收条件�
 | E6 | [#7 [E6] 退役自建 collector（已完成归档）](https://github.com/WTaoGitHub/cybercafe-maas/issues/7) | CLOSED |
 | E7 | [#8 [E7] GPUStack 1000 worker 部署策略与规模验证](https://github.com/WTaoGitHub/cybercafe-maas/issues/8) | OPEN |
 | E8 | [#9 [E8] GPUStack v2.3.1 适配和升级验证](https://github.com/WTaoGitHub/cybercafe-maas/issues/9) | OPEN |
-| E9 | [#10 [E9] 生产组件编排优化和 MaaS 入口收敛](https://github.com/WTaoGitHub/cybercafe-maas/issues/10) | OPEN（2026-12-03 第 0 批[五项控制状态隔离恢复](../../results/maas-control-plane-baseline-20261203/CONTROL-STATE-RESTORE.md)已核验，四项仍有缺口） |
+| E9 | [#10 [E9] 生产组件编排优化和 MaaS 入口收敛](https://github.com/WTaoGitHub/cybercafe-maas/issues/10) | OPEN（2026-12-03 第 0 批[原机回退点](../../results/maas-control-plane-baseline-20261203/SAME-HOST-ROLLBACK.md)已核实，现网未切换） |
 | E10 | [#11 [E10] OCR选型、PDF文档解析与大图片优化](https://github.com/WTaoGitHub/cybercafe-maas/issues/11) | OPEN |
 | E11 | [#12 [E11] CPU OCR 纳入 GPUStack 统一管理](https://github.com/WTaoGitHub/cybercafe-maas/issues/12) | OPEN |
 | E12 | [#13 [E12] KubeEdge 多网吧边缘管理候选调研](https://github.com/WTaoGitHub/cybercafe-maas/issues/13) | OPEN |
