@@ -44,6 +44,8 @@ async def native_devices(cluster, workers):
 
 
 async def run(client, listing, signals, policy_file, *, interval=10, scale_up=None, writer_factory=None):
+    if getattr(policy_file, 'observe_only', False) and (scale_up is not None or writer_factory is not None):
+        raise ValueError('An Observe-only policy cannot have a replica writer')
     model_watch = None
 
     def enable_model_watch():
@@ -114,7 +116,8 @@ async def _run(client, listing, signals, policy_file, *, interval, scale_up, wri
                 enable_model_watch()
                 from .replica_reconcile import ReconcileObserve
                 if reconcile is None:
-                    state_directory = os.getenv('MAAS_REPLICA_STATE_DIR')
+                    state_directory = (None if getattr(policy_file, 'observe_only', False)
+                                       else os.getenv('MAAS_REPLICA_STATE_DIR'))
                     if state_directory is None and getattr(writer, 'state', None) is not None:
                         state_directory = writer.state.directory
                     reconcile = ReconcileObserve(native_devices, pressure,

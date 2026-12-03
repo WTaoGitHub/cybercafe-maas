@@ -169,7 +169,7 @@ def seal_pending(db, cutoff):
         seal(db, row['day'])
 
 
-async def run():
+async def run(*, daily_only=False):
     db = Database(os.environ['MAAS_DATABASE_URL'])
     key = Path(os.environ['E17_GPUSTACK_KEY_FILE']).read_text().strip()
     catalog = Path(os.environ['MAAS_CATALOG_FILE'])
@@ -181,29 +181,20 @@ async def run():
                                      headers={'Authorization': 'Bearer ' + key},
                                      timeout=httpx.Timeout(30, connect=5)) as client:
             signals = preview = None
-            policy_path = os.getenv('MAAS_REPLICA_OBSERVE_POLICY_PATH')
+            policy_path = None if daily_only else os.getenv('MAAS_REPLICA_OBSERVE_POLICY_PATH')
             if policy_path:
                 from .replica_contract import ControlPolicyFile as PolicyFile
                 from .replica_observe import run as preview_replicas
 
                 enabled = os.getenv('MAAS_REPLICA_ENABLE_APPLY') == '1'
-                factory = None
                 if enabled:
-                    from .replica_apply import from_environment
-
-                    def factory(policy):
-                        writer = from_environment(policy=policy)
-                        if writer is None:
-                            raise ValueError('Replica Apply authorization is missing')
-                        if writer.request.url != os.environ['MAAS_GPUSTACK_URL'].rstrip('/'):
-                            raise ValueError('Replica observations and management endpoints differ')
-                        return writer
+                    from .replica_regulator import writer_for_policy
                 logging.basicConfig(level=logging.WARNING)
                 logging.getLogger(preview_replicas.__module__).setLevel(logging.INFO)
                 signals = SimpleNamespace(session=None, changed=asyncio.Event())
                 preview = asyncio.create_task(preview_replicas(
                     client, listing, signals, PolicyFile(Path(policy_path), allow_apply=enabled),
-                    writer_factory=factory
+                    writer_factory=writer_for_policy if enabled else None
                 ))
             task = asyncio.create_task(observe(db, client, catalog, signals))
             sealed_through = None
@@ -257,4 +248,9 @@ async def run_service(collector=run):
 
 
 if __name__ == '__main__':
-    asyncio.run(run_service())
+    import argparse
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--daily-only', action='store_true', help='Collect and seal E17 reports only.')
+    args = parser.parse_args()
+    asyncio.run(run_service(lambda: run(daily_only=args.daily_only)))

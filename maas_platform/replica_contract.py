@@ -129,8 +129,9 @@ def private_json(path):
 
 
 class ControlPolicyFile:
-    def __init__(self, path, *, allow_apply=False):
+    def __init__(self, path, *, allow_apply=False, observe_only=False):
         self.path, self.allow_apply = path, allow_apply
+        self.observe_only = observe_only
         self.active = self.content = None
 
     def refresh(self):
@@ -139,6 +140,9 @@ class ControlPolicyFile:
         content = json.dumps(raw, sort_keys=True, allow_nan=False)
         if content == self.content:
             return self.active
+        if self.observe_only and raw.get('execution', {}).get('mode') == 'apply':
+            # Preview the operator's active policy without changing its file or revision.
+            raw['execution']['mode'] = 'observe'
         policy = ControlPolicy(raw, allow_apply=self.allow_apply)
         if self.active is not None and policy.revision <= self.active.revision:
             raise ValueError('Policy revision must increase')
