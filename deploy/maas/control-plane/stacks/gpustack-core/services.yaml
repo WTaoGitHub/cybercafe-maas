@@ -1,0 +1,32 @@
+# 第 1 批清单。current_containers 是第 0 批现役运行实例，roles 是后续批次的目标角色。
+# image_id 为本机 Docker 镜像 ID；configured_user 为 Docker Config.User，null 表示镜像默认。
+schema_version: 1
+kind: service-inventory
+group: gpustack-core
+baseline_rechecked: "2026-12-03T14:39+08:00"
+batch_1_starts: []
+current_containers:
+  maas-control-gpustack-observe:
+    image_id: sha256:ce1d4516309d18476b24f7819c0f8eb5f5e67ebd9baa2cfe46a1ecff2e53bfcb
+    launcher: {kind: docker}
+    docker_restart: unless-stopped
+    configured_user: null
+    network: {mode: maas-backend, attached: [maas-backend]}
+    code_mounts: []
+    named_volumes: {maas-control-gpustack: {target: /var/lib/gpustack, access: rw}}
+roles:
+  server:
+    current_containers: [maas-control-gpustack-observe]
+    purpose: GPUStack 2.2.3 Server 和内嵌 Higress 网关，接受 worker 注册并为逻辑模型选择可用副本。
+    runtime_dependencies: [GPUStack 原生数据库和身份状态卷, 现役登记及副本管理扩展与授权, worker 原生注册与心跳]
+    write_authority: 原 Server 独占 GPUStack 状态卷；模型部署字段由受授权的 GPUStack 接口处理。
+    permission_scope: 运维凭据管理模型与注册；MaaS 使用推理和控制角色各自的授权范围。
+    handoff_batch: 4
+    handoff: 保留现役版本和扩展组合，停旧 Server 并确认卷写入释放后再让候选接卷。
+    rollback: 停候选，用原 Docker 定义、本机镜像、原卷和原后端网络恢复唯一 Server。
+    verify_at_handoff: 对照 worker 身份和模型路由、就绪数，验证注册、心跳及一次授权推理与计量。
+resource_owners:
+  networks:
+    maas-backend: 宿主 Docker 管理的专用 bridge，与仓库后端共用；Server 发布到宿主回环。
+  volumes:
+    maas-control-gpustack: maas-control-gpustack-observe 独占读写；MaaS 数据库另有独立卷。

@@ -1,0 +1,151 @@
+# 第 1 批清单。current_containers 是第 0 批现役运行实例，roles 是后续批次的目标角色。
+# image_id 为本机 Docker 镜像 ID；configured_user 为 Docker Config.User，null 表示镜像默认。
+schema_version: 1
+kind: service-inventory
+group: maas-core
+baseline_rechecked: "2026-12-03T14:39+08:00"
+batch_1_starts: []
+current_containers:
+  maas-control-db-1:
+    image_id: sha256:e07f16afdedf8d1dcf69465f3ffcfd1066ba8a48efbb8233a2822e9808ff2305
+    launcher: {kind: compose, project: maas-control, service: db, start_after: {}}
+    docker_restart: unless-stopped
+    configured_user: null
+    network: {mode: host, attached: [host]}
+    code_mounts: []
+    named_volumes: {maas-control_postgres: {target: /var/lib/postgresql/data, access: rw}}
+  maas-control-api-1:
+    image_id: sha256:4e111e9ba10ff9f0c4ee4c3f1d13152414c5b71595890ddc3071d264a5cc3fda
+    launcher: {kind: compose, project: maas-control, service: api, start_after: {db: service_healthy}}
+    docker_restart: unless-stopped
+    configured_user: maas
+    network: {mode: host, attached: [host]}
+    code_mounts: []
+    named_volumes: {maas-control_artifacts: {target: /var/lib/maas/artifacts, access: rw}}
+  maas-control-executor-1:
+    image_id: sha256:7b6619d3c67e3b01b5b6f818e5ce3f26f5041bfcfdb77d78e2e98e38128ffb2a
+    launcher: {kind: compose, project: maas-control, service: executor, start_after: {db: service_healthy}}
+    docker_restart: unless-stopped
+    configured_user: maas
+    network: {mode: host, attached: [host]}
+    code_mounts: []
+    named_volumes: {maas-control_artifacts: {target: /var/lib/maas/artifacts, access: rw}}
+  maas-control-observer-1:
+    image_id: sha256:414790766e0c129565c06fd9819732e43b8e32002f2551e25bcf26ac0edc4f24
+    launcher: {kind: compose, project: maas-control, service: observer, start_after: {db: service_healthy}}
+    docker_restart: unless-stopped
+    configured_user: maas
+    network: {mode: host, attached: [host]}
+    code_mounts: []
+    named_volumes: {maas-control_artifacts: {target: /var/lib/maas/artifacts, access: rw}}
+  maas-consumer-private:
+    image_id: sha256:0f8324a725154d18927f2a1241b2dd8bf3574156eaf8ae02b2b51e7064888613
+    launcher: {kind: systemd, unit: maas-consumer-private.service, requires: [docker.service, maas-consumer-private-policy.service], restart: always}
+    docker_restart: 'no'
+    configured_user: 101:101
+    network: {mode: host, attached: [host]}
+    code_mounts: []
+    named_volumes: {}
+  maas-control-edge:
+    image_id: sha256:0f8324a725154d18927f2a1241b2dd8bf3574156eaf8ae02b2b51e7064888613
+    launcher: {kind: docker}
+    docker_restart: unless-stopped
+    configured_user: null
+    network: {mode: host, attached: [host]}
+    code_mounts: []
+    named_volumes: {}
+  maas-document-history-gc:
+    image_id: sha256:2290b3bd638ff8d34fe7d01fd532f10e1f9d98f9afbff25122339a9b15434d3c
+    launcher: {kind: docker}
+    docker_restart: unless-stopped
+    configured_user: maas
+    network: {mode: host, attached: [host]}
+    code_mounts: []
+    named_volumes: {}
+roles:
+  db:
+    current_containers: [maas-control-db-1]
+    purpose: PostgreSQL 16.15，保存客户任务、权限、计量和容量快照。
+    runtime_dependencies: [原数据库卷]
+    write_authority: PostgreSQL 独占数据卷；业务进程通过数据库连接按职责写表。
+    permission_scope: 回环监听，只向持有 MaaS 数据库连接身份的客户端提供服务。
+    handoff_batch: 2
+    handoff: 核对原卷及业务角色所需 schema；涉及不兼容迁移时先保留受影响的批前状态。
+    rollback: 停候选数据库，原 Compose db 和原数据卷接回原回环监听。
+    verify_at_handoff: 核对迁移、权限、健康检查和现役三角色读写兼容性。
+  api:
+    current_containers: [maas-control-api-1]
+    purpose: 客户授权、任务受理、同步推理、结果查询，以及受控运维接口。
+    runtime_dependencies: [maas-core/db, gpustack-core/server, 容量快照与模型绑定, 共享业务文件卷]
+    write_authority: 写任务和同步派发记账；持运维授权时可写派发上限、调节暂停与恢复状态。
+    permission_scope: 客户按绑定和模型权限访问业务路径；运维密钥按操作分开注入。
+    handoff_batch: 2
+    handoff: 原 API 的 22 份有序 Compose 配置已冻结，候选在额度生产恢复后接业务监听。
+    rollback: 停候选，用原 API 镜像及对应 22 层定义接回原任务库、文件卷和监听。
+    verify_at_handoff: 新请求核对同步推理、异步受理、查询下载、幂等和客户与运维拒绝路径。
+  executor:
+    current_containers: [maas-control-executor-1]
+    purpose: 领取并续租异步任务，经 GPUStack 派发后保存结果与计量。
+    runtime_dependencies: [maas-core/db, gpustack-core/server, 容量快照与模型绑定, 共享业务文件卷]
+    write_authority: 现役执行器持有领取和派发职责；在发送前重核额度，按租约写结果。
+    permission_scope: 使用已授权模型的服务绑定，不能直接调用 worker 或引擎。
+    handoff_batch: 2
+    handoff: 暂停领取、排空并确认旧进程停止派发，再让候选接手。
+    rollback: 停候选领取和派发，用原镜像和执行器自己的 21 层 Compose 定义接原卷。
+    verify_at_handoff: 一次领取、发送、结果与计量逐项对齐；降额后未发送的尝试归队。
+  capacity-observer:
+    current_containers: [maas-control-observer-1]
+    purpose: 记录业务健康，并将 GPUStack 报告的各模型就绪数转换为有有效期的并发额度。
+    runtime_dependencies: [maas-core/db, gpustack-core/server, 容量策略和模型绑定, 共享业务文件卷]
+    write_authority: 观察器持数据库单实例锁写额度快照，另写业务观测文件。
+    permission_scope: GPUStack 列表只读；数据库快照写入；无副本数管理权。
+    handoff_batch: 2
+    handoff: 停旧快照写入者并释放锁，再让候选发布新鲜快照；之后迁移 API 和执行器。
+    rollback: 停候选，恢复旧观察器镜像与自身的 20 层 Compose 定义，核对额度新鲜度。
+    verify_at_handoff: 对照每个模型池的 ready_replicas、快照代次和有效期，复核同步、异步的派发决定。
+  customer-http:
+    current_containers: [maas-consumer-private]
+    purpose: 同机下游容器的业务 HTTP 入口。
+    runtime_dependencies: [maas-core/api, Docker 网桥, 宿主 nftables 来源限制]
+    write_authority: 原 systemd 单元独占业务监听，防火墙由配套策略单元写入。
+    permission_scope: 只转发允许的客户路径，来源通过网桥检查后仍须 MaaS 业务授权。
+    handoff_batch: 2
+    handoff: 保留原 systemd 启动方，先恢复策略单元成功状态，再接原监听。
+    rollback: 用原代理配置和镜像经原单元恢复，确认网桥放行和其他来源拒绝。
+    verify_at_handoff: 真实下游验证同步、异步、下载、未授权拒绝及网桥重建后的访问。
+  ops-https:
+    current_containers: [maas-control-edge]
+    purpose: 本机运维 HTTPS、探针和日报入口。
+    runtime_dependencies: [maas-core/api, 运维 TLS 材料与路径白名单]
+    write_authority: 原独立 Docker 代理占用运维监听。
+    permission_scope: 回环 TLS；按路径和运维身份授权，拒绝业务路径。
+    handoff_batch: 2
+    handoff: 原监听释放后由候选代理接管，维持与业务入口相同的隔离边界。
+    rollback: 还原原 Docker 代理、原 TLS 配置、鉴权引用和回环监听。
+    verify_at_handoff: 允许的探针和运维调用可达，客户路径与错误身份被拒绝。
+schema_compatibility:
+  engine: PostgreSQL 16.15
+  applied_numbered_migrations: 25
+  packaged_numbered_migrations: {api: 25, executor: 25, capacity-observer: 24}
+  verified: 旧观察器在含第 25 项迁移的结构上完成隔离兼容验证。回退沿用各角色实际镜像和有序配置。
+resource_owners:
+  networks:
+    host: 宿主网络栈；原消费者服务与防火墙配合，数据库和 API 后端仅监听回环。
+  volumes:
+    maas-control_postgres: 仅 maas-control-db-1 挂载写入。
+    maas-control_artifacts: MaaS API、执行器和观察器共享；分别按业务文件生命周期、结果和观测路径写入。
+  host_units:
+    maas-consumer-private.service: 宿主 systemd 唯一负责拉起和重启下游容器，依赖 docker.service 和策略服务。
+    maas-consumer-private-policy.service: 宿主 systemd 的单次策略服务，写消费者网桥 nftables 规则。
+    maas-consumer-private-policy.timer: 宿主 systemd 定时触发策略服务，跟踪网桥变化。
+legacy:
+  document-history-gc:
+    current_containers: [maas-document-history-gc]
+    purpose: 旧 M2 文档历史文件过期清理；原 Docker 容器仍在运行。
+    runtime_dependencies: [旧文档库连接配置, 旧文件 bind mount, 旧清理和生命周期锁]
+    write_authority: 当前唯一活动挂载旧文档文件目录的容器，写入 /var/lib/maas-document/artifacts。
+    permission_scope: 使用旧 M2 服务身份和原文件权限。
+    handoff_batch: 6
+    handoff: 核对旧调用者、主机恢复脚本和写入引用，完成原机回退验收后才能退役。
+    rollback: 用保留的原 Docker 定义、镜像和旧挂载恢复清理器。
+    verify_at_handoff: 核实旧目录写入者、锁与恢复脚本，无旧执行器同时派发。

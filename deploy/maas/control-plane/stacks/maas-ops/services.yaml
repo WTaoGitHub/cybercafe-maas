@@ -1,0 +1,63 @@
+# 第 1 批清单。current_containers 是第 0 批现役运行实例，roles 是后续批次的目标角色。
+# image_id 为本机 Docker 镜像 ID；configured_user 为 Docker Config.User，null 表示镜像默认。
+schema_version: 1
+kind: service-inventory
+group: maas-ops
+baseline_rechecked: "2026-12-03T14:39+08:00"
+batch_1_starts: []
+current_containers:
+  maas-control-e17-sampler-1:
+    image_id: sha256:ebf2efeed10c268c58a8bbc6bf65167e3323dbca6000a0835734a10f90136222
+    launcher: {kind: compose, project: maas-control, service: e17-sampler, start_after: {api: service_healthy}, profile: e17}
+    docker_restart: unless-stopped
+    configured_user: '10001'
+    network: {mode: host, attached: [host]}
+    code_mounts: []
+    named_volumes: {}
+  maas-control-e17-daily-1:
+    image_id: sha256:134eb4267148da0c1f3f021c86ff668926839fbeab62eef0d0530810f7909bb7
+    launcher: {kind: compose, project: maas-control, service: e17-daily, start_after: {}}
+    docker_restart: unless-stopped
+    configured_user: '10001'
+    network: {mode: host, attached: [host]}
+    code_mounts: []
+    named_volumes: {}
+roles:
+  gpu-uptime-sampler:
+    current_containers: [maas-control-e17-sampler-1]
+    purpose: 从 GPUStack 采样 GPU 在线时长。
+    runtime_dependencies: [gpustack-core/server, maas-core/db, E17 采样凭据]
+    write_authority: 采样进程持独立 PostgreSQL 锁，写 E17 在线时长采样表。
+    permission_scope: GPUStack 列表只读，允许写采样记录。
+    handoff_batch: 3
+    handoff: 沿用采样单实例锁，旧服务结束本轮采样并释放锁后接手。
+    rollback: 停候选，经原 e17 profile 恢复采样容器，从新采样窗口核对。
+    verify_at_handoff: 采样时间前进；重复启动和重启后仍只有一个采样写入者。
+  gpu-daily-reporter:
+    current_containers: [maas-control-e17-daily-1]
+    purpose: 订阅 worker 与模型副本事件，周期性对账并封存 GPU 日报。
+    runtime_dependencies: [gpustack-core/server, maas-core/db, 模型目录, E17 事件读取凭据]
+    write_authority: 原 e17-daily 进程持日报锁写观测会话、区间和封存记录，同时承载下列调节职责。
+    permission_scope: 目标日报角色只读 GPUStack、写日报；当前进程还持下列调节写授权。
+    handoff_batch: 3
+    handoff: 原日报进程退出并释放锁后，新日报按已封存日期与观测进度接续。
+    rollback: 先停拆出的调节写入、对账日志并释放日报锁，再让旧 e17-daily 恢复两项职责。
+    verify_at_handoff: 在同一观测窗口核对区间、补封、查询和日报单写；重启日报时调节保持独立运行。
+  replica-controller:
+    current_containers: [maas-control-e17-daily-1]
+    purpose: 按策略和授权模型范围，通过 GPUStack 管理接口修改期望副本数。
+    runtime_dependencies: [gpustack-core/server, 当前副本策略和所有权状态, 写前日志, 缩容证明]
+    write_authority: 唯一副本数写入者是原 e17-daily 进程中的调节循环；运维暂停和恢复由 MaaS API 写入同一控制状态。
+    permission_scope: 只对获准部署提交副本数修改，单独使用管理凭据；容量额度由 maas-core/capacity-observer 发布。
+    handoff_batch: 3
+    handoff: 候选先 Observe；停旧调节写入并核对所有权代次、未确认写入和日志后再启用候选 Apply。
+    rollback: 停候选 Apply，对账并保留新发生的控制状态；原 e17-daily 按原策略、状态和日志接回写入。
+    verify_at_handoff: 核对暂停与恢复；用隔离试点验证一次变化对应一次预期写入，重启后能对账。
+resource_owners:
+  networks:
+    host: 宿主网络栈，采样和订阅主动连 GPUStack，日报通过已有 API 提供查询。
+  state:
+    e17: maas-core/db 持有物理数据卷，采样与日报分别持锁写各自记录。
+    replica_control: e17-daily 维护副本写前日志与等待状态；API 管理暂停与恢复，二者使用同一所有权协议。
+  host_units:
+    maas-replica-pressure.service: 宿主 systemd 管理独立压力采样进程；第 0 批单元运行，调节策略的压力模式为 disabled，退役前核对消费者。

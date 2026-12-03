@@ -1,0 +1,124 @@
+# 第 1 批清单。current_containers 是第 0 批现役运行实例，roles 是后续批次的目标角色。
+# image_id 为本机 Docker 镜像 ID；configured_user 为 Docker Config.User，null 表示镜像默认。
+schema_version: 1
+kind: service-inventory
+group: maas-worker-infra
+baseline_rechecked: "2026-12-03T14:39+08:00"
+batch_1_starts: []
+current_containers:
+  maas-control-bootstrap:
+    image_id: sha256:ebf2efeed10c268c58a8bbc6bf65167e3323dbca6000a0835734a10f90136222
+    launcher: {kind: docker}
+    docker_restart: unless-stopped
+    configured_user: '10001'
+    network: {mode: host, attached: [host]}
+    code_mounts:
+      - target: /app/maas_bootstrap
+        access: ro
+        source_release: 2229ea54209d1b0fc2fe15d42be55aa73b8c63f4
+        python_file_count: 13
+        python_tree_sha256: b0991ab3c1b500bb0e877120ec72242d8b3522aeecad600a0f16afee2cfc1f1b
+        verified_source_commit: 2229ea54209d1b0fc2fe15d42be55aa73b8c63f4
+    named_volumes: {}
+  maas-control-bootstrap-diskless:
+    image_id: sha256:ebf2efeed10c268c58a8bbc6bf65167e3323dbca6000a0835734a10f90136222
+    launcher: {kind: docker}
+    docker_restart: unless-stopped
+    configured_user: 10001:10001
+    network: {mode: host, attached: [host]}
+    code_mounts:
+      - target: /app/maas_bootstrap
+        access: ro
+        source_release: finish-delivery-cfde6d4
+        python_file_count: 20
+        python_tree_sha256: 0260555ff7a37738f5323a61939cf018a3617d3497bd38300be7626fe557ddae
+        source_note: 当前挂载的 Python 文件集与本机可见 Git 历史未找到整树匹配；回退使用实测的原挂载。
+    named_volumes: {}
+  maas-control-registry-store:
+    image_id: sha256:d272b87deab6ede6be5d5bdfa75cb3250aeab83618731a25a591de9704aac9bf
+    launcher: {kind: docker}
+    docker_restart: unless-stopped
+    configured_user: null
+    network: {mode: bridge, attached: [maas-backend]}
+    code_mounts: []
+    named_volumes: {maas-control-registry: {target: /var/lib/registry, access: rw}}
+  maas-control-worker-edge:
+    image_id: sha256:0f8324a725154d18927f2a1241b2dd8bf3574156eaf8ae02b2b51e7064888613
+    launcher: {kind: docker}
+    docker_restart: unless-stopped
+    configured_user: null
+    network: {mode: host, attached: [host]}
+    code_mounts: []
+    named_volumes: {}
+  maas-control-worker-edge-diskless:
+    image_id: sha256:0f8324a725154d18927f2a1241b2dd8bf3574156eaf8ae02b2b51e7064888613
+    launcher: {kind: docker}
+    docker_restart: unless-stopped
+    configured_user: null
+    network: {mode: host, attached: [host]}
+    code_mounts: []
+    named_volumes: {}
+  maas-control-registry-tls:
+    image_id: sha256:0f8324a725154d18927f2a1241b2dd8bf3574156eaf8ae02b2b51e7064888613
+    launcher: {kind: docker}
+    docker_restart: unless-stopped
+    configured_user: null
+    network: {mode: host, attached: [host]}
+    code_mounts: []
+    named_volumes: {}
+# Python 树指纹使用相对于代码挂载的文件名与每个 *.py 的 SHA-256。
+# 按文件名排序，排除 __pycache__，将 [文件名, 十六进制摘要] 列表以紧凑 JSON 编码后再取 SHA-256。
+roles:
+  bootstrap-standard:
+    current_containers: [maas-control-bootstrap]
+    purpose: 为普通 worker 和兼容母版提供签名引导发布。
+    runtime_dependencies: [普通引导发布树, 普通引导授权材料, 镜像外 Bootstrap 代码]
+    write_authority: 发布材料由运维发布者维护，服务只读挂载；原独立 Docker 进程占用普通引导后端。
+    permission_scope: 使用普通引导自己的发布和信任配置。
+    handoff_batch: 4
+    handoff: 保留普通引导及兼容母版；第 6 批重新核实客户端和恢复流程后决定是否退役。
+    rollback: 用原镜像、普通引导对应的代码挂载、已签名发布和原监听恢复。
+    verify_at_handoff: 普通客户端能取回原发布并通过签名验证。
+  bootstrap-diskless:
+    current_containers: [maas-control-bootstrap-diskless]
+    purpose: 向无盘 worker 发布引导配置，处理一次性许可、预登记、发证及同卡接续。
+    runtime_dependencies: [gpustack-core/server, 无盘签名发布和母版映射, 授权规则和签发状态, 镜像外 Bootstrap 代码]
+    write_authority: 原无盘服务独占活动签发状态和执行密钥目录，通过 GPUStack 登记及接续接口管理凭据绑定。
+    permission_scope: 发布与信任材料只读，/run/approval 和 /run/e5-execution-keys 可写；内部登记接口仅供受权服务调用。
+    handoff_batch: 4
+    handoff: 核对签发、撤销及对应 GPUStack 身份后停旧签发者，再交接同一份现行状态。
+    rollback: 停候选签发，用原代码和原镜像接回原授权目录；保留交接期间新增的签发、撤销结果。
+    verify_at_handoff: 验证发布签名、首次注册、同卡接续；旧凭据和已用许可均被拒绝。
+  registry-store:
+    current_containers: [maas-control-registry-store]
+    purpose: Distribution 2.8.3 保存镜像清单、配置和层，通过原仓库代理向调用方提供服务。
+    runtime_dependencies: [原仓库卷, maas-backend 专用网络]
+    write_authority: 原后端独占仓库卷。读写请求经过原 TLS 代理按读者与发布者分别鉴权。
+    permission_scope: 仅向回环发布后端，保留原代理、读写角色和 TLS 信任。
+    handoff_batch: 4
+    handoff: 停旧卷写入者后候选才接同一卷；代理监听在第 5 批交接。
+    rollback: 停候选，原仓库先接回原卷和网络，然后恢复原鉴权入口。
+    verify_at_handoff: 对照原机 7 仓、26 标签、39 清单和 163 个配置或层；读者可取固定摘要，匿名读与读者写被拒绝。
+  worker-gateway:
+    current_containers: [maas-control-worker-edge, maas-control-worker-edge-diskless, maas-control-registry-tls]
+    purpose: 按监听转发普通和无盘 worker 注册、引导与仓库流量，保留服务各自的授权边界。
+    runtime_dependencies: [gpustack-core/server, bootstrap-standard, bootstrap-diskless, registry-store, maas-core/api, 证书和仓库读写授权]
+    write_authority: 三个现役 Docker 代理分别持有自己的监听；仓库写入仍由 registry-store 处理。
+    permission_scope: 每个监听单独限制来源、路径及 TLS。无盘侧只允许既有公开路径，内部登记和管理接口在外部不可达。
+    current_routes:
+      maas-control-worker-edge: 普通 GPUStack、普通 Bootstrap、仓库 worker 侧监听，按监听和来源转发。
+      maas-control-worker-edge-diskless: 无盘引导、GPUStack 原生 HTTPS 与长连接；现行关机预告及旧 PP 执行回调转到 MaaS API。
+      maas-control-registry-tls: 原仓库 TLS 终止和认证；经鉴权后将 worker 读或受权发布者写转到仓库后端。
+    handoff_batch: 5
+    handoff: 逐监听停旧后接新，分别保留来源、TLS 和授权。旧执行回调按 E8 验收后移除，关机预告仅登记。
+    rollback: 逐监听恢复原专用代理和鉴权配置；尚无合格替代的 E8 路径由原代理继续提供。
+    verify_at_handoff: 普通和无盘引导验签，worker 注册、接续及长连接可用；授权发布、读者冷拉与越权拒绝分别验证。
+resource_owners:
+  networks:
+    host: 宿主网络栈；两种 Bootstrap、worker 入口和仓库 TLS 代理使用原宿主监听。
+    maas-backend: 宿主 Docker 管理的专用 bridge，与 GPUStack Server 共用；registry-store 实际接入此网络。
+  volumes:
+    maas-control-registry: 仅 maas-control-registry-store 读写；代理不挂载仓库卷。
+  host_services:
+    nfs: 宿主 NFS 服务维护只读模型权重导出；worker 按模型发布配置挂载，独立于引导和镜像卷。
+    distribution_egress: 宿主 systemd 的 maas-distribution-egress@.service 模板管理分发出口限速；按实例核对使用方及状态。
