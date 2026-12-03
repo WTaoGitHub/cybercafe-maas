@@ -3,6 +3,15 @@
 schema_version: 1
 kind: service-inventory
 group: maas-core
+active_after_batch_2:
+  project: maas-core
+  compose: compose.yaml
+  services: [capacity-observer, api, executor, ops-https]
+  external_database: {container: maas-control-db-1, project: maas-control, service: db, volume: maas-control_postgres}
+  external_artifacts: maas-control_artifacts
+  customer_http_unit: maas-consumer-private.service
+  rollback: retain the four original stopped containers with restart disabled until the retirement batch
+# The inventory below records the original containers and their pre-handoff launchers.
 baseline_rechecked: "2026-12-03T14:39+08:00"
 batch_1_starts: []
 current_containers:
