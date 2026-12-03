@@ -1,6 +1,6 @@
 # E9 新 PC 控制平面整改方案
 
-**2026-12-03 已采纳，等待另行启动实施。** 本次登记部署目标、迁移顺序和通过条件，未改动任何运行服务。生产组件编排归 [E9 / #10](https://github.com/WTaoGitHub/cybercafe-maas/issues/10)，GPUStack 交互边界归 [E8 / #9](https://github.com/WTaoGitHub/cybercafe-maas/issues/9)，动态并发准入沿用 [#60](https://github.com/WTaoGitHub/cybercafe-maas/issues/60)。
+**2026-12-03 已采纳，第 0 批已完成只读盘点，控制状态恢复点部分待证。** 现役服务保持原部署，第 1–6 批尚未启动。[第 0 批逐容器基线及回退证据](../../results/maas-control-plane-baseline-20261203/REPORT.md) · [E9 / #10](https://github.com/WTaoGitHub/cybercafe-maas/issues/10) · [E8 交互边界](https://github.com/WTaoGitHub/cybercafe-maas/issues/9) · [动态并发准入](https://github.com/WTaoGitHub/cybercafe-maas/issues/60)
 
 **本轮数据范围。** 迁移、验收和回退以控制平面能恢复服务为准。现网业务数据（已有及切换期间新增的客户任务、输入文件、结果、幂等键、收据和用量记录）无需备份、迁移或对账。MaaS 业务库及文件卷可使用与旧版本兼容的批前基线恢复。功能验收用本轮新建的测试请求。服务身份与权限绑定、模型配置、GPUStack 与 worker 身份、引导签发状态、副本调节器未确认写入仍按各批要求恢复和核对。
 
