@@ -61,27 +61,29 @@ def make_pdf(path):
         raise ValueError(f"Unexpected probe PDF size: {size} bytes")
 
 
-def render_request(pdf_path, request_path):
+def render_request(pdf_path, request_path, *, page_count=PAGE_COUNT,
+                   preview_pages=(1, 151, 301), check_text_layer=True):
     # Match document_ocr.py's messages, image order, prompt, model and budgets.
     # Write image items one at a time to avoid retaining 301 PNG/base64 copies.
     pages = []
     with pdfium.PdfDocument(pdf_path) as document, request_path.open("xb") as out:
-        if len(document) != PAGE_COUNT:
+        if len(document) != page_count:
             raise ValueError("Unexpected number of source pages")
         out.write(b'{"model": ' + json.dumps(MODEL).encode() +
                   b', "stream": false, "messages": [{"role": "user", "content": [')
-        for index in range(PAGE_COUNT):
+        for index in range(page_count):
             number = index + 1
             record, check = markers(number)
             page = document[index]
             try:
-                textpage = page.get_textpage()
-                try:
-                    printed_text = textpage.get_text_bounded()
-                    if record not in printed_text or check not in printed_text:
-                        raise ValueError(f"Missing source markers on page {number}")
-                finally:
-                    textpage.close()
+                if check_text_layer:
+                    textpage = page.get_textpage()
+                    try:
+                        printed_text = textpage.get_text_bounded()
+                        if record not in printed_text or check not in printed_text:
+                            raise ValueError(f"Missing source markers on page {number}")
+                    finally:
+                        textpage.close()
                 bitmap = page.render(scale=DPI / 72, rev_byteorder=True)
                 try:
                     with bitmap.to_pil() as image, io.BytesIO() as png:
@@ -92,7 +94,7 @@ def render_request(pdf_path, request_path):
                     bitmap.close()
             finally:
                 page.close()
-            if number in (1, 151, 301):
+            if number in preview_pages:
                 with (request_path.parent / f"preview-{number:03}.png").open("xb") as preview:
                     preview.write(pixels)
             pages.append({"number": number, "marker": record, "check": check,
@@ -101,10 +103,10 @@ def render_request(pdf_path, request_path):
             out.write(b'{"type": "image_url", "image_url": {"url": "data:image/png;base64,')
             out.write(base64.b64encode(pixels))
             out.write(b'"}}, ')
-        prompt = "<PAGE><image>" * PAGE_COUNT + "Multi page parsing."
+        prompt = "<PAGE><image>" * page_count + "Multi page parsing."
         out.write(json.dumps({"type": "text", "text": prompt}).encode() + b"]}], ")
         parameters = {
-            "max_tokens": 20000 * PAGE_COUNT, "temperature": 0, "skip_special_tokens": False,
+            "max_tokens": 20000 * page_count, "temperature": 0, "skip_special_tokens": False,
             "images_config": {"crop_mode": True},
             "custom_logit_processor": "maas.unlimited-ocr-2.ngram.v1",
             "custom_params": {"ngram_size": 35, "window_size": 1024, "page_token_id": 128827,
