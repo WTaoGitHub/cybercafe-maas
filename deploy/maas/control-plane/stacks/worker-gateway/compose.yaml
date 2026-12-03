@@ -1,0 +1,36 @@
+name: maas-worker-gateway
+
+services:
+  gateway:
+    image: ${WORKER_GATEWAY_IMAGE:?set WORKER_GATEWAY_IMAGE}
+    pull_policy: never
+    network_mode: host
+    restart: unless-stopped
+    entrypoint: [nginx]
+    command: [-c, /run/worker-gateway/nginx.conf, -g, 'daemon off;']
+    stop_signal: SIGQUIT
+    stop_grace_period: 30s
+    logging:
+      driver: json-file
+      options: {max-size: 10m, max-file: '3'}
+    volumes:
+      - type: bind
+        source: ${WORKER_GATEWAY_CONFIG:?set WORKER_GATEWAY_CONFIG}
+        target: /run/worker-gateway
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ${WORKER_NATIVE_TLS:?set WORKER_NATIVE_TLS}
+        target: /run/maas-p4
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ${WORKER_REGISTRY_TLS:?set WORKER_REGISTRY_TLS}
+        target: /run/control-tls
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ${WORKER_REGISTRY_AUTH:?set WORKER_REGISTRY_AUTH}
+        target: /run/registry-auth
+        read_only: true
+        bind: {create_host_path: false}
