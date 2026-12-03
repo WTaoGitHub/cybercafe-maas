@@ -154,3 +154,51 @@ def test_published_cluster_defaults_to_settings_and_is_served(setup, tmp_path, e
         p.publish(dict(manifest, cluster_id=2, config_revision='r2'), registration)
     with pytest.raises(BootstrapError, match='RELEASE_SCOPE_MISMATCH'):
         p.publish(dict(manifest, config_revision='r2'), dict(registration, cluster_id=True))
+
+
+def test_cluster_id_from_release_publishes_and_rolls_back_across_clusters(setup, tmp_path):
+    p, envelope = publisher(setup, tmp_path)
+    atomic_json(p.root/'policy.json', {'schema_version':1, 'allowed_cidrs':['127.0.0.1/32'],
+        'grants':[{'site_id':'lab', 'batch_id':'pilot', 'cluster_id':3, 'enabled':True,
+                   'code_sha256':hashlib.sha256(CODE.encode()).hexdigest()}]})
+    p.publish(envelope['manifest'], envelope['registration'], image_id='tower-v1')
+    api = client(p.root, '127.0.0.1')
+    old = get(api).json()
+
+    path = tmp_path/'dynamic-cluster-settings.json'
+    data = dict(p.settings.data, image_id='tower-dynamic-cluster', cluster_id_from_release=True)
+    del data['cluster_id']
+    atomic_json(path, data)
+    p.settings = LocalSettings(path)
+
+    raw_reg = dict(envelope['registration'])
+    del raw_reg['cluster_id']
+    manifest = dict(envelope['manifest'], compatible_image_ids=['tower-dynamic-cluster'])
+    del manifest['cluster_id']
+
+    with pytest.raises(BootstrapError, match='RELEASE_SCOPE_MISMATCH'):
+        p.publish(dict(manifest, config_revision='r2'), raw_reg, image_id='tower-dynamic-cluster')
+    with pytest.raises(BootstrapError, match='RELEASE_SCOPE_MISMATCH'):
+        p.publish(dict(manifest, cluster_id=0, config_revision='r2'), raw_reg, image_id='tower-dynamic-cluster')
+    with pytest.raises(BootstrapError, match='PUBLISH_SCOPE_NOT_CONFIGURED'):
+        p.publish(dict(manifest, cluster_id=2, config_revision='r2'), raw_reg, image_id='tower-dynamic-cluster')
+
+    for cluster_id, revision, rb_rev in ((2, 'c2-r1', 'c2-r2'), (3, 'c3-r1', 'c3-r2')):
+        atomic_json(p.root/'policy.json', {'schema_version':1, 'allowed_cidrs':['127.0.0.1/32'],
+            'grants':[{'site_id':'lab', 'batch_id':'pilot', 'cluster_id':cluster_id, 'enabled':True,
+                       'code_sha256':hashlib.sha256(CODE.encode()).hexdigest()}]})
+        published = p.publish(dict(manifest, cluster_id=cluster_id, config_revision=revision),
+                              raw_reg, image_id='tower-dynamic-cluster')
+        assert published['cluster_id'] == cluster_id
+        assert 'cluster_id' not in manifest and 'cluster_id' not in raw_reg
+        release = get(api, image='tower-dynamic-cluster').json()
+        assert release['manifest']['cluster_id'] == release['registration']['cluster_id'] == cluster_id
+        assert ReleaseVerifier().verify(p.settings, release)['cluster_id'] == cluster_id
+        rb = p.rollback(revision, rb_rev, image_id='tower-dynamic-cluster')
+        assert rb['cluster_id'] == cluster_id and rb['rollback_of'] == revision
+        assert ReleaseVerifier().verify(p.settings, get(api, image='tower-dynamic-cluster').json())['revision'] == rb_rev
+
+    atomic_json(p.root/'policy.json', {'schema_version':1, 'allowed_cidrs':['127.0.0.1/32'],
+        'grants':[{'site_id':'lab', 'batch_id':'pilot', 'cluster_id':3, 'enabled':True,
+                   'code_sha256':hashlib.sha256(CODE.encode()).hexdigest()}]})
+    assert get(api).json() == old

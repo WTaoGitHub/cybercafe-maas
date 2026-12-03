@@ -39,8 +39,8 @@ def canonical(value):
 
 def configured_cluster_id(config):
     cluster_id = config.get('cluster_id', DEFAULT_CLUSTER_ID)
-    if type(cluster_id) is not int:
-        raise ValueError('cluster_id must be an integer')
+    if type(cluster_id) is not int or cluster_id <= 0:
+        raise ValueError('cluster_id must be a positive integer')
     return cluster_id
 
 
@@ -117,7 +117,11 @@ class LocalSettings:
             allowed=d.get('allowed_registry_endpoints',[])
             from .registry import ENDPOINT
             if not isinstance(allowed,list) or any(not isinstance(v,str) or not ENDPOINT.fullmatch(v) or int(v.rsplit(':',1)[1])>65535 for v in allowed):raise ValueError()
-            d['cluster_id'] = configured_cluster_id(d)
+            cluster_from_release = d.get('cluster_id_from_release', False)
+            if type(cluster_from_release) is not bool or (cluster_from_release and 'cluster_id' in d):
+                raise ValueError()
+            if not cluster_from_release:
+                d['cluster_id'] = configured_cluster_id(d)
             if not d['allowed_server_urls'] or not isinstance(d['allowed_server_urls'], list):raise ValueError()
             if not SAFE_REVISION.fullmatch(d['image_id']):raise ValueError()
         except BootstrapError:raise
@@ -198,10 +202,13 @@ class ReleaseVerifier:
                 raise BootstrapError('RELEASE_SIGNATURE_INVALID')
             pub.verify(base64.b64decode(sig['value'], validate=True), canonical(m))
             if m['schema_version'] != 1 or not SAFE_REVISION.fullmatch(m['config_revision']):raise ValueError()
-            if (type(m['cluster_id']) is not int
-                    or (m['site_id'],m['batch_id'],m['cluster_id']) != (d['site_id'],d['batch_id'],d['cluster_id'])):
+            if (m['site_id'], m['batch_id']) != (d['site_id'], d['batch_id']):
                 raise BootstrapError('RELEASE_SCOPE_MISMATCH')
-            if type(registration['cluster_id']) is not int or registration['cluster_id'] != m['cluster_id']:
+            if type(m.get('cluster_id')) is not int or m['cluster_id'] <= 0:
+                raise BootstrapError('RELEASE_SCOPE_MISMATCH')
+            if not d.get('cluster_id_from_release') and m['cluster_id'] != d['cluster_id']:
+                raise BootstrapError('RELEASE_SCOPE_MISMATCH')
+            if type(registration.get('cluster_id')) is not int or registration['cluster_id'] != m['cluster_id']:
                 raise BootstrapError('RELEASE_SCOPE_MISMATCH')
             if {'execution_key', 'witness_key'} & (registration.keys() | m.keys()):
                 raise BootstrapError('RELEASE_OPTIONS_UNSUPPORTED')

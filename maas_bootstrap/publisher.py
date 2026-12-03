@@ -43,7 +43,12 @@ class Publisher:
             if os.path.exists(tmp):os.unlink(tmp)
 
     def publish(self,manifest,registration,rollback_of=None,image_id=None):
-        manifest = {'cluster_id': self.settings.data['cluster_id'], **manifest}
+        if self.settings.data.get('cluster_id_from_release'):
+            if type(manifest.get('cluster_id')) is not int or manifest['cluster_id'] <= 0:
+                raise BootstrapError('RELEASE_SCOPE_MISMATCH')
+            manifest = dict(manifest)
+        else:
+            manifest = {'cluster_id': self.settings.data['cluster_id'], **manifest}
         registration = {'cluster_id': manifest['cluster_id'], **registration}
         with self.lock():return self._publish(manifest,registration,rollback_of,image_id)
 

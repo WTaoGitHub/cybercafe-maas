@@ -78,3 +78,72 @@ def test_unsupported_dynamic_options_and_cloud_fail_closed(setup):
     with pytest.raises(BootstrapError,match='RELEASE_OPTIONS_UNSUPPORTED'):ReleaseVerifier().verify(settings,sign(m))
     settings.data['cloud_backup']['enabled']=True
     with pytest.raises(BootstrapError,match='CLOUD_BACKUP_UNSUPPORTED'):StaticEndpointResolver().resolve(settings)
+
+
+@pytest.mark.parametrize('override', [
+    {'cluster_id': 3, 'cluster_id_from_release': True},
+    {'cluster_id_from_release': 'true'},
+    {'cluster_id_from_release': 1},
+    {'cluster_id': 0},
+    {'cluster_id': -1},
+    {'cluster_id': True},
+])
+def test_local_settings_rejects_invalid_cluster_or_release_toggle(setup, tmp_path, override):
+    settings, _ = setup
+    data = dict(settings.data)
+    if 'cluster_id_from_release' in override and 'cluster_id' not in override:
+        data.pop('cluster_id', None)
+    data.update(override)
+    path = tmp_path / 'invalid-cluster-settings.json'
+    atomic_json(path, data)
+    with pytest.raises(BootstrapError, match='LOCAL_CONFIG_INVALID'):
+        LocalSettings(path)
+
+
+def test_cluster_id_from_release_verifies_signed_cluster_and_keeps_guardrails(setup, tmp_path):
+    settings, sign = setup
+    data = dict(settings.data, cluster_id_from_release=True)
+    del data['cluster_id']
+    path = tmp_path / 'release-cluster.json'
+    atomic_json(path, data)
+    dynamic = LocalSettings(path)
+    assert 'cluster_id' not in dynamic.data
+
+    def signed_for(cluster_id, *, reg_cluster=None, **manifest_overrides):
+        m = {**sign()['manifest'], 'cluster_id': cluster_id, **manifest_overrides}
+        env = sign(m)
+        env['registration']['cluster_id'] = cluster_id if reg_cluster is None else reg_cluster
+        return env
+
+    two = ReleaseVerifier().verify(dynamic, signed_for(2))
+    five = ReleaseVerifier().verify(dynamic, signed_for(5))
+    assert two['cluster_id'] == 2 and five['cluster_id'] == 5
+    assert two['fingerprint'] != five['fingerprint']
+
+    with pytest.raises(BootstrapError, match='RELEASE_SCOPE_MISMATCH'):
+        ReleaseVerifier().verify(dynamic, signed_for(2, site_id='other'))
+    with pytest.raises(BootstrapError, match='RELEASE_SCOPE_MISMATCH'):
+        ReleaseVerifier().verify(dynamic, signed_for(2, batch_id='other'))
+    with pytest.raises(BootstrapError, match='RELEASE_TARGET_NOT_ALLOWED'):
+        ReleaseVerifier().verify(dynamic, signed_for(2, server_url='http://attacker.invalid:80'))
+    bad_sig = signed_for(2)
+    bad_sig['manifest_signature']['value'] = 'bad'
+    with pytest.raises(BootstrapError, match='RELEASE_VERIFICATION_FAILED'):
+        ReleaseVerifier().verify(dynamic, bad_sig)
+
+    for bad_cluster in (0, -2, True, '2', None):
+        env = signed_for(2, reg_cluster=2)
+        if bad_cluster is None:
+            del env['manifest']['cluster_id']
+        else:
+            env['manifest']['cluster_id'] = bad_cluster
+        # Re-sign invalid manifest payload to test scope check specifically
+        with pytest.raises(BootstrapError, match='RELEASE_VERIFICATION_FAILED'):
+            ReleaseVerifier().verify(dynamic, env)
+        resigned = sign({k: v for k, v in env['manifest'].items()})
+        resigned['registration']['cluster_id'] = 2
+        with pytest.raises(BootstrapError, match='RELEASE_SCOPE_MISMATCH'):
+            ReleaseVerifier().verify(dynamic, resigned)
+
+    with pytest.raises(BootstrapError, match='RELEASE_SCOPE_MISMATCH'):
+        ReleaseVerifier().verify(dynamic, signed_for(2, reg_cluster=3))

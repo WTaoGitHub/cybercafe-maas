@@ -152,3 +152,24 @@ def test_notification_cannot_be_enabled_for_legacy_random_identity_image(setup,t
     with pytest.raises(BootstrapError,match='GPU_IDENTITY_REQUIRED'):
         image.build(root,cfg)
     assert not (root/'etc/maas').exists()
+
+
+def test_offline_image_preserves_cluster_id_from_release_without_pinning_cluster(setup, tmp_path):
+    root, cfg = inputs(setup, tmp_path)
+    data = json.loads(cfg.read_text())
+    del data['cluster_id']
+    data.update(
+        cluster_id_from_release=True,
+        state_dir='/run/maas-bootstrap',
+        worker_data_dir='/run/maas-bootstrap/gpustack-worker',
+        worker_start_grant_file='/run/maas-start/boot-grant',
+        worker_start_automatic=True,
+    )
+    atomic_json(cfg, data)
+    result = image.build(root, cfg)
+    written = json.loads((root/'etc/maas/bootstrap.json').read_text())
+    manifest = json.loads((root/'opt/maas/image-manifest.json').read_text())
+    assert written['cluster_id_from_release'] is True and 'cluster_id' not in written
+    assert result['cluster_id_from_release'] is True and 'cluster_id' not in result
+    assert manifest == result
+    assert 'signed cluster_id published for this image' in result['required_before_sealing']

@@ -172,3 +172,61 @@ def test_missing_pinned_image_requires_operator_action(monkeypatch):
                         subprocess.CompletedProcess(args, 1, '', 'Error response from daemon: No such image: pinned'))
     with pytest.raises(BootstrapError, match='PINNED_WORKER_IMAGE_UNAVAILABLE'):
         worker.run(['docker', 'image', 'inspect', 'pinned'])
+
+
+def test_cluster_id_from_release_applies_and_blocks_cluster_change_without_reprovision(setup, tmp_path, monkeypatch):
+    import maas_bootstrap.worker as w
+    from maas_bootstrap.client import LocalSettings
+    s, sign = setup
+    data = dict(s.data, cluster_id_from_release=True)
+    del data['cluster_id']
+    cfg_path = tmp_path / 'dynamic-bootstrap.json'
+    atomic_json(cfg_path, data)
+    dynamic = LocalSettings(cfg_path)
+
+    m2 = dict(sign()['manifest'], cluster_id=2, config_revision='r2')
+    env2 = sign(m2)
+    env2['registration']['cluster_id'] = 2
+
+    class ClusterWorker(FakeWorker):
+        def registered(self, settings, envelope, identity):
+            if not self.confirm:
+                return None
+            return {'worker_id': 42, 'worker_name': identity['worker_name'],
+                    'cluster_id': envelope['manifest']['cluster_id'], 'native_state': 'ready'}
+
+    runtime = ClusterWorker()
+    result = apply(dynamic, 'boot', Fetcher(env2), runtime)
+    assert result['code'] == 'APPLIED' and result['cluster_id'] == 2
+    assert LocalState(dynamic.data['state_dir']).read('identity.json')['cluster_id'] == 2
+
+    # Native probe checks identity['cluster_id'] and signed manifest['cluster_id'], not settings.data['cluster_id']
+    native_dir = Path(dynamic.data['worker_data_dir'])
+    native_dir.mkdir(mode=0o700, exist_ok=True)
+    identity = LocalState(dynamic.data['state_dir']).read('identity.json')
+    for fname, val in {'worker_token': 'tok', 'worker_uuid': 'uuid-2', 'worker_name': identity['worker_name']}.items():
+        p = native_dir / fname
+        p.write_text(val)
+        p.chmod(0o600)
+    row = {'id': 42, 'name': identity['worker_name'], 'me': True, 'cluster_id': 2, 'state': 'ready'}
+
+    class Resp:
+        def __enter__(self): return self
+        def __exit__(self, *a): pass
+        def read(self, n): return json.dumps({'items': [row]}).encode()
+
+    class Opener:
+        def open(self, req, timeout): return Resp()
+
+    monkeypatch.setattr(w.urllib.request, 'build_opener', lambda *a: Opener())
+    probe = NativeDockerWorker()
+    assert probe.registered(dynamic, env2, identity)['cluster_id'] == 2
+    row['cluster_id'] = 3
+    assert probe.registered(dynamic, env2, identity) is None
+
+    # Signed release moving an existing persistent worker to cluster 3 must fail closed
+    m3 = dict(sign()['manifest'], cluster_id=3, config_revision='r3')
+    env3 = sign(m3)
+    env3['registration']['cluster_id'] = 3
+    with pytest.raises(BootstrapError, match='NATIVE_CLUSTER_CHANGE_REQUIRES_REPROVISION'):
+        apply(dynamic, 'manual', Fetcher(env3), runtime)

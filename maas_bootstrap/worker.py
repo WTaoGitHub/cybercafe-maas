@@ -207,7 +207,10 @@ class NativeDockerWorker:
             w=rows[0]
             # v2.2.3 WorkerPublic excludes worker_uuid. The individual worker
             # token authenticates ?me=true; require the server's explicit me flag.
-            if w.get('me') is not True or w['cluster_id']!=settings.data['cluster_id'] or w['name']!=name:return None
+            expected_cluster = identity['cluster_id']
+            if (w.get('me') is not True or w['cluster_id'] != expected_cluster
+                    or expected_cluster != envelope['manifest']['cluster_id'] or w['name'] != name):
+                return None
             if diskless:
                 devices=(w.get('status') or {}).get('gpu_devices') or []
                 if (w.get('id')!=identity['worker_id'] or w.get('external_id')!=identity['gpu_uuid']
@@ -217,17 +220,18 @@ class NativeDockerWorker:
         except Exception:return None
 
 
-def identity_for(state,settings):
+def identity_for(state,settings,cluster_id=None):
+    expected_cluster = settings.data['cluster_id'] if cluster_id is None else cluster_id
     identity=state.read('identity.json')
     if identity:
-        if identity.get('cluster_id')!=settings.data['cluster_id']:
+        if identity.get('cluster_id')!=expected_cluster:
             raise BootstrapError('NATIVE_CLUSTER_CHANGE_REQUIRES_REPROVISION')
         if not isinstance(identity.get('worker_name'),str) or not identity['worker_name'].startswith('e5-'):
             raise BootstrapError('LOCAL_IDENTITY_INVALID')
         return identity
     data=Path(settings.data['worker_data_dir'])
     if data.exists() and any(data.iterdir()):raise BootstrapError('NATIVE_IDENTITY_WITHOUT_LOCAL_OWNER')
-    identity={'worker_name':'e5-'+secrets.token_hex(12),'cluster_id':settings.data['cluster_id']}
+    identity={'worker_name':'e5-'+secrets.token_hex(12),'cluster_id':expected_cluster}
     atomic_json(state.root/'identity.json',identity)
     return identity
 
@@ -380,7 +384,7 @@ def apply(settings,trigger='manual',fetcher=None,backend=None,timeout=30,sleeper
                 identity,shutdown_credential=start_diskless(runtime,state,settings,envelope,metadata,target,current,gpu,
                                                             permit_fetcher or handoff.WorkerStartFetcher())
             else:
-                identity=identity_for(state,settings)
+                identity=identity_for(state,settings,metadata['cluster_id'])
                 if current is None:
                     env=target.parent/'worker.env';write_env(env,envelope,identity)
                     runtime.create(settings,envelope,metadata,identity,env)

@@ -77,7 +77,9 @@ def build(root,settings_path):
     if blockers:raise BootstrapError('IMAGE_GENERALIZATION_REQUIRED:'+','.join(sorted(blockers)))
     cfg={k:settings.data[k] for k in (
         'schema_version','config_service_url','release_key_id','state_dir','worker_data_dir','model_root','model_cache_dir',
-        'site_id','batch_id','cluster_id','image_id','architecture','allowed_server_urls','cloud_backup')}
+        'site_id','batch_id','image_id','architecture','allowed_server_urls','cloud_backup')}
+    if settings.data.get('cluster_id_from_release'):cfg['cluster_id_from_release']=True
+    else:cfg['cluster_id']=settings.data['cluster_id']
     if 'allowed_registry_endpoints' in settings.data:cfg['allowed_registry_endpoints']=settings.data['allowed_registry_endpoints']
     if 'model_nfs' in settings.data:cfg['model_nfs']=settings.data['model_nfs']
     if settings.data.get('model_nfs_from_release'):cfg['model_nfs_from_release']=True
@@ -136,7 +138,8 @@ def build(root,settings_path):
         p=safe_target(root,'etc/systemd/system/multi-user.target.wants/maas-worker-shutdown-notify.service')
         p.parent.mkdir(parents=True,exist_ok=True)
         p.symlink_to('/etc/systemd/system/maas-worker-shutdown-notify.service')
-    result={'schema_version':1,'image_id':cfg['image_id'],'cluster_id':cfg['cluster_id'],
+    result={'schema_version':1,'image_id':cfg['image_id'],
+            **({'cluster_id_from_release':True} if cfg.get('cluster_id_from_release') else {'cluster_id':cfg['cluster_id']}),
             'architecture':cfg['architecture'],'state_included':False,'worker_started':False,
             'hashes':{n:hashlib.sha256(b).hexdigest() for n,(b,m) in files.items() if n!='etc/maas/shared-code'},
             'required_before_sealing':['root ownership of installed files','Python3 with cryptography==41.0.7',
@@ -144,6 +147,8 @@ def build(root,settings_path):
                 'native instance identity absent; supplier OS identity preserved for pilot',
                 'fresh clone hostname does not match tower template naming',
                 'dedicated public model root and cache prepared by bootstrap; native identity volume excluded']}
+    if cfg.get('cluster_id_from_release'):
+        result['required_before_sealing'].append('signed cluster_id published for this image')
     if 'model_nfs' in cfg:
         result['required_before_sealing'].append('nfs-common installed; signed model_nfs matches local policy; independent host NFS pilot passed')
     if cfg.get('model_nfs_from_release'):

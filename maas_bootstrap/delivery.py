@@ -59,7 +59,7 @@ def target(settings, exchange):
             current = runtime.inspect()
             runtime.validate_layout(settings, envelope, current)
             gpu = gpu_uuid(runtime.check_environment(settings, envelope))
-            binding = {key: settings.data[key] for key in SCOPE_FIELDS}
+            binding = {key: metadata['cluster_id'] if key == 'cluster_id' else settings.data[key] for key in SCOPE_FIELDS}
             binding.update(boot_id=str(UUID(BOOT_ID_PATH.read_text().strip())), gpu_uuid=gpu,
                            config_revision=metadata['revision'], fingerprint=metadata['fingerprint'])
             state.prepare(envelope, metadata)

@@ -145,3 +145,41 @@ def test_original_operation_cannot_deliver_to_another_boot(endpoints):
         delivery.deliver(**request)
     assert not (clone / 'boot-grant').exists()
     assert list(approvals.iterdir()) == [approvals / result['session_id']]
+
+
+def test_delivery_uses_signed_cluster_id_when_cluster_id_from_release_enabled(diskless, tmp_path, monkeypatch):
+    settings, envelope, sign = diskless
+    clone = tmp_path / 'clone-dynamic'
+    clone.mkdir(mode=0o700)
+    data = dict(settings.data, cluster_id_from_release=True, worker_start_grant_file=str(clone / 'boot-grant'))
+    del data['cluster_id']
+    Path(data['worker_data_dir']).mkdir(mode=0o700, exist_ok=True)
+    atomic_json(clone / 'bootstrap.json', data)
+
+    manifest = dict(envelope['manifest'], cluster_id=2, config_revision='r2')
+    signed = sign(manifest)
+    signed['registration']['cluster_id'] = 2
+    signed['registration'].pop('token')
+    atomic_json(clone / 'release.json', signed)
+    boot_id = str(uuid4())
+    (clone / 'boot-id').write_text(boot_id)
+
+    popen = subprocess.Popen
+
+    def fake_ssh(argv, **options):
+        return popen([sys.executable, '-c', CLONE, str(clone)], **options)
+
+    monkeypatch.setattr(delivery.subprocess, 'Popen', fake_ssh)
+    approvals = tmp_path / 'approvals-dynamic'
+    approvals.mkdir(mode=0o700)
+    request = dict(root=approvals, operation_dir=tmp_path / 'handoff-dynamic', ssh_host='pilot-clone',
+                   boot_id=boot_id, gpu=GPU, cluster_id=2, config_revision='r2', worker_id=41,
+                   previous_session_id=str(uuid4()), fence_receipt='operator verified exit')
+
+    with pytest.raises(BootstrapError, match='DELIVERY_TARGET_CHANGED'):
+        delivery.deliver(**(request | {'cluster_id': 3}))
+    assert not (clone / 'boot-grant').exists()
+
+    delivered = delivery.deliver(**request)
+    assert delivered['code'] == 'GRANT_DELIVERED' and delivered['worker_id'] == 41
+    assert (clone / 'boot-grant').exists()

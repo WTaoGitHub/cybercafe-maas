@@ -318,3 +318,32 @@ def test_diskless_layout_mounts_pinned_ca_readonly(diskless,monkeypatch):
     assert layout['env']['SSL_CERT_FILE']==WORKER_CA
     assert {'source':settings.data['tls_certificate_file'],'target':WORKER_CA,'rw':False} in layout['mounts']
     assert WORKER_CA in layout['env']['GPUSTACK_RUNTIME_DEPLOY_MIRRORED_DEPLOYMENT_IGNORE_VOLUMES'].split(';')
+
+
+def test_diskless_adopts_signed_cluster_id_from_release_across_clean_boots(diskless, tmp_path):
+    from maas_bootstrap.client import LocalSettings
+
+    settings, envelope, sign = diskless
+    data = dict(settings.data, cluster_id_from_release=True)
+    del data['cluster_id']
+    cfg = tmp_path / 'diskless-dynamic.json'
+    atomic_json(cfg, data)
+    dynamic = LocalSettings(cfg)
+
+    for cluster_id, revision in ((2, 'r2'), (4, 'r4')):
+        # Simulate clean diskless tmpfs boot
+        for key in ('state_dir', 'worker_data_dir'):
+            target = Path(dynamic.data[key])
+            if target.exists():
+                import shutil
+                shutil.rmtree(target)
+        manifest = dict(envelope['manifest'], cluster_id=cluster_id, config_revision=revision)
+        signed = sign(manifest)
+        signed['registration']['cluster_id'] = cluster_id
+        signed['registration'].pop('token')
+        runtime = Runtime()
+        session = str(uuid4())
+        result = apply(dynamic, 'boot', Fetcher(signed), runtime,
+                       permit_fetcher=PermitFetcher(permit(session, cluster_id=cluster_id)))
+        assert result['code'] == 'APPLIED' and result['cluster_id'] == cluster_id
+        assert LocalState(dynamic.data['state_dir']).read('identity.json')['cluster_id'] == cluster_id
