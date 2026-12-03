@@ -1,0 +1,631 @@
+{
+  "expected_pages": 500,
+  "planned_parts": 5,
+  "native_complete_parts": 5,
+  "reported_ocr_parts": 5,
+  "observed_strict_page_markers": 500,
+  "strict_two_anchors_in_position": 500,
+  "missing_record_ids": [],
+  "duplicated_record_ids_in_observed_responses": [],
+  "unexpected_record_ids_in_observed_responses": [],
+  "verified_all_parts": true,
+  "all_record_ids_in_order": true,
+  "all_check_codes_in_order": true,
+  "normalized_marker_totals": {
+    "record_correct": 500,
+    "check_correct": 500,
+    "both_correct": 500,
+    "either_correct_without_known_conflict": 500
+  },
+  "marker_mismatch_examples": [],
+  "sum_completed_http_seconds": 5236.916,
+  "parts": [
+    {
+      "part": 1,
+      "first": 1,
+      "last": 120,
+      "status": "complete",
+      "http_status": 200,
+      "seconds": 1251.003,
+      "native_and_strict_anchors": {
+        "verified": true,
+        "expected_pages": 120,
+        "expected_windows": 40,
+        "finish_reason": "stop",
+        "doc_split_complete": true,
+        "doc_split_batches": 40,
+        "returned_pages": 120,
+        "page_order_correct": true,
+        "check_order_correct": true,
+        "anchors_before_first_page": false,
+        "pages_with_both_anchors_in_position": 120,
+        "missing_record_ids": [],
+        "duplicated_record_ids": [],
+        "unexpected_record_ids": [],
+        "incorrect_marker_positions": [],
+        "incorrect_check_positions": []
+      },
+      "native_complete": true,
+      "normalized_anchor_diagnostics": {
+        "returned_page_markers": 120,
+        "counts": {
+          "record_correct": 120,
+          "check_correct": 120,
+          "both_correct": 120,
+          "either_correct_without_known_conflict": 120
+        },
+        "anchors_before_first_page": false,
+        "mismatch_examples": []
+      }
+    },
+    {
+      "part": 2,
+      "first": 121,
+      "last": 240,
+      "status": "complete",
+      "http_status": 200,
+      "seconds": 1249.866,
+      "native_and_strict_anchors": {
+        "verified": true,
+        "expected_pages": 120,
+        "expected_windows": 40,
+        "finish_reason": "stop",
+        "doc_split_complete": true,
+        "doc_split_batches": 40,
+        "returned_pages": 120,
+        "page_order_correct": true,
+        "check_order_correct": true,
+        "anchors_before_first_page": false,
+        "pages_with_both_anchors_in_position": 120,
+        "missing_record_ids": [],
+        "duplicated_record_ids": [],
+        "unexpected_record_ids": [],
+        "incorrect_marker_positions": [],
+        "incorrect_check_positions": []
+      },
+      "native_complete": true,
+      "normalized_anchor_diagnostics": {
+        "returned_page_markers": 120,
+        "counts": {
+          "record_correct": 120,
+          "check_correct": 120,
+          "both_correct": 120,
+          "either_correct_without_known_conflict": 120
+        },
+        "anchors_before_first_page": false,
+        "mismatch_examples": []
+      }
+    },
+    {
+      "part": 3,
+      "first": 241,
+      "last": 360,
+      "status": "complete",
+      "http_status": 200,
+      "seconds": 1250.925,
+      "native_and_strict_anchors": {
+        "verified": true,
+        "expected_pages": 120,
+        "expected_windows": 40,
+        "finish_reason": "stop",
+        "doc_split_complete": true,
+        "doc_split_batches": 40,
+        "returned_pages": 120,
+        "page_order_correct": true,
+        "check_order_correct": true,
+        "anchors_before_first_page": false,
+        "pages_with_both_anchors_in_position": 120,
+        "missing_record_ids": [],
+        "duplicated_record_ids": [],
+        "unexpected_record_ids": [],
+        "incorrect_marker_positions": [],
+        "incorrect_check_positions": []
+      },
+      "native_complete": true,
+      "normalized_anchor_diagnostics": {
+        "returned_page_markers": 120,
+        "counts": {
+          "record_correct": 120,
+          "check_correct": 120,
+          "both_correct": 120,
+          "either_correct_without_known_conflict": 120
+        },
+        "anchors_before_first_page": false,
+        "mismatch_examples": []
+      }
+    },
+    {
+      "part": 4,
+      "first": 361,
+      "last": 480,
+      "status": "complete",
+      "http_status": 200,
+      "seconds": 1277.266,
+      "native_and_strict_anchors": {
+        "verified": true,
+        "expected_pages": 120,
+        "expected_windows": 40,
+        "finish_reason": "stop",
+        "doc_split_complete": true,
+        "doc_split_batches": 40,
+        "returned_pages": 120,
+        "page_order_correct": true,
+        "check_order_correct": true,
+        "anchors_before_first_page": false,
+        "pages_with_both_anchors_in_position": 120,
+        "missing_record_ids": [],
+        "duplicated_record_ids": [],
+        "unexpected_record_ids": [],
+        "incorrect_marker_positions": [],
+        "incorrect_check_positions": []
+      },
+      "native_complete": true,
+      "normalized_anchor_diagnostics": {
+        "returned_page_markers": 120,
+        "counts": {
+          "record_correct": 120,
+          "check_correct": 120,
+          "both_correct": 120,
+          "either_correct_without_known_conflict": 120
+        },
+        "anchors_before_first_page": false,
+        "mismatch_examples": []
+      }
+    },
+    {
+      "part": 5,
+      "first": 481,
+      "last": 500,
+      "status": "complete",
+      "http_status": 200,
+      "seconds": 207.856,
+      "native_and_strict_anchors": {
+        "verified": true,
+        "expected_pages": 20,
+        "expected_windows": 7,
+        "finish_reason": "stop",
+        "doc_split_complete": true,
+        "doc_split_batches": 7,
+        "returned_pages": 20,
+        "page_order_correct": true,
+        "check_order_correct": true,
+        "anchors_before_first_page": false,
+        "pages_with_both_anchors_in_position": 20,
+        "missing_record_ids": [],
+        "duplicated_record_ids": [],
+        "unexpected_record_ids": [],
+        "incorrect_marker_positions": [],
+        "incorrect_check_positions": []
+      },
+      "native_complete": true,
+      "normalized_anchor_diagnostics": {
+        "returned_page_markers": 20,
+        "counts": {
+          "record_correct": 20,
+          "check_correct": 20,
+          "both_correct": 20,
+          "either_correct_without_known_conflict": 20
+        },
+        "anchors_before_first_page": false,
+        "mismatch_examples": []
+      }
+    }
+  ],
+  "dense_content_assessed": true,
+  "first_post_to_last_response_seconds": 5236.922,
+  "body": {
+    "expected_han": 228000,
+    "ordered_matched_han": 228000,
+    "ordered_recall": 1.0,
+    "paragraphs": 2000,
+    "exact_contiguous_paragraphs": 2000,
+    "lowest_page_examples": [
+      [
+        1,
+        1.0
+      ],
+      [
+        2,
+        1.0
+      ],
+      [
+        3,
+        1.0
+      ],
+      [
+        4,
+        1.0
+      ],
+      [
+        5,
+        1.0
+      ]
+    ]
+  },
+  "tables": {
+    "expected_rows": 1500,
+    "exact_rows": 1458,
+    "exact_pages_including_order": 458,
+    "cells_in_unique_numbered_rows": {
+      "sequence": 1500,
+      "label": 1458,
+      "station_code": 1500,
+      "value": 1500
+    }
+  },
+  "scoring": "Body is ordered Han-character recall (LCS over the four source paragraphs). Formatting, punctuation, anchor numbers and insertions are unscored. Tables compare normalized HTML/pipe-delimited numbered cells in source page positions. Joined tables require one HTML table in the pinned full-document Markdown with exactly the six expected numbered rows in order.",
+  "boundary_results": {
+    "across_requests": {
+      "expected": 4,
+      "per_page_rows_and_order_exact": 4,
+      "native_cross_append": 0,
+      "postprocessed_single_table_correct_sequence": 0,
+      "postprocessed_single_table_exact": 0,
+      "per_request_markdown_single_table_correct_sequence": 0,
+      "per_request_markdown_single_table_exact": 0,
+      "failure_examples": [
+        {
+          "table": "T120",
+          "pages": [
+            120,
+            121
+          ],
+          "per_page_rows_and_order_exact": true,
+          "native_cross_append": false,
+          "postprocessed_single_table_correct_sequence": false,
+          "postprocessed_single_table_exact": false,
+          "per_request_markdown_single_table_exact": false,
+          "per_request_markdown_single_table_correct_sequence": false
+        },
+        {
+          "table": "T240",
+          "pages": [
+            240,
+            241
+          ],
+          "per_page_rows_and_order_exact": true,
+          "native_cross_append": false,
+          "postprocessed_single_table_correct_sequence": false,
+          "postprocessed_single_table_exact": false,
+          "per_request_markdown_single_table_exact": false,
+          "per_request_markdown_single_table_correct_sequence": false
+        },
+        {
+          "table": "T360",
+          "pages": [
+            360,
+            361
+          ],
+          "per_page_rows_and_order_exact": true,
+          "native_cross_append": false,
+          "postprocessed_single_table_correct_sequence": false,
+          "postprocessed_single_table_exact": false,
+          "per_request_markdown_single_table_exact": false,
+          "per_request_markdown_single_table_correct_sequence": false
+        },
+        {
+          "table": "T480",
+          "pages": [
+            480,
+            481
+          ],
+          "per_page_rows_and_order_exact": true,
+          "native_cross_append": false,
+          "postprocessed_single_table_correct_sequence": false,
+          "postprocessed_single_table_exact": false,
+          "per_request_markdown_single_table_exact": false,
+          "per_request_markdown_single_table_correct_sequence": false
+        }
+      ],
+      "all_boundaries": [
+        {
+          "table": "T120",
+          "pages": [
+            120,
+            121
+          ],
+          "per_page_rows_and_order_exact": true,
+          "native_cross_append": false,
+          "postprocessed_single_table_correct_sequence": false,
+          "postprocessed_single_table_exact": false,
+          "per_request_markdown_single_table_exact": false,
+          "per_request_markdown_single_table_correct_sequence": false
+        },
+        {
+          "table": "T240",
+          "pages": [
+            240,
+            241
+          ],
+          "per_page_rows_and_order_exact": true,
+          "native_cross_append": false,
+          "postprocessed_single_table_correct_sequence": false,
+          "postprocessed_single_table_exact": false,
+          "per_request_markdown_single_table_exact": false,
+          "per_request_markdown_single_table_correct_sequence": false
+        },
+        {
+          "table": "T360",
+          "pages": [
+            360,
+            361
+          ],
+          "per_page_rows_and_order_exact": true,
+          "native_cross_append": false,
+          "postprocessed_single_table_correct_sequence": false,
+          "postprocessed_single_table_exact": false,
+          "per_request_markdown_single_table_exact": false,
+          "per_request_markdown_single_table_correct_sequence": false
+        },
+        {
+          "table": "T480",
+          "pages": [
+            480,
+            481
+          ],
+          "per_page_rows_and_order_exact": true,
+          "native_cross_append": false,
+          "postprocessed_single_table_correct_sequence": false,
+          "postprocessed_single_table_exact": false,
+          "per_request_markdown_single_table_exact": false,
+          "per_request_markdown_single_table_correct_sequence": false
+        }
+      ]
+    },
+    "inside_request_across_windows": {
+      "expected": 162,
+      "per_page_rows_and_order_exact": 141,
+      "native_cross_append": 0,
+      "postprocessed_single_table_correct_sequence": 41,
+      "postprocessed_single_table_exact": 38,
+      "per_request_markdown_single_table_correct_sequence": 41,
+      "per_request_markdown_single_table_exact": 38,
+      "failure_examples": [
+        {
+          "table": "T003",
+          "pages": [
+            3,
+            4
+          ],
+          "per_page_rows_and_order_exact": false,
+          "native_cross_append": false,
+          "postprocessed_single_table_correct_sequence": false,
+          "postprocessed_single_table_exact": false,
+          "per_request_markdown_single_table_exact": false,
+          "per_request_markdown_single_table_correct_sequence": false
+        },
+        {
+          "table": "T009",
+          "pages": [
+            9,
+            10
+          ],
+          "per_page_rows_and_order_exact": true,
+          "native_cross_append": false,
+          "postprocessed_single_table_correct_sequence": false,
+          "postprocessed_single_table_exact": false,
+          "per_request_markdown_single_table_exact": false,
+          "per_request_markdown_single_table_correct_sequence": false
+        },
+        {
+          "table": "T015",
+          "pages": [
+            15,
+            16
+          ],
+          "per_page_rows_and_order_exact": true,
+          "native_cross_append": false,
+          "postprocessed_single_table_correct_sequence": false,
+          "postprocessed_single_table_exact": false,
+          "per_request_markdown_single_table_exact": false,
+          "per_request_markdown_single_table_correct_sequence": false
+        },
+        {
+          "table": "T018",
+          "pages": [
+            18,
+            19
+          ],
+          "per_page_rows_and_order_exact": true,
+          "native_cross_append": false,
+          "postprocessed_single_table_correct_sequence": false,
+          "postprocessed_single_table_exact": false,
+          "per_request_markdown_single_table_exact": false,
+          "per_request_markdown_single_table_correct_sequence": false
+        },
+        {
+          "table": "T021",
+          "pages": [
+            21,
+            22
+          ],
+          "per_page_rows_and_order_exact": true,
+          "native_cross_append": false,
+          "postprocessed_single_table_correct_sequence": false,
+          "postprocessed_single_table_exact": false,
+          "per_request_markdown_single_table_exact": false,
+          "per_request_markdown_single_table_correct_sequence": false
+        }
+      ]
+    }
+  },
+  "row_error_examples": [
+    {
+      "page": 3,
+      "expected_han": 456,
+      "matched_han": 456,
+      "ordered_recall": 1.0,
+      "exact_paragraphs": 4,
+      "exact_rows": 2,
+      "row_sequence_correct": true,
+      "page_table_exact": false,
+      "native_table_labels": [
+        "table"
+      ],
+      "matched_cells": {
+        "sequence": 3,
+        "label": 2,
+        "station_code": 3,
+        "value": 3
+      },
+      "expected_rows": [
+        [
+          "0007",
+          "北塘边坡复测",
+          "S0259",
+          "421.9"
+        ],
+        [
+          "0008",
+          "青禾渠岸采样",
+          "S0296",
+          "464.6"
+        ],
+        [
+          "0009",
+          "柳溪桥下对照",
+          "S0333",
+          "507.3"
+        ]
+      ],
+      "observed_numbered_rows": [
+        [
+          "0007",
+          "北墙边坡复测",
+          "S0259",
+          "421.9"
+        ],
+        [
+          "0008",
+          "青禾渠岸采样",
+          "S0296",
+          "464.6"
+        ],
+        [
+          "0009",
+          "柳溪桥下对照",
+          "S0333",
+          "507.3"
+        ]
+      ]
+    },
+    {
+      "page": 11,
+      "expected_han": 456,
+      "matched_han": 456,
+      "ordered_recall": 1.0,
+      "exact_paragraphs": 4,
+      "exact_rows": 2,
+      "row_sequence_correct": true,
+      "page_table_exact": false,
+      "native_table_labels": [
+        "table"
+      ],
+      "matched_cells": {
+        "sequence": 3,
+        "label": 2,
+        "station_code": 3,
+        "value": 3
+      },
+      "expected_rows": [
+        [
+          "0031",
+          "北塘边坡复测",
+          "S1147",
+          "653.7"
+        ],
+        [
+          "0032",
+          "青禾渠岸采样",
+          "S1184",
+          "696.4"
+        ],
+        [
+          "0033",
+          "柳溪桥下对照",
+          "S1221",
+          "739.1"
+        ]
+      ],
+      "observed_numbered_rows": [
+        [
+          "0031",
+          "北墙边坡复测",
+          "S1147",
+          "653.7"
+        ],
+        [
+          "0032",
+          "青禾渠岸采样",
+          "S1184",
+          "696.4"
+        ],
+        [
+          "0033",
+          "柳溪桥下对照",
+          "S1221",
+          "739.1"
+        ]
+      ]
+    },
+    {
+      "page": 27,
+      "expected_han": 456,
+      "matched_han": 456,
+      "ordered_recall": 1.0,
+      "exact_paragraphs": 4,
+      "exact_rows": 2,
+      "row_sequence_correct": true,
+      "page_table_exact": false,
+      "native_table_labels": [
+        "table"
+      ],
+      "matched_cells": {
+        "sequence": 3,
+        "label": 2,
+        "station_code": 3,
+        "value": 3
+      },
+      "expected_rows": [
+        [
+          "0079",
+          "北塘边坡复测",
+          "S2923",
+          "317.3"
+        ],
+        [
+          "0080",
+          "青禾渠岸采样",
+          "S2960",
+          "360.0"
+        ],
+        [
+          "0081",
+          "柳溪桥下对照",
+          "S2997",
+          "403.7"
+        ]
+      ],
+      "observed_numbered_rows": [
+        [
+          "0079",
+          "北墙边坡复测",
+          "S2923",
+          "317.3"
+        ],
+        [
+          "0080",
+          "青禾渠岸采样",
+          "S2960",
+          "360.0"
+        ],
+        [
+          "0081",
+          "柳溪桥下对照",
+          "S2997",
+          "403.7"
+        ]
+      ]
+    }
+  ]
+}

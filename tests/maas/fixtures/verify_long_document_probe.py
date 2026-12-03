@@ -17,12 +17,12 @@ def find_ids(label, width, text):
     return re.findall(pattern, text, re.IGNORECASE)
 
 
-def verify(manifest, response, window_pages=3):
+def verify(manifest, response, window_pages=3, *, first_page=1):
     pages = manifest['pages']
     if not pages or window_pages < 1:
         raise ValueError('Expected input pages and a positive window size')
     checks = {}
-    for number, page in enumerate(pages, start=1):
+    for number, page in enumerate(pages, start=first_page):
         if page['number'] != number or page['marker'] != f'RECORD {number:03d}':
             raise ValueError('Invalid manifest page order or marker')
         match = re.fullmatch(r'CHECK ([0-9]{4})', page['check'])
@@ -56,7 +56,7 @@ def verify(manifest, response, window_pages=3):
     seen = Counter()
     marker_errors, check_errors = [], []
     matched_pages = 0
-    for position, segment in enumerate(segments, start=1):
+    for position, segment in enumerate(segments, start=first_page):
         markers = find_ids('RECORD', 3, segment)
         seen.update(int(marker) for marker in markers)
         marker_ok = position in checks and markers == [f'{position:03d}']

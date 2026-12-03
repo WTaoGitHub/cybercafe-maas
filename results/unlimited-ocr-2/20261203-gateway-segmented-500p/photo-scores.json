@@ -1,0 +1,470 @@
+{
+  "expected_pages": 500,
+  "planned_parts": 11,
+  "native_complete_parts": 11,
+  "reported_ocr_parts": 11,
+  "observed_strict_page_markers": 500,
+  "strict_two_anchors_in_position": 499,
+  "missing_record_ids": [],
+  "duplicated_record_ids_in_observed_responses": [],
+  "unexpected_record_ids_in_observed_responses": [],
+  "verified_all_parts": false,
+  "all_record_ids_in_order": true,
+  "all_check_codes_in_order": false,
+  "normalized_marker_totals": {
+    "record_correct": 500,
+    "check_correct": 499,
+    "both_correct": 499,
+    "either_correct_without_known_conflict": 500
+  },
+  "marker_mismatch_examples": [
+    {
+      "page": 64,
+      "expected_check": "6197",
+      "record_ids": [
+        "064"
+      ],
+      "check_codes": [
+        "5197"
+      ],
+      "known_conflict": false
+    }
+  ],
+  "sum_completed_http_seconds": 554.316,
+  "parts": [
+    {
+      "part": 1,
+      "first": 1,
+      "last": 48,
+      "status": "complete",
+      "http_status": 200,
+      "seconds": 53.529,
+      "native_and_strict_anchors": {
+        "verified": true,
+        "expected_pages": 48,
+        "expected_windows": 16,
+        "finish_reason": "stop",
+        "doc_split_complete": true,
+        "doc_split_batches": 16,
+        "returned_pages": 48,
+        "page_order_correct": true,
+        "check_order_correct": true,
+        "anchors_before_first_page": false,
+        "pages_with_both_anchors_in_position": 48,
+        "missing_record_ids": [],
+        "duplicated_record_ids": [],
+        "unexpected_record_ids": [],
+        "incorrect_marker_positions": [],
+        "incorrect_check_positions": []
+      },
+      "native_complete": true,
+      "normalized_anchor_diagnostics": {
+        "returned_page_markers": 48,
+        "counts": {
+          "record_correct": 48,
+          "check_correct": 48,
+          "both_correct": 48,
+          "either_correct_without_known_conflict": 48
+        },
+        "anchors_before_first_page": false,
+        "mismatch_examples": []
+      }
+    },
+    {
+      "part": 2,
+      "first": 49,
+      "last": 96,
+      "status": "complete",
+      "http_status": 200,
+      "seconds": 53.519,
+      "native_and_strict_anchors": {
+        "verified": false,
+        "expected_pages": 48,
+        "expected_windows": 16,
+        "finish_reason": "stop",
+        "doc_split_complete": true,
+        "doc_split_batches": 16,
+        "returned_pages": 48,
+        "page_order_correct": true,
+        "check_order_correct": false,
+        "anchors_before_first_page": false,
+        "pages_with_both_anchors_in_position": 47,
+        "missing_record_ids": [],
+        "duplicated_record_ids": [],
+        "unexpected_record_ids": [],
+        "incorrect_marker_positions": [],
+        "incorrect_check_positions": [
+          64
+        ]
+      },
+      "native_complete": true,
+      "normalized_anchor_diagnostics": {
+        "returned_page_markers": 48,
+        "counts": {
+          "record_correct": 48,
+          "check_correct": 47,
+          "both_correct": 47,
+          "either_correct_without_known_conflict": 48
+        },
+        "anchors_before_first_page": false,
+        "mismatch_examples": [
+          {
+            "page": 64,
+            "expected_check": "6197",
+            "record_ids": [
+              "064"
+            ],
+            "check_codes": [
+              "5197"
+            ],
+            "known_conflict": false
+          }
+        ]
+      }
+    },
+    {
+      "part": 3,
+      "first": 97,
+      "last": 144,
+      "status": "complete",
+      "http_status": 200,
+      "seconds": 54.142,
+      "native_and_strict_anchors": {
+        "verified": true,
+        "expected_pages": 48,
+        "expected_windows": 16,
+        "finish_reason": "stop",
+        "doc_split_complete": true,
+        "doc_split_batches": 16,
+        "returned_pages": 48,
+        "page_order_correct": true,
+        "check_order_correct": true,
+        "anchors_before_first_page": false,
+        "pages_with_both_anchors_in_position": 48,
+        "missing_record_ids": [],
+        "duplicated_record_ids": [],
+        "unexpected_record_ids": [],
+        "incorrect_marker_positions": [],
+        "incorrect_check_positions": []
+      },
+      "native_complete": true,
+      "normalized_anchor_diagnostics": {
+        "returned_page_markers": 48,
+        "counts": {
+          "record_correct": 48,
+          "check_correct": 48,
+          "both_correct": 48,
+          "either_correct_without_known_conflict": 48
+        },
+        "anchors_before_first_page": false,
+        "mismatch_examples": []
+      }
+    },
+    {
+      "part": 4,
+      "first": 145,
+      "last": 192,
+      "status": "complete",
+      "http_status": 200,
+      "seconds": 53.391,
+      "native_and_strict_anchors": {
+        "verified": true,
+        "expected_pages": 48,
+        "expected_windows": 16,
+        "finish_reason": "stop",
+        "doc_split_complete": true,
+        "doc_split_batches": 16,
+        "returned_pages": 48,
+        "page_order_correct": true,
+        "check_order_correct": true,
+        "anchors_before_first_page": false,
+        "pages_with_both_anchors_in_position": 48,
+        "missing_record_ids": [],
+        "duplicated_record_ids": [],
+        "unexpected_record_ids": [],
+        "incorrect_marker_positions": [],
+        "incorrect_check_positions": []
+      },
+      "native_complete": true,
+      "normalized_anchor_diagnostics": {
+        "returned_page_markers": 48,
+        "counts": {
+          "record_correct": 48,
+          "check_correct": 48,
+          "both_correct": 48,
+          "either_correct_without_known_conflict": 48
+        },
+        "anchors_before_first_page": false,
+        "mismatch_examples": []
+      }
+    },
+    {
+      "part": 5,
+      "first": 193,
+      "last": 237,
+      "status": "complete",
+      "http_status": 200,
+      "seconds": 49.12,
+      "native_and_strict_anchors": {
+        "verified": true,
+        "expected_pages": 45,
+        "expected_windows": 15,
+        "finish_reason": "stop",
+        "doc_split_complete": true,
+        "doc_split_batches": 15,
+        "returned_pages": 45,
+        "page_order_correct": true,
+        "check_order_correct": true,
+        "anchors_before_first_page": false,
+        "pages_with_both_anchors_in_position": 45,
+        "missing_record_ids": [],
+        "duplicated_record_ids": [],
+        "unexpected_record_ids": [],
+        "incorrect_marker_positions": [],
+        "incorrect_check_positions": []
+      },
+      "native_complete": true,
+      "normalized_anchor_diagnostics": {
+        "returned_page_markers": 45,
+        "counts": {
+          "record_correct": 45,
+          "check_correct": 45,
+          "both_correct": 45,
+          "either_correct_without_known_conflict": 45
+        },
+        "anchors_before_first_page": false,
+        "mismatch_examples": []
+      }
+    },
+    {
+      "part": 6,
+      "first": 238,
+      "last": 282,
+      "status": "complete",
+      "http_status": 200,
+      "seconds": 50.232,
+      "native_and_strict_anchors": {
+        "verified": true,
+        "expected_pages": 45,
+        "expected_windows": 15,
+        "finish_reason": "stop",
+        "doc_split_complete": true,
+        "doc_split_batches": 15,
+        "returned_pages": 45,
+        "page_order_correct": true,
+        "check_order_correct": true,
+        "anchors_before_first_page": false,
+        "pages_with_both_anchors_in_position": 45,
+        "missing_record_ids": [],
+        "duplicated_record_ids": [],
+        "unexpected_record_ids": [],
+        "incorrect_marker_positions": [],
+        "incorrect_check_positions": []
+      },
+      "native_complete": true,
+      "normalized_anchor_diagnostics": {
+        "returned_page_markers": 45,
+        "counts": {
+          "record_correct": 45,
+          "check_correct": 45,
+          "both_correct": 45,
+          "either_correct_without_known_conflict": 45
+        },
+        "anchors_before_first_page": false,
+        "mismatch_examples": []
+      }
+    },
+    {
+      "part": 7,
+      "first": 283,
+      "last": 327,
+      "status": "complete",
+      "http_status": 200,
+      "seconds": 49.088,
+      "native_and_strict_anchors": {
+        "verified": true,
+        "expected_pages": 45,
+        "expected_windows": 15,
+        "finish_reason": "stop",
+        "doc_split_complete": true,
+        "doc_split_batches": 15,
+        "returned_pages": 45,
+        "page_order_correct": true,
+        "check_order_correct": true,
+        "anchors_before_first_page": false,
+        "pages_with_both_anchors_in_position": 45,
+        "missing_record_ids": [],
+        "duplicated_record_ids": [],
+        "unexpected_record_ids": [],
+        "incorrect_marker_positions": [],
+        "incorrect_check_positions": []
+      },
+      "native_complete": true,
+      "normalized_anchor_diagnostics": {
+        "returned_page_markers": 45,
+        "counts": {
+          "record_correct": 45,
+          "check_correct": 45,
+          "both_correct": 45,
+          "either_correct_without_known_conflict": 45
+        },
+        "anchors_before_first_page": false,
+        "mismatch_examples": []
+      }
+    },
+    {
+      "part": 8,
+      "first": 328,
+      "last": 372,
+      "status": "complete",
+      "http_status": 200,
+      "seconds": 50.25,
+      "native_and_strict_anchors": {
+        "verified": true,
+        "expected_pages": 45,
+        "expected_windows": 15,
+        "finish_reason": "stop",
+        "doc_split_complete": true,
+        "doc_split_batches": 15,
+        "returned_pages": 45,
+        "page_order_correct": true,
+        "check_order_correct": true,
+        "anchors_before_first_page": false,
+        "pages_with_both_anchors_in_position": 45,
+        "missing_record_ids": [],
+        "duplicated_record_ids": [],
+        "unexpected_record_ids": [],
+        "incorrect_marker_positions": [],
+        "incorrect_check_positions": []
+      },
+      "native_complete": true,
+      "normalized_anchor_diagnostics": {
+        "returned_page_markers": 45,
+        "counts": {
+          "record_correct": 45,
+          "check_correct": 45,
+          "both_correct": 45,
+          "either_correct_without_known_conflict": 45
+        },
+        "anchors_before_first_page": false,
+        "mismatch_examples": []
+      }
+    },
+    {
+      "part": 9,
+      "first": 373,
+      "last": 417,
+      "status": "complete",
+      "http_status": 200,
+      "seconds": 49.225,
+      "native_and_strict_anchors": {
+        "verified": true,
+        "expected_pages": 45,
+        "expected_windows": 15,
+        "finish_reason": "stop",
+        "doc_split_complete": true,
+        "doc_split_batches": 15,
+        "returned_pages": 45,
+        "page_order_correct": true,
+        "check_order_correct": true,
+        "anchors_before_first_page": false,
+        "pages_with_both_anchors_in_position": 45,
+        "missing_record_ids": [],
+        "duplicated_record_ids": [],
+        "unexpected_record_ids": [],
+        "incorrect_marker_positions": [],
+        "incorrect_check_positions": []
+      },
+      "native_complete": true,
+      "normalized_anchor_diagnostics": {
+        "returned_page_markers": 45,
+        "counts": {
+          "record_correct": 45,
+          "check_correct": 45,
+          "both_correct": 45,
+          "either_correct_without_known_conflict": 45
+        },
+        "anchors_before_first_page": false,
+        "mismatch_examples": []
+      }
+    },
+    {
+      "part": 10,
+      "first": 418,
+      "last": 462,
+      "status": "complete",
+      "http_status": 200,
+      "seconds": 50.137,
+      "native_and_strict_anchors": {
+        "verified": true,
+        "expected_pages": 45,
+        "expected_windows": 15,
+        "finish_reason": "stop",
+        "doc_split_complete": true,
+        "doc_split_batches": 15,
+        "returned_pages": 45,
+        "page_order_correct": true,
+        "check_order_correct": true,
+        "anchors_before_first_page": false,
+        "pages_with_both_anchors_in_position": 45,
+        "missing_record_ids": [],
+        "duplicated_record_ids": [],
+        "unexpected_record_ids": [],
+        "incorrect_marker_positions": [],
+        "incorrect_check_positions": []
+      },
+      "native_complete": true,
+      "normalized_anchor_diagnostics": {
+        "returned_page_markers": 45,
+        "counts": {
+          "record_correct": 45,
+          "check_correct": 45,
+          "both_correct": 45,
+          "either_correct_without_known_conflict": 45
+        },
+        "anchors_before_first_page": false,
+        "mismatch_examples": []
+      }
+    },
+    {
+      "part": 11,
+      "first": 463,
+      "last": 500,
+      "status": "complete",
+      "http_status": 200,
+      "seconds": 41.683,
+      "native_and_strict_anchors": {
+        "verified": true,
+        "expected_pages": 38,
+        "expected_windows": 13,
+        "finish_reason": "stop",
+        "doc_split_complete": true,
+        "doc_split_batches": 13,
+        "returned_pages": 38,
+        "page_order_correct": true,
+        "check_order_correct": true,
+        "anchors_before_first_page": false,
+        "pages_with_both_anchors_in_position": 38,
+        "missing_record_ids": [],
+        "duplicated_record_ids": [],
+        "unexpected_record_ids": [],
+        "incorrect_marker_positions": [],
+        "incorrect_check_positions": []
+      },
+      "native_complete": true,
+      "normalized_anchor_diagnostics": {
+        "returned_page_markers": 38,
+        "counts": {
+          "record_correct": 38,
+          "check_correct": 38,
+          "both_correct": 38,
+          "either_correct_without_known_conflict": 38
+        },
+        "anchors_before_first_page": false,
+        "mismatch_examples": []
+      }
+    }
+  ],
+  "dense_content_assessed": false,
+  "first_post_to_last_response_seconds": 554.344
+}

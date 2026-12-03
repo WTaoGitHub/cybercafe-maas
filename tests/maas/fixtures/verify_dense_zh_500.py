@@ -58,21 +58,30 @@ def ordered_matches(expected, actual):
 
 def evaluate(truth, response):
     anchors = verify_anchors(truth, response, truth['window_pages'])
-    summary = {'anchors': anchors, 'content_assessed': False}
     if 'returned_pages' not in anchors:
-        return summary, {}
-    text = response['choices'][0]['message']['content']
+        return {'anchors': anchors, 'content_assessed': False}, {}
+    summary, details = score_content(truth, response['choices'][0]['message']['content'])
+    return {'anchors': anchors, **summary}, details
+
+
+def table_index(markdown):
+    """Index numbered rows independently for each table in the delivered Markdown."""
+    tables = defaultdict(list)
+    for fragment in TABLE.findall(markdown):
+        rows = numbered_rows(fragment)
+        tables[tuple(row[0] for row in rows)].append(rows)
+    return tables
+
+
+def score_content(truth, text):
+    summary = {}
     page_blocks = defaultdict(list)
     for block in processor._parse_blocks(text):
         page_blocks[block['page']].append(block)
 
     # Look inside each rendered HTML table independently. Concatenated row text or
     # two neighboring tables must not pass as one joined table.
-    markdown = processor.convert(text)
-    tables_by_sequence = defaultdict(list)
-    for fragment in TABLE.findall(markdown):
-        rows = numbered_rows(fragment)
-        tables_by_sequence[tuple(row[0] for row in rows)].append(rows)
+    tables_by_sequence = table_index(processor.convert(text))
 
     expected_rows, totals = {}, Counter()
     page_details, boundaries = [], []
@@ -117,6 +126,10 @@ def evaluate(truth, response):
                                  row_sequence_correct=[r[0] for r in rows] == [r[0] for r in gold],
                                  page_table_exact=rows == gold, native_table_labels=labels,
                                  matched_cells=dict(matched_cells)))
+        if rows != gold:
+            page_details[-1]['expected_rows'] = gold
+            page_details[-1]['observed_numbered_rows'] = [
+                tuple(cell[:80] for cell in row[:6]) for row in rows[:6]]
 
         if page['table']['continuation']:
             prior = truth['pages'][number - 2]

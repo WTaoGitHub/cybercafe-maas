@@ -1,0 +1,251 @@
+{
+  "mode": "six_page_paired_controls",
+  "controls_planned": 4,
+  "controls": [
+    {
+      "part": 1,
+      "source_pages": [
+        118,
+        123
+      ],
+      "target_pages": [
+        120,
+        121
+      ],
+      "source_table": "T120",
+      "status": "complete",
+      "verified": true,
+      "http_status": 200,
+      "seconds": 62.419,
+      "request_sha256": "ab9e2a9b85884b28b311421a50af7123d4bb33f5929bc728ed986bfb119e3eaa",
+      "response_sha256": "677c492acd1e21b5c08b1e7337472dbab544be801427e807e404d973773adc15",
+      "target_assessed": true,
+      "native_and_strict_anchors": {
+        "verified": true,
+        "expected_pages": 6,
+        "expected_windows": 2,
+        "finish_reason": "stop",
+        "doc_split_complete": true,
+        "doc_split_batches": 2,
+        "returned_pages": 6,
+        "page_order_correct": true,
+        "check_order_correct": true,
+        "anchors_before_first_page": false,
+        "pages_with_both_anchors_in_position": 6,
+        "missing_record_ids": [],
+        "duplicated_record_ids": [],
+        "unexpected_record_ids": [],
+        "incorrect_marker_positions": [],
+        "incorrect_check_positions": []
+      },
+      "native_complete": true,
+      "raw_page_results": [
+        {
+          "page": 120,
+          "table_labels": [
+            "table"
+          ],
+          "row_sequence_ok": true,
+          "four_columns_and_order_exact": true
+        },
+        {
+          "page": 121,
+          "table_labels": [
+            "table"
+          ],
+          "row_sequence_ok": true,
+          "four_columns_and_order_exact": true
+        }
+      ],
+      "correct_row_sequence_on_both_pages": true,
+      "four_columns_and_order_on_both_pages": true,
+      "single_table_correct_sequence": false,
+      "single_table_four_columns_exact": false
+    },
+    {
+      "part": 2,
+      "source_pages": [
+        238,
+        243
+      ],
+      "target_pages": [
+        240,
+        241
+      ],
+      "source_table": "T240",
+      "status": "complete",
+      "verified": true,
+      "http_status": 200,
+      "seconds": 62.52,
+      "request_sha256": "d99a74a7ec7a87ebe33c3602dd9309b56c1eb7686a775118bc0e89439c1cf6b7",
+      "response_sha256": "70a1fcff46954afc18aa0dc3f72eebc2d4a62a13e15f6ce1fe1895c7835dc5ed",
+      "target_assessed": true,
+      "native_and_strict_anchors": {
+        "verified": true,
+        "expected_pages": 6,
+        "expected_windows": 2,
+        "finish_reason": "stop",
+        "doc_split_complete": true,
+        "doc_split_batches": 2,
+        "returned_pages": 6,
+        "page_order_correct": true,
+        "check_order_correct": true,
+        "anchors_before_first_page": false,
+        "pages_with_both_anchors_in_position": 6,
+        "missing_record_ids": [],
+        "duplicated_record_ids": [],
+        "unexpected_record_ids": [],
+        "incorrect_marker_positions": [],
+        "incorrect_check_positions": []
+      },
+      "native_complete": true,
+      "raw_page_results": [
+        {
+          "page": 240,
+          "table_labels": [
+            "table"
+          ],
+          "row_sequence_ok": true,
+          "four_columns_and_order_exact": true
+        },
+        {
+          "page": 241,
+          "table_labels": [
+            "table"
+          ],
+          "row_sequence_ok": true,
+          "four_columns_and_order_exact": true
+        }
+      ],
+      "correct_row_sequence_on_both_pages": true,
+      "four_columns_and_order_on_both_pages": true,
+      "single_table_correct_sequence": false,
+      "single_table_four_columns_exact": false
+    },
+    {
+      "part": 3,
+      "source_pages": [
+        358,
+        363
+      ],
+      "target_pages": [
+        360,
+        361
+      ],
+      "source_table": "T360",
+      "status": "complete",
+      "verified": true,
+      "http_status": 200,
+      "seconds": 63.636,
+      "request_sha256": "2a458f25fa638d9ddb9e007d0fa4668fe58b85c77efe5bfc0cf6db7dae2361ab",
+      "response_sha256": "5a601e05e40daf5d31193093ffcd79ee68a4d8f82f307c8e292fe8ea1fa811ee",
+      "target_assessed": true,
+      "native_and_strict_anchors": {
+        "verified": true,
+        "expected_pages": 6,
+        "expected_windows": 2,
+        "finish_reason": "stop",
+        "doc_split_complete": true,
+        "doc_split_batches": 2,
+        "returned_pages": 6,
+        "page_order_correct": true,
+        "check_order_correct": true,
+        "anchors_before_first_page": false,
+        "pages_with_both_anchors_in_position": 6,
+        "missing_record_ids": [],
+        "duplicated_record_ids": [],
+        "unexpected_record_ids": [],
+        "incorrect_marker_positions": [],
+        "incorrect_check_positions": []
+      },
+      "native_complete": true,
+      "raw_page_results": [
+        {
+          "page": 360,
+          "table_labels": [
+            "table"
+          ],
+          "row_sequence_ok": true,
+          "four_columns_and_order_exact": true
+        },
+        {
+          "page": 361,
+          "table_labels": [
+            "table"
+          ],
+          "row_sequence_ok": true,
+          "four_columns_and_order_exact": true
+        }
+      ],
+      "correct_row_sequence_on_both_pages": true,
+      "four_columns_and_order_on_both_pages": true,
+      "single_table_correct_sequence": false,
+      "single_table_four_columns_exact": false
+    },
+    {
+      "part": 4,
+      "source_pages": [
+        478,
+        483
+      ],
+      "target_pages": [
+        480,
+        481
+      ],
+      "source_table": "T480",
+      "status": "complete",
+      "verified": true,
+      "http_status": 200,
+      "seconds": 62.216,
+      "request_sha256": "6e5c26b90a38b17305dd4e91c8d3697324c0f5213305b8fb4d48cffd2a01eb8b",
+      "response_sha256": "9bd315c854ef2b503614236fab961f9920a181ebf37af81770d89fd1a32ff8be",
+      "target_assessed": true,
+      "native_and_strict_anchors": {
+        "verified": true,
+        "expected_pages": 6,
+        "expected_windows": 2,
+        "finish_reason": "stop",
+        "doc_split_complete": true,
+        "doc_split_batches": 2,
+        "returned_pages": 6,
+        "page_order_correct": true,
+        "check_order_correct": true,
+        "anchors_before_first_page": false,
+        "pages_with_both_anchors_in_position": 6,
+        "missing_record_ids": [],
+        "duplicated_record_ids": [],
+        "unexpected_record_ids": [],
+        "incorrect_marker_positions": [],
+        "incorrect_check_positions": []
+      },
+      "native_complete": true,
+      "raw_page_results": [
+        {
+          "page": 480,
+          "table_labels": [
+            "table"
+          ],
+          "row_sequence_ok": true,
+          "four_columns_and_order_exact": true
+        },
+        {
+          "page": 481,
+          "table_labels": [
+            "table"
+          ],
+          "row_sequence_ok": true,
+          "four_columns_and_order_exact": true
+        }
+      ],
+      "correct_row_sequence_on_both_pages": true,
+      "four_columns_and_order_on_both_pages": true,
+      "single_table_correct_sequence": false,
+      "single_table_four_columns_exact": false
+    }
+  ],
+  "native_complete_controls": 4,
+  "verified_all_parts": true,
+  "assessed_controls": 4,
+  "single_table_correct_sequence": 0,
+  "single_table_four_columns_exact": 0
+}
