@@ -1,6 +1,6 @@
 # E9 新 PC 控制平面整改方案
 
-**第 3 批已切换并完成验收。** 在线采样、日报和副本调节各自独立运行。已验证重复启动、分别重启和原机接回旧组合进程。第 4–6 批尚未开始。[第 3 批现场与隔离验收](../../results/maas-control-plane-batch3-20261203/REPORT.md) · [第 2 批现场验收及回退](../../results/maas-control-plane-batch2-20261203/REPORT.md) · [第 1 批验收及候选版本](../../results/maas-control-plane-batch1-20261203/REPORT.md) · [原机回退顺序及实测](../../results/maas-control-plane-baseline-20261203/SAME-HOST-ROLLBACK.md) · [逐容器基线](../../results/maas-control-plane-baseline-20261203/REPORT.md) · [五项恢复结果](../../results/maas-control-plane-baseline-20261203/CONTROL-STATE-RESTORE.md) · [E9 / #10](https://github.com/WTaoGitHub/cybercafe-maas/issues/10) · [E8 交互边界](https://github.com/WTaoGitHub/cybercafe-maas/issues/9) · [动态并发准入](https://github.com/WTaoGitHub/cybercafe-maas/issues/60)
+**第 3 批已切换并完成验收。** 在线采样、日报和副本调节各自独立运行。已验证重复启动、分别重启和原机接回旧组合进程。第 4 批已交接仓库后端和无盘 Bootstrap；GPUStack 试切发现预登记身份被启动迁移改写，已回退到原 Server。第 5–6 批尚未开始。[第 4 批现场记录](../../results/maas-control-plane-batch4-20261203/REPORT.md) · [第 3 批现场与隔离验收](../../results/maas-control-plane-batch3-20261203/REPORT.md) · [第 2 批现场验收及回退](../../results/maas-control-plane-batch2-20261203/REPORT.md) · [第 1 批验收及候选版本](../../results/maas-control-plane-batch1-20261203/REPORT.md) · [原机回退顺序及实测](../../results/maas-control-plane-baseline-20261203/SAME-HOST-ROLLBACK.md) · [逐容器基线](../../results/maas-control-plane-baseline-20261203/REPORT.md) · [五项恢复结果](../../results/maas-control-plane-baseline-20261203/CONTROL-STATE-RESTORE.md) · [E9 / #10](https://github.com/WTaoGitHub/cybercafe-maas/issues/10) · [E8 交互边界](https://github.com/WTaoGitHub/cybercafe-maas/issues/9) · [动态并发准入](https://github.com/WTaoGitHub/cybercafe-maas/issues/60)
 
 **本轮数据范围。** 迁移、验收和回退以控制平面能恢复服务为准。现网业务数据（已有及切换期间新增的客户任务、输入文件、结果、幂等键、收据和用量记录）无需备份、迁移或对账。MaaS 业务库及文件卷可使用与旧版本兼容的批前基线恢复。功能验收用本轮新建的测试请求。服务身份与权限绑定、模型配置、GPUStack 与 worker 身份、引导签发状态、副本调节器未确认写入仍按各批要求恢复和核对。
 
@@ -158,6 +158,8 @@ flowchart TB
 - **回退**：先停止新调节写入，对账未确认操作；停止新计量角色，确认锁释放，使用原日报与采样服务、原策略及持久日志接续，用新的采样窗口验证计量。
 
 ### 第 4 批　纳管 GPUStack 和持久服务
+
+仓库后端和无盘 Bootstrap 已切换，GPUStack 待完成 E9-INC-001 身份对账及隔离重启验收。[第 4 批报告](../../results/maas-control-plane-batch4-20261203/REPORT.md)
 
 - **实施**：逐一纳管 GPUStack Server、镜像仓库存储与无盘 Bootstrap，普通 Bootstrap 保留兼容。保存镜像摘要、网络、原生数据库、签名材料和服务状态的受控恢复点。先停对应旧写入者，再由新服务接同一持久卷。保持 GPUStack 现役版本和实际扩展组合，保留回环后端及专用后端网络。
 - **验收**：核对原有 worker 身份、模型和就绪副本、模型路由、用新测试请求进行实际推理并验证一次计量；核对仓库既有摘要可读、读写角色权限；验证无盘配置验签、首次注册、同卡接续与旧凭据失效。普通引导仍可回读其独立发布。记录单实例切换期间实际可用性。
