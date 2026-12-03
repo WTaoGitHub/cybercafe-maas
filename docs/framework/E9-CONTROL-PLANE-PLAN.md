@@ -1,6 +1,6 @@
 # E9 新 PC 控制平面整改方案
 
-**第 0 批已按「整改失败后在原机回退」完成回退点核对。** 12 月 3 日重新核对了原容器、本机镜像、配置与卷。MaaS 两项密钥及 GPUStack 与无盘 Bootstrap 的身份、签发、撤销已在隔离环境验证。现网未切换，第 1–6 批尚未启动。[原机回退顺序及实测](../../results/maas-control-plane-baseline-20261203/SAME-HOST-ROLLBACK.md) · [逐容器基线](../../results/maas-control-plane-baseline-20261203/REPORT.md) · [五项恢复结果](../../results/maas-control-plane-baseline-20261203/CONTROL-STATE-RESTORE.md) · [E9 / #10](https://github.com/WTaoGitHub/cybercafe-maas/issues/10) · [E8 交互边界](https://github.com/WTaoGitHub/cybercafe-maas/issues/9) · [动态并发准入](https://github.com/WTaoGitHub/cybercafe-maas/issues/60)
+**第 1 批已完成，现网未切换。** 四组部署清单、26 个目录映射及六个角色的拍平配置均已核对。统一业务镜像在隔离 Linux 容器通过 42 项兼容检查。第 2–6 批尚未开始。[第 1 批验收及候选版本](../../results/maas-control-plane-batch1-20261203/REPORT.md) · [原机回退顺序及实测](../../results/maas-control-plane-baseline-20261203/SAME-HOST-ROLLBACK.md) · [逐容器基线](../../results/maas-control-plane-baseline-20261203/REPORT.md) · [五项恢复结果](../../results/maas-control-plane-baseline-20261203/CONTROL-STATE-RESTORE.md) · [E9 / #10](https://github.com/WTaoGitHub/cybercafe-maas/issues/10) · [E8 交互边界](https://github.com/WTaoGitHub/cybercafe-maas/issues/9) · [动态并发准入](https://github.com/WTaoGitHub/cybercafe-maas/issues/60)
 
 **本轮数据范围。** 迁移、验收和回退以控制平面能恢复服务为准。现网业务数据（已有及切换期间新增的客户任务、输入文件、结果、幂等键、收据和用量记录）无需备份、迁移或对账。MaaS 业务库及文件卷可使用与旧版本兼容的批前基线恢复。功能验收用本轮新建的测试请求。服务身份与权限绑定、模型配置、GPUStack 与 worker 身份、引导签发状态、副本调节器未确认写入仍按各批要求恢复和核对。
 
@@ -138,6 +138,8 @@ flowchart TB
 - **回退**：本批只读；有新部署、挂载来源或控制状态归属不明时，重新取样并更新清单，保留原环境。
 
 ### 第 1 批　建立目标目录和发布基线
+
+**已完成。** [四组部署清单](../../deploy/maas/control-plane/README.md)记录现役启动方和原机回退版本。角色移交、新入口和写入切换在后续批次实施。
 
 - **实施**：为四个分组建立版本化部署清单。以 `stacks/` 保存服务定义、`config/` 保存非涉密配置、`secrets/` 按角色保存凭据、`state/` 保存持久状态、`archive/` 保存已验证的历史材料。逐项记录 26 个被引用目录的新旧映射、权限和所有者。用现有服务的最终有效配置拍平覆盖层，记录每个角色实际镜像摘要、业务代码挂载和兼容版本。为每个常驻进程明确唯一启动方，同时记录卷和网络的管理归属。
 - **验收**：离线渲染清单，签核命令、镜像、挂载、用户权限、健康检查、原卷标识与重启行为的差异。以同一业务发布基线验 API、执行器、观察器；完成兼容测试后再切换镜像。原目录保留到消费者全部迁走。
