@@ -1,0 +1,177 @@
+{
+  "pixel_limit": 21770000,
+  "png_limit_bytes": 67108864,
+  "json_limit_bytes": 100663296,
+  "model": "unlimited-ocr-2-nfs",
+  "runtime": {
+    "platform": "Darwin",
+    "arch": "arm64",
+    "pdfium": "5.15.2",
+    "pillow": "13.0.0",
+    "reportlab": "4.4.9",
+    "pillow_zlib": "1.3.1.zlib-ng",
+    "python_zlib": "1.2.12"
+  },
+  "cases": [
+    {
+      "case": "a4-a3-150",
+      "dpi": 150,
+      "pdf_bytes": 81645638,
+      "pdf_sha256": "597cf45fa3d0d6a9a9b0d7182e53dd8143eb7c1fc92a4520fdc9de817f6c9e74",
+      "crop_dimensions_px": [],
+      "rendered_pages": [
+        {
+          "width": 1241,
+          "height": 1754,
+          "png_bytes": 6541208
+        },
+        {
+          "width": 1754,
+          "height": 2481,
+          "png_bytes": 13076118
+        },
+        {
+          "width": 1241,
+          "height": 1754,
+          "png_bytes": 6541185
+        },
+        {
+          "width": 1241,
+          "height": 1754,
+          "png_bytes": 6541169
+        },
+        {
+          "width": 1754,
+          "height": 2481,
+          "png_bytes": 13076103
+        },
+        {
+          "width": 1241,
+          "height": 1754,
+          "png_bytes": 6541178
+        },
+        {
+          "width": 1241,
+          "height": 1754,
+          "png_bytes": 6541191
+        },
+        {
+          "width": 1241,
+          "height": 1754,
+          "png_bytes": 6541163
+        }
+      ],
+      "total_pixels": 21763632,
+      "total_png_bytes": 65399315,
+      "png_over_rgb_ratio": 1.001661,
+      "png_headroom_bytes": 1709549,
+      "base64_bytes": 87199092,
+      "json_bytes": 87200202,
+      "json_sha256": "c7c12583fe5d8d904119e71b0377878d9f0b222fe58a41bfa91601bbd3a9cdb1",
+      "json_overhead_bytes": 1110,
+      "json_headroom_bytes": 13463094
+    },
+    {
+      "case": "a4-a3-200",
+      "dpi": 200,
+      "pdf_bytes": 72563611,
+      "pdf_sha256": "a3414a6f50da5749182855834a67637bbab3d65093154b43d4133be4587ac2a6",
+      "crop_dimensions_px": [],
+      "rendered_pages": [
+        {
+          "width": 1654,
+          "height": 2339,
+          "png_bytes": 11624636
+        },
+        {
+          "width": 2339,
+          "height": 3308,
+          "png_bytes": 23248440
+        },
+        {
+          "width": 2339,
+          "height": 3308,
+          "png_bytes": 23247843
+        }
+      ],
+      "total_pixels": 19343530,
+      "total_png_bytes": 58120919,
+      "png_over_rgb_ratio": 1.001557,
+      "png_headroom_bytes": 8987945,
+      "base64_bytes": 77494560,
+      "json_bytes": 77495249,
+      "json_sha256": "bce8c2b1ebae4e2d85ba8f6a6fd70f21c2d53a104e73225b16b7ccb9bc806f35",
+      "json_overhead_bytes": 689,
+      "json_headroom_bytes": 23168047
+    },
+    {
+      "case": "pixel-limit-200",
+      "dpi": 200,
+      "pdf_bytes": 81667263,
+      "pdf_sha256": "0e2f7cfc68f6ea8e949329af8eaa9f5514d2d5ffda1561054176b1374fd28ecb",
+      "crop_dimensions_px": [
+        [
+          1547,
+          794
+        ],
+        [
+          1548,
+          774
+        ]
+      ],
+      "rendered_pages": [
+        {
+          "width": 1654,
+          "height": 2339,
+          "png_bytes": 11624636
+        },
+        {
+          "width": 2339,
+          "height": 3308,
+          "png_bytes": 23248440
+        },
+        {
+          "width": 2339,
+          "height": 3308,
+          "png_bytes": 23247843
+        },
+        {
+          "width": 1547,
+          "height": 794,
+          "png_bytes": 3690581
+        },
+        {
+          "width": 1548,
+          "height": 774,
+          "png_bytes": 3600352
+        }
+      ],
+      "total_pixels": 21770000,
+      "total_png_bytes": 65411852,
+      "png_over_rgb_ratio": 1.00156,
+      "png_headroom_bytes": 1697012,
+      "base64_bytes": 87215808,
+      "json_bytes": 87216666,
+      "json_sha256": "da5a170b99c5cb3627caf5a6a569d0d1192b23c33031599fbe477323a495a10e",
+      "json_overhead_bytes": 858,
+      "json_headroom_bytes": 13446630
+    }
+  ],
+  "exact_pixel_negative": 21770001,
+  "padded_json_boundaries": [
+    {
+      "target_bytes": 100663296,
+      "bytes": 100663296,
+      "status": "within_budget",
+      "simulated_sends": 1,
+      "request_sha256": "aca5c723ef960f83611cf482bb76c18bae1d38d770c09bc5cb47f1e3f73468fe"
+    },
+    {
+      "target_bytes": 100663297,
+      "status": 413,
+      "error": "DOCUMENT_RENDER_SIZE",
+      "sends": 0
+    }
+  ],
+  "network_requests": 0
+}
