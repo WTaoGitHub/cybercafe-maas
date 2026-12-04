@@ -1,0 +1,120 @@
+{
+  "source": {
+    "url": "https://static.cninfo.com.cn/finalpage/2025-03-26/1222895158.PDF",
+    "source_pdf_sha256": "704bf7214580b3b7ece7262217e297e2e93a81751040c5eb37b9ac3a32c1db4b",
+    "selected_pdf_sha256": "7b4d6a374856372a79e86e8be6c0f88f92f92a19e003bf4ee560f09bb66832dd",
+    "truth_sha256": "0ec3398ccce3f9d7607b937e9fd265154af2383b7e568a3f58407459ae5369b8",
+    "source_pages": [
+      11,
+      13,
+      24,
+      25
+    ],
+    "text_regions": {
+      "24": [
+        75,
+        145,
+        950,
+        925
+      ],
+      "25": [
+        75,
+        145,
+        950,
+        950
+      ]
+    },
+    "annual_columns": [
+      "group_2024",
+      "group_2023"
+    ]
+  },
+  "gpu": {
+    "device": "NVIDIA GeForce RTX 4080 SUPER",
+    "backend_runtime": "native-entry-r1",
+    "metrics_interval_seconds": 5,
+    "idle_sample_mib": 11057.0
+  },
+  "attempts": [
+    {
+      "cell": "150-true",
+      "request_bytes": 4893369,
+      "request_sha256": "1edf621648ae293b98e77000664f9ebe9e1a69bee72edcb98fd8ddd7e30dfe62",
+      "input_total_pixels": 8709338,
+      "response_sha256": "2d28af8b4b920d1518e94c5b614ec0c4ca183f83dbb935e0023b95ef1823b4c5",
+      "pages": 4,
+      "completed_windows": 2,
+      "dense_han_reference": 1786,
+      "dense_han_edits": 0,
+      "key_cells_total": 28,
+      "key_cells_correct": 28,
+      "gpu_samples": 12,
+      "whole_device_peak_mib": 10748.0,
+      "seconds": 61.3662
+    },
+    {
+      "cell": "150-false",
+      "request_bytes": 4893370,
+      "request_sha256": "5de5c24255895ad6d260df57a8bc247ead680e6e78b1e2a62c82b84a965998bb",
+      "input_total_pixels": 8709338,
+      "response_sha256": "d70acc0db935393297893b12d027257033627dabd95eaeef2605909a7e6a8dd1",
+      "pages": 4,
+      "completed_windows": 2,
+      "dense_han_reference": 1786,
+      "dense_han_edits": 1,
+      "key_cells_total": 28,
+      "key_cells_correct": 27,
+      "gpu_samples": 11,
+      "whole_device_peak_mib": 10748.0,
+      "seconds": 54.4928
+    },
+    {
+      "cell": "200-false",
+      "request_bytes": 7577902,
+      "request_sha256": "7ef24e337cfcde24d0a1f943079a27a29bc4db102f16d8c97110e0856f4e8e50",
+      "input_total_pixels": 15476192,
+      "response_sha256": "3ab61b2b2a71fd4cbb90b5ba2400721b4985df6d72a27755474d37cfcc49dfcd",
+      "pages": 4,
+      "completed_windows": 2,
+      "dense_han_reference": 1786,
+      "dense_han_edits": 1,
+      "key_cells_total": 28,
+      "key_cells_correct": 27,
+      "gpu_samples": 11,
+      "whole_device_peak_mib": 10748.0,
+      "seconds": 54.0112
+    },
+    {
+      "cell": "200-true",
+      "request_bytes": 7577901,
+      "request_sha256": "dad1f9ed24787988e786eddc1c382204347840927011ef65d0ec9ec88c4acf49",
+      "input_total_pixels": 15476192,
+      "response_sha256": "312a6df9845dd08b53bfbe5e8290fe5ece28014826095a9af0e937c1b73fdbf5",
+      "pages": 4,
+      "completed_windows": 2,
+      "dense_han_reference": 1786,
+      "dense_han_edits": 0,
+      "key_cells_total": 28,
+      "key_cells_correct": 28,
+      "gpu_samples": 11,
+      "whole_device_peak_mib": 10748.0,
+      "seconds": 56.0751
+    }
+  ],
+  "recovery": {
+    "ready_replicas": {
+      "maas-ocr": 4,
+      "ovisocr3": 1,
+      "unlimited-ocr-2-nfs": 2
+    },
+    "placement_restored": true,
+    "routes_restored": true,
+    "probes_passed": 3,
+    "regulator_restored": true,
+    "deleted_test_usage": {
+      "model_usage_details": 4,
+      "model_usage_details_archive": 0,
+      "model_usages": 1
+    }
+  }
+}
