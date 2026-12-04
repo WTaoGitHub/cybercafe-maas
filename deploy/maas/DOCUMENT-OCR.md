@@ -2,7 +2,7 @@
 
 **2026-11-16 M2受控试点已交付并开放。** 用户明确要求忽略中文场景质量未达标的阻断后，完成容量、备份恢复、回退和开放观察，详见[M2报告](../../results/unlimited-ocr-2/20261116-m2-release/REPORT.md)。[原停止记录](../../results/unlimited-ocr-2/20261116-m2/REPORT.md)及质量失败保留。复用现有 `/maas/v1/artifacts`、`/maas/v1/tasks`、任务取消、结果下载和usage查询；不新增PDF专用API。新模型使用运维提供的独立文档Base URL，原forDownStream Key可沿用。模型服务M1见[验收报告](../../results/unlimited-ocr-2/20261116-m1/REPORT.md)。
 
-现网单请求 PDF 契约覆盖无加密、1–10 页且最多 90,000,000 字节的 PDF。入口对原始字节流计数，格式、页数和项目存储配额校验通过后才发布输入 artifact。应用超出上传预算返回 HTTP 413 `INPUT_SIZE`，入口代理也可能先返回通用 HTTP 413。PDF 允许 150 或 200 DPI，默认 150。`requirements-document.txt` 固定的 pypdfium2 按实际渲染尺寸执行每页 10,000,000 像素、整份 21,770,000 像素的上限，编码为 8 位 RGB PNG，累计 PNG 不超过 64 MiB。最终路由模型名参与完整 JSON 组包，推理请求体最多 96 MiB。像素或组包超限均在推理派发前拒绝。PNG/JPEG 继续使用原始像素，沿用 10 MiB/20MP 图片限制和 EXIF 方向归一化。[设计与验收项](../../docs/framework/UNLIMITED-OCR-2-PLAN.md#single-request-pdf)
+单请求 PDF 契约覆盖无加密、1–10 页且最多 90 MiB（94,371,840 字节）的 PDF。入口对原始字节流计数，格式、页数和项目存储配额校验通过后才发布输入 artifact。应用超出上传预算返回 HTTP 413 `INPUT_SIZE`，入口代理也可能先返回通用 HTTP 413。PDF 允许 150 或 200 DPI，默认 150。`requirements-document.txt` 固定的 pypdfium2 按实际渲染尺寸执行每页 10,000,000 像素、整份 21,770,000 像素的上限，编码为 8 位 RGB PNG，累计 PNG 不超过 64 MiB。最终路由模型名参与完整 JSON 组包，推理请求体最多 96 MiB。像素或组包超限均在推理派发前拒绝。PNG/JPEG 继续使用原始像素，沿用 10 MiB/20MP 图片限制和 EXIF 方向归一化。[设计与验收项](../../docs/framework/UNLIMITED-OCR-2-PLAN.md#single-request-pdf)
 
 PDF解析/渲染在独立进程执行：Linux地址空间512 MiB、CPU时间15秒、单文件64 MiB、64个文件描述符；外层检查墙钟期限（检查5秒、渲染30秒）和任务取消。每进程最多一个预处理任务，忙时返回429。Linux父进程退出会杀死预处理子进程；正常、取消及错误路径清理私有临时目录。部署文档容器还须使用有界tmpfs及cgroup，进程被强杀后由容器重启清除其临时卷；此约束不代表VM重启验收。
 
@@ -34,7 +34,7 @@ PDF解析/渲染在独立进程执行：Linux地址空间512 MiB、CPU时间15�
 
 2026-12-03，文档任务已由统一 MaaS API 和执行器处理。旧 M2 的三个容器已在逐项重建验证后回收，历史 GC 已停用。当前维护使用统一入口及其原机回退流程。[现役 MaaS 核心手册](control-plane/stacks/maas-core/README.md) · [旧 M2 归档](control-plane/archive/README.md)
 
-2026-12-04 17:31:59（北京时间），新版文档规格通过同库受控发布开放。沿用现有客户入口、项目授权和任务库，150 和 200 DPI 均已完成实际任务和用量验收。[受控发布与回退手册](UNLIMITED-OCR-2-CONTROLLED-RELEASE.md) · [上线记录](../../results/unlimited-ocr-2/20261204-controlled-release/REPORT.md)
+2026-12-04 17:31:59（北京时间），新版文档规格通过同库受控发布开放，当次发布的 PDF 上传上限为 90,000,000 字节。沿用现有客户入口、项目授权和任务库，150 和 200 DPI 均已完成实际任务和用量验收。90 MiB 上限随更新后的应用和客户入口配置上线生效。[受控发布与回退手册](UNLIMITED-OCR-2-CONTROLLED-RELEASE.md) · [上线记录](../../results/unlimited-ocr-2/20261204-controlled-release/REPORT.md)
 
 ### 历史 M2 试点操作记录
 

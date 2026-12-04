@@ -1,10 +1,12 @@
 """Describe the document model on the existing task, artifact and usage routes."""
 import copy
 from maas_platform.document_ocr import DocumentInput, DocumentParameters, DocumentOCRAdapter
+from maas_platform.documents import MAX_PDF_BYTES
 
 
 def merge_document(doc):
     schemas, paths = doc['components']['schemas'], doc['paths']
+    pdf_upload_limit = f'{MAX_PDF_BYTES // 1024**2} MiB（{MAX_PDF_BYTES:,} 字节）'
     ref = lambda name: {'$ref': '#/components/schemas/'+name}
     for model in (DocumentInput, DocumentParameters):
         schema = model.model_json_schema(ref_template='#/components/schemas/{model}')
@@ -56,8 +58,8 @@ def merge_document(doc):
         'usage_types': {'type': 'array', 'items': {'const': 'pages'}}})
     upload = paths['/maas/v1/artifacts']['post']
     upload['requestBody']['content']['application/pdf'] = {'schema': {'type': 'string', 'format': 'binary'}}
-    upload['requestBody']['description'] += ' 已授权文档模型的PDF原始文件最多90,000,000字节。'
-    upload['description'] += ' PDF上传须获文档模型权限，文件须为真实无加密PDF，1–10页且不超过90,000,000字节。上传时验证格式和页数；代理超限可返回通用HTTP 413，应用超限返回INPUT_SIZE。'
+    upload['requestBody']['description'] += f' 已授权文档模型的PDF原始文件最多 {pdf_upload_limit}。'
+    upload['description'] += f' PDF上传须获文档模型权限，文件须为真实无加密PDF，1–10页且不超过 {pdf_upload_limit}。上传时验证格式和页数；代理超限可返回通用HTTP 413，应用超限返回INPUT_SIZE。'
     download = paths['/maas/v1/artifacts/{ident}']['get']
     download['responses']['200']['content']['application/pdf'] = {'schema': {'type': 'string', 'format': 'binary'}}
     create = paths['/maas/v1/tasks']['post']
@@ -80,7 +82,7 @@ def merge_document(doc):
     paths['/maas/v1/tasks/{ident}']['get']['description'] += ' 文档成功时result为DocumentResult，默认usage为successful_pages。'
     doc['info']['version'] = '2026-11-16'
     doc['info']['title'] = 'Cybercafe MaaS OCR与文档异步API'
-    doc['info']['description'] += ' Unlimited-OCR-2单请求PDF契约为每份最多10页、90,000,000字节，渲染150或200 DPI（默认150）、每页最多10,000,000像素、整份最多21,770,000像素。每次尝试最多600秒，任务总期限最多900秒，max_attempts默认2。实际可用版本以入口catalog为准。'
+    doc['info']['description'] += f' Unlimited-OCR-2单请求PDF契约为每份最多10页、{pdf_upload_limit}，渲染150或200 DPI（默认150）、每页最多10,000,000像素、整份最多21,770,000像素。每次尝试最多600秒，任务总期限最多900秒，max_attempts默认2。实际可用版本以入口catalog为准。'
     doc['info']['description'] = doc['info']['description'].replace('当前运行配置8副本/8执行器', '2026-11-02验收配置为8副本/8执行器')
     doc['info']['description'] += ' 2026-11-16的M2受控开放与中文质量记录是历史基线。新版PDF契约和时效以对应版本的验收为准。'
     paths['/gpustack/v1/chat/completions']['post']['servers'] = copy.deepcopy(doc['servers'])

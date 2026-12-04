@@ -10,7 +10,7 @@ import threading
 import time
 from .errors import ServiceError
 
-MAX_PDF_BYTES = 90_000_000
+MAX_PDF_BYTES = 90 * 1024**2
 MAX_DOCUMENT_IMAGE_BYTES = 10 * 1024**2
 DEFAULT_PDF_DPI = 150
 PDF_DPI = (150, 200)

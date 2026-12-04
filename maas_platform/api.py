@@ -119,7 +119,7 @@ def create_app(settings=None, auth=None):
                             continue
                         size += len(chunk)
                         if size > MAX_PDF_BYTES:
-                            raise ServiceError('INPUT_SIZE', 'PDF exceeds the 90,000,000-byte upload limit', 413)
+                            raise ServiceError('INPUT_SIZE', f'PDF exceeds the {MAX_PDF_BYTES:,}-byte upload limit', 413)
                         service.store.ensure_space(len(chunk))
                         file.write(chunk)
                         digest.update(chunk)

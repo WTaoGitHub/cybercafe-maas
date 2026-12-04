@@ -45,13 +45,14 @@ def streamed_upload(app, chunks):
 @pytest.mark.parametrize('extra,status', [(0, 201), (1, 413)])
 def test_actual_pdf_byte_boundary_with_chunked_body(env, monkeypatch, extra, status):
     client, service, _, calls = setup(env, monkeypatch)
-    source, size = pdf(10), 90_000_000 + extra
+    source, size = pdf(10), 94_371_840 + extra
     response = streamed_upload(client.app, padded_pdf(source, size))
     assert response.status_code == status, response.json()
     with service.db.transaction() as connection:
         rows = connection.execute('SELECT id, size, sha256 FROM artifacts').fetchall()
     if extra:
         assert response.json()['error']['code'] == 'INPUT_SIZE'
+        assert '94,371,840' in response.json()['error']['message']
         assert not rows
     else:
         record = response.json()
