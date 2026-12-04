@@ -252,7 +252,8 @@ class TaskService:
                 eligible = []
                 for r in pairs:
                     if not admission.allows(r['model'], r['project'], asynchronous=True):
-                        admission.record('async_claim', r['model'], r['project'], 'CAPACITY_REDUCED', task_id=r['id'])
+                        admission.record('async_claim', r['model'], r['project'],
+                                         admission.async_denial(r['model'], r['project']), task_id=r['id'])
                     elif (admission.gpustack_routed or
                           admission.dispatch(r['model'], catalog.get(r['model'], {}).get('upstream_model', ''))[2] is None):
                         eligible.append((r['project'], r['model']))
@@ -341,10 +342,14 @@ class TaskService:
                         admission.record('async_dispatch', row['model'], row['project'], 'authorized',
                                          task_id=row['id'], token=row['token'])
                     return route
-            if not (revision or reason) or not self._defer(c, row, reason or 'CAPACITY_REDUCED'):
+            defer_reason = reason
+            if not defer_reason:
+                defer_reason = (admission.async_denial(row['model'], row['project'])
+                                if (admission and admission.fresh(c)) else 'CAPACITY_REDUCED')
+            if not (revision or reason) or not self._defer(c, row, defer_reason):
                 raise ServiceError('INTERRUPTED', 'Attempt is no longer eligible for dispatch')
             if admission:
-                admission.record('async_dispatch', row['model'], row['project'], reason or 'CAPACITY_REDUCED',
+                admission.record('async_dispatch', row['model'], row['project'], defer_reason,
                                  task_id=row['id'], token=row['token'])
         raise ServiceError('DISPATCH_DEFERRED', 'Unsent dispatch has been deferred', 503, True)
 
@@ -382,7 +387,7 @@ class TaskService:
         state = 'CANCELLED' if row['state']=='CANCEL_REQUESTED' else ('FAILED' if expired else 'QUEUED')
         code = 'DEADLINE_EXCEEDED' if state=='FAILED' else None
         c.execute("UPDATE task_attempts SET state='DEFERRED',error_code=%s,ended_at=now() WHERE token=%s", (reason,row['token']))
-        delay = 1 if reason in ('CAPACITY_REDUCED', 'BACKEND_QUARANTINED') else 0
+        delay = 1 if reason in ('CAPACITY_REDUCED', 'BACKEND_QUARANTINED', 'SYNC_PRIORITY') else 0
         c.execute("UPDATE tasks SET state=%s,error_code=%s,token=NULL,lease_until=NULL,next_run=now()+%s*interval '1 second',updated_at=now() WHERE id=%s", (state,code,delay,row['id']))
         return True
 
@@ -607,6 +612,7 @@ class TaskService:
         c.execute("""UPDATE sync_activity SET state=CASE WHEN gpu_finished_at IS NULL THEN 'UNKNOWN' ELSE 'COMPLETED' END,
                      outcome='UNKNOWN',finished_at=clock_timestamp(),updated_at=clock_timestamp()
                      WHERE state='DISPATCHING' AND deadline<=clock_timestamp()""")
+        c.execute("DELETE FROM sync_waiters WHERE lease_until<=clock_timestamp()")
 
     @staticmethod
     def has_unknown(c):

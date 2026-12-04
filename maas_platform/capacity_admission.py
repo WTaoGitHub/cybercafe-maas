@@ -54,7 +54,8 @@ def read_budget_snapshot(c, revision, *, policy=None):
     if policy and caps and budget.get('source') == 'gpustack_ready':
         for key, pool in budget['pools'].items():
             if key in caps:
-                pool.update(limits(min(pool['total'], caps[key]), policy.pools[key].sync_percent))
+                pool.update(limits(min(pool['total'], caps[key]), policy.pools[key].sync_percent,
+                                   single_slot_priority=True))
         budget['global'] = global_pool_limits(budget['pools'].values(), caps.get(''))
     return budget, row['generation']
 
@@ -133,12 +134,18 @@ class Admission:
         self.asynchronous = Counter()
         self.project = Counter()
         self.gpu = Counter()
+        self.waiting = Counter()
         if not self.budget:
             return
         if self.gpustack_routed:
             rows = c.execute('''SELECT model,project,count(*) AS n,asynchronous FROM maas_dispatch_slots
                                 WHERE %s OR dispatched GROUP BY model,project,asynchronous''',
                              (include_preparing,)).fetchall()
+            waiters = c.execute('''SELECT pool, count(*) AS n FROM sync_waiters
+                                   WHERE lease_until>clock_timestamp() GROUP BY pool''').fetchall()
+            for waiter in waiters:
+                if waiter['pool'] in self.pools:
+                    self.waiting[waiter['pool']] += waiter['n']
         else:
             self.unknown = unresolved(c) if unknown is None else unknown
             excluded = isolate_budget(self.budget, self.unknown)
@@ -214,9 +221,26 @@ class Admission:
             'global_async': [getattr(self, 'async_total', 0), total.get('async_limit')],
             'pool_total': [self.claimed[pool_key], pool.get('total')],
             'pool_async': [self.asynchronous[pool_key], pool.get('async_limit')],
+            'pool_sync_waiting': self.waiting[pool_key],
             'project_total': [self.project[project], self.project_limit],
         }
         LOG.info('capacity_admission %s', json.dumps(event, separators=(',', ':')))
+
+    def sync_priority_blocks(self, model):
+        return bool(self.pool(model).get('sync_priority') and self.waiting[self.aliases.get(model)] > 0)
+
+    def async_denial(self, model, project):
+        pool = self.pool(model)
+        if not pool.get('total'):
+            return 'CAPACITY_REDUCED'
+        key, total = self.aliases[model], self.budget['global']
+        if (self.project[project] < self.project_limit and self.total < total['total']
+                and self.claimed[key] < pool['total']
+                and self.async_total < total['async_limit']
+                and self.asynchronous[key] < pool['async_limit']
+                and self.sync_priority_blocks(model)):
+            return 'SYNC_PRIORITY'
+        return 'CAPACITY_REDUCED'
 
     def allows(self, model, project, *, asynchronous):
         pool = self.pool(model)
@@ -226,4 +250,5 @@ class Admission:
         return (self.project[project] < self.project_limit and self.total < total['total']
                 and self.claimed[key] < pool['total']
                 and (not asynchronous or (self.async_total < total['async_limit']
-                                            and self.asynchronous[key] < pool['async_limit'])))
+                                            and self.asynchronous[key] < pool['async_limit']
+                                            and not self.sync_priority_blocks(model))))

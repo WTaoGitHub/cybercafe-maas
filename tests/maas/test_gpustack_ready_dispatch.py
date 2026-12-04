@@ -17,7 +17,7 @@ from psycopg.rows import dict_row
 
 from maas_platform.capacity import Policy, bind_capacity_catalog, ready_replica_budget
 from maas_platform.capacity_admission import Admission, configuration, read_budget_snapshot
-from maas_platform.capacity_observe import sample, status
+from maas_platform.capacity_observe import publish, sample, status
 from maas_platform.errors import ServiceError
 from maas_platform.maintenance import Maintenance
 from maas_platform.sync_ingress import SyncIngress
@@ -59,7 +59,7 @@ def mixed_ready_models(counts):
 @pytest.mark.parametrize('counts,pp_percent,reserve', [
     ((5, 2, 1), None, 0), ((5, 2, 1), 100, 1), ((5, 20, 10), 20, 1),
     ((12, 2, 1), 25, 3), ((12, 2, 1), 10, 2), ((12, 2, 1), 0, 0),
-    ((0, 2, 1), 25, 0), ((1, 2, 1), 25, 1), ((4, 2, 1), 25, 1), ((6, 2, 1), 25, 2),
+    ((0, 2, 1), 25, 0), ((1, 2, 1), 25, 0), ((4, 2, 1), 25, 1), ((6, 2, 1), 25, 2),
 ])
 def test_ready_reservation_caps_and_rounds_up_only_for_dual_mode_pool(counts, pp_percent, reserve):
     budget = ready_replica_budget(mixed_ready_policy(pp_percent), mixed_ready_models(counts))
@@ -70,19 +70,79 @@ def test_ready_reservation_caps_and_rounds_up_only_for_dual_mode_pool(counts, pp
     }
     assert {name: (pool['total'], pool['sync_reserved'], pool['async_limit'])
             for name, pool in budget['pools'].items()} == expected
+    pp_priority = counts[0] == 1 and bool(pp_percent)
+    assert {name: pool['sync_priority'] for name, pool in budget['pools'].items()} == {
+        'pp': pp_priority, 'ovis': False, 'unlimited': False,
+    }
     assert budget['global'] == {'total': sum(counts), 'sync_reserved': reserve, 'async_limit': sum(counts) - reserve}
 
 
-@pytest.mark.parametrize('caps,expected', [
-    ({'pp': 4}, (7, 1, 6)), ({'pp': 0}, (3, 0, 3)), ({'pp': 1, '': 2}, (2, 1, 1)), ({'': 0}, (0, 0, 0)),
+@pytest.mark.parametrize('caps,expected,pp_priority', [
+    ({'pp': 4}, (7, 1, 6), False), ({'pp': 0}, (3, 0, 3), False),
+    ({'pp': 1, '': 2}, (2, 0, 2), True), ({'': 0}, (0, 0, 0), False),
 ])
-def test_ready_operator_limits_recalculate_reservation(caps, expected):
+def test_ready_operator_limits_recalculate_reservation(caps, expected, pp_priority):
     policy = mixed_ready_policy(25)
     budget = ready_replica_budget(policy, mixed_ready_models((5, 2, 1)))
     connection = Mock()
     connection.execute.return_value.fetchone.return_value = dict(generation=1, budget=budget, dispatch_limits=caps)
     effective, _ = read_budget_snapshot(connection, 'test-agent-revision', policy=policy)
     assert effective['global'] == dict(zip(('total', 'sync_reserved', 'async_limit'), expected))
+    assert effective['pools']['pp']['sync_priority'] is pp_priority
+
+
+def test_single_slot_waiter_blocks_only_matching_single_slot_pool(env, tmp_path):
+    _, service, settings, auth, _ = env
+    project = 'test_agent_ready_waiter'
+    pools = {
+        'single': dict(cluster_id=1, owner_principal_id=7, model_id=1, routes={'pp': 1}, queue_limit=10, sync_percent=20),
+        'multi': dict(cluster_id=1, owner_principal_id=7, model_id=2, routes={'pp2': 2}, queue_limit=10, sync_percent=20),
+    }
+    catalog = {
+        'pp': dict(driver='gpustack.ocr', revision='1', upstream_model='route-single', max_runtime_s=30),
+        'pp2': dict(driver='gpustack.ocr', revision='1', upstream_model='route-multi', max_runtime_s=30),
+    }
+    settings.catalog_file.write_text(json.dumps(catalog))
+    settings.capacity_policy_file = tmp_path / 'waiter_policy.json'
+    settings.capacity_policy_file.write_text(json.dumps(dict(replica_source='gpustack_ready', pools=pools)))
+    settings.capacity_policy_file.chmod(0o600)
+    policy, _, revision = configuration(settings)
+    budget = ready_replica_budget(policy, {
+        1: dict(cluster_id=1, owner_principal_id=7, ready_replicas=1),
+        2: dict(cluster_id=1, owner_principal_id=7, ready_replicas=2),
+    })
+
+    async def publish_budget():
+        async with await psycopg.AsyncConnection.connect(settings.database_url, autocommit=True) as db:
+            observed = (await (await db.execute('SELECT clock_timestamp()')).fetchone())[0]
+            assert await publish(db, revision, observed, budget)
+
+    asyncio.run(publish_budget())
+    with service.db.transaction() as c:
+        admission = Admission(c, settings, revision, include_preparing=True)
+        assert admission.allows('pp', project, asynchronous=True)
+        assert admission.allows('pp2', project, asynchronous=True)
+
+        # Live waiter blocks single-slot pool async with SYNC_PRIORITY, ignores expired lease, leaves multi-slot untouched.
+        c.execute("""INSERT INTO sync_waiters(id, pool, model, project, lease_until) VALUES
+            ('00000000-0000-0000-0000-000000000001', 'single', 'pp', %s, clock_timestamp() + interval '2 seconds'),
+            ('00000000-0000-0000-0000-000000000002', 'multi', 'pp2', %s, clock_timestamp() + interval '2 seconds')""",
+                  (project, project))
+        blocked = Admission(c, settings, revision, include_preparing=True)
+        assert not blocked.allows('pp', project, asynchronous=True)
+        assert blocked.async_denial('pp', project) == 'SYNC_PRIORITY'
+        assert blocked.allows('pp', project, asynchronous=False)
+        assert blocked.allows('pp2', project, asynchronous=True)
+
+        c.execute("""UPDATE sync_waiters SET lease_until = clock_timestamp() - interval '1 second'
+                     WHERE id = '00000000-0000-0000-0000-000000000001'""")
+        unblocked = Admission(c, settings, revision, include_preparing=True)
+        assert unblocked.allows('pp', project, asynchronous=True)
+        assert unblocked.async_denial('pp', project) == 'CAPACITY_REDUCED'
+
+        service.expire_sync(c)
+        remaining = c.execute('SELECT id::text FROM sync_waiters').fetchall()
+        assert remaining == [{'id': '00000000-0000-0000-0000-000000000002'}]
 
 
 def test_historical_unknown_seven_upstream_calls_then_zero(env, tmp_path, monkeypatch):

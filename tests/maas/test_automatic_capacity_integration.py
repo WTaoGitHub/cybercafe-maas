@@ -100,7 +100,7 @@ def test_automatic_capacity_scales_actual_dispatch_without_reconfiguration(env, 
 
     async def exercise():
         low = await observe(8)
-        assert low['global'] == {'total': 8, 'sync_reserved': 3, 'async_limit': 5}
+        assert low['global'] == {'total': 8, 'sync_reserved': 2, 'async_limit': 6}
         service.pause(True)
         assert service.set_capacity_mode(True) == 'enforce'
         service.pause(False)
@@ -123,7 +123,7 @@ def test_automatic_capacity_scales_actual_dispatch_without_reconfiguration(env, 
 
         async def upstream(request):
             sent.append(json.loads(request.content)['model'])
-            event = {5: first, 22: peak, 23: resumed}.get(len(sent))
+            event = {6: first, 22: peak, 23: resumed}.get(len(sent))
             if event:
                 event.set()
             await released.wait()

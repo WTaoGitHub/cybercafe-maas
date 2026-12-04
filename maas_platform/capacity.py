@@ -120,7 +120,7 @@ def catalog_routes(policy, catalog):
 def policy_hash(policy, names, source):
     if policy.uses_ready_replicas:
         fields = {'cluster_id', 'model_id', 'owner_principal_id', 'routes', 'queue_limit', 'sync_percent'}
-        encoded = {'replica_source': 'gpustack_ready', 'sync_reservation': 'per_pool_capped',
+        encoded = {'replica_source': 'gpustack_ready', 'sync_reservation': 'per_pool_capped_single_slot_priority',
                    'pools': {key: pool.model_dump(include=fields) for key, pool in policy.pools.items()}}
     else:
         encoded = policy.model_dump(exclude={'replica_source'})
@@ -148,9 +148,14 @@ def bind_capacity_catalog(policy, catalog):
     return policy.model_copy(update={'pools': pools}), names
 
 
-def limits(total, percent):
+def limits(total, percent, *, single_slot_priority=False):
+    if single_slot_priority and total == 1 and percent > 0:
+        return {'total': 1, 'sync_reserved': 0, 'async_limit': 1, 'sync_priority': True}
     reserve = (total * percent + 99) // 100
-    return {'total': total, 'sync_reserved': reserve, 'async_limit': total - reserve}
+    result = {'total': total, 'sync_reserved': reserve, 'async_limit': total - reserve}
+    if single_slot_priority:
+        result['sync_priority'] = False
+    return result
 
 
 def global_pool_limits(pools, cap=None):
@@ -173,7 +178,7 @@ def ready_replica_budget(policy, models):
             count, reason = 0, 'readiness_unavailable'
         else:
             reason = 'ready' if count else 'no_ready_replica'
-        pools[key] = dict(limits(count, pool.sync_percent), ready_replicas=count, reason=reason,
+        pools[key] = dict(limits(count, pool.sync_percent, single_slot_priority=True), ready_replicas=count, reason=reason,
                           model_id=pool.model_id, aliases=sorted(pool.routes), queue_limit=pool.queue_limit)
     return {'source': 'gpustack_ready', 'pools': pools,
             'global': global_pool_limits(pools.values())}
