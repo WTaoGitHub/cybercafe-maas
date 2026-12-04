@@ -60,6 +60,7 @@ def test_automatic_capacity_scales_actual_dispatch_without_reconfiguration(env, 
         model.update(driver='gpustack.ocr', revision='test_agent_capacity', max_runtime_s=60)
         pool = raw['pools'][name]
         pool.pop('hard_limit')
+        pool['sync_percent'] = 25
         pool['shared_gpu_vram_bytes'] = 3
     for rows in (models, routes, targets):
         for item in range(4, 11):

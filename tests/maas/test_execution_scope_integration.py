@@ -128,7 +128,7 @@ def test_old_guarded_unknown_survives_callback_free_cutover(guarded, tmp_path, k
     settings.catalog_file.write_text(json.dumps(catalog))
     assert PATH not in [route.path for route in create_app(settings, service.auth).routes if hasattr(route, 'path')]
     policy, _, revision = configuration(settings)
-    budget = ready_replica_budget(policy, {1: dict(cluster_id=1, owner_principal_id=4, ready_replicas=2)})
+    budget = ready_replica_budget(policy, {1: dict(cluster_id=1, owner_principal_id=4, ready_replicas=1)})
     with service.db.transaction() as c:
         c.execute("""INSERT INTO capacity_snapshot(id,policy_hash,observed_at,expires_at,budget)
                      VALUES(1,%s,now(),now()+interval '30 seconds',%s)""",(revision,Jsonb(budget)))

@@ -127,7 +127,7 @@ docker compose --env-file deploy/maas/.env -f deploy/maas/compose.yaml exec api 
 }
 ```
 
-PP 支持同步，池额度乘以池级 `sync_percent` 与 20% 中的较高值，向上取整得到同步预留。Ovis 和 Unlimited 仅支持异步，同步预留为零。历史策略的顶层 `sync_percent` 供逐卡验证模式使用。[额度算例](../../docs/framework/DYNAMIC-CONCURRENCY-IMPLEMENTATION.md#1-当前设计与实施方案2026-11-27)
+PP 支持同步，池额度乘以池级 `sync_percent` 与 20% 中的较低值，向上取整得到同步预留。省略池级 `sync_percent` 时按 0% 计算。原有 PP 池配置 `sync_percent: 25` 时，运行时按 20% 计算。Ovis 和 Unlimited 仅支持异步，同步预留为零。历史策略的顶层 `sync_percent` 供逐卡验证模式使用。[额度算例](../../docs/framework/DYNAMIC-CONCURRENCY-IMPLEMENTATION.md#1-当前设计与实施方案2026-11-27)
 
 全站与单项目执行上限随各池就绪容量自动计算。通过[运维接口](../../docs/api/DISPATCH-LIMITS.md)可以临时收紧全站或模型池额度。切换策略时，暂停并排空后让 API、所有执行器和观察器加载同一份策略，核对新快照并重新执行 `capacity-enforce`。
 
@@ -158,7 +158,7 @@ PP 支持同步，池额度乘以池级 `sync_percent` 与 20% 中的较高值�
 
 通过隔离试点确认路由、就绪判据及单副本并发后，才将对应池的 `gateway_verified` 设为 `true`。当前原生判定支持同一 GPUStack 来源内的单部署路由及单卡副本。
 
-在兼容模式下，`global_limit` 和池级 `hard_limit` 分别设置全局及模型池的显式上限。省略池的 `hard_limit` 后，该池按合格副本与单副本安全并发计额。
+在兼容模式下，全局和模型池各按配置的 `sync_percent` 向上取整计算同步预留。`global_limit` 和池级 `hard_limit` 分别设置全局及模型池的显式上限。省略池的 `hard_limit` 后，该池按合格副本与单副本安全并发计额。
 
 自动放置场景可在顶层启用 `shared_gpu_vram_budgets`，用 GPUStack 报告的 GPU 名称映射每卡已验收的推理显存预算上限（字节）。各模型池填写 `shared_gpu_vram_bytes`，记录按配置中的 `slots_per_replica` 和受控推理参数实测的单副本显存上界（字节）。示例使用每卡 15 GiB、每副本 6 GiB。每张卡的可用预算取策略上限和原生总显存扣除系统预留后的较小值。每个已落位实例按实测上界和 GPUStack 已分配显存的较大值计入占用，启动中的实例也计入。上界或原生显存证据缺失、同卡存在未登记工作负载或总量超预算时，相关 GPU 暂停计额。聚合路由可能派发到被排除的 GPU，对应模型池也暂停派发，显示 `gpu_budget_unverified`。固定路由可继续使用其他已核对的 GPU。
 

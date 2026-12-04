@@ -120,7 +120,7 @@ def catalog_routes(policy, catalog):
 def policy_hash(policy, names, source):
     if policy.uses_ready_replicas:
         fields = {'cluster_id', 'model_id', 'owner_principal_id', 'routes', 'queue_limit', 'sync_percent'}
-        encoded = {'replica_source': 'gpustack_ready', 'sync_reservation': 'per_pool',
+        encoded = {'replica_source': 'gpustack_ready', 'sync_reservation': 'per_pool_capped',
                    'pools': {key: pool.model_dump(include=fields) for key, pool in policy.pools.items()}}
     else:
         encoded = policy.model_dump(exclude={'replica_source'})
@@ -143,7 +143,7 @@ def bind_capacity_catalog(policy, catalog):
     pools = {}
     for key, pool in policy.pools.items():
         dual_mode = any(supports_sync(catalog[alias].get('driver')) for alias in pool.routes)
-        percent = max(20, pool.sync_percent) if dual_mode else 0
+        percent = min(20, pool.sync_percent) if dual_mode else 0
         pools[key] = pool.model_copy(update={'sync_percent': percent})
     return policy.model_copy(update={'pools': pools}), names
 

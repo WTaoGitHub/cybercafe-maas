@@ -41,8 +41,10 @@ def mixed_ready_policy(pp_percent):
     drivers = {'pp': 'gpustack.ocr', 'ovis': 'gpustack.ovisocr3', 'unlimited': 'gpustack.document_ocr'}
     pools, catalog = {}, {}
     for ident, (name, driver) in enumerate(drivers.items(), 1):
-        pools[name] = dict(cluster_id=1, owner_principal_id=7, model_id=ident, routes={name: ident},
-                           queue_limit=25, sync_percent=pp_percent if name == 'pp' else 25)
+        pools[name] = dict(cluster_id=1, owner_principal_id=7, model_id=ident, routes={name: ident}, queue_limit=25)
+        percent = pp_percent if name == 'pp' else 25
+        if percent is not None:
+            pools[name]['sync_percent'] = percent
         catalog[name] = dict(driver=driver, upstream_model=f'route-{name}')
     pools['pp']['routes']['pp-alias'] = 1
     catalog['pp-alias'] = catalog['pp']
@@ -55,10 +57,11 @@ def mixed_ready_models(counts):
 
 
 @pytest.mark.parametrize('counts,pp_percent,reserve', [
-    ((5, 2, 1), 0, 1), ((5, 2, 1), 25, 2), ((5, 20, 10), 0, 1),
-    ((0, 2, 1), 0, 0), ((1, 2, 1), 0, 1),
+    ((5, 2, 1), None, 0), ((5, 2, 1), 100, 1), ((5, 20, 10), 20, 1),
+    ((12, 2, 1), 25, 3), ((12, 2, 1), 10, 2), ((12, 2, 1), 0, 0),
+    ((0, 2, 1), 25, 0), ((1, 2, 1), 25, 1), ((4, 2, 1), 25, 1), ((6, 2, 1), 25, 2),
 ])
-def test_ready_reservation_follows_dual_mode_pool_only(counts, pp_percent, reserve):
+def test_ready_reservation_caps_and_rounds_up_only_for_dual_mode_pool(counts, pp_percent, reserve):
     budget = ready_replica_budget(mixed_ready_policy(pp_percent), mixed_ready_models(counts))
     expected = {
         'pp': (counts[0], reserve, counts[0] - reserve),
@@ -71,10 +74,10 @@ def test_ready_reservation_follows_dual_mode_pool_only(counts, pp_percent, reser
 
 
 @pytest.mark.parametrize('caps,expected', [
-    ({'pp': 0}, (3, 0, 3)), ({'pp': 1, '': 2}, (2, 1, 1)), ({'': 0}, (0, 0, 0)),
+    ({'pp': 4}, (7, 1, 6)), ({'pp': 0}, (3, 0, 3)), ({'pp': 1, '': 2}, (2, 1, 1)), ({'': 0}, (0, 0, 0)),
 ])
 def test_ready_operator_limits_recalculate_reservation(caps, expected):
-    policy = mixed_ready_policy(0)
+    policy = mixed_ready_policy(25)
     budget = ready_replica_budget(policy, mixed_ready_models((5, 2, 1)))
     connection = Mock()
     connection.execute.return_value.fetchone.return_value = dict(generation=1, budget=budget, dispatch_limits=caps)
@@ -120,7 +123,7 @@ def test_historical_unknown_seven_upstream_calls_then_zero(env, tmp_path, monkey
         db.execute("""INSERT INTO sync_activity(token,project,model,state,deadline) VALUES
                     ('test_agent_old',%s,'A','UNKNOWN',now()-interval '1 day')""", (project,))
     positive = asyncio.run(observe())
-    assert positive['global'] == {'total': 7, 'sync_reserved': 3, 'async_limit': 4}
+    assert positive['global'] == {'total': 7, 'sync_reserved': 0, 'async_limit': 7}
     assert {k: p['total'] for k, p in positive['pools'].items()} == counts
     assert positive['unknown_capacity']['record_only'] == positive['unknown_capacity']['reconciliation_only'] == 1
     service.pause(True)
@@ -162,8 +165,6 @@ def test_historical_unknown_seven_upstream_calls_then_zero(env, tmp_path, monkey
         try:
             with changed:
                 assert changed.wait_for(lambda: sum(sent.values()) == 4, timeout=12)
-            queued = enqueue('B', 'queued')
-            assert service.claim() is None  # Each dual-mode pool reserves one slot for synchronous calls.
             requests = [threads.submit(sync, 'A')]
             with changed:
                 assert changed.wait_for(lambda: sum(sent.values()) == 5, timeout=10)
@@ -172,6 +173,8 @@ def test_historical_unknown_seven_upstream_calls_then_zero(env, tmp_path, monkey
             with changed:
                 assert changed.wait_for(lambda: sum(sent.values()) == 7, timeout=10)
             assert sent == {'route-A': 4, 'route-B': 2, 'route-C': 1}
+            queued = enqueue('B', 'queued')
+            assert service.claim() is None
             rejection = sync('A')
             assert rejection.status_code == 429 and rejection.json()['error']['code'] == 'SYNC_CAPACITY'
             with service.db.transaction() as db:
