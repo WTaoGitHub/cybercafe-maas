@@ -34,7 +34,9 @@ PDF解析/渲染在独立进程执行：Linux地址空间512 MiB、CPU时间15�
 
 2026-12-03，文档任务已由统一 MaaS API 和执行器处理。旧 M2 的三个容器已在逐项重建验证后回收，历史 GC 已停用。当前维护使用统一入口及其原机回退流程。[现役 MaaS 核心手册](control-plane/stacks/maas-core/README.md) · [旧 M2 归档](control-plane/archive/README.md)
 
-2026-12-04 17:31:59（北京时间），新版文档规格通过同库受控发布开放，当次发布的 PDF 上传上限为 90,000,000 字节。沿用现有客户入口、项目授权和任务库，150 和 200 DPI 均已完成实际任务和用量验收。90 MiB 上限随更新后的应用和客户入口配置上线生效。[受控发布与回退手册](UNLIMITED-OCR-2-CONTROLLED-RELEASE.md) · [上线记录](../../results/unlimited-ocr-2/20261204-controlled-release/REPORT.md)
+2026-12-04 17:31:59（北京时间），新版文档规格通过同库受控发布开放，当次发布的 PDF 上传上限为 90,000,000 字节。沿用现有客户入口、项目授权和任务库，150 和 200 DPI 均已完成实际任务和用量验收。[受控发布与回退手册](UNLIMITED-OCR-2-CONTROLLED-RELEASE.md) · [上线记录](../../results/unlimited-ocr-2/20261204-controlled-release/REPORT.md)
+
+2026-12-04 18:23:22（北京时间），现网客户入口和 MaaS 应用同步生效 **90 MiB（94,371,840 字节）** 的 PDF 上传上限。实际客户入口验证恰好 90 MiB 上传成功，多 1 字节返回 413，边界文件完成了单页任务、结果下载和成功页计量。[90 MiB 上线验收](../../results/unlimited-ocr-2/20261204-pdf-90mib-release/REPORT.md)
 
 ### 历史 M2 试点操作记录
 
