@@ -61,6 +61,20 @@ def test_private_consumer_edge_binds_only_configured_private_address():
             render_private_consumer_nginx(template, address)
 
 
+def test_private_consumer_edge_streams_artifact_uploads_with_exact_byte_limit():
+    from maas_platform.documents import MAX_PDF_BYTES
+
+    template = (Path(__file__).resolve().parents[2] / 'deploy/maas/edge.nginx.conf').read_text()
+    output = render_private_consumer_nginx(template, '10.20.30.40')
+    location = output.split('location = /maas/v1/artifacts {', 1)[1].split('location / {', 1)[0]
+    assert f'client_max_body_size {MAX_PDF_BYTES};' in location
+    assert 'proxy_request_buffering off;' in location
+    assert 'proxy_http_version 1.1;' in location
+    assert 'proxy_next_upstream off;' in location
+    assert 'proxy_set_header Authorization $http_authorization;' in location
+    assert 'client_max_body_size 20m;' in output
+
+
 @pytest.mark.parametrize('name',['edge.nginx.conf','edge.nginx.conf.example'])
 def test_shutdown_post_has_exact_path_small_body_and_no_upstream_retry(name):
     template=(Path(__file__).resolve().parents[2]/'deploy/maas'/name).read_text()

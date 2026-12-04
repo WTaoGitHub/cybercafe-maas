@@ -1,5 +1,5 @@
 import pytest
-from maas_platform.metering import tokens_from_response,receipt,single_image_ocr
+from maas_platform.metering import document_token_shadow, tokens_from_response,receipt,single_image_ocr
 
 
 @pytest.mark.parametrize('usage',[None,{}, {'prompt_tokens':1}, {'prompt_tokens':True,'completion_tokens':1}, {'prompt_tokens':-1,'completion_tokens':1}, {'prompt_tokens':1.2,'completion_tokens':2}, {'prompt_tokens':1,'completion_tokens':2,'total_tokens':4}])
@@ -15,6 +15,34 @@ def test_actual_usage_and_stable_id(a,b):
     r=receipt('task','task_x','ocr.default','r1',tokens)
     assert r['id']=='usage_task_task_x' and r['successful_images']==1
     assert r['id']==receipt('task','task_x','ocr.default','r1')['id']
+
+
+def test_document_shadow_checks_same_response_and_distinguishes_single_window():
+    envelope = {'usage': {'prompt_tokens': 10, 'completion_tokens': 20, 'total_tokens': 30}}
+    assert document_token_shadow(envelope, 1) == {
+        'status': 'single_window', 'input_tokens': 10, 'output_tokens': 20,
+    }
+    assert document_token_shadow(envelope, 2) == {
+        'status': 'unverified', 'reason': 'WINDOW_USAGE_ABSENT',
+    }
+    envelope['metadata'] = {'doc_split_batch_completion_tokens': [7, 13]}
+    assert document_token_shadow(envelope, 2) == {
+        'status': 'verified', 'input_tokens': 10, 'output_tokens': 20,
+        'window_output_tokens': [7, 13],
+    }
+    envelope['usage']['total_tokens'] = 31
+    assert document_token_shadow(envelope, 2) == {
+        'status': 'unverified', 'reason': 'UPSTREAM_USAGE_INVALID',
+    }
+
+
+@pytest.mark.parametrize('counts', [None, [20], [7, 12], [0, 7, 13], [True, 19], [-1, 21], [7.0, 13]])
+def test_document_shadow_rejects_invalid_window_token_counts(counts):
+    envelope = {'usage': {'prompt_tokens': 10, 'completion_tokens': 20},
+                'metadata': {'doc_split_batch_completion_tokens': counts}}
+    assert document_token_shadow(envelope, 2) == {
+        'status': 'unverified', 'reason': 'WINDOW_USAGE_INVALID',
+    }
 
 
 def test_unverified_chat_is_not_a_successful_image():
@@ -46,7 +74,7 @@ def test_usage_type_api(path, reported, monkeypatch, tmp_path):
         'id': 'task_x', 'model': 'ocr.default', 'revision': 'r1', 'attempts': 1,
         'state': 'SUCCEEDED', 'error_code': None, 'result_artifact_id': 'art_x',
         **dict.fromkeys(('deadline', 'created_at', 'updated_at'), value['recorded_at']),
-        'usage': value,
+        'usage': value, 'execution_state': None,
     }
     connection.execute.return_value.fetchone.return_value.update(task)
     monkeypatch.setattr(app.state.service, 'artifact', lambda *_: (b'{"outputs":{"text":"OCR"}}', None))

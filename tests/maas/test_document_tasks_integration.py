@@ -1,21 +1,27 @@
 """Existing async API and ledger, on the disposable PostgreSQL fixture only."""
 import json
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
+import logging
 from pathlib import Path
+import time
+from types import SimpleNamespace
 import httpx
 import pytest
 from psycopg.types.json import Jsonb
 from maas_platform.capacity import ready_replica_budget
 from maas_platform.capacity_admission import configuration
+from maas_platform.document_ocr import DocumentOCRAdapter, MAX_RENDERED_REQUEST_BYTES
 from maas_platform.errors import ServiceError
 from maas_platform.worker import Worker
 from test_integration import env, headers
-from test_documents import pdf
-from test_document_ocr import model
+from test_documents import pdf, pixel_budget_pdf
+from test_document_ocr import model, png
 
 NAME = 'document.unlimited-ocr-2'
 
 
-def setup(env, monkeypatch, *, status=200, incomplete=False, guard=None):
+def setup(env, monkeypatch, *, status=200, incomplete=False, guard=None, received=None):
     client, service, settings, auth, revoked = env
     settings.max_running = settings.max_project_running = 1
     catalog = json.loads(settings.catalog_file.read_text());catalog[NAME] = model()
@@ -28,14 +34,19 @@ def setup(env, monkeypatch, *, status=200, incomplete=False, guard=None):
     settings.bindings_file.write_text(json.dumps(bindings))
     factory, calls = httpx.AsyncClient, []
     def reply(request):
+        if received is not None:
+            received(len(request.content))
         body = json.loads(request.content);calls.append(body)
         if guard is not None:
             guard(request, catalog[NAME]['upstream_model'])
         count = sum(p['type'] == 'image_url' for p in body['messages'][0]['content'])
         text = ''.join(f'<PAGE><BLOCK>text[0,0,1000,500]<FORK>Reference {i+1}\n' for i in range(count))
         code = status(len(calls)) if callable(status) else status
+        windows = (count+2)//3
+        window_tokens = [50] * (windows-1) + [200 - 50 * (windows-1)]
         return httpx.Response(code, json={'choices': [{'finish_reason': 'length' if incomplete else 'stop',
-            'message': {'content': text}}], 'metadata': {'doc_split_complete': True, 'doc_split_batches': (count+2)//3},
+            'message': {'content': text}}], 'metadata': {'doc_split_complete': True, 'doc_split_batches': windows,
+                'doc_split_batch_completion_tokens': window_tokens},
             'usage': {'prompt_tokens': 100, 'completion_tokens': 200}})
     monkeypatch.setattr('maas_platform.ocr_connector.httpx.AsyncClient',
         lambda **kw: factory(transport=httpx.MockTransport(reply), **kw))
@@ -52,7 +63,7 @@ def submit(client, artifact, *, key='a', idem='document-1', **fields):
         json={'model': NAME, 'input': {'document': {'artifact_id': artifact}}, **fields})
 
 
-def test_document_execution_guard_uses_one_attempt_for_multiple_windows(env, monkeypatch, tmp_path):
+def test_document_execution_guard_uses_one_attempt_for_multiple_windows(env, monkeypatch, tmp_path, caplog):
     from maas_platform.pp_ocr_execution import ATTEMPT_HEADER, PATH as CALLBACK
 
     gpu, key = 'GPU-12345678-1234-1234-1234-123456789abc', 'e' * 64
@@ -75,10 +86,15 @@ def test_document_execution_guard_uses_one_attempt_for_multiple_windows(env, mon
     artifact = upload(client, pdf(4)).json()['id']
     accepted = submit(client, artifact, idem='test_agent_uocr_four_pages')
     assert accepted.status_code == 202
-    assert Worker(service).run_once()
+    with caplog.at_level(logging.INFO, logger='maas_platform.service'):
+        assert Worker(service).run_once()
     detail = client.get(accepted.headers['location'], headers=headers()).json()
     assert detail['status'] == 'SUCCEEDED' and detail['usage'] == {'successful_pages': 4}
     assert len(calls) == len(attempts) == 1
+    shadow, = [record for record in caplog.records if record.msg.startswith('document_token_shadow')]
+    assert shadow.args[2]['window_output_tokens'] == [50, 150]
+    assert shadow.args[2]['output_tokens'] == 200
+    assert client.get(accepted.headers['location']+'/usage', headers=headers()).json()['tokens']['status'] == 'unavailable'
     with service.db.transaction() as conn:
         assert conn.execute('SELECT state, gpu_uuid FROM backend_activity').fetchone() == {
             'state': 'COMPLETED', 'gpu_uuid': gpu}
@@ -131,11 +147,52 @@ def test_invalid_mime_encryption_and_document_options_rejected(env, monkeypatch)
     assert submit(client, artifact).status_code == 415
     artifact = upload(client).json()['id']
     assert submit(client, artifact, max_attempts=4).status_code == 422
-    assert submit(client, artifact, parameters={'dpi': 301}).status_code == 422
+    for dpi in (149, 151, 199, 201, 300, 301, '150', 150.0):
+        response = submit(client, artifact, parameters={'dpi': dpi})
+        assert response.status_code == 422 and response.json()['error']['code'] == 'INPUT_INVALID'
     assert submit(client, artifact, parameters={'custom_logit_processor': 'external'}).status_code == 422
     assert not calls
     with service.db.transaction() as connection:
         assert connection.execute('SELECT count(*) n FROM tasks').fetchone()['n'] == 0
+
+
+@pytest.mark.parametrize('parameters,dpi', [({}, 150), ({'dpi': 200}, 200)])
+def test_pdf_pixel_budget_is_enforced_before_dispatch(env, monkeypatch, parameters, dpi):
+    client, service, _, calls = setup(env, monkeypatch)
+    worker = Worker(service)
+    details = []
+    for over in (True, False):
+        artifact = upload(client, pixel_budget_pdf(dpi, over=over))
+        assert artifact.status_code == 201
+        accepted = submit(client, artifact.json()['id'], idem=f'pixels-{dpi}-{over}', parameters=parameters)
+        assert accepted.status_code == 202 and worker.run_once()
+        details.append(client.get(accepted.headers['location'], headers=headers()).json())
+        if over:
+            assert not calls
+            with service.db.transaction() as connection:
+                assert connection.execute('SELECT count(*) n FROM backend_activity').fetchone()['n'] == 0
+
+    rejected, complete = details
+    assert rejected['status'] == 'FAILED' and rejected['error']['code'] == 'DOCUMENT_PIXELS'
+    assert '150 DPI' in rejected['error']['message']
+    assert rejected['execution_state'] is None
+    assert complete['status'] == 'SUCCEEDED' and complete['execution_state'] == 'COMPLETED'
+    assert complete['result']['parameters'] == {'dpi': dpi}
+    pages = complete['result']['pages']
+    assert sum(page['width'] * page['height'] for page in pages) == 21_770_000
+    assert [page['number'] for page in pages] == list(range(1, 6))
+    assert len(calls) == 1 and len(calls[0]['messages'][0]['content']) == 6
+
+
+def test_document_image_dpi_does_not_change_native_pixels(env, monkeypatch):
+    client, service, _, _ = setup(env, monkeypatch)
+    artifact = upload(client, png(), 'image/png').json()['id']
+    accepted = submit(client, artifact, parameters={'dpi': 300})
+    assert accepted.status_code == 202 and Worker(service).run_once()
+    detail = client.get(accepted.headers['location'], headers=headers()).json()
+    assert detail['status'] == 'SUCCEEDED'
+    page = detail['result']['pages'][0]
+    assert (page['width'], page['height']) == (100, 100)
 
 
 @pytest.mark.parametrize('status,incomplete,expected', [(503, False, 'UNKNOWN_BACKEND_ACTIVITY'),
@@ -157,17 +214,7 @@ def test_no_receipt_or_replay_on_ambiguous_rejected_or_partial_results(env, monk
         assert not Worker(service).run_once() and len(calls) == 1
 
 
-@pytest.mark.parametrize('maximum,failures,recover,expected', [
-    (1, 1, False, 'FAILED'),
-    (None, 1, False, 'SUCCEEDED'),
-    (2, 2, False, 'FAILED'),
-    (3, 2, False, 'SUCCEEDED'),
-    (2, 0, True, 'SUCCEEDED'),
-])
-def test_native_document_unknown_retries_with_single_metering(env, monkeypatch, tmp_path,
-                                                             maximum, failures, recover, expected):
-    client, service, settings, calls = setup(env, monkeypatch,
-        status=lambda attempt: 503 if attempt <= failures else 200)
+def enable_native_document_routing(service, settings, tmp_path):
     settings.capacity_policy_file = tmp_path / 'ready.json'
     settings.capacity_policy_file.write_text(json.dumps(dict(replica_source='gpustack_ready', sync_percent=0,
         pools={NAME: dict(cluster_id=1, model_id=1, owner_principal_id=1, routes={NAME: 1}, queue_limit=5)})))
@@ -180,6 +227,134 @@ def test_native_document_unknown_retries_with_single_metering(env, monkeypatch, 
     service.pause(True)
     service.set_capacity_mode(True)
     service.pause(False)
+
+
+@pytest.mark.parametrize('extra', [0, 1])
+def test_final_document_json_exact_limit_after_route_binding(env, monkeypatch, tmp_path, extra):
+    actual_sizes = []
+    client, service, settings, calls = setup(env, monkeypatch, received=actual_sizes.append)
+    enable_native_document_routing(service, settings, tmp_path)
+    routed_model = 'verified-longer-gateway-alias'
+    monkeypatch.setattr('maas_platform.capacity_admission.Admission.dispatch',
+                        lambda *_: (routed_model, None, None))
+    prepare = DocumentOCRAdapter._prepare
+
+    def padded(self, ctx):
+        body, pages = prepare(self, ctx)
+        difference = len(self._model_prefix(routed_model)) - len(self._model_prefix(ctx.model['upstream_model']))
+        assert difference > extra
+        return body.ljust(MAX_RENDERED_REQUEST_BYTES + extra - difference), pages
+
+    monkeypatch.setattr(DocumentOCRAdapter, '_prepare', padded)
+    task = submit(client, upload(client, pdf(4)).json()['id'])
+    assert task.status_code == 202 and Worker(service).run_once()
+    detail = client.get(task.headers['location'], headers=headers()).json()
+    with service.db.transaction() as c:
+        activity = c.execute('SELECT state,dispatch_route FROM backend_activity').fetchall()
+    if extra:
+        assert detail['error']['code'] == 'DOCUMENT_RENDER_SIZE'
+        assert activity == calls == actual_sizes == []
+    else:
+        assert detail['status'] == 'SUCCEEDED'
+        assert actual_sizes == [MAX_RENDERED_REQUEST_BYTES]
+        assert activity == [{'state': 'COMPLETED', 'dispatch_route': routed_model}]
+        assert len(calls) == 1 and calls[0]['model'] == routed_model
+
+
+@pytest.mark.parametrize('fault', [502, 503, httpx.ReadTimeout, httpx.RemoteProtocolError])
+@pytest.mark.parametrize('maximum', [1, 2])
+def test_full_document_attempt_after_send_failure(env, monkeypatch, tmp_path, fault, maximum):
+    def status(attempt):
+        if attempt == 1:
+            if isinstance(fault, int):
+                return fault
+            raise fault('Injected failure after test upstream received the request')
+        return 200
+
+    client, service, settings, calls = setup(env, monkeypatch, status=status)
+    enable_native_document_routing(service, settings, tmp_path)
+    artifact = upload(client, pdf(4)).json()['id']
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        submissions = list(pool.map(lambda _: submit(client, artifact, max_attempts=maximum), range(4)))
+    assert sorted(result.status_code for result in submissions) == [200, 200, 200, 202]
+    assert len({result.json()['id'] for result in submissions}) == 1
+    path = '/maas/v1/tasks/' + submissions[0].json()['id']
+    worker = Worker(service)
+    assert worker.run_once()
+    first = client.get(path, headers=headers()).json()
+    assert first['execution_state'] == 'UNKNOWN' and first['usage'] is None
+    assert first['status'] == ('RETRY_WAIT' if maximum == 2 else 'FAILED')
+    assert submit(client, artifact, max_attempts=maximum).status_code == 200
+    assert worker.run_once() is (maximum == 2)
+    assert not worker.run_once()
+    final = client.get(path, headers=headers()).json()
+    assert final['status'] == ('SUCCEEDED' if maximum == 2 else 'FAILED')
+    assert len(calls) == final['attempts'] == maximum
+    assert all(call == calls[0] for call in calls)
+    assert len(calls[0]['messages'][0]['content']) == 5
+    assert final['deadline'] == first['deadline']
+
+
+def test_document_deadlines_include_queue_and_result_commit(env, monkeypatch, caplog):
+    import maas_platform.service as service_module
+    from maas_platform import metering
+
+    client, service, settings, calls = setup(env, monkeypatch)
+    catalog = json.loads(settings.catalog_file.read_text())
+    catalog[NAME]['max_runtime_s'] = 600
+    settings.catalog_file.write_text(json.dumps(catalog))
+    artifact = upload(client).json()['id']
+    assert submit(client, artifact, timeout_seconds=901).status_code == 422
+    response = submit(client, artifact)
+    task = response.json()
+    assert (datetime.fromisoformat(task['deadline']) - datetime.fromisoformat(task['created_at'])).total_seconds() == 900
+    # Simulate 550 seconds already spent queued, while preserving an actual task deadline.
+    with service.db.transaction() as c:
+        c.execute("""UPDATE tasks SET created_at=created_at-interval '550 seconds',
+                     deadline=deadline-interval '550 seconds' WHERE id=%s""", (task['id'],))
+    worker = Worker(service)
+    make_context = worker._context
+
+    def check_budget(row, started):
+        ctx = make_context(row, started)
+        assert 345 < ctx.deadline - time.monotonic() <= 350
+        assert 595 < make_context({**row, 'deadline': datetime.fromisoformat(task['deadline'])},
+                                  started).deadline - time.monotonic() <= 600
+        return ctx
+
+    monkeypatch.setattr(worker, '_context', check_budget)
+    persist = metering.persist
+
+    def late(*args):
+        persist(*args)
+        # Advance the publication check after staging the result and successful usage inside the transaction.
+        monkeypatch.setattr(service_module, 'time', SimpleNamespace(monotonic=lambda: time.monotonic() + 601))
+
+    monkeypatch.setattr(metering, 'persist', late)
+    with caplog.at_level(logging.INFO, logger='maas_platform.service'):
+        assert worker.run_once() and len(calls) == 1
+    assert not any(record.msg.startswith('document_token_shadow') for record in caplog.records)
+    detail = client.get(response.headers['location'], headers=headers()).json()
+    assert detail['status'] == 'FAILED' and detail['error']['code'] == 'RUNTIME_EXCEEDED'
+    assert detail['result'] is None and detail['usage'] is None
+    with service.db.transaction() as c:
+        for table in ('ocr_usage_records', 'task_usage_events'):
+            assert c.execute(f'SELECT count(*) AS n FROM {table}').fetchone()['n'] == 0
+        assert c.execute("SELECT count(*) AS n FROM artifacts WHERE kind='result'").fetchone()['n'] == 0
+
+
+@pytest.mark.parametrize('maximum,failures,recover,expected', [
+    (1, 1, False, 'FAILED'),
+    (None, 1, False, 'SUCCEEDED'),
+    (2, 2, False, 'FAILED'),
+    (3, 2, False, 'SUCCEEDED'),
+    (2, 0, True, 'SUCCEEDED'),
+])
+def test_native_document_unknown_retries_with_single_metering(env, monkeypatch, tmp_path,
+                                                             maximum, failures, recover, expected):
+    client, service, settings, calls = setup(env, monkeypatch,
+        status=lambda attempt: 503 if attempt <= failures else 200)
+    enable_native_document_routing(service, settings, tmp_path)
     artifact = upload(client).json()['id']
     fields = {} if maximum is None else {'max_attempts': maximum}
     task_id = submit(client, artifact, **fields).json()['id']

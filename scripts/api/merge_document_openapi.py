@@ -13,9 +13,9 @@ def merge_document(doc):
     schemas['TaskCreate']['properties']['input'] = {'oneOf': [ref('OCRInput'), ref('DocumentInput')]}
     schemas['TaskCreate']['properties']['parameters'] = {
         'anyOf': [ref('OCRParameters'), ref('DocumentParameters')], 'default': {},
-        'description': '按model校验。文档仅支持dpi（默认150，72–300）；不接受客户端处理器或SSE选项。'}
+        'description': '按model校验。PDF的dpi仅允许150或200，默认150；单图沿用原始像素。'}
     schemas['TaskCreate']['properties']['model']['description'] = '已授权逻辑模型名：ocr.default 或受控试点 document.unlimited-ocr-2。'
-    schemas['TaskCreate']['properties']['max_attempts']['description'] += ' 文档省略时为1，显式值也必须为1。'
+    schemas['TaskCreate']['properties']['max_attempts']['description'] += ' 文档任务默认2，范围1–3，包含首次尝试。'
     schemas['TaskCreate']['properties']['timeout_seconds']['description'] += ' 文档省略时900秒，显式值不得超过900秒。'
     document_usage = copy.deepcopy(schemas['OCRUsage'])
     document_usage.pop('examples', None)
@@ -56,14 +56,15 @@ def merge_document(doc):
         'usage_types': {'type': 'array', 'items': {'const': 'pages'}}})
     upload = paths['/maas/v1/artifacts']['post']
     upload['requestBody']['content']['application/pdf'] = {'schema': {'type': 'string', 'format': 'binary'}}
-    upload['description'] += ' 受控文档入口支持PDF：须获文档模型权限，真实无加密PDF，1–10页且≤10MiB；上传时验证格式/页数，执行时校验渲染像素预算。'
+    upload['requestBody']['description'] += ' 已授权文档模型的PDF原始文件最多90,000,000字节。'
+    upload['description'] += ' PDF上传须获文档模型权限，文件须为真实无加密PDF，1–10页且不超过90,000,000字节。上传时验证格式和页数；代理超限可返回通用HTTP 413，应用超限返回INPUT_SIZE。'
     download = paths['/maas/v1/artifacts/{ident}']['get']
     download['responses']['200']['content']['application/pdf'] = {'schema': {'type': 'string', 'format': 'binary'}}
     create = paths['/maas/v1/tasks']['post']
     create['summary'] = '提交异步任务'
-    create['description'] += ' 文档模型复用此路径：input.document.artifact_id引用同project的PDF/PNG/JPEG；不接受内嵌/URL文档、多文件批次、外部处理器或流式响应。单个结果JSON含全部页及Markdown，任一页不完整则整体失败，无最终成功页收据。'
+    create['description'] += ' 文档任务通过input.document.artifact_id引用同project的PDF/PNG/JPEG。PDF只允许150或200 DPI，默认150。执行时校验整份PDF总渲染像素不超过21,770,000，且发往GPUStack的完整JSON不超过96 MiB。每次尝试最多发送一笔整份文档。所有页面完整后才发布一份结果JSON及最终成功页收据。'
     example = {'model': 'document.unlimited-ocr-2', 'input': {'document': {'artifact_id': 'art_REPLACE_WITH_UPLOADED_ID'}},
-               'parameters': {'dpi': 150}, 'timeout_seconds': 900, 'max_attempts': 1}
+               'parameters': {'dpi': 150}, 'timeout_seconds': 900, 'max_attempts': 2}
     schemas['TaskCreate']['examples'].append(example)
     create['requestBody']['content']['application/json']['examples']['documentReference'] = {
         'summary': '受控试点：PDF或单图文档', 'description': '使用管理员提供的文档试点Base URL；先上传文件，替换artifact ID。', 'value': example}
@@ -79,9 +80,9 @@ def merge_document(doc):
     paths['/maas/v1/tasks/{ident}']['get']['description'] += ' 文档成功时result为DocumentResult，默认usage为successful_pages。'
     doc['info']['version'] = '2026-11-16'
     doc['info']['title'] = 'Cybercafe MaaS OCR与文档异步API'
-    doc['info']['description'] += ' 文档异步模型为独立受控M2试点，使用运维提供的独立Base URL，能力和许可依入口catalog为准；旧OCR入口不会自动切换。文档仅JSON、单份执行，PDF≤10页/10MiB，默认150DPI、最高300DPI、每页≤10MP/总≤50MP，600秒执行/900秒总期限，max_attempts=1；token用量不可用。'
+    doc['info']['description'] += ' Unlimited-OCR-2单请求PDF契约为每份最多10页、90,000,000字节，渲染150或200 DPI（默认150）、每页最多10,000,000像素、整份最多21,770,000像素。每次尝试最多600秒，任务总期限最多900秒，max_attempts默认2。实际可用版本以入口catalog为准。'
     doc['info']['description'] = doc['info']['description'].replace('当前运行配置8副本/8执行器', '2026-11-02验收配置为8副本/8执行器')
-    doc['info']['description'] += ' 2026-11-16中文场景质量未达门槛的失败记录保留；用户明确豁免该发布阻断后，M2已完成容量、恢复/回退和受控开放。仅当前试点项目、单文档执行，中文场景质量仍为已知限制。文档请求使用独立document Server，原OCR入口继续保留。'
+    doc['info']['description'] += ' 2026-11-16的M2受控开放与中文质量记录是历史基线。新版PDF契约和时效以对应版本的验收为准。'
     paths['/gpustack/v1/chat/completions']['post']['servers'] = copy.deepcopy(doc['servers'])
     doc['servers'].append({'url': 'http://{document_host}:{document_port}',
         'description': 'M2受控文档入口：运维提供可达私网地址或SSH转发，仅开放文档异步路径。',

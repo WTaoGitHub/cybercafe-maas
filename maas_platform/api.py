@@ -2,13 +2,16 @@ import asyncio, json, logging, uuid
 from hashlib import sha256
 from contextlib import asynccontextmanager
 from fastapi import Depends, FastAPI, Header, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.encoders import jsonable_encoder
+from starlette.requests import ClientDisconnect
 from .limits import JsonBodyLimit
 from .adapters import adapter_for
 from .auth import AuthConnector
 from .config import Settings
+from .documents import MAX_PDF_BYTES
 from .errors import ServiceError
 from .schemas import ModelList, TaskCreate, TaskDetail, TaskView
 from .service import TaskService
@@ -105,12 +108,32 @@ def create_app(settings=None, auth=None):
 
     @app.post('/maas/v1/artifacts', status_code=201)
     async def upload(request: Request, who=Depends(identity)):
+        media = request.headers.get('content-type', 'application/octet-stream').split(';')[0]
+        if media == 'application/pdf':
+            await run_in_threadpool(service.authorize_pdf_upload, who)
+            size, digest = 0, sha256()
+            with service.store.stage() as (temp, file):
+                try:
+                    async for chunk in request.stream():
+                        if not chunk:
+                            continue
+                        size += len(chunk)
+                        if size > MAX_PDF_BYTES:
+                            raise ServiceError('INPUT_SIZE', 'PDF exceeds the 90,000,000-byte upload limit', 413)
+                        service.store.ensure_space(len(chunk))
+                        file.write(chunk)
+                        digest.update(chunk)
+                except ClientDisconnect:
+                    raise ServiceError('UPLOAD_INTERRUPTED', 'PDF upload interrupted', 400) from None
+                if not size:
+                    raise ServiceError('INPUT_SIZE', 'Empty PDF input', 413)
+                return await run_in_threadpool(service.publish_pdf_upload, who, temp, file, digest.hexdigest())
         data=bytearray()
         async for chunk in request.stream():
             if len(data)+len(chunk)>settings.max_input_bytes:
                 raise ServiceError('INPUT_SIZE','Input exceeds upload limit',413)
             data.extend(chunk)
-        return service.upload(who,bytes(data),request.headers.get('content-type','application/octet-stream').split(';')[0])
+        return service.upload(who,bytes(data),media)
 
     @app.get('/maas/v1/artifacts/{ident}')
     def download(ident: str, who=Depends(identity)):
@@ -168,6 +191,8 @@ def create_app(settings=None, auth=None):
                 'MODEL_REVISION_CHANGED': 'The registered model configuration changed before execution.',
                 'RESULT_NOT_COMMITTED': 'Execution completed but the result could not be committed.',
                 'STORAGE_QUOTA': 'The project or service file quota was exceeded.',
+                'DOCUMENT_PIXELS': 'PDF exceeds the render pixel budget. Use fewer pages or 150 DPI.',
+                'DOCUMENT_RENDER_SIZE': 'Rendered document exceeds the byte budget. Use fewer pages or 150 DPI.',
             }.get(code, 'Task execution reported an error.')
             error = {'code': code, 'message': message}
         if status == 'SUCCEEDED' and task['result_artifact_id'] and task['model'].startswith(('ocr.', 'document.')):

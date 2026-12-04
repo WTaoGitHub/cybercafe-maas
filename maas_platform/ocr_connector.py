@@ -67,6 +67,7 @@ class OCRAdapter:
     requires_upstream = True
     input_schema = OCRInput
     parameter_schema = OCRParameters
+    max_request_bytes = None
 
     def validate(self, payload, parameters):
         inp = self.input_schema.model_validate(payload).model_dump()
@@ -78,13 +79,7 @@ class OCRAdapter:
 
     async def execute_async(self, ctx, client=None, draining=None):
         body, metadata = await asyncio.to_thread(self._prepare, ctx)
-        key, deadline, route = await asyncio.to_thread(self._authorize, ctx, draining)
-        if route and route != ctx.model['upstream_model']:
-            # All OCR adapters serialize the model field first. Preserve the rendered document bytes.
-            prefix = json.dumps({'model': ctx.model['upstream_model']}).encode()[:-1] + b','
-            if not body.startswith(prefix):
-                raise ServiceError('INVALID_DISPATCH_BODY', 'Unable to bind the prepared inference request')
-            body = b''.join((json.dumps({'model': route}).encode()[:-1], b',', memoryview(body)[len(prefix):]))
+        key, deadline, body = await asyncio.to_thread(self._authorize, ctx, draining, body)
         raw = await self._infer(ctx, key, body, max(0, deadline-time.monotonic()), client=client)
         return await asyncio.to_thread(self._decode, ctx, raw, metadata)
 
@@ -100,19 +95,42 @@ class OCRAdapter:
             raise ServiceError('MEDIA_TYPE', 'OCR requires an uploaded PNG or JPEG', 415)
         return {'type':'image_url','image_url':{'url':'data:'+media+';base64,'+base64.b64encode(data).decode()}}
 
-    @staticmethod
-    def _authorize(ctx, draining):
+    def _authorize(self, ctx, draining, body):
         key = ctx.service.auth.key_for(ctx.identity)
         ctx.check()
         now = time.monotonic()
         deadline = min(ctx.deadline, now + (ctx.task['deadline']-datetime.now(timezone.utc)).total_seconds())
         if deadline <= now:
             raise ServiceError('RUNTIME_EXCEEDED', 'No inference time remains')
-        if draining is None:
-            route = ctx.service.begin_backend(ctx.task)
-        else:
-            route = ctx.service.begin_backend(ctx.task, draining=draining)
-        return key, deadline, route
+        model = ctx.model['upstream_model']
+        prefix = self._model_prefix(model)
+
+        def routed_prefix(route):
+            if not body.startswith(prefix):
+                raise ServiceError('INVALID_DISPATCH_BODY', 'Unable to bind the prepared inference request')
+            return self._model_prefix(route)
+
+        def validate_route(route):
+            # The route can change the serialized model field. Compute its exact byte
+            # count here, then copy the document bytes outside the dispatch transaction.
+            size = len(body) - len(prefix) + len(routed_prefix(route or model))
+            if size > self.max_request_bytes:
+                raise ServiceError('DOCUMENT_RENDER_SIZE', 'Rendered document request exceeds its budget', 413)
+
+        options = {}
+        if draining is not None:
+            options['draining'] = draining
+        if self.max_request_bytes is not None:
+            options['validate_route'] = validate_route
+        route = ctx.service.begin_backend(ctx.task, **options)
+        if route and route != model:
+            body = b''.join((routed_prefix(route), memoryview(body)[len(prefix):]))
+        return key, deadline, body
+
+    @staticmethod
+    def _model_prefix(route):
+        # OCR adapters serialize the model field first.
+        return json.dumps({'model': route}).encode()[:-1] + b','
 
     def _decode(self, ctx, raw, metadata):
         ctx.check()

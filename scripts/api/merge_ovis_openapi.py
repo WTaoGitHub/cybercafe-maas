@@ -47,7 +47,7 @@ def merge_ovis(doc):
     schemas['TaskCreate']['properties']['parameters'] = {
         'anyOf': [ref('OCRParameters'), ref('OvisOCRParameters'), ref('DocumentParameters')],
         'default': {},
-        'description': '按 model 校验。PP-OCRv4 支持 return_boxes；OvisOCR3 支持 max_tokens、temperature、response_format；Unlimited-OCR-2 支持 dpi。',
+        'description': '按 model 校验。PP-OCRv4 支持 return_boxes；OvisOCR3 支持 max_tokens、temperature、response_format；Unlimited-OCR-2 PDF仅支持150或200 DPI，默认150。',
     }
     schemas['TaskCreate']['properties']['model']['description'] = (
         '已授权逻辑模型名：PP-OCRv4（ocr.default）、OvisOCR3（ocr.ovisocr3）或受控试点 Unlimited-OCR-2（document.unlimited-ocr-2）。'

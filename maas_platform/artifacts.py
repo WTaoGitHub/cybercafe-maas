@@ -47,19 +47,34 @@ class ArtifactStore:
             raise ServiceError('NOT_FOUND', 'Artifact not found', 404)
         return self.root / ident
 
-    def put(self, data):
-        self.ensure_space(len(data)); ident = 'art_' + uuid.uuid4().hex
-        dest = self.path(ident); temp = self.root / ('.' + ident)
+    @contextmanager
+    def stage(self):
+        temp = self.root / ('.art_' + uuid.uuid4().hex)
+        with open(temp, 'xb', opener=lambda path, flags: os.open(path, flags, 0o600)) as file:
+            try:
+                # GC may scan during network reads, before the publication lock is acquired.
+                fcntl.flock(file, fcntl.LOCK_EX)
+                yield temp, file
+            finally:
+                temp.unlink(missing_ok=True)
+
+    def publish(self, temp, file, digest):
+        ident = temp.name[1:]
+        file.flush()
+        os.fsync(file.fileno())
+        os.replace(temp, self.path(ident))
+        fd = os.open(self.root, os.O_RDONLY)
         try:
-            with temp.open('xb') as f:
-                os.chmod(temp, 0o600); f.write(data); f.flush(); os.fsync(f.fileno())
-            os.replace(temp, dest)
-            fd = os.open(self.root, os.O_RDONLY)
-            try: os.fsync(fd)
-            finally: os.close(fd)
+            os.fsync(fd)
         finally:
-            temp.unlink(missing_ok=True)
-        return {'id': ident, 'size': len(data), 'sha256': hashlib.sha256(data).hexdigest()}
+            os.close(fd)
+        return {'id': ident, 'size': file.tell(), 'sha256': digest}
+
+    def put(self, data):
+        self.ensure_space(len(data))
+        with self.stage() as (temp, file):
+            file.write(data)
+            return self.publish(temp, file, hashlib.sha256(data).hexdigest())
 
     def remove(self, ident):
         self.path(ident).unlink(missing_ok=True)

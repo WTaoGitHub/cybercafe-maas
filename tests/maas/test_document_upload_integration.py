@@ -1,0 +1,106 @@
+"""Exercise the public raw-PDF upload route with a disposable PostgreSQL database."""
+import asyncio
+import hashlib
+import os
+import time
+
+from httpx import ASGITransport, AsyncClient
+import pytest
+
+from test_document_tasks_integration import setup
+from test_documents import pdf
+from test_integration import env, headers
+
+
+def padded_pdf(pdf_bytes, size):
+    # Insert whitespace before xref and move startxref; the original objects stay in place.
+    marker = b'startxref\r\n'
+    prefix, footer = pdf_bytes.rsplit(marker, 1)
+    offset, eol, eof = footer.partition(b'\r\n')
+    start = int(offset)
+    padding = size - len(pdf_bytes) - (len(str(size)) - len(offset))
+    new_offset = start + padding
+    yield prefix[:start]
+    chunk = b' ' * (256 * 1024)
+    while padding:
+        count = min(padding, len(chunk))
+        yield chunk[:count]
+        padding -= count
+    yield prefix[start:] + marker + str(new_offset).encode() + eol + eof
+
+
+def streamed_upload(app, chunks):
+    async def post():
+        async def body():
+            for chunk in chunks:
+                yield chunk
+
+        async with AsyncClient(transport=ASGITransport(app), base_url='http://test') as client:
+            return await client.post('/maas/v1/artifacts', headers={**headers(), 'Content-Type': 'application/pdf'},
+                                     content=body())
+
+    return asyncio.run(post())
+
+
+@pytest.mark.parametrize('extra,status', [(0, 201), (1, 413)])
+def test_actual_pdf_byte_boundary_with_chunked_body(env, monkeypatch, extra, status):
+    client, service, _, calls = setup(env, monkeypatch)
+    source, size = pdf(10), 90_000_000 + extra
+    response = streamed_upload(client.app, padded_pdf(source, size))
+    assert response.status_code == status, response.json()
+    with service.db.transaction() as connection:
+        rows = connection.execute('SELECT id, size, sha256 FROM artifacts').fetchall()
+    if extra:
+        assert response.json()['error']['code'] == 'INPUT_SIZE'
+        assert not rows
+    else:
+        record = response.json()
+        digest = hashlib.sha256()
+        for chunk in padded_pdf(source, size):
+            digest.update(chunk)
+        assert rows == [record]
+        assert record['sha256'] == digest.hexdigest()
+        assert service.store.path(record['id']).stat().st_size == record['size'] == size
+    assert not calls
+    assert not list(service.store.root.glob('.art_*'))
+
+
+def test_pdf_upload_disconnect_page_limit_and_quota_leave_no_artifacts(env, monkeypatch):
+    client, service, settings, calls = setup(env, monkeypatch)
+
+    async def drop_body(scope, receive, send):
+        seen = False
+
+        async def interrupted():
+            nonlocal seen
+            if seen:
+                assert list(service.store.root.glob('.art_*'))
+                return {'type': 'http.disconnect'}
+            seen = True
+            return await receive()
+
+        await client.app(scope, interrupted, send)
+
+    response = streamed_upload(drop_body, [b'%PDF-1.7\n', b'the remainder is never sent'])
+    assert response.status_code == 400 and response.json()['error']['code'] == 'UPLOAD_INTERRUPTED'
+    response = streamed_upload(client.app, [pdf(11)])
+    assert response.status_code == 413 and response.json()['error']['code'] == 'PDF_PAGE_LIMIT'
+    settings.max_project_storage_bytes = 1
+    response = streamed_upload(client.app, [pdf(10)])
+    assert response.status_code == 429 and response.json()['error']['code'] == 'STORAGE_QUOTA'
+    with service.db.transaction() as connection:
+        assert connection.execute('SELECT count(*) n FROM artifacts').fetchone()['n'] == 0
+    assert not calls
+    assert not list(service.store.root.glob('*art_*'))
+
+
+def test_gc_preserves_active_staged_pdf(env):
+    _, service, settings, *_ = env
+    old = time.time() - settings.orphan_grace_seconds - 1
+    with service.store.stage() as (path, file):
+        file.write(b'upload is still active')
+        file.flush()
+        os.utime(path, (old, old))
+        assert service.cleanup_orphans() == 0
+        assert path.exists()
+    assert not path.exists()

@@ -10,7 +10,7 @@ import sys
 
 MAX_PAGES = 10
 MAX_PAGE_PIXELS = 10_000_000
-MAX_TOTAL_PIXELS = 50_000_000
+MAX_TOTAL_PIXELS = 21_770_000
 MAX_RENDER_BYTES = 64 * 1024**2
 
 
@@ -34,8 +34,9 @@ def isolate(parent):
 def pdf_pages(path, output, dpi, inspect_only):
     import pypdfium2 as pdfium
     from pypdfium2 import raw
-    if not path.read_bytes()[:8].startswith(b'%PDF-'):
-        raise DocumentError('PDF_INVALID')
+    with path.open('rb') as source:
+        if source.read(5) != b'%PDF-':
+            raise DocumentError('PDF_INVALID')
     try:
         document = pdfium.PdfDocument(path)
     except pdfium.PdfiumError:
@@ -53,19 +54,21 @@ def pdf_pages(path, output, dpi, inspect_only):
             raise DocumentError('PDF_INVALID')
         if inspect_only:
             return {'page_count': len(document)}
-        dimensions = [(math.ceil(w * dpi / 72), math.ceil(h * dpi / 72)) for w, h in sizes]
+        scale = dpi / 72
+        dimensions = [(math.ceil(w * scale), math.ceil(h * scale)) for w, h in sizes]
         if any(w * h > MAX_PAGE_PIXELS for w, h in dimensions) or sum(w * h for w, h in dimensions) > MAX_TOTAL_PIXELS:
             raise DocumentError('DOCUMENT_PIXELS')
-        pages, total_bytes = [], 0
+        pages, total_bytes, total_pixels = [], 0, 0
         for index, (source_width, source_height) in enumerate(sizes):
             page = document[index]
             try:
-                bitmap = page.render(scale=dpi / 72, rev_byteorder=True)
+                bitmap = page.render(scale=scale, rev_byteorder=True, force_bitmap_format=raw.FPDFBitmap_BGR)
                 try:
                     image = bitmap.to_pil()
                     try:
                         width, height = image.size
-                        if width * height > MAX_PAGE_PIXELS:
+                        total_pixels += width * height
+                        if width * height > MAX_PAGE_PIXELS or total_pixels > MAX_TOTAL_PIXELS:
                             raise DocumentError('DOCUMENT_PIXELS')
                         filename = f'page-{index + 1:04}.png'
                         image.save(output / filename, format='PNG')
@@ -82,8 +85,6 @@ def pdf_pages(path, output, dpi, inspect_only):
                     'media_type': 'image/png', 'filename': filename})
             finally:
                 page.close()
-        if sum(p['width'] * p['height'] for p in pages) > MAX_TOTAL_PIXELS:
-            raise DocumentError('DOCUMENT_PIXELS')
         return {'page_count': len(pages), 'pages': pages}
     finally:
         document.close()

@@ -1,5 +1,6 @@
 import asyncio
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
 import logging
 import os
 import signal
@@ -68,14 +69,18 @@ class Worker:
                 except Exception:
                     log.warning('lease_heartbeat_unavailable executor=%s', self.executor_id)
 
-    def _context(self, task):
+    def _context(self, task, started):
         identity = self.service.auth.for_task(task['credential_id'], task['project'])
         model = self.service.model(task['model'])
         self.service.auth.authorize(identity, task['model'], model)
         if fingerprint(model) != task['model_fingerprint']:
             raise ServiceError('MODEL_REVISION_CHANGED', 'Registered model configuration changed')
-        return ExecutionContext(task, self.service, threading.Event(),
-                                time.monotonic()+model['max_runtime_s'], model, identity)
+        now = time.monotonic()
+        deadline = now + model['max_runtime_s']
+        if model['driver'] == 'gpustack.document_ocr':
+            remaining = (task['deadline'] - datetime.now(timezone.utc)).total_seconds()
+            deadline = min(started + model['max_runtime_s'], now + remaining)
+        return ExecutionContext(task, self.service, threading.Event(), deadline, model, identity)
 
     async def _execute(self, task, client):
         if self.draining():
@@ -86,7 +91,7 @@ class Worker:
         log.info('task_claimed executor=%s task=%s attempt=%s', self.executor_id, task['id'], task['attempts'])
         self.active[task['token']] = task
         try:
-            ctx = await asyncio.to_thread(self._context, task)
+            ctx = await asyncio.to_thread(self._context, task, started)
             adapter = adapter_for(ctx.model['driver'])
             if adapter.requires_upstream:
                 outputs = await adapter.execute_async(ctx, client, self.draining)
@@ -122,7 +127,9 @@ class Worker:
                 kwargs['pages'] = pages
             metering = receipt('task', task['id'], task['model'], model['revision'], ctx.metering_tokens, **kwargs)
             output['metering'] = metering
-        return self.service.finish(task, output=output, metering=metering)
+        deadline = ctx.deadline if model['driver'] == 'gpustack.document_ocr' else None
+        return self.service.finish(task, output=output, metering=metering, publication_deadline=deadline,
+                                   metering_shadow=ctx.metering_shadow)
 
     async def _dispatch(self, client, slots, automatic_limit):
         pending = set()

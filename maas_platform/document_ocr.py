@@ -6,8 +6,10 @@ import json
 from pathlib import Path
 from pydantic import BaseModel, ConfigDict, Field
 from .document_output import POSTPROCESSOR_REVISION, POSTPROCESSOR_SHA256
-from .documents import prepare_document, parse_document
+from .documents import DEFAULT_PDF_DPI, MAX_DOCUMENT_IMAGE_BYTES, MAX_PDF_BYTES, PDF_DPI, prepare_document, parse_document
+from .document_render import MAX_PAGES, MAX_PAGE_PIXELS, MAX_TOTAL_PIXELS
 from .errors import ServiceError
+from .metering import document_token_shadow
 from .ocr_connector import ImageReference, OCRAdapter
 from .schemas import DEFAULT_MAX_ATTEMPTS, MAX_ATTEMPTS
 
@@ -15,7 +17,7 @@ MODEL_REVISION = '0480966938291445591f69f08a13b041c073a96a'
 RUNTIME_DIGEST = 'sha256:0a4ee2f9351225fe2ff91fe1d7f638b86972b9b2f704ab848325f2d0bc0d2fa6'
 GUARDED_RUNTIME_DIGEST = 'sha256:9139bd41a0476782acee4be89363a5c1188c9910ed9211ce84d06920ac582615'
 WITNESSED_RUNTIME_DIGEST = 'sha256:a7c8520bb771fdf75248cb75ebf57fe072558960dbdf9b0a25573c6017cb156f'
-PROFILE = 'pdfium5.15.2-pages10-pixels50m-json-v1'
+PROFILE = 'pdfium5.15.2-pages10-pixels21770000-rgb8-json-v2'
 MAX_RENDERED_REQUEST_BYTES = 96 * 1024**2
 
 
@@ -26,15 +28,19 @@ class DocumentInput(BaseModel):
 
 class DocumentParameters(BaseModel):
     model_config = ConfigDict(extra='forbid', strict=True)
-    dpi: int = Field(default=150, ge=72, le=300)
+    dpi: int = Field(default=DEFAULT_PDF_DPI, ge=72, le=300,
+                     description='PDF accepts only 150 or 200 DPI. PNG/JPEG keep native pixels.')
 
 
 class DocumentOCRAdapter(OCRAdapter):
     input_schema = DocumentInput
     parameter_schema = DocumentParameters
-    input_limits = {'max_bytes': 10 * 1024**2, 'max_pdf_pages': 10,
-        'default_dpi': 150, 'max_dpi': 300, 'max_pdf_page_pixels': 10_000_000,
-        'max_total_pixels': 50_000_000, 'max_image_pixels': 20_000_000,
+    max_request_bytes = MAX_RENDERED_REQUEST_BYTES
+    input_limits = {'max_bytes': MAX_PDF_BYTES, 'max_image_bytes': MAX_DOCUMENT_IMAGE_BYTES,
+        'max_pdf_pages': MAX_PAGES, 'pdf_dpi': list(PDF_DPI), 'default_dpi': DEFAULT_PDF_DPI,
+        'max_dpi': max(PDF_DPI), 'max_pdf_page_pixels': MAX_PAGE_PIXELS,
+        'max_total_pixels': MAX_TOTAL_PIXELS, 'max_image_pixels': 20_000_000,
+        'max_upstream_request_bytes': MAX_RENDERED_REQUEST_BYTES,
         'default_timeout_seconds': 900, 'default_max_attempts': DEFAULT_MAX_ATTEMPTS,
         'max_attempts': MAX_ATTEMPTS, 'max_running_documents': 1}
 
@@ -78,10 +84,7 @@ class DocumentOCRAdapter(OCRAdapter):
             'custom_logit_processor': 'maas.unlimited-ocr-2.ngram.v1',
             'custom_params': {'ngram_size': 35, 'window_size': 1024 if count > 1 else 128,
                              'page_token_id': 128827, 'eos_token_id': 1, 'max_page_tokens': 20000}}
-        encoded = json.dumps(body).encode()
-        if len(encoded) > MAX_RENDERED_REQUEST_BYTES:
-            raise ServiceError('DOCUMENT_RENDER_SIZE', 'Rendered document request exceeds its budget', 413)
-        return encoded, pages
+        return json.dumps(body).encode(), pages
 
     def _decode(self, ctx, raw, pages):
         ctx.check()
@@ -97,4 +100,5 @@ class DocumentOCRAdapter(OCRAdapter):
         ctx.metering_pages = output['page_count']
         ctx.metering_tokens = {'status': 'unavailable', 'input_tokens': None, 'output_tokens': None,
             'source': None, 'reason': 'DOCUMENT_WINDOW_USAGE_UNVERIFIED'}
+        ctx.metering_shadow = document_token_shadow(envelope, output['window_count'])
         return output

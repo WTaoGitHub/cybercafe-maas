@@ -2,13 +2,13 @@
 
 **2026-11-16 M2受控试点已交付并开放。** 用户明确要求忽略中文场景质量未达标的阻断后，完成容量、备份恢复、回退和开放观察，详见[M2报告](../../results/unlimited-ocr-2/20261116-m2-release/REPORT.md)。[原停止记录](../../results/unlimited-ocr-2/20261116-m2/REPORT.md)及质量失败保留。复用现有 `/maas/v1/artifacts`、`/maas/v1/tasks`、任务取消、结果下载和usage查询；不新增PDF专用API。新模型使用运维提供的独立文档Base URL，原forDownStream Key可沿用。模型服务M1见[验收报告](../../results/unlimited-ocr-2/20261116-m1/REPORT.md)。
 
-PDF预处理使用 `requirements-document.txt` 固定的pypdfium2；不改变旧图片OCR的10 MiB/20MP契约。PDF要求真实格式、无加密且1–10页；150 DPI默认、最高300 DPI，每页最多10MP、合计50MP，超出预算拒绝，不静默丢页或降采样。图片经校验和EXIF方向归一化，输出坐标依据归一化后的页面尺寸。
+新版单请求 PDF 契约覆盖无加密、1–10 页且最多 90,000,000 字节的 PDF。入口对原始字节流计数，格式、页数和项目存储配额校验通过后才发布输入 artifact。应用超出上传预算返回 HTTP 413 `INPUT_SIZE`，入口代理也可能先返回通用 HTTP 413。PDF 允许 150 或 200 DPI，默认 150。`requirements-document.txt` 固定的 pypdfium2 按实际渲染尺寸执行每页 10,000,000 像素、整份 21,770,000 像素的上限，编码为 8 位 RGB PNG，累计 PNG 不超过 64 MiB。最终路由模型名参与完整 JSON 组包，推理请求体最多 96 MiB。像素或组包超限均在推理派发前拒绝。PNG/JPEG 继续使用原始像素，沿用 10 MiB/20MP 图片限制和 EXIF 方向归一化。现网启用新版规格需另行验证并发布。 [设计与验收项](../../docs/framework/UNLIMITED-OCR-2-PLAN.md#single-request-pdf)
 
 PDF解析/渲染在独立进程执行：Linux地址空间512 MiB、CPU时间15秒、单文件64 MiB、64个文件描述符；外层检查墙钟期限（检查5秒、渲染30秒）和任务取消。每进程最多一个预处理任务，忙时返回429。Linux父进程退出会杀死预处理子进程；正常、取消及错误路径清理私有临时目录。部署文档容器还须使用有界tmpfs及cgroup，进程被强杀后由容器重启清除其临时卷；此约束不代表VM重启验收。
 
 本机测试：安装 `requirements-maas.txt` 和 `requirements-document.txt` 后执行 `python -m pytest tests/maas/test_documents.py -q`。测试覆盖真实PDF渲染、损坏/加密/超页数/像素预算、取消清理及图片方向；本机测试不替代Linux、GPU及实际下游验收。本次固定配置的实测范围见M2报告。
 
-新逻辑模型为 `document.unlimited-ocr-2`，登记模板见 [catalog.document.example.json](catalog.document.example.json)。模型、SGLang运行镜像、上游后处理器和PDF渲染profile固定版本，并纳入既有任务模型指纹。文档任务沿用异步 API 的 `max_attempts`，范围为 1–3，默认 2（包含首次尝试）。文档任务总期限默认 900 秒，最多 900 秒。模型执行600秒预算包括本地预处理、网络和后处理；心跳与任务租约沿用公共执行链。
+逻辑模型为 `document.unlimited-ocr-2`。模型、SGLang 运行镜像、上游后处理器和 PDF 渲染配置版本纳入任务模型指纹。发布新版前先排空旧版文档任务，再联合切换 MaaS 代码与 catalog 中的 `revision` 和 `document_profile`。文档任务沿用异步 API 的 `max_attempts`，范围为 1–3，默认 2，包含首次尝试。文档任务总期限默认 900 秒，最多 900 秒，包含排队、重试和结果发布。每次尝试最多 600 秒，受整份任务的剩余期限约束。心跳与任务租约沿用公共执行链。 [登记模板](catalog.document.example.json)
 
 文档只支持异步artifact引用，不增加公共同步、内嵌、URL或多文件接口。请求示例（先上传PDF取得实际ID，入口使用运维提供的文档试点URL）：
 

@@ -10,7 +10,10 @@ import threading
 import time
 from .errors import ServiceError
 
-MAX_PDF_BYTES = 10 * 1024**2
+MAX_PDF_BYTES = 90_000_000
+MAX_DOCUMENT_IMAGE_BYTES = 10 * 1024**2
+DEFAULT_PDF_DPI = 150
+PDF_DPI = (150, 200)
 RENDER_SLOT = threading.BoundedSemaphore(1)
 
 
@@ -24,8 +27,11 @@ def _process(data, media, dpi, check, mode):
         check()
         with tempfile.TemporaryDirectory(prefix='maas-document-') as directory:
             root = Path(directory)
-            source = root / 'input'
-            source.write_bytes(data)
+            if isinstance(data, Path):
+                source = data
+            else:
+                source = root / 'input'
+                source.write_bytes(data)
             process = subprocess.Popen([sys.executable, '-m', 'maas_platform.document_render',
                 str(os.getpid()), mode, str(source), str(root), media, str(dpi)],
                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -56,11 +62,13 @@ def _process(data, media, dpi, check, mode):
 
 
 @contextmanager
-def prepare_document(data, media, dpi=150, check=lambda: None, *, inspect_only=False):
+def prepare_document(data, media, dpi=DEFAULT_PDF_DPI, check=lambda: None, *, inspect_only=False):
     if media not in ('application/pdf', 'image/png', 'image/jpeg'):
         raise ServiceError('MEDIA_TYPE', 'Document OCR requires PDF, PNG or JPEG', 415)
-    if not data or len(data) > MAX_PDF_BYTES:
-        raise ServiceError('INPUT_SIZE', 'Document must be between 1 byte and 10 MiB', 413)
+    limit = MAX_PDF_BYTES if media == 'application/pdf' else MAX_DOCUMENT_IMAGE_BYTES
+    size = data.stat().st_size if isinstance(data, Path) else len(data)
+    if not 1 <= size <= limit:
+        raise ServiceError('INPUT_SIZE', f'Document must be between 1 and {limit:,} bytes', 413)
     with _process(data, media, dpi, check, 'inspect' if inspect_only else 'render') as result:
         yield result
 
@@ -73,3 +81,8 @@ def parse_document(data, check):
 def validate_pdf(data):
     with prepare_document(data, 'application/pdf', inspect_only=True):
         pass
+
+
+def validate_pdf_dpi(dpi):
+    if dpi not in PDF_DPI:
+        raise ServiceError('INPUT_INVALID', 'PDF dpi must be 150 or 200', 422)

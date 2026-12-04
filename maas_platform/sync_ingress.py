@@ -33,7 +33,7 @@ class SyncIngress:
         token, _ = self.begin_dispatch(who, name, runtime, probe, expected_model)
         return token
 
-    def begin_dispatch(self, who, name, runtime, probe=False, expected_model=None, request_id=None):
+    def begin_dispatch(self, who, name, runtime, probe=False, expected_model=None, request_id=None, *, validate_route=None):
         with self.service.db.transaction() as c:
             maintenance=c.execute('SELECT * FROM maintenance WHERE id=1 FOR UPDATE').fetchone()
             self.service.expire_sync(c)
@@ -64,6 +64,8 @@ class SyncIngress:
                     if admission:
                         admission.record('sync', name, who.project, 'SYNC_CAPACITY', request_id=request_id)
                     raise ServiceError('SYNC_CAPACITY','Synchronous admission capacity reached',429,True)
+                if validate_route is not None:
+                    validate_route(route)
                 scope = save_scope(c, admission.pool(name)) if admission else None
                 routed = bool(admission and admission.gpustack_routed)
                 if model.get('runtime_recovery') and not (routed or gpu or scope):

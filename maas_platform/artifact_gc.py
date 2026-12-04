@@ -24,6 +24,20 @@ def query_budget(connection, milliseconds):
                        (str(milliseconds)+'ms',str(milliseconds)+'ms'))
 
 
+def remove_orphan(path):
+    if not path.name.startswith('.'):
+        path.unlink()
+        return True
+    try:
+        # In-progress uploads hold this lock until publication or abort.
+        with path.open('rb') as file:
+            fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            path.unlink()
+        return True
+    except (BlockingIOError, FileNotFoundError):
+        return False
+
+
 class ArtifactGC:
     def __init__(self, service):
         self.service = service
@@ -102,8 +116,7 @@ class ArtifactGC:
                                 query_budget(c,s.settings.cleanup_time_budget_ms)
                                 live = c.execute('SELECT 1 FROM artifacts WHERE id=%s AND deleted_at IS NULL',
                                                  (name.lstrip('.'),)).fetchone()
-                                if not live:
-                                    path.unlink()
+                                if not live and remove_orphan(path):
                                     stats['removed'] += 1
                     self.pending.popleft()
             stats['pending'] = len(self.pending)

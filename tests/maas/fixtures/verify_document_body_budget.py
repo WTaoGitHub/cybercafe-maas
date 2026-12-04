@@ -9,6 +9,7 @@ admission and spies on dispatch so it needs no database, credential or network.
 import argparse
 import asyncio
 from contextlib import contextmanager
+from datetime import datetime, timedelta, timezone
 import hashlib
 import importlib.metadata
 import json
@@ -91,20 +92,30 @@ def measure(directory, meta, dpi, target_bytes=None):
         return body
 
     adapter = document_ocr.DocumentOCRAdapter()
+    sends = []
+
+    def begin_backend(task, *, validate_route):
+        validate_route(MODEL)
+        sends.append(task)
+        return MODEL
+
     context = SimpleNamespace(read_input=lambda: (b"", "application/pdf"),
-                              check=lambda: None, task={"parameters": {"dpi": dpi}},
-                              model={"upstream_model": MODEL})
+                              check=lambda: None, model={"upstream_model": MODEL}, identity=None,
+                              deadline=time.monotonic() + 60,
+                              task={"parameters": {"dpi": dpi},
+                                    "deadline": datetime.now(timezone.utc) + timedelta(seconds=60)},
+                              service=SimpleNamespace(auth=SimpleNamespace(key_for=lambda _: None),
+                                                      begin_backend=begin_backend))
     with (patch.object(document_ocr, "prepare_document", use_render),
           patch.object(document_ocr, "json", SimpleNamespace(dumps=serialize)),
-          patch.object(adapter, "_authorize", return_value=(None, time.monotonic() + 60, MODEL)) as authorize,
           patch.object(adapter, "_infer", return_value=b"") as infer,
           patch.object(adapter, "_decode", return_value=None)):
         try:
             asyncio.run(adapter.execute_async(context))
         except ServiceError as exc:
-            assert not authorize.called and not infer.called
+            assert not sends and not infer.called
             return dict(status=exc.status, error=exc.code, sends=0)
-        assert authorize.call_count == infer.await_count == 1
+        assert len(sends) == infer.await_count == 1
         body = infer.await_args.args[2]
         assert body.startswith(b'{"model": "unlimited-ocr-2-nfs",')
         return dict(bytes=len(body), status="within_budget", simulated_sends=1,

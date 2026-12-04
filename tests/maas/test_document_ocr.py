@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 import time
 from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import ANY, Mock
 import httpx
 import pytest
 from PIL import Image
@@ -49,6 +49,13 @@ def test_layout_pages_cross_table_and_disabled_image_files():
     result('<PAGE>x' * 4, 4),
     result('<PAGE>', metadata={'doc_split_batches': -1}),
     result('<PAGE>', metadata={'doc_split_batches': True}),
+    result('<PAGE>' * 4, 4, metadata={'doc_split_complete': True, 'doc_split_batches': 1}),
+    result('<PAGE>' * 4, 4, metadata={'doc_split_complete': True, 'doc_split_batches': 2,
+                                     'doc_split_planned_batches': 3}),
+    result('<PAGE>' * 4, 4, metadata={'doc_split_complete': True, 'doc_split_batches': 2,
+                                     'doc_split_unstarted_batches': [1]}),
+    result('<PAGE>' * 4, 4, metadata={'doc_split_complete': True, 'doc_split_batches': 2,
+                                     'doc_split_incomplete_batches': [1]}),
     result('<PAGE>x' * 4, 4, metadata={'doc_split_complete': False})])
 def test_reject_missing_pages_bad_coordinates_and_incomplete_windows(value):
     with pytest.raises(ServiceError) as error:
@@ -82,14 +89,17 @@ def test_real_preprocess_single_send_and_page_count(monkeypatch):
         body = json.loads(request.content);calls.append(body)
         assert body['stream'] is False and body['custom_logit_processor'] == 'maas.unlimited-ocr-2.ngram.v1'
         assert len(body['messages'][0]['content']) == 2
-        return httpx.Response(200, json=result('<PAGE><BLOCK>text[0,0,1000,500]<FORK>hello')['envelope'])
+        envelope = result('<PAGE><BLOCK>text[0,0,1000,500]<FORK>hello',
+                          usage={'prompt_tokens': 14, 'completion_tokens': 5})['envelope']
+        return httpx.Response(200, json=envelope)
     monkeypatch.setattr('maas_platform.ocr_connector.httpx.AsyncClient',
         lambda **kw: factory(transport=httpx.MockTransport(reply), **kw))
     ctx = context(png())
     output = DocumentOCRAdapter().execute(ctx)
     assert len(calls) == 1 and output['pages'][0]['markdown'] == 'hello'
     assert ctx.metering_pages == 1 and ctx.metering_tokens['reason'] == 'DOCUMENT_WINDOW_USAGE_UNVERIFIED'
-    ctx.service.begin_backend.assert_called_once_with(ctx.task)
+    assert ctx.metering_shadow == {'status': 'single_window', 'input_tokens': 14, 'output_tokens': 5}
+    ctx.service.begin_backend.assert_called_once_with(ctx.task, validate_route=ANY)
     ctx.service.complete_backend.assert_called_once_with(ctx.task)
 
 

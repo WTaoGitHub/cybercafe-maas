@@ -5,8 +5,8 @@ info:
   description: 代码契约。/v1/ocr异步提交待部署。2026-11-02现网基线：artifact_id/image_base64/image_url三种输入、E16成功图片计量收据及两个查询接口均已部署并完成真实OCR验收。当前PP-OCRv4无真实token报告，tokens实际为null/unavailable。所有操作要求管理员登记且具有相应权限的Bearer推理key；资源按project隔离，客户端身份头不选择project。用量查询支持usage_type参数；下载的图片URL可有查询参数，但不得包含用户密码或片段。当前入口≤20MiB、同步JSON默认≤20MiB、异步引用JSON≤64KiB、内嵌任务JSON≤20MiB、原图≤10MiB；入口错误可能返回HTML/plain
     text而非ApiError。2026-11-02验收配置为8副本/8执行器、执行并发8/8、等待队列25/25，均可调整且不构成SLA。单次模型运行预算与总任务期限不同。未开放/v1/models、/healthz、管理API、Swagger
     UI或/openapi.json；此文件用于Swagger Editor/UI离线或自行托管导入。内嵌提交已发布，保留原artifact引用兼容。 成功及部分错误响应示例取自2026-11-02真实验收，自建文字测试图与默认白图请求不同；节点已脱敏，历史测试ID不可复用，不包含凭据或真实连接地址。
-    E2 批次接口及文件接口的 JSONL/ZIP 扩展为待实现草案。 文档异步模型为独立受控M2试点，使用运维提供的独立Base URL，能力和许可依入口catalog为准；旧OCR入口不会自动切换。文档仅JSON、单份执行，PDF≤10页/10MiB，默认150DPI、最高300DPI、每页≤10MP/总≤50MP，600秒执行/900秒总期限，max_attempts=1；token用量不可用。
-    2026-11-16中文场景质量未达门槛的失败记录保留；用户明确豁免该发布阻断后，M2已完成容量、恢复/回退和受控开放。仅当前试点项目、单文档执行，中文场景质量仍为已知限制。文档请求使用独立document Server，原OCR入口继续保留。
+    E2 批次接口及文件接口的 JSONL/ZIP 扩展为待实现草案。 Unlimited-OCR-2单请求PDF契约为每份最多10页、90,000,000字节，渲染150或200 DPI（默认150）、每页最多10,000,000像素、整份最多21,770,000像素。每次尝试最多600秒，任务总期限最多900秒，max_attempts默认2。实际可用版本以入口catalog为准。
+    2026-11-16的M2受控开放与中文质量记录是历史基线。新版PDF契约和时效以对应版本的验收为准。
 servers:
 - url: http://{host}:{port}
   description: HTTP：本机/授权SSH转发或受控容器入口。localhost仅指当前调用环境；跨容器须替换host为运维提供的宿主机地址。
@@ -446,7 +446,8 @@ paths:
     post:
       operationId: uploadArtifact
       summary: 上传输入文件
-      description: 保存到当前project，默认24小时保留。返回ID/字节数/哈希，无公开URL及expires_at；上传并不保证图片可推理，无上传幂等。 E2 批次媒体类型扩展待实现。 受控文档入口支持PDF：须获文档模型权限，真实无加密PDF，1–10页且≤10MiB；上传时验证格式/页数，执行时校验渲染像素预算。
+      description: 保存到当前project，默认24小时保留。返回ID/字节数/哈希，无公开URL及expires_at；上传并不保证图片可推理，无上传幂等。 E2 批次媒体类型扩展待实现。 PDF上传须获文档模型权限，文件须为真实无加密PDF，1–10页且不超过90,000,000字节。上传时验证格式和页数；代理超限可返回通用HTTP
+        413，应用超限返回INPUT_SIZE。
       tags:
       - 文件
       parameters: []
@@ -569,7 +570,7 @@ paths:
                 type: string
       requestBody:
         required: true
-        description: 原始非空字节，不是JSON对象、base64或multipart。默认≤10485760字节。允许的非图片类型不代表OCR可处理。
+        description: 原始非空字节，不是JSON对象、base64或multipart。默认≤10485760字节。允许的非图片类型不代表OCR可处理。 已授权文档模型的PDF原始文件最多90,000,000字节。
         content:
           image/png:
             schema:
@@ -863,10 +864,11 @@ paths:
 
 
         生成curl前：选择正确Server，配置HTTP Bearer认证并检查Authorization头，填写新的Idempotency-Key；选择artifactReference时替换真实文件ID，inlineBase64可直接提交单张图片。Accept包含text/html仅表示可能遇到入口HTML错误；客户端须先检查HTTP状态和Content-Type。
-        文档模型复用此路径：input.document.artifact_id引用同project的PDF/PNG/JPEG；不接受内嵌/URL文档、多文件批次、外部处理器或流式响应。单个结果JSON含全部页及Markdown，任一页不完整则整体失败，无最终成功页收据。
-        OvisOCR3（ocr.ovisocr3）同样使用此接口：input 支持三类单张图片及可选 prompt（1–8000 字符），parameters 支持 max_tokens（1–8192）、temperature（0.0–1.0）和
-        response_format（text / json_object / ≤16384B json_schema），enable_thinking 固定关闭；成功后 result 为 OvisOCRResult（{"text":
-        "..."}），计量同时记录 successful_images 与真实上游 tokens。'
+        文档任务通过input.document.artifact_id引用同project的PDF/PNG/JPEG。PDF只允许150或200 DPI，默认150。执行时校验整份PDF总渲染像素不超过21,770,000，且发往GPUStack的完整JSON不超过96
+        MiB。每次尝试最多发送一笔整份文档。所有页面完整后才发布一份结果JSON及最终成功页收据。 OvisOCR3（ocr.ovisocr3）同样使用此接口：input 支持三类单张图片及可选 prompt（1–8000
+        字符），parameters 支持 max_tokens（1–8192）、temperature（0.0–1.0）和 response_format（text / json_object / ≤16384B
+        json_schema），enable_thinking 固定关闭；成功后 result 为 OvisOCRResult（{"text": "..."}），计量同时记录 successful_images 与真实上游
+        tokens。'
       tags:
       - 异步任务
       parameters:
@@ -1195,7 +1197,7 @@ paths:
                   parameters:
                     dpi: 150
                   timeout_seconds: 900
-                  max_attempts: 1
+                  max_attempts: 2
               ovisJsonObject:
                 summary: OvisOCR3：公网 image_url + 自定义 prompt + json_object
                 description: 提交 OvisOCR3 多模态任务，使用公网图片地址、自定义抽取指令和 JSON 对象输出约束。
@@ -3031,7 +3033,7 @@ components:
           - $ref: '#/components/schemas/DocumentParameters'
           default: {}
           description: 按 model 校验。PP-OCRv4 支持 return_boxes；OvisOCR3 支持 max_tokens、temperature、response_format；Unlimited-OCR-2
-            支持 dpi。
+            PDF仅支持150或200 DPI，默认150。
         timeout_seconds:
           default: 120
           maximum: 3600
@@ -3045,7 +3047,7 @@ components:
           minimum: 1
           title: Max Attempts
           type: integer
-          description: 最多领取/尝试次数。默认3；OCR不可安全重放，设置3不意味着对未知远端活动自动重试。 文档省略时为1，显式值也必须为1。
+          description: 最多领取/尝试次数。默认3；OCR不可安全重放，设置3不意味着对未知远端活动自动重试。 文档任务默认2，范围1–3，包含首次尝试。
       required:
       - model
       - input
@@ -3081,7 +3083,7 @@ components:
         parameters:
           dpi: 150
         timeout_seconds: 900
-        max_attempts: 1
+        max_attempts: 2
       - model: OvisOCR3
         input:
           image:
@@ -3636,13 +3638,18 @@ components:
           type: object
           description: 仅文档模型返回资源预算。
           examples:
-          - max_bytes: 10485760
+          - max_bytes: 90000000
+            max_image_bytes: 10485760
             max_pdf_pages: 10
+            pdf_dpi:
+            - 150
+            - 200
             default_dpi: 150
-            max_dpi: 300
+            max_dpi: 200
             max_pdf_page_pixels: 10000000
-            max_total_pixels: 50000000
+            max_total_pixels: 21770000
             max_image_pixels: 20000000
+            max_upstream_request_bytes: 100663296
             default_timeout_seconds: 900
             default_max_attempts: 2
             max_attempts: 3
@@ -4461,6 +4468,7 @@ components:
       properties:
         dpi:
           default: 150
+          description: PDF accepts only 150 or 200 DPI. PNG/JPEG keep native pixels.
           maximum: 300
           minimum: 72
           title: Dpi

@@ -5,6 +5,7 @@ from .errors import ServiceError
 
 POSTPROCESSOR_REVISION = '64e6f066023b305ab03860603a9cf358a8b70148'
 POSTPROCESSOR_SHA256 = 'fb38738cd5f09625fb1095d201533b6059a85820bca99c4262347cc7b078a782'
+PAGES_PER_WINDOW = 3
 
 
 def markdown(text):
@@ -25,13 +26,18 @@ def parse_document_output(value):
         if len(marks) != len(pages) or upstream.STRAY_TOKEN_RE.sub('', text[:marks[0].start()]).strip():
             raise ValueError('page count mismatch')
         metadata = envelope.get('metadata') or {}
-        if len(pages) > 3 and metadata.get('doc_split_complete') is not True:
+        expected_windows = (len(pages) + PAGES_PER_WINDOW - 1) // PAGES_PER_WINDOW
+        if expected_windows > 1 and metadata.get('doc_split_complete') is not True:
             raise ValueError('missing window completion evidence')
         if 'doc_split_complete' in metadata and metadata['doc_split_complete'] is not True:
             raise ValueError('incomplete windows')
         windows = metadata.get('doc_split_batches', 1)
-        if type(windows) is not int or not 1 <= windows <= len(pages):
+        planned_windows = metadata.get('doc_split_planned_batches', expected_windows)
+        if (type(windows) is not int or windows != expected_windows
+                or type(planned_windows) is not int or planned_windows != expected_windows):
             raise ValueError('invalid window count')
+        if any(metadata.get(key, []) != [] for key in ('doc_split_unstarted_batches', 'doc_split_incomplete_batches')):
+            raise ValueError('incomplete windows')
         blocks = upstream._parse_blocks(text)
         if len(blocks) > 10000:
             raise ValueError('block limit')

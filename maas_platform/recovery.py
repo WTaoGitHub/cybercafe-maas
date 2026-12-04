@@ -14,8 +14,9 @@ def probe_async_ocr(service, ingress, who, name, model, data, media):
     from .adapters import adapter_for, ExecutionContext
     service.auth.authorize(who, name, model)
     state = {'token': None, 'confirmed': False}
-    def begin(task):
-        token, route = ingress.begin_dispatch(who, name, model['max_runtime_s'], probe=True, expected_model=model)
+    def begin(task, *, validate_route=None):
+        token, route = ingress.begin_dispatch(who, name, model['max_runtime_s'], probe=True,
+                                              expected_model=model, validate_route=validate_route)
         task['token'] = state['token'] = token
         return route
     def complete(_):

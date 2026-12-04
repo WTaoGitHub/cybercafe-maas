@@ -1,4 +1,4 @@
-import hashlib, json, uuid
+import hashlib, json, logging, time, uuid
 from contextlib import nullcontext
 from datetime import datetime, timezone
 from psycopg.types.json import Jsonb
@@ -14,6 +14,7 @@ from .quarantine import save_scope, blocks, unresolved
 from .task_cutover import existing_submission
 
 ACTIVE = ('QUEUED', 'RETRY_WAIT', 'RUNNING', 'CANCEL_REQUESTED')
+log = logging.getLogger(__name__)
 
 
 def canonical(value):
@@ -43,32 +44,41 @@ class TaskService:
         if row['total']+size>self.settings.max_storage_bytes or row['own']+size>self.settings.max_project_storage_bytes:
             raise ServiceError('STORAGE_QUOTA','Artifact storage quota reached; clean expired files or raise quota',429,True)
 
-    @serialized_artifacts
+    def authorize_pdf_upload(self, identity):
+        catalog = self.settings.catalog()
+        allowed = [name for name, model in catalog.items()
+                   if name in identity.models and model['driver'] == 'gpustack.document_ocr']
+        if not allowed:
+            raise ServiceError('MEDIA_TYPE', 'PDF upload requires an authorized document model', 415)
+        self.auth.authorize(identity, allowed[0], catalog[allowed[0]])
+
     def upload(self, identity, data, media_type):
-        if not data or len(data) > self.settings.max_input_bytes:
+        from .documents import MAX_PDF_BYTES, validate_pdf
+        limit = MAX_PDF_BYTES if media_type == 'application/pdf' else self.settings.max_input_bytes
+        if not data or len(data) > limit:
             raise ServiceError('INPUT_SIZE', 'Empty or oversized input', 413)
         if media_type == 'application/pdf':
-            catalog = self.settings.catalog()
-            allowed = [name for name, model in catalog.items()
-                       if name in identity.models and model['driver'] == 'gpustack.document_ocr']
-            if not allowed:
-                raise ServiceError('MEDIA_TYPE', 'PDF upload requires an authorized document model', 415)
-            self.auth.authorize(identity, allowed[0], catalog[allowed[0]])
-            from .documents import validate_pdf
+            self.authorize_pdf_upload(identity)
             validate_pdf(data)
         elif media_type not in ('image/png', 'image/jpeg', 'text/plain', 'application/json', 'application/octet-stream'):
             raise ServiceError('MEDIA_TYPE', 'Unsupported upload media type', 415)
-        try:
-            with self.db.transaction() as c:
-                self.check_storage(c, identity.project, len(data))
-                record = self.store.put(data)
-                c.execute("INSERT INTO artifacts(id,project,kind,media_type,size,sha256,expires_at) VALUES(%s,%s,'input',%s,%s,%s,now()+%s*interval '1 second')",
-                          (record['id'], identity.project, media_type, record['size'], record['sha256'], self.settings.input_ttl_seconds))
-        except Exception:
-            # Commit acknowledgement can be lost after PostgreSQL committed. Keep the
-            # durable file rather than delete an input that may already be referenced.
-            # Unreferenced files are reconciled by the later orphan-cleanup work.
-            raise
+        return self._register_input(identity, media_type, len(data), lambda: self.store.put(data))
+
+    def publish_pdf_upload(self, identity, temp, file, digest):
+        from .documents import validate_pdf
+        file.flush()
+        validate_pdf(temp)
+        return self._register_input(identity, 'application/pdf', file.tell(),
+                                    lambda: self.store.publish(temp, file, digest))
+
+    @serialized_artifacts
+    def _register_input(self, identity, media_type, size, publish):
+        with self.db.transaction() as c:
+            self.check_storage(c, identity.project, size)
+            record = publish()
+            c.execute("INSERT INTO artifacts(id,project,kind,media_type,size,sha256,expires_at) VALUES(%s,%s,'input',%s,%s,%s,now()+%s*interval '1 second')",
+                      (record['id'], identity.project, media_type, record['size'], record['sha256'], self.settings.input_ttl_seconds))
+        # Orphan GC handles unreferenced files after a transaction failure or uncertain commit.
         return record
 
     def submit(self, identity, body, idem):
@@ -128,8 +138,12 @@ class TaskService:
                     row = c.execute('SELECT * FROM artifacts WHERE id=%s AND project=%s AND kind=\'input\' AND deleted_at IS NULL AND expires_at>now() FOR UPDATE', (art_id, identity.project)).fetchone()
                     if not row:
                         raise ServiceError('INPUT_NOT_FOUND', 'Input artifact unavailable', 404)
-                    if model['driver'] == 'gpustack.document_ocr' and row['media_type'] not in ('application/pdf', 'image/png', 'image/jpeg'):
-                        raise ServiceError('MEDIA_TYPE', 'Document task requires a PDF, PNG or JPEG artifact', 415)
+                    if model['driver'] == 'gpustack.document_ocr':
+                        if row['media_type'] == 'application/pdf':
+                            from .documents import validate_pdf_dpi
+                            validate_pdf_dpi(params['dpi'])
+                        elif row['media_type'] not in ('image/png', 'image/jpeg'):
+                            raise ServiceError('MEDIA_TYPE', 'Document task requires a PDF, PNG or JPEG artifact', 415)
                 ident = 'task_' + uuid.uuid4().hex
                 row = c.execute("""INSERT INTO tasks(id,project,credential_id,idempotency_key,request_hash,model,revision,model_fingerprint,input,parameters,input_artifact_id,state,max_attempts,deadline)
                     VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,'QUEUED',%s,now()+%s*interval '1 second') RETURNING *""",
@@ -277,7 +291,7 @@ class TaskService:
                 admission.record('async_claim', row['model'], row['project'], 'claimed', task_id=row['id'], token=token)
             return row
 
-    def begin_backend(self, task, draining=None):
+    def begin_backend(self, task, draining=None, *, validate_route=None):
         """Persist intent before sending bytes; an uncertain commit never permits a send."""
         with self.db.transaction() as c:
             maintenance = c.execute('SELECT * FROM maintenance WHERE id=1 FOR UPDATE').fetchone()
@@ -314,6 +328,8 @@ class TaskService:
             if model.get('runtime_recovery') and not (routed or gpu or admission and admission.pool(row['model']).get('processes')):
                 reason = reason or 'CAPACITY_REDUCED'
             if allowed and reason is None:
+                if validate_route is not None:
+                    validate_route(route)
                 scope = save_scope(c, admission.pool(row['model'])) if admission else None
                 inserted = c.execute('''INSERT INTO backend_activity(token,task_id,state,dispatch_route,dispatch_pool_id,
                     execution_guard,dispatch_gpu_uuid,guard_scope,gpustack_routed)
@@ -466,7 +482,7 @@ class TaskService:
                     or row['deadline'] <= datetime.now(timezone.utc) or row['lease_until'] <= datetime.now(timezone.utc))
 
     @serialized_artifacts
-    def finish(self, task, output=None, error=None, metering=None):
+    def finish(self, task, output=None, error=None, metering=None, *, publication_deadline=None, metering_shadow=None):
         result = None
         preserve_result_file = False
         try:
@@ -510,7 +526,11 @@ class TaskService:
                         raise ValueError('Usage source mismatch')
                     persist(c,row['project'],metering)
                 c.execute('UPDATE task_attempts SET state=%s,error_code=%s,ended_at=now() WHERE token=%s', (state, code, row['token']))
+                if state == 'SUCCEEDED' and publication_deadline is not None and time.monotonic() >= publication_deadline:
+                    raise ServiceError('RUNTIME_EXCEEDED', 'No execution time remains to publish the document')
                 preserve_result_file = result_id is not None
+            if state == 'SUCCEEDED' and metering_shadow is not None:
+                log.info('document_token_shadow task=%s attempt=%s usage=%s', row['id'], row['attempts'], metering_shadow)
             return True
         finally:
             if result and not preserve_result_file: self.store.remove(result['id'])

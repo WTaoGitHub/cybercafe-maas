@@ -11,16 +11,22 @@ from maas_platform.errors import ServiceError
 pdfium = pytest.importorskip('pypdfium2', reason='Install requirements-document.txt for PDF tests')
 
 
-def pdf(pages=1, width=300, height=400):
+def pdf(pages=1, width=300, height=400, *, sizes=None):
     output = io.BytesIO()
     document = pdfium.PdfDocument.new()
     try:
-        for _ in range(pages):
-            document.new_page(width, height).close()
+        for w, h in sizes or [(width, height)] * pages:
+            document.new_page(w, h).close()
         document.save(output)
     finally:
         document.close()
     return output.getvalue()
+
+
+def pixel_budget_pdf(dpi, *, over=False):
+    dimensions = [(1654, 2339), (2339, 3308), (2339, 3308)]
+    dimensions += [(1547, 793), (1548, 775)] if over else [(1547, 794), (1548, 774)]
+    return pdf(sizes=[((w - .2) * 72 / dpi, (h - .2) * 72 / dpi) for w, h in dimensions])
 
 
 def test_pdf_render_and_private_cleanup(tmp_path, monkeypatch):
@@ -35,7 +41,9 @@ def test_pdf_render_and_private_cleanup(tmp_path, monkeypatch):
         assert page['source_unit'] == 'pdf_point'
         assert root.stat().st_mode & 0o077 == 0
         with Image.open(root / page['filename']) as image:
-            assert image.size == (625, 834)
+            assert image.size == (625, 834) and image.mode == 'RGB'
+        with (root / page['filename']).open('rb') as png:
+            assert png.read(26)[24:26] == bytes((8, 2))  # PNG bit depth and RGB color type.
     assert not list(tmp_path.iterdir())
 
 
@@ -58,12 +66,22 @@ def test_password_protected_pdf_rejected():
 
 
 @pytest.mark.parametrize('data,dpi', [(pdf(width=10000, height=10000), 150),
-                                    (pdf(10, 600, 600), 300)])
+                                    (pdf(10, 600, 600), 200)])
 def test_pixels_checked_before_render(data, dpi):
     with pytest.raises(ServiceError) as error:
         with prepare_document(data, 'application/pdf', dpi):
             pytest.fail('oversized PDF rendered')
     assert error.value.code == 'DOCUMENT_PIXELS'
+
+
+@pytest.mark.parametrize('dpi', [150, 200])
+def test_exact_pixel_budget_at_both_dpi(dpi):
+    with prepare_document(pixel_budget_pdf(dpi), 'application/pdf', dpi) as (_, metadata):
+        assert sum(page['width'] * page['height'] for page in metadata['pages']) == 21_770_000
+    with pytest.raises(ServiceError) as error:
+        with prepare_document(pixel_budget_pdf(dpi, over=True), 'application/pdf', dpi):
+            pytest.fail('one extra pixel rendered')
+    assert error.value.code == 'DOCUMENT_PIXELS' and error.value.status == 413
 
 
 def test_cancellation_kills_preprocess_and_cleans_files(tmp_path, monkeypatch):
