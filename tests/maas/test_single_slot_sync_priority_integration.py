@@ -12,7 +12,7 @@ import pytest
 
 from maas_platform.capacity import ready_replica_budget
 from maas_platform.capacity_admission import configuration
-from maas_platform.capacity_observe import publish
+from maas_platform.capacity_observe import publish, status
 from maas_platform.errors import ServiceError
 from maas_platform.sync_ingress import SyncIngress
 from maas_platform.worker import Worker
@@ -371,3 +371,48 @@ def test_single_slot_transitions_while_waiting_one_to_two_zero_and_pause(env, tm
         assert waiter_count(service) == 0
         hold_release.set()
         assert f_async.result()
+
+
+def test_single_slot_status_reports_sync_priority_and_waiting_counts(env, tmp_path, monkeypatch):
+    _, service, _, _, _, install_transport, enqueue, sync_call = setup_single_slot_env(
+        env, tmp_path, monkeypatch, wait_seconds=3.0)
+    hold_started, hold_release = Event(), Event()
+
+    async def upstream(request):
+        if not hold_started.is_set():
+            hold_started.set()
+            assert await asyncio.to_thread(hold_release.wait, 10)
+        return ok_reply()
+
+    install_transport(upstream)
+    initial = status(service.db)
+    assert initial['pools']['pp']['sync_priority'] is True
+    assert initial['pools']['pp']['sync_waiting'] == 0
+
+    enqueue('obs-hold')
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        try:
+            f_async = pool.submit(Worker(service).run_once)
+            assert hold_started.wait(5)
+            f_sync = pool.submit(sync_call)
+            wait_for(lambda: waiter_count(service) == 1)
+
+            during = status(service.db)
+            assert during['pools']['pp']['sync_priority'] is True
+            assert during['pools']['pp']['sync_waiting'] == 1
+        finally:
+            hold_release.set()
+
+        assert f_async.result()
+        assert f_sync.result().status_code == 200
+
+    after = status(service.db)
+    assert after['pools']['pp']['sync_priority'] is True
+    assert after['pools']['pp']['sync_waiting'] == 0
+
+    with service.db.transaction() as c:
+        c.execute("UPDATE capacity_snapshot SET observed_at=now()-interval '40 seconds', expires_at=now()-interval '10 seconds'")
+    expired = status(service.db)
+    assert expired['state'] == 'expired'
+    assert expired['pools']['pp']['sync_priority'] is False
+    assert expired['pools']['pp']['sync_waiting'] == 0

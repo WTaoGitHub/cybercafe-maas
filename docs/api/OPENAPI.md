@@ -19,7 +19,7 @@
 
 当前未暴露Swagger UI、`/openapi.json`、`/healthz`或`/v1/models`客户路径；不能把文档文件路径当成服务器API。内部FastAPI自动schema未补全所有动态返回，不作为此客户文档替代。三种图片输入及E16计量已于2026-11-02部署；多模型/批次接口不包含在内。
 
-capabilities当前实际返回`execution_modes: ["async"]`，独立同步接口另有提供；此差异如实记录。能力查询不是真实GPU健康检查。错误可能来自代理并返回HTML，调用方需检查HTTP状态和Content-Type；模型输出及运行预算的可配置值以实际环境为准。
+capabilities当前实际返回`execution_modes: ["async"]`，独立同步接口另有提供；此差异如实记录。能力查询不是真实GPU健康检查。错误可能来自代理并返回HTML，调用方需检查HTTP状态和Content-Type；模型输出及运行预算的可配置值以实际环境为准。在单槽双模式模型上，同步请求会在执行预算之外先等待下一个空位（默认最多3秒）再决定是否返回可重试的 `429 SYNC_CAPACITY`；错误码和响应格式保持不变。
 
 ## 生成和校验
 

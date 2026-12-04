@@ -127,9 +127,9 @@ docker compose --env-file deploy/maas/.env -f deploy/maas/compose.yaml exec api 
 }
 ```
 
-PP 支持同步，池额度乘以池级 `sync_percent` 与 20% 中的较低值，向上取整得到同步预留。省略池级 `sync_percent` 时按 0% 计算。原有 PP 池配置 `sync_percent: 25` 时，运行时按 20% 计算。Ovis 和 Unlimited 仅支持异步，同步预留为零。历史策略的顶层 `sync_percent` 供逐卡验证模式使用。[额度算例](../../docs/framework/DYNAMIC-CONCURRENCY-IMPLEMENTATION.md#1-当前设计与实施方案2026-11-27)
+PP 支持同步：有效槽位 `>= 2` 时，池额度乘以池级 `sync_percent` 与 20% 中的较低值，向上取整得到同步预留（20% 为配置比例上限，取整前限制）；省略池级 `sync_percent` 时按 0% 计算，原有 PP 池配置 `sync_percent: 25` 时运行时按 20% 计算。有效槽位为 1 且 `sync_percent > 0` 的双模式池不设硬预留（`sync_reserved = 0`、`async_limit = 1`、`sync_priority = true`），上线后直接生效：同步空闲时异步正常运行，有同步请求等待（写入迁移 `026` 的 `sync_waiters`，租约 2 秒）时按 FIFO 将下一个空位优先给同步，已发请求正常收尾；API 同步等待默认时限由 `MAAS_SYNC_SLOT_WAIT_SECONDS` 控制（默认 3 秒），超时返回可重试 `429 SYNC_CAPACITY`。Ovis 和 Unlimited 仅支持异步，同步预留为零。历史策略的顶层 `sync_percent` 供逐卡验证模式使用。[额度算例](../../docs/framework/DYNAMIC-CONCURRENCY-IMPLEMENTATION.md#1-当前设计与实施方案2026-11-27)
 
-全站与单项目执行上限随各池就绪容量自动计算。通过[运维接口](../../docs/api/DISPATCH-LIMITS.md)可以临时收紧全站或模型池额度。切换策略时，暂停并排空后让 API、所有执行器和观察器加载同一份策略，核对新快照并重新执行 `capacity-enforce`。
+全站与单项目执行上限随各池就绪容量自动计算。通过[运维接口](../../docs/api/DISPATCH-LIMITS.md)可以临时收紧全站或模型池额度。切换策略或升级单槽优先版本（含 `policy_hash` 变更与迁移 `026`）时，暂停并排空后让 API、所有执行器和观察器一起升级并加载同一份策略，核对新快照并重新执行 `capacity-enforce`。
 
 ### 逐卡验证兼容模式
 

@@ -50,6 +50,12 @@ def status(db):
         if row and row['fresh']:
             from .capacity_admission import report_unknown
             report_unknown(conn, row['budget'])
+            if row['budget'].get('source') == 'gpustack_ready':
+                waiters = {r['pool']: r['n'] for r in conn.execute(
+                    'SELECT pool, count(*) AS n FROM sync_waiters WHERE lease_until>clock_timestamp() GROUP BY pool'
+                ).fetchall()}
+                for name, pool in row['budget']['pools'].items():
+                    pool['sync_waiting'] = waiters.get(name, 0)
     if row is None:
         return {'mode': 'observe', 'state': 'waiting_for_snapshot', 'global': limits(0, 0), 'pools': {}}
     budget = row.pop('budget')
@@ -57,7 +63,9 @@ def status(db):
     if not fresh:
         budget['global'].update(limits(0, 0))
         for pool in budget['pools'].values():
-            pool.update(limits(0, 0), reason='expired')
+            pool.update(limits(0, 0, single_slot_priority='sync_priority' in pool), reason='expired')
+            if budget.get('source') == 'gpustack_ready' or 'sync_waiting' in pool:
+                pool['sync_waiting'] = 0
             if 'ready_gpus' in pool:
                 pool.update(ready_ids=[], pending_ids=[], ready_gpus={})
             if 'processes' in pool:
@@ -260,7 +268,8 @@ async def sample(client, conn, catalog_file, source, policy, changed, stop, repo
                     'generation': published['generation'], 'observed_at': observed.timestamp(),
                     'detected_at': detected_at, 'commit_ack_at': time.time(),
                     'global': budget['global'],
-                    'pools': {name: {key: pool[key] for key in ('total', 'async_limit', 'ready_replicas') if key in pool}
+                    'pools': {name: {key: pool[key] for key in ('total', 'async_limit', 'ready_replicas', 'sync_priority')
+                                     if key in pool}
                               for name, pool in budget['pools'].items()},
                 }, separators=(',', ':')))
         if code != reported and code:

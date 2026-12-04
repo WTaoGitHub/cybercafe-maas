@@ -132,7 +132,7 @@ JPEG使用 `data:image/jpeg;base64,...`。`image_url.url`此处不支持远程HT
 
 `choices[0].message.content`是**JSON字符串**，需要第二次JSON解析，内容格式见第8节。网关可能重写响应model为上游路由名，不应依赖它回显ocr.default。OCR没有真实token用量，响应不承诺提供token usage。
 
-同步请求等待OCR完成，无持久task ID、结果下载ID或同步幂等保证。超时/断连时后台可能已经执行，不能自动重发来“确认”。目前正式模型预算25秒，受控同步代码上限为 `min(model.max_runtime_s, 120)`；并非所有请求都可等待120秒。
+同步请求等待OCR完成，无持久task ID、结果下载ID或同步幂等保证。超时/断连时后台可能已经执行，不能自动重发来“确认”。目前正式模型预算25秒，受控同步代码上限为 `min(model.max_runtime_s, 120)`；并非所有请求都可等待120秒。若模型当前仅剩1个有效并发槽位，同步请求会在执行预算外先等待下一个空位（默认最多3秒），超时仍未获得槽位时返回可重试 `429 SYNC_CAPACITY`。
 
 ## 4. 文件上传与下载
 
@@ -377,7 +377,7 @@ confidence/polygon是兼容同步门面的转换字段，不会改变原Chat及�
 | 422 IMAGE_BASE64 / IMAGE_INVALID | 兼容OCR的base64或PNG/JPEG内容无效 |
 | 422 IMAGE_URL_NOT_ALLOWED / IMAGE_URL_REDIRECT / IMAGE_FETCH_FAILED / IMAGE_ENCODING | 图片URL受限、重定向、下载失败或HTTP压缩不支持 |
 | 408 IMAGE_FETCH_TIMEOUT | 兼容OCR输入准备超时，未发送推理 |
-| 429 SYNC_CAPACITY / QUEUE_FULL / STORAGE_QUOTA | 并发、等待队列或存储额度不足 |
+| 429 SYNC_CAPACITY / QUEUE_FULL / STORAGE_QUOTA | 并发（单槽模式可能在等待默认3秒后返回）、等待队列或存储额度不足 |
 | 503 MAINTENANCE_PAUSED / BACKEND_QUARANTINED | 同步准入暂停或未知执行隔离 |
 | 503 UNKNOWN_BACKEND_ACTIVITY | 同步远端完成未确认，不能盲目重发 |
 | 503 AUTH_UNAVAILABLE / BINDING_INVALID / STORAGE_FULL / SERVICE_UNAVAILABLE | 鉴权、配置、磁盘或内部服务不可用 |
