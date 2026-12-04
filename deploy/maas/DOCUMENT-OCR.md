@@ -34,6 +34,8 @@ PDF解析/渲染在独立进程执行：Linux地址空间512 MiB、CPU时间15�
 
 2026-12-03，文档任务已由统一 MaaS API 和执行器处理。旧 M2 的三个容器已在逐项重建验证后回收，历史 GC 已停用。当前维护使用统一入口及其原机回退流程。[现役 MaaS 核心手册](control-plane/stacks/maas-core/README.md) · [旧 M2 归档](control-plane/archive/README.md)
 
+新版文档规格使用同库受控发布。候选及回退制品已核验，文档冻结、排空和两版历史回读已完成隔离演练。[受控发布与回退手册](UNLIMITED-OCR-2-CONTROLLED-RELEASE.md) · [准备记录](../../results/unlimited-ocr-2/20261204-controlled-release-prep/REPORT.md)
+
 ### 历史 M2 试点操作记录
 
 文档API/执行器使用registry仓库 `maas/document-ocr`、tag `m2-20261116-31eaaa2`，immutable digest `sha256:fa05b3688f1c9b5e73d308807e6210b8f16a3a1e349628ab4b5fd91de70a96cb`。真实registry地址由受控部署配置提供；另保存私有离线镜像归档。GPU运行镜像及模型revision继续按M1固定，不以CPU服务重建为由停止GPU实例。
