@@ -102,6 +102,10 @@ _REGISTRY = {'mock': EchoAdapter(), 'local.sha256': DigestAdapter(), 'gpustack.o
              'gpustack.document_ocr': DocumentOCRAdapter(), 'gpustack.ovisocr3': OvisOCRAdapter()}
 
 
+def supports_sync(driver):
+    return driver == 'gpustack.ocr'
+
+
 def adapter_for(driver):
     try:
         return _REGISTRY[driver]

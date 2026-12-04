@@ -6,6 +6,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, PositiveInt, StringConstraints, model_validator
 
+from .adapters import supports_sync
 from .replica_resources import positive_bytes
 
 
@@ -54,7 +55,7 @@ class Policy(BaseModel):
     model_config = ConfigDict(extra='forbid', strict=True)
     replica_source: Literal['gpustack_ready', 'verified_topology'] | None = None
     global_limit: PositiveInt | None = None
-    sync_percent: Percent
+    sync_percent: Percent = 0
     pools: dict[Name, Pool] = Field(min_length=1)
     # Each layout is an exact, jointly tested set of replicas on one GPU model.
     shared_gpu_layouts: dict[str, list[dict[Name, PositiveInt]]] = Field(default_factory=dict)
@@ -70,6 +71,8 @@ class Policy(BaseModel):
     def unique_bindings(self):
         if self.uses_ready_replicas and self.global_limit is not None:
             raise ValueError('GPUStack ready capacity follows the sum of model limits')
+        if not self.uses_ready_replicas and 'sync_percent' not in self.model_fields_set:
+            raise ValueError('Verified topology requires a global sync_percent')
         aliases, routes, models, pinned_names = set(), set(), set(), set()
         for pool in self.pools.values():
             if not self.uses_ready_replicas and not pool.gpu_names:
@@ -117,7 +120,7 @@ def catalog_routes(policy, catalog):
 def policy_hash(policy, names, source):
     if policy.uses_ready_replicas:
         fields = {'cluster_id', 'model_id', 'owner_principal_id', 'routes', 'queue_limit', 'sync_percent'}
-        encoded = {'replica_source': 'gpustack_ready', 'sync_percent': policy.sync_percent,
+        encoded = {'replica_source': 'gpustack_ready', 'sync_reservation': 'per_pool',
                    'pools': {key: pool.model_dump(include=fields) for key, pool in policy.pools.items()}}
     else:
         encoded = policy.model_dump(exclude={'replica_source'})
@@ -133,8 +136,28 @@ def policy_hash(policy, names, source):
     return sha256(json.dumps([encoded, names, source], sort_keys=True).encode()).hexdigest()
 
 
+def bind_capacity_catalog(policy, catalog):
+    names = catalog_routes(policy, catalog)
+    if not policy.uses_ready_replicas:
+        return policy, names
+    pools = {}
+    for key, pool in policy.pools.items():
+        dual_mode = any(supports_sync(catalog[alias].get('driver')) for alias in pool.routes)
+        percent = max(20, pool.sync_percent) if dual_mode else 0
+        pools[key] = pool.model_copy(update={'sync_percent': percent})
+    return policy.model_copy(update={'pools': pools}), names
+
+
 def limits(total, percent):
     reserve = (total * percent + 99) // 100
+    return {'total': total, 'sync_reserved': reserve, 'async_limit': total - reserve}
+
+
+def global_pool_limits(pools, cap=None):
+    total = sum(pool['total'] for pool in pools)
+    if cap is not None:
+        total = min(total, cap)
+    reserve = min(total, sum(pool['sync_reserved'] for pool in pools))
     return {'total': total, 'sync_reserved': reserve, 'async_limit': total - reserve}
 
 
@@ -153,7 +176,7 @@ def ready_replica_budget(policy, models):
         pools[key] = dict(limits(count, pool.sync_percent), ready_replicas=count, reason=reason,
                           model_id=pool.model_id, aliases=sorted(pool.routes), queue_limit=pool.queue_limit)
     return {'source': 'gpustack_ready', 'pools': pools,
-            'global': limits(sum(p['total'] for p in pools.values()), policy.sync_percent)}
+            'global': global_pool_limits(pools.values())}
 
 
 def route_state(route_id, model_id, pool, names, routes, by_route):

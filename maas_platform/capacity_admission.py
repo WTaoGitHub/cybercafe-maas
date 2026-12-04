@@ -4,7 +4,7 @@ import json
 import logging
 import time
 
-from .capacity import Policy, catalog_routes, policy_hash, limits
+from .capacity import Policy, bind_capacity_catalog, global_pool_limits, limits, policy_hash
 from .capacity_trace import LOG, attempt_ref
 from .config import private_text
 from .errors import ServiceError
@@ -21,7 +21,7 @@ def configuration(settings):
     try:
         policy = Policy.model_validate_json(private_text(settings.capacity_policy_file))
         catalog = json.loads(settings.catalog_file.read_text())
-        names = catalog_routes(policy, catalog)
+        policy, names = bind_capacity_catalog(policy, catalog)
         aliases = {alias: key for key, pool in policy.pools.items() for alias in pool.routes}
         explicit_limit = policy.global_limit
         if ((explicit_limit is not None and explicit_limit > settings.max_running)
@@ -55,8 +55,7 @@ def read_budget_snapshot(c, revision, *, policy=None):
         for key, pool in budget['pools'].items():
             if key in caps:
                 pool.update(limits(min(pool['total'], caps[key]), policy.pools[key].sync_percent))
-        total = sum(pool['total'] for pool in budget['pools'].values())
-        budget['global'].update(limits(min(total, budget['global']['total'], caps.get('', total)), policy.sync_percent))
+        budget['global'] = global_pool_limits(budget['pools'].values(), caps.get(''))
     return budget, row['generation']
 
 

@@ -11,7 +11,8 @@ import psycopg
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
-from .capacity import Capacity, Policy, catalog_routes, limits, policy_hash, ready_candidates, ready_replica_budget
+from .capacity import (Capacity, Policy, bind_capacity_catalog, catalog_routes, limits, policy_hash,
+                       ready_candidates, ready_replica_budget)
 from .config import private_text
 from .gpu_daily_watch import listing
 from .guard_topology import verify_processes
@@ -220,8 +221,8 @@ async def sample(client, conn, catalog_file, source, policy, changed, stop, repo
         changed.clear()
         last_topology = None
         try:
-            names = catalog_routes(policy, json.loads(catalog_file.read_text()))
-            revision = policy_hash(policy, names, source)
+            bound_policy, names = bind_capacity_catalog(policy, json.loads(catalog_file.read_text()))
+            revision = policy_hash(bound_policy, names, source)
             if revision != last_hash:
                 if not policy.uses_ready_replicas:
                     capacity = Capacity(policy, SETTLE, TTL)
@@ -230,7 +231,7 @@ async def sample(client, conn, catalog_file, source, policy, changed, stop, repo
             observed = (await cursor.fetchone())['observed_at']
             if policy.uses_ready_replicas:
                 async with asyncio.timeout(READ_TIMEOUT):
-                    budget = ready_replica_budget(policy, await listing(client, 'models'))
+                    budget = ready_replica_budget(bound_policy, await listing(client, 'models'))
                     detected_at = time.time()
             else:
                 native = await read_snapshot(client)
@@ -245,7 +246,7 @@ async def sample(client, conn, catalog_file, source, policy, changed, stop, repo
                 budget = capacity.update(observed.timestamp(), candidates, reasons, proofs)
                 detected_at = time.time()
             # The native lists and catalog are not a transactional snapshot.
-            if changed.is_set() or names != catalog_routes(policy, json.loads(catalog_file.read_text())):
+            if changed.is_set() or (bound_policy, names) != bind_capacity_catalog(policy, json.loads(catalog_file.read_text())):
                 raise ValueError('Bindings or topology changed during capacity observation')
         except (httpx.HTTPError, TimeoutError, OSError, ValueError, KeyError, TypeError, AttributeError):
             if capacity is not None:

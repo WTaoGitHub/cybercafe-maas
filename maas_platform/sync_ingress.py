@@ -8,6 +8,7 @@ from threading import BoundedSemaphore
 import httpx
 from fastapi.responses import Response
 from starlette.concurrency import run_in_threadpool
+from .adapters import supports_sync
 from .capacity_admission import Admission, follows_ready_capacity, unavailable
 from .capacity_trace import record_transport
 from .controller_capacity import local_slots
@@ -114,7 +115,7 @@ class SyncIngress:
         if not isinstance(body,dict) or not isinstance(body.get('model'),str) or body.get('stream',False) is not False:
             raise ServiceError('SYNC_INPUT','Use a registered logical model and stream=false',422)
         name=body['model'];model=self.service.model(name)
-        if model['driver']!='gpustack.ocr':
+        if not supports_sync(model['driver']):
             raise ServiceError('SYNC_UNSUPPORTED','This synchronous pilot supports the registered OCR connector',422)
         self.service.auth.authorize(who,name,model)
         key=self.service.auth.key_for(who)

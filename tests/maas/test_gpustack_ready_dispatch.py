@@ -8,14 +8,15 @@ from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 import json
 from threading import Condition, Event
+from unittest.mock import Mock
 
 import httpx
 import psycopg
 import pytest
 from psycopg.rows import dict_row
 
-from maas_platform.capacity import Policy, ready_replica_budget
-from maas_platform.capacity_admission import Admission, configuration
+from maas_platform.capacity import Policy, bind_capacity_catalog, ready_replica_budget
+from maas_platform.capacity_admission import Admission, configuration, read_budget_snapshot
 from maas_platform.capacity_observe import sample, status
 from maas_platform.errors import ServiceError
 from maas_platform.maintenance import Maintenance
@@ -34,6 +35,51 @@ def test_ready_count_uses_bound_deployment_and_counts_aliases_once():
                     {'ready_replicas': -1}, {'ready_replicas': True}):
         assert ready_replica_budget(policy, {9: {**model, **invalid}})['global']['total'] == 0
     assert ready_replica_budget(policy, {})['global']['total'] == 0
+
+
+def mixed_ready_policy(pp_percent):
+    drivers = {'pp': 'gpustack.ocr', 'ovis': 'gpustack.ovisocr3', 'unlimited': 'gpustack.document_ocr'}
+    pools, catalog = {}, {}
+    for ident, (name, driver) in enumerate(drivers.items(), 1):
+        pools[name] = dict(cluster_id=1, owner_principal_id=7, model_id=ident, routes={name: ident},
+                           queue_limit=25, sync_percent=pp_percent if name == 'pp' else 25)
+        catalog[name] = dict(driver=driver, upstream_model=f'route-{name}')
+    pools['pp']['routes']['pp-alias'] = 1
+    catalog['pp-alias'] = catalog['pp']
+    return bind_capacity_catalog(Policy(sync_percent=25, pools=pools), catalog)[0]
+
+
+def mixed_ready_models(counts):
+    return {ident: dict(cluster_id=1, owner_principal_id=7, ready_replicas=count)
+            for ident, count in enumerate(counts, 1)}
+
+
+@pytest.mark.parametrize('counts,pp_percent,reserve', [
+    ((5, 2, 1), 0, 1), ((5, 2, 1), 25, 2), ((5, 20, 10), 0, 1),
+    ((0, 2, 1), 0, 0), ((1, 2, 1), 0, 1),
+])
+def test_ready_reservation_follows_dual_mode_pool_only(counts, pp_percent, reserve):
+    budget = ready_replica_budget(mixed_ready_policy(pp_percent), mixed_ready_models(counts))
+    expected = {
+        'pp': (counts[0], reserve, counts[0] - reserve),
+        'ovis': (counts[1], 0, counts[1]),
+        'unlimited': (counts[2], 0, counts[2]),
+    }
+    assert {name: (pool['total'], pool['sync_reserved'], pool['async_limit'])
+            for name, pool in budget['pools'].items()} == expected
+    assert budget['global'] == {'total': sum(counts), 'sync_reserved': reserve, 'async_limit': sum(counts) - reserve}
+
+
+@pytest.mark.parametrize('caps,expected', [
+    ({'pp': 0}, (3, 0, 3)), ({'pp': 1, '': 2}, (2, 1, 1)), ({'': 0}, (0, 0, 0)),
+])
+def test_ready_operator_limits_recalculate_reservation(caps, expected):
+    policy = mixed_ready_policy(0)
+    budget = ready_replica_budget(policy, mixed_ready_models((5, 2, 1)))
+    connection = Mock()
+    connection.execute.return_value.fetchone.return_value = dict(generation=1, budget=budget, dispatch_limits=caps)
+    effective, _ = read_budget_snapshot(connection, 'test-agent-revision', policy=policy)
+    assert effective['global'] == dict(zip(('total', 'sync_reserved', 'async_limit'), expected))
 
 
 def test_historical_unknown_seven_upstream_calls_then_zero(env, tmp_path, monkeypatch):
@@ -74,7 +120,7 @@ def test_historical_unknown_seven_upstream_calls_then_zero(env, tmp_path, monkey
         db.execute("""INSERT INTO sync_activity(token,project,model,state,deadline) VALUES
                     ('test_agent_old',%s,'A','UNKNOWN',now()-interval '1 day')""", (project,))
     positive = asyncio.run(observe())
-    assert positive['global'] == {'total': 7, 'sync_reserved': 2, 'async_limit': 5}
+    assert positive['global'] == {'total': 7, 'sync_reserved': 3, 'async_limit': 4}
     assert {k: p['total'] for k, p in positive['pools'].items()} == counts
     assert positive['unknown_capacity']['record_only'] == positive['unknown_capacity']['reconciliation_only'] == 1
     service.pause(True)
@@ -110,19 +156,19 @@ def test_historical_unknown_seven_upstream_calls_then_zero(env, tmp_path, monkey
         assert r.status_code == 202
         return r.json()['id']
 
-    tasks = [enqueue(name, str(i)) for i, name in enumerate('AAABC')]
+    tasks = [enqueue(name, str(i)) for i, name in enumerate('AAAB')]
     with ThreadPoolExecutor(max_workers=7) as threads:
         jobs = [threads.submit(Worker(service).run_once) for _ in tasks]
         try:
             with changed:
-                assert changed.wait_for(lambda: sum(sent.values()) == 5, timeout=12)
+                assert changed.wait_for(lambda: sum(sent.values()) == 4, timeout=12)
             queued = enqueue('B', 'queued')
-            assert service.claim() is None  # Two slots reserved for synchronous calls.
+            assert service.claim() is None  # Each dual-mode pool reserves one slot for synchronous calls.
             requests = [threads.submit(sync, 'A')]
             with changed:
-                assert changed.wait_for(lambda: sum(sent.values()) == 6, timeout=10)
+                assert changed.wait_for(lambda: sum(sent.values()) == 5, timeout=10)
             assert sync('A').status_code == 429  # A is full even though the global budget has room.
-            requests.append(threads.submit(sync, 'B'))
+            requests.extend(threads.submit(sync, name) for name in ('B', 'C'))
             with changed:
                 assert changed.wait_for(lambda: sum(sent.values()) == 7, timeout=10)
             assert sent == {'route-A': 4, 'route-B': 2, 'route-C': 1}

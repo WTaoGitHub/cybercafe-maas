@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 
 from maas_platform.api import create_app
 from maas_platform.capacity import ready_replica_budget
-from maas_platform.capacity_admission import configuration
+from maas_platform.capacity_admission import Admission, configuration
 from maas_platform.capacity_observe import publish
 from maas_platform.errors import ServiceError
 from maas_platform.sync_ingress import SyncIngress
@@ -105,7 +105,10 @@ def test_operator_drains_native_dispatch_and_retry(env, tmp_path, monkeypatch):
         assert set_limit(limit=None)['effective_limit'] == 0
         observe(8)
         assert set_limit(pool='shared', limit=1)['effective_limit'] == 1
-        assert service.claim() is None  # The single slot is reserved for sync.
+        with service.db.transaction() as c:
+            admission = Admission(c, settings, revision, include_preparing=True)
+            assert admission.budget['global'] == {'total': 1, 'sync_reserved': 0, 'async_limit': 1}
+            assert admission.allows('mock.echo', who.project, asynchronous=True)
         service.pause(True)
         with pytest.raises(ServiceError, match='Clear operator limits'):
             service.set_capacity_mode(False)

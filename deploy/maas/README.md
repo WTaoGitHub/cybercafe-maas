@@ -93,10 +93,51 @@ docker compose --env-file deploy/maas/.env -f deploy/maas/compose.yaml exec api 
 
 在隔离环境把 `compose.capacity-observe.yaml` 叠加到 `compose.yaml`，沿用现有 `observer` 服务。私有环境变量 `MAAS_CAPACITY_POLICY_PATH` 与 `MAAS_CAPACITY_GPUSTACK_KEY_PATH` 分别指向权限为 `0600` 的策略和只读 GPUStack 凭据。observer 读取原生列表和事件，向现有任务库发布带有效期的观测预算，并写出私有 `.observability/capacity.json`。使用 `expires_at` 判断文件中的预算是否仍有效。现有同步和异步入口继续使用原静态额度。
 
-以下是一个自动容量池的配置。其中逻辑模型名在 catalog 注册，部署、集群、归属、路由 ID 及 GPU 名称用本环境的原生值。新增模型可按相同结构增加池。多个逻辑名共用一个部署时加入同一个 `routes` 字典。
+### 按 GPUStack 就绪副本计额
+
+将 `replica_source` 设为 `gpustack_ready`。逻辑模型名在 catalog 注册，部署、集群、归属及路由 ID 使用本环境的原生值。多个逻辑名共用一个部署时加入同一个 `routes` 字典。
 
 ```json
 {
+  "replica_source": "gpustack_ready",
+  "pools": {
+    "pp": {
+      "cluster_id": 1,
+      "model_id": 2,
+      "owner_principal_id": 3,
+      "routes": {"ocr.default": 4},
+      "queue_limit": 25,
+      "sync_percent": 20
+    },
+    "ovis": {
+      "cluster_id": 1,
+      "model_id": 5,
+      "owner_principal_id": 3,
+      "routes": {"ocr.ovisocr3": 6},
+      "queue_limit": 25
+    },
+    "unlimited": {
+      "cluster_id": 1,
+      "model_id": 7,
+      "owner_principal_id": 3,
+      "routes": {"document.unlimited-ocr-2": 8},
+      "queue_limit": 25
+    }
+  }
+}
+```
+
+PP 支持同步，池额度乘以池级 `sync_percent` 与 20% 中的较高值，向上取整得到同步预留。Ovis 和 Unlimited 仅支持异步，同步预留为零。历史策略的顶层 `sync_percent` 供逐卡验证模式使用。[额度算例](../../docs/framework/DYNAMIC-CONCURRENCY-IMPLEMENTATION.md#1-当前设计与实施方案2026-11-27)
+
+全站与单项目执行上限随各池就绪容量自动计算。通过[运维接口](../../docs/api/DISPATCH-LIMITS.md)可以临时收紧全站或模型池额度。切换策略时，暂停并排空后让 API、所有执行器和观察器加载同一份策略，核对新快照并重新执行 `capacity-enforce`。
+
+### 逐卡验证兼容模式
+
+兼容模式下，GPU 名称使用本环境的原生值。以下是一个模型池的配置。
+
+```json
+{
+  "replica_source": "verified_topology",
   "sync_percent": 25,
   "shared_gpu_vram_budgets": {"GPUStack 返回的已验证 GPU 名称": 16106127360},
   "pools": {
@@ -117,9 +158,7 @@ docker compose --env-file deploy/maas/.env -f deploy/maas/compose.yaml exec api 
 
 通过隔离试点确认路由、就绪判据及单副本并发后，才将对应池的 `gateway_verified` 设为 `true`。当前原生判定支持同一 GPUStack 来源内的单部署路由及单卡副本。
 
-省略 `global_limit` 后，全局与单项目执行上限随就绪容量自动计算。省略池的 `hard_limit` 后，该池按合格副本与单副本安全并发计额。已有数值字段继续作为显式上限。迁移现有封顶策略时，在暂停排空后让 API、所有执行器和观察器加载同一版无封顶策略，等待新快照并重新执行 `capacity-enforce`。之后 worker 潮汐使用同一份配置。
-
-自动模式的执行器复用固定进程和现有阻塞线程预算。其并行远端请求数受实时异步预算和进程本地资源共同约束。执行器记录 `executor_automatic_capacity` 和 `executor_local_limit_reached`，并报告内存余量、文件描述符或缺少本地内存度量时的限制来源。同步入口也有独立的本地处理额度，达到时返回带限制来源的 `SYNC_CONTROLLER_CAPACITY`。
+在兼容模式下，`global_limit` 和池级 `hard_limit` 分别设置全局及模型池的显式上限。省略池的 `hard_limit` 后，该池按合格副本与单副本安全并发计额。
 
 自动放置场景可在顶层启用 `shared_gpu_vram_budgets`，用 GPUStack 报告的 GPU 名称映射每卡已验收的推理显存预算上限（字节）。各模型池填写 `shared_gpu_vram_bytes`，记录按配置中的 `slots_per_replica` 和受控推理参数实测的单副本显存上界（字节）。示例使用每卡 15 GiB、每副本 6 GiB。每张卡的可用预算取策略上限和原生总显存扣除系统预留后的较小值。每个已落位实例按实测上界和 GPUStack 已分配显存的较大值计入占用，启动中的实例也计入。上界或原生显存证据缺失、同卡存在未登记工作负载或总量超预算时，相关 GPU 暂停计额。聚合路由可能派发到被排除的 GPU，对应模型池也暂停派发，显示 `gpu_budget_unverified`。固定路由可继续使用其他已核对的 GPU。
 
@@ -145,6 +184,8 @@ python reconcile_gateway_capacity.py \
 ### 隔离环境启用动态准入
 
 在只观测叠加之外使用 `compose.capacity-admission.yaml`，把同一份策略只读挂载给 API 和所有执行器。配置中需覆盖目录中所有有上游的模型。先确保同一任务库的 API 和执行器均已运行支持动态准入的版本，暂停并排空在途请求，核对只观测预算与配置版本。通过现有私有 CLI 执行 `capacity-enforce`，然后完成维护探针并恢复派发。模式存于任务库，迁移后的默认模式为静态。启用后，策略不匹配、缺失及过期预算会阻止相关派发。
+
+自动模式的执行器复用固定进程和现有阻塞线程预算。其并行远端请求数受实时异步预算和进程本地资源共同约束。执行器记录 `executor_automatic_capacity` 和 `executor_local_limit_reached`，并报告内存余量、文件描述符或缺少本地内存度量时的限制来源。同步入口也有独立的本地处理额度，达到时返回带限制来源的 `SYNC_CONTROLLER_CAPACITY`。
 
 回退时暂停并排空，再执行 `capacity-static`，用原静态限额和探针恢复。两个命令都要求已暂停、无在途及 `UNKNOWN`。配置、任务、预算和计量仍可保留检查。在动态模式下，可能归队的已领取任务保留等待位，以免降额后归队突破队列硬上限。
 

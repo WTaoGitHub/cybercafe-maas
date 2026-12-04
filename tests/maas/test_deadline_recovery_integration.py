@@ -71,7 +71,7 @@ def test_deadlines_with_stuck_execution_and_full_local_slots(env, tmp_path, monk
     monkeypatch.setattr(OCRAdapter, '_infer', stuck)
 
     async def exercise():
-        await replicas(1)
+        await replicas(2)
         service.pause(True)
         service.set_capacity_mode(True)
         service.pause(False)
@@ -126,7 +126,7 @@ def test_zero_capacity_late_attempt_cannot_replace_terminal_or_retry_result(env,
     client, service, settings = sync_setup(env, monkeypatch, None)
     name = 'ocr.default'
     replicas = ready_capacity(settings, tmp_path, name)
-    asyncio.run(replicas(1))
+    asyncio.run(replicas(2))
     service.pause(True)
     service.set_capacity_mode(True)
     service.pause(False)
@@ -149,7 +149,7 @@ def test_zero_capacity_late_attempt_cannot_replace_terminal_or_retry_result(env,
 
     expected_usage = max_attempts - 1
     if expected_usage:
-        asyncio.run(replicas(1))
+        asyncio.run(replicas(2))
         retry = service.claim()
         assert retry['id'] == task_id and retry['token'] != original['token']
         service.begin_backend(retry)

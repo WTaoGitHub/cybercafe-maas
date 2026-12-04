@@ -99,7 +99,7 @@ def test_automatic_capacity_scales_actual_dispatch_without_reconfiguration(env, 
 
     async def exercise():
         low = await observe(8)
-        assert low['global'] == {'total': 8, 'sync_reserved': 2, 'async_limit': 6}
+        assert low['global'] == {'total': 8, 'sync_reserved': 3, 'async_limit': 5}
         service.pause(True)
         assert service.set_capacity_mode(True) == 'enforce'
         service.pause(False)
@@ -107,7 +107,7 @@ def test_automatic_capacity_scales_actual_dispatch_without_reconfiguration(env, 
         upload = client.post('/maas/v1/artifacts', headers={**headers(), 'Content-Type': 'image/png'},
                              content=b'\x89PNG\r\n\x1a\nfixture')
         assert upload.status_code == 201
-        for i, model in enumerate([a] * 13 + [b] * 9 + [c] * 4):
+        for i, model in enumerate([a] * 13 + [b] * 9 + [c] * 8):
             accepted = submit(client, 'test_agent_tide_' + str(i), model=model, max_attempts=1,
                               input={'image': {'artifact_id': upload.json()['id']}})
             assert accepted.status_code == 202
@@ -122,7 +122,7 @@ def test_automatic_capacity_scales_actual_dispatch_without_reconfiguration(env, 
 
         async def upstream(request):
             sent.append(json.loads(request.content)['model'])
-            event = {6: first, 21: peak, 22: resumed}.get(len(sent))
+            event = {5: first, 22: peak, 23: resumed}.get(len(sent))
             if event:
                 event.set()
             await released.wait()
@@ -153,29 +153,28 @@ def test_automatic_capacity_scales_actual_dispatch_without_reconfiguration(env, 
             for worker in workers.values():
                 worker['unreachable'] = False
             high = await observe(29)
-            assert high['global'] == {'total': 29, 'sync_reserved': 8, 'async_limit': 21}
+            assert high['global'] == {'total': 29, 'sync_reserved': 7, 'async_limit': 22}
             assert [high['pools'][name]['total'] for name in names] == [12, 9, 8]
             await asyncio.wait_for(peak.wait(), 15)
-            assert sent.count('upstream-1') == 12 and sent.count('upstream-2') == 9
+            assert [sent.count(f'upstream-{ident}') for ident in (1, 2, 3)] == [9, 7, 6]
             assert service.claim() is None
             gates = [json.loads(r.getMessage().removeprefix('capacity_admission '))
                      for r in caplog.records if r.getMessage().startswith('capacity_admission ')]
             assert any(event['gate'] == 'async_claim' and event['model'] == c
                        and event['decision'] == 'CAPACITY_REDUCED' and event['task_id']
-                       and event['global_async'] == [21, 21]
-                       and event['pool_async'][0] < event['pool_async'][1]
+                       and event['global_async'] == [22, 22]
+                       and event['pool_async'] == [6, 6]
                        for event in gates)
             assert ingress.request_slots.acquire(blocking=False)
             try:
                 assert sync(c).json()['error']['code'] == 'SYNC_CONTROLLER_CAPACITY'
             finally:
                 ingress.request_slots.release()
-            assert sync(a).status_code == 429  # Its own pool is full.
-            holds.extend(ingress.begin(identity, c, 60) for _ in range(7))
+            holds.append(ingress.begin(identity, c, 60))
             admitted = sync(c)  # Shared project already has over eight requests.
             assert admitted.status_code == 200
             holds.append(ingress.begin(identity, c, 60))
-            assert sync(c).status_code == 429
+            assert sync(c).status_code == 429  # Its own pool is full even with global room.
             assert sync_sent == ['upstream-3']
 
             ingress.finish(holds.pop(), True)
@@ -188,7 +187,7 @@ def test_automatic_capacity_scales_actual_dispatch_without_reconfiguration(env, 
             with service.db.transaction() as db:
                 generation = db.execute('SELECT generation FROM capacity_snapshot').fetchone()['generation']
             blocked = sync(c)
-            assert blocked.status_code == 429 and service.claim() is None and len(sent) == 21
+            assert blocked.status_code == 429 and service.claim() is None and len(sent) == 22
             gates = [json.loads(r.getMessage().removeprefix('capacity_admission '))
                      for r in caplog.records if r.getMessage().startswith('capacity_admission ')]
             transports = [json.loads(r.getMessage().removeprefix('capacity_transport '))
@@ -199,14 +198,14 @@ def test_automatic_capacity_scales_actual_dispatch_without_reconfiguration(env, 
                        and e['start_at'] >= sync_acceptance['decision_at'] for e in transports)
             async_attempts = {e['attempt_ref'] for e in gates if e['gate'] == 'async_dispatch'
                               and e['decision'] == 'authorized'}
-            assert len(async_attempts) == 21
+            assert len(async_attempts) == 22
             assert {e['attempt_ref'] for e in transports if e['gate'] == 'async_dispatch'} == async_attempts
             sync_denial = next(e for e in gates if e['gate'] == 'sync' and e['decision'] == 'SYNC_CAPACITY'
                                and e['generation'] == generation and e['request_id'] == blocked.headers['X-Request-ID'])
             async_denial = next(e for e in gates if e['gate'] == 'async_claim' and e['decision'] == 'CAPACITY_REDUCED'
                                 and e['generation'] == generation and e['task_id'])
-            assert sync_denial['global'] == [28, 9]
-            assert async_denial['global_async'] == [21, 6]
+            assert sync_denial['global'] == [23, 9]
+            assert async_denial['global_async'] == [22, 6]
             for decision in (sync_denial, async_denial):
                 lag = decision['decision_at'] - started
                 assert 0 <= lag <= 15
