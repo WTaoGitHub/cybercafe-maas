@@ -38,6 +38,21 @@ PDF解析/渲染在独立进程执行：Linux地址空间512 MiB、CPU时间15�
 
 2026-12-04 18:23:22（北京时间），现网客户入口和 MaaS 应用同步生效 **90 MiB（94,371,840 字节）** 的 PDF 上传上限。实际客户入口验证恰好 90 MiB 上传成功，多 1 字节返回 413，边界文件完成了单页任务、结果下载和成功页计量。[90 MiB 上线验收](../../results/unlimited-ocr-2/20261204-pdf-90mib-release/REPORT.md)
 
+### 后端裁切模式
+
+Unlimited-OCR-2 由 MaaS 服务端固定发送 `images_config.crop_mode=true`（gundam）。下游文档任务的 `parameters` 仅接受 `dpi`，PDF 默认 150 DPI，也可选 200 DPI。
+
+2026-12-04 对照选取招商银行 2024 年审计报告原 PDF 第 11、13、24、25 页，覆盖两页扫描报表和两页带文本层的密集附注。真值包含 1,786 个附注汉字及 14 行的 28 个报表关键数值。四组在同一张独占的 RTX 4080 SUPER 上通过 GPUStack 暖态串行各跑一次，每组均完整返回 4 页和 2 个窗口。
+
+| DPI | `crop_mode` | 附注汉字编辑数 | 报表关键数值正确 | GPUStack 请求耗时 |
+|---:|---|---:|---:|---:|
+| 150 | true | 0 / 1,786 | 28 / 28 | 61.37 秒 |
+| 150 | false | 1 / 1,786 | 27 / 28 | 54.49 秒 |
+| 200 | true | 0 / 1,786 | 28 / 28 | 56.08 秒 |
+| 200 | false | 1 / 1,786 | 27 / 28 | 54.01 秒 |
+
+两档 `false` 均重现同一个汉字误识和同一个 2023 年末股东权益金额误读。四组请求时段的整卡显存采样峰值均为 10,748 MiB，采样间隔 5 秒。结果支持固定 `true`，结论范围为所选页、字段和此次串行测试条件。 [实测报告](../../results/unlimited-ocr-2/20261204-real-pdf-crop-mode/REPORT.md) · [Issue #11](https://github.com/WTaoGitHub/cybercafe-maas/issues/11)
+
 ### 历史 M2 试点操作记录
 
 文档API/执行器使用registry仓库 `maas/document-ocr`、tag `m2-20261116-31eaaa2`，immutable digest `sha256:fa05b3688f1c9b5e73d308807e6210b8f16a3a1e349628ab4b5fd91de70a96cb`。真实registry地址由受控部署配置提供；另保存私有离线镜像归档。GPU运行镜像及模型revision继续按M1固定，不以CPU服务重建为由停止GPU实例。
