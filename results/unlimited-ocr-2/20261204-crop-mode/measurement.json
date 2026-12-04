@@ -1,0 +1,403 @@
+{
+  "sample": {
+    "kind": "synthetic Chinese document",
+    "pages": 4,
+    "dpi": 150,
+    "page_width": 1241,
+    "page_height": 1754,
+    "pages_per_window": 3
+  },
+  "environment": {
+    "GPUStack": "v2.2.3",
+    "device": "RTX 4080 SUPER",
+    "model_revision_prefix": "0480966",
+    "runtime": "native-entry-r1"
+  },
+  "request_payloads": {
+    "true": {
+      "bytes": 1797245,
+      "sha256": "893191849cd96aa522b92ec8f4ed63700c07f7945865c3fc8302c0d29a50076c"
+    },
+    "false": {
+      "bytes": 1797246,
+      "sha256": "b328576d501b425ab600a0a40bfc7e1c67772194d1bcfa940a5c7c19415b4021"
+    }
+  },
+  "gpu_samples": {
+    "metric": "gpustack:worker_node_gram_used_bytes",
+    "interval_seconds": 5,
+    "full_range_samples": 35,
+    "observed_idle_mib": 11012.0
+  },
+  "attempts": [
+    {
+      "round": 1,
+      "phase": "warmup",
+      "crop_mode": true,
+      "elapsed_seconds": 25.1836,
+      "finished_windows": 2,
+      "pages_in_position": 4,
+      "han_cer": {
+        "all": {
+          "han_reference": 1354,
+          "han_edits": 0,
+          "han_not_matched_in_order": 0,
+          "han_cer": 0.0
+        },
+        "ordinary": {
+          "han_reference": 442,
+          "han_edits": 0,
+          "han_not_matched_in_order": 0,
+          "han_cer": 0.0
+        },
+        "dense": {
+          "han_reference": 912,
+          "han_edits": 0,
+          "han_not_matched_in_order": 0,
+          "han_cer": 0.0
+        }
+      },
+      "tables": {
+        "expected_rows": 12,
+        "exact_rows": 12,
+        "exact_pages_including_order": 4,
+        "cells_in_unique_numbered_rows": {
+          "sequence": 12,
+          "label": 12,
+          "station_code": 12,
+          "value": 12
+        },
+        "expected_cells": 48,
+        "exact_cells": 48
+      },
+      "joined_continuation_tables": 0,
+      "whole_device_peak_mib": 11012,
+      "whole_device_samples_mib": [
+        11012,
+        11012,
+        11012,
+        11012,
+        11012
+      ],
+      "whole_device_sample_offsets_seconds": [
+        4.345,
+        9.345,
+        14.345,
+        19.345,
+        24.345
+      ],
+      "response_sha256": "7f414580d6606deac66dc1acd89f9ffa2b1b5e00448653d344d047e418980ec6"
+    },
+    {
+      "round": 2,
+      "phase": "warmup",
+      "crop_mode": false,
+      "elapsed_seconds": 24.0444,
+      "finished_windows": 2,
+      "pages_in_position": 4,
+      "han_cer": {
+        "all": {
+          "han_reference": 1354,
+          "han_edits": 8,
+          "han_not_matched_in_order": 7,
+          "han_cer": 0.005908419497784343
+        },
+        "ordinary": {
+          "han_reference": 442,
+          "han_edits": 0,
+          "han_not_matched_in_order": 0,
+          "han_cer": 0.0
+        },
+        "dense": {
+          "han_reference": 912,
+          "han_edits": 8,
+          "han_not_matched_in_order": 7,
+          "han_cer": 0.008771929824561403
+        }
+      },
+      "tables": {
+        "expected_rows": 12,
+        "exact_rows": 11,
+        "exact_pages_including_order": 3,
+        "cells_in_unique_numbered_rows": {
+          "sequence": 12,
+          "label": 11,
+          "station_code": 12,
+          "value": 12
+        },
+        "expected_cells": 48,
+        "exact_cells": 47
+      },
+      "joined_continuation_tables": 0,
+      "whole_device_peak_mib": 11012,
+      "whole_device_samples_mib": [
+        11012,
+        11012,
+        11012,
+        11012
+      ],
+      "whole_device_sample_offsets_seconds": [
+        4.139,
+        9.139,
+        14.139,
+        19.139
+      ],
+      "response_sha256": "087dd8ca25b36e61950d27d31ac17476e8b01681f811ecbe4c80a5c682cc327c"
+    },
+    {
+      "round": 3,
+      "phase": "measure",
+      "crop_mode": true,
+      "elapsed_seconds": 24.5424,
+      "finished_windows": 2,
+      "pages_in_position": 4,
+      "han_cer": {
+        "all": {
+          "han_reference": 1354,
+          "han_edits": 0,
+          "han_not_matched_in_order": 0,
+          "han_cer": 0.0
+        },
+        "ordinary": {
+          "han_reference": 442,
+          "han_edits": 0,
+          "han_not_matched_in_order": 0,
+          "han_cer": 0.0
+        },
+        "dense": {
+          "han_reference": 912,
+          "han_edits": 0,
+          "han_not_matched_in_order": 0,
+          "han_cer": 0.0
+        }
+      },
+      "tables": {
+        "expected_rows": 12,
+        "exact_rows": 12,
+        "exact_pages_including_order": 4,
+        "cells_in_unique_numbered_rows": {
+          "sequence": 12,
+          "label": 12,
+          "station_code": 12,
+          "value": 12
+        },
+        "expected_cells": 48,
+        "exact_cells": 48
+      },
+      "joined_continuation_tables": 0,
+      "whole_device_peak_mib": 11012,
+      "whole_device_samples_mib": [
+        11012,
+        11012,
+        11012,
+        11012,
+        11012
+      ],
+      "whole_device_sample_offsets_seconds": [
+        0.075,
+        5.075,
+        10.075,
+        15.075,
+        20.075
+      ],
+      "response_sha256": "06512ddcd54880fcca0899d58990776cba382800a1de650e65f8f4526e1b1370"
+    },
+    {
+      "round": 4,
+      "phase": "measure",
+      "crop_mode": false,
+      "elapsed_seconds": 23.8631,
+      "finished_windows": 2,
+      "pages_in_position": 4,
+      "han_cer": {
+        "all": {
+          "han_reference": 1354,
+          "han_edits": 8,
+          "han_not_matched_in_order": 7,
+          "han_cer": 0.005908419497784343
+        },
+        "ordinary": {
+          "han_reference": 442,
+          "han_edits": 0,
+          "han_not_matched_in_order": 0,
+          "han_cer": 0.0
+        },
+        "dense": {
+          "han_reference": 912,
+          "han_edits": 8,
+          "han_not_matched_in_order": 7,
+          "han_cer": 0.008771929824561403
+        }
+      },
+      "tables": {
+        "expected_rows": 12,
+        "exact_rows": 11,
+        "exact_pages_including_order": 3,
+        "cells_in_unique_numbered_rows": {
+          "sequence": 12,
+          "label": 11,
+          "station_code": 12,
+          "value": 12
+        },
+        "expected_cells": 48,
+        "exact_cells": 47
+      },
+      "joined_continuation_tables": 0,
+      "whole_device_peak_mib": 11012,
+      "whole_device_samples_mib": [
+        11012,
+        11012,
+        11012,
+        11012,
+        11012
+      ],
+      "whole_device_sample_offsets_seconds": [
+        0.517,
+        5.517,
+        10.517,
+        15.517,
+        20.517
+      ],
+      "response_sha256": "ccba235c56d715de83b6845f7126a4b3ed3d680b9f35ea59c01fd6a5a60a22e5"
+    },
+    {
+      "round": 5,
+      "phase": "measure",
+      "crop_mode": false,
+      "elapsed_seconds": 23.8787,
+      "finished_windows": 2,
+      "pages_in_position": 4,
+      "han_cer": {
+        "all": {
+          "han_reference": 1354,
+          "han_edits": 8,
+          "han_not_matched_in_order": 7,
+          "han_cer": 0.005908419497784343
+        },
+        "ordinary": {
+          "han_reference": 442,
+          "han_edits": 0,
+          "han_not_matched_in_order": 0,
+          "han_cer": 0.0
+        },
+        "dense": {
+          "han_reference": 912,
+          "han_edits": 8,
+          "han_not_matched_in_order": 7,
+          "han_cer": 0.008771929824561403
+        }
+      },
+      "tables": {
+        "expected_rows": 12,
+        "exact_rows": 11,
+        "exact_pages_including_order": 3,
+        "cells_in_unique_numbered_rows": {
+          "sequence": 12,
+          "label": 11,
+          "station_code": 12,
+          "value": 12
+        },
+        "expected_cells": 48,
+        "exact_cells": 47
+      },
+      "joined_continuation_tables": 0,
+      "whole_device_peak_mib": 11012,
+      "whole_device_samples_mib": [
+        11012,
+        11012,
+        11012,
+        11012,
+        11012
+      ],
+      "whole_device_sample_offsets_seconds": [
+        1.639,
+        6.639,
+        11.639,
+        16.639,
+        21.639
+      ],
+      "response_sha256": "158cecf7f52c7f09226e82a65095417899dd75704ae2fd9077c218c9f4f3fedf"
+    },
+    {
+      "round": 6,
+      "phase": "measure",
+      "crop_mode": true,
+      "elapsed_seconds": 24.5443,
+      "finished_windows": 2,
+      "pages_in_position": 4,
+      "han_cer": {
+        "all": {
+          "han_reference": 1354,
+          "han_edits": 0,
+          "han_not_matched_in_order": 0,
+          "han_cer": 0.0
+        },
+        "ordinary": {
+          "han_reference": 442,
+          "han_edits": 0,
+          "han_not_matched_in_order": 0,
+          "han_cer": 0.0
+        },
+        "dense": {
+          "han_reference": 912,
+          "han_edits": 0,
+          "han_not_matched_in_order": 0,
+          "han_cer": 0.0
+        }
+      },
+      "tables": {
+        "expected_rows": 12,
+        "exact_rows": 12,
+        "exact_pages_including_order": 4,
+        "cells_in_unique_numbered_rows": {
+          "sequence": 12,
+          "label": 12,
+          "station_code": 12,
+          "value": 12
+        },
+        "expected_cells": 48,
+        "exact_cells": 48
+      },
+      "joined_continuation_tables": 0,
+      "whole_device_peak_mib": 11012,
+      "whole_device_samples_mib": [
+        11012,
+        11012,
+        11012,
+        11012,
+        11012
+      ],
+      "whole_device_sample_offsets_seconds": [
+        2.73,
+        7.73,
+        12.73,
+        17.73,
+        22.73
+      ],
+      "response_sha256": "c1763f02f6f1b630c59ce7f2bcef899347c2a9d621dc82874e8b7850d48adf96"
+    }
+  ],
+  "summary": {
+    "true": {
+      "mean_seconds": 24.54335,
+      "whole_device_peak_mib": 11012
+    },
+    "false": {
+      "mean_seconds": 23.8709,
+      "whole_device_peak_mib": 11012
+    }
+  },
+  "recovery": {
+    "all_three_model_probes_passed": true,
+    "ready_replicas": {
+      "PP-OCRv4": 4,
+      "Unlimited-OCR-2": 2,
+      "OvisOCR3": 1
+    },
+    "removed_test_usage_rows": {
+      "model_usages": 1,
+      "model_usage_details": 6,
+      "model_usage_details_archive": 0
+    }
+  }
+}
