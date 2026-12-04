@@ -205,7 +205,7 @@ flowchart LR
 
 ### 8.3 单请求 PDF 方案（2026-12-04）
 
-本节定义新版单请求 PDF 契约。代码及隔离验收见[单请求验收记录](../../results/unlimited-ocr-2/20261204-single-request-acceptance/REPORT.md)。第 8.1 和 8.2 节记录 M2 试点设计及当时的验收口径。
+本节定义 2026-12-04 已受控上线的单请求 PDF 契约。第 8.1 和 8.2 节记录 M2 试点设计及当时的验收口径。[上线验收](../../results/unlimited-ocr-2/20261204-controlled-release/REPORT.md) · [隔离验收](../../results/unlimited-ocr-2/20261204-single-request-acceptance/REPORT.md)
 
 #### 已确认的实现规则
 
