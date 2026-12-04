@@ -2,6 +2,8 @@
 
 2026-11-16 · 状态：**M1及M2受控试点交付完成；中文场景质量失败保留，经用户明确豁免发布阻断后完成容量、恢复/回退与受控开放。** 最终试点1/1，通过Higress完成单页、2/10/11页及无在途实例替换；旧OCR回归、鉴权及独立CPU失败计数通过。详见[M1报告](../../results/unlimited-ocr-2/20261116-m1/REPORT.md)。原All models权限保留，服务端固定处理器并拒绝流式请求。历史UOCR2-INC-008两次处理及[停止检查点](../../results/unlimited-ocr-2/20261116-uocr2-inc-008-stop/REPORT.md)保留，本轮未进行第三次EnvoyFilter禁重试；SSE断连问题仍未修复。
 
+2026-12-04 已确认下一版的 [MaaS 单请求 PDF 方案](#single-request-pdf)。当前阶段为规格登记，后续按该节的清单验收。现行接口以[文档 OCR 部署说明](../../deploy/maas/DOCUMENT-OCR.md)为准。
+
 主跟踪：[E10 / Issue #11](https://github.com/WTaoGitHub/cybercafe-maas/issues/11)。容量联动关联 [#60](https://github.com/WTaoGitHub/cybercafe-maas/issues/60)，部署与副本策略关联 [#39](https://github.com/WTaoGitHub/cybercafe-maas/issues/39)，文件契约沿用[文件能力计划](ARTIFACT-EVOLUTION-PLAN.md)，计量沿用 [E16](OCR-METERING.md)。不重复创建 OCR 选型 Issue。
 
 执行故障统一使用 `UOCR2-INC-三位序号`，与增强项E10分别编号；旧编号映射及各项结论见[故障登记](UNLIMITED-OCR-2-INCIDENTS.md)。更名不重置处理次数或停止状态。
@@ -198,6 +200,33 @@ flowchart LR
 先使用独立试点任务库、artifact 根目录、Key 与执行器；模拟依赖故障及真实断连仅在此环境执行。新 driver 的后端活动跟踪和计量必须接入公共执行闭环，不能只在结果 JSON 中写一个页数就宣称计量完成。
 
 **通过门槛：** W1–W5 及旧图片 OCR 回归通过；同一任务最多一条最终成功收据；异常恢复不重放未知推理；派生文件的 project 权限、配额、TTL、GC 和引用完整性通过。
+
+<a id="single-request-pdf"></a>
+
+### 8.3 单请求 PDF 方案（2026-12-04）
+
+#### 已确认规格
+
+| 项目 | 规则 |
+| --- | --- |
+| 下游接口 | 沿用 `POST /maas/v1/artifacts` 上传原 PDF，以及 `POST /maas/v1/tasks` 引用同项目的 `artifact_id`。一份 PDF 对应一个异步任务，同一 `Idempotency-Key` 重提相同请求返回原任务。 |
+| 渲染档位 | `parameters.dpi` 允许 **150 或 200**，省略时用 **150 DPI**。一份 PDF 全部页面共用所选档位。 |
+| 文档像素预算 | **21,770,000 像素**，两档共用。根据 PDF 渲染器实际采用的页面尺寸及所选 DPI，计算每页像素宽高并对 `宽 × 高` 求和。混合尺寸按实际像素累计。超限时整份拒绝，并提示减少页数或选用 150 DPI。 |
+| 推理请求体 | **96 MiB（100,663,296 字节）**。按最终发送给 GPUStack 的完整 JSON 字节数检查，包含页图的 Base64 编码、模型名、提示词和生成参数。检查使用路由模型名确定后的请求体。超限时整份拒绝，推理发送数为 0。 |
+| 派发和窗口 | 合规任务由 MaaS 整份组包，最多向 GPUStack 的逻辑模型入口发送一笔推理请求。发送后结果无法确认时记录 `UNKNOWN`，阻止 MaaS 自动重发。SGLang 在这一笔请求内按每 3 页一个原生窗口继续处理。 |
+| 结果 | 确认推理及所需窗口完整结束，且输出覆盖所有输入页，才发布一个整份结果。结果按原 PDF 页序输出，保留页码和空白页位置。 |
+
+按标准页面尺寸换算，纯 A4 在 150/200 DPI 下分别最多 10/5 页，纯 A3 分别最多 5/2 页。混排示例为 150 DPI 的 6 页 A4 加 2 页 A3，以及 200 DPI 的 1 页 A4 加 2 页 A3。实际页尺寸有差异时以像素求和为准。96 MiB 预算在 GPUStack 实测的 100 MiB 边界下预留 4 MiB。[MaaS 组包实现](../../maas_platform/document_ocr.py#L63) · [GPUStack 网关边界](../../results/unlimited-ocr-2/20261203-gateway-segmented-500p/GATEWAY.md)
+
+#### 待验收事项
+
+- [ ] **渲染及字节边界。** 固定 8 位 RGB 和 PNG 编码，用接近 21,770,000 像素且难以压缩的 A4/A3 混排样本验证两档。核对渲染器的累计 PNG 预算和最终 JSON 字节数。分别覆盖像素和字节刚好达标、刚超限及实际渲染尺寸差异。超限路径须有明确错误和零次推理发送记录。[渲染器保护](../../maas_platform/document_render.py#L11)
+- [ ] **执行期限和高峰容量。** 以现行 600 秒执行和 900 秒任务总期限为基线，经实际 MaaS 入口重复测试密集文档。总时钟从任务受理到结果可下载，包含排队。记录资源峰值、按时完整交付比例和超时，再确定对外时效。早期分段方案的 3 小时任务期限留作历史候选。[现行期限](../../deploy/maas/DOCUMENT-OCR.md#L11) · [密集文档耗时](../../results/unlimited-ocr-2/20261203-gateway-segmented-500p/REPORT.md#密集中文与跨页表格)
+- [ ] **页序、关键字段和续表。** 使用未参与调参的真实下游文件，在两档上核对缺页、重页、错序、空白页和关键字段。分别统计跨页数据完整性、应合表合并与无关表误合。合表能力以专项验收结果界定。[两档 500 页样本的质量记录](../../results/unlimited-ocr-2/20261203-gateway-50-90mb-matrix/REPORT.md#整本-500-页)
+- [ ] **派发计数与失败。** 验证 MaaS 成功路径一次发送、超限零次、同键重提零次新增发送，以及发送后断连或超时记为 `UNKNOWN`。此前 GPUStack 网关配置含条件重试。若对外承诺 SGLang 在故障情况下也至多收到一笔，须另用 GPUStack 支持的接口复核生效策略，并在隔离环境验证 502、503 和断连时的实际后端请求数。[网关历史重试基线](ENHANCEMENTS.md#e8-231-routing-policy)
+- [ ] **原 PDF 上传范围。** 现行上传上限为 10 MiB、10 页。此前讨论的默认 50 MB、最高 90 MB、500 页和运维在线调限，待另行决定是否纳入首版。已有两份 500 页样本各经 17 笔请求处理，单请求准入仍以整份像素和最终 JSON 字节数核对。[现行文件规格](../../deploy/maas/DOCUMENT-OCR.md#L5) · [500 页分段记录](../../results/unlimited-ocr-2/20261203-gateway-50-90mb-matrix/REPORT.md#整本-500-页)
+
+计量继续由 MaaS 为完整成功的任务出具一张用量收据。按输出 token 计费之前，先验证上游计数覆盖同一请求内的全部窗口。价格与账单由下游负责。[现有计量契约](OCR-METERING.md) · [文档计量实现](../../maas_platform/document_ocr.py#L97)
 
 ## 9. P5：容量、质量与真实下游验收
 
