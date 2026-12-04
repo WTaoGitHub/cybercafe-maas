@@ -1,0 +1,511 @@
+{
+  "source_cases": {
+    "cmb": {
+      "source_url": "https://static.cninfo.com.cn/finalpage/2025-03-26/1222895158.PDF",
+      "source_pdf_sha256": "704bf7214580b3b7ece7262217e297e2e93a81751040c5eb37b9ac3a32c1db4b",
+      "source_pages": [
+        13,
+        14,
+        15
+      ],
+      "annotation_sha256": "dc2ba8b8f9ed846a251a8118632ec2e0621e5bd8c71059102ceaa4a3745ad674",
+      "context_pages": [
+        9,
+        24
+      ],
+      "anchors": 18,
+      "critical_values": 36
+    },
+    "cmcc": {
+      "source_url": "https://static.cninfo.com.cn/finalpage/2025-03-21/1222856315.PDF",
+      "source_pdf_sha256": "9320df7bbb9de076b0fcf8ac9286457792d048f957c9ed908b31a7d9b39e7c5a",
+      "source_pages": [
+        94,
+        95,
+        96
+      ],
+      "annotation_sha256": "dda5dcebac482d15664ffdfdc48f9e3b3c01e92e98c3b7f90e94b94a2d7f423f",
+      "context_pages": [
+        91,
+        93
+      ],
+      "anchors": 18,
+      "critical_values": 36
+    }
+  },
+  "runtime": {
+    "dpi": 150,
+    "crop_mode": true,
+    "pages_per_window": 3,
+    "gpu": "RTX 4080 SUPER",
+    "gpustack": "v2.2.3"
+  },
+  "runs": {
+    "blank_diagnostic": [
+      {
+        "case": "cmb-same",
+        "input_pages": [
+          null,
+          13,
+          14,
+          15,
+          null
+        ],
+        "crop_mode": true,
+        "request_sha256": "050f59928b802f51b669effa0532de41e65a43406f3f156537350082d7ad8a96",
+        "response_sha256": "7929d3cb006598db75f8794a095d2a555e88070e1e181d7123ab8b96bb3b0478",
+        "seconds": 39.5027,
+        "completed_windows": 2,
+        "page_image_sha256": {
+          "a1": "518d456fac705cd88e86dfe8d053c3f4ca08ab0074c7f27ab43db1d3dfac5da2",
+          "a2": "6192f840f1ae9b800b7731e13dbf5d9567b29d9b01d5850b5fc1513518852575",
+          "b": "a604b08fbeb5b3dfd3d17f1e2835c7d653d66f93b8ceaff48102dcd3373f7fc9",
+          "blank": "d25a1b800c210da98bbcc3edd9e1a63e9d0639a89c4830b3222811cabed291eb"
+        },
+        "positive_boundary": [
+          2,
+          3
+        ],
+        "negative_boundary": [
+          3,
+          4
+        ],
+        "positive": "missed",
+        "negative": "separate",
+        "input_table_groups": {
+          "a1_a2_b_raw_positions": [
+            1,
+            2,
+            4
+          ],
+          "raw_table_tags": {
+            "a1": [
+              "table"
+            ],
+            "a2": [],
+            "b": [
+              "table"
+            ]
+          }
+        },
+        "markdown_table_count": 3,
+        "markdown_anchor_count": 18,
+        "markdown_anchor_order": true,
+        "markdown_critical_values_correct": 36,
+        "markdown_critical_values_total": 36
+      },
+      {
+        "case": "cmb-cross",
+        "input_pages": [
+          null,
+          null,
+          13,
+          14,
+          15
+        ],
+        "crop_mode": true,
+        "request_sha256": "e69eba9b54098f100eb7469bfbae8baae53935130d73ba5d6c1afeb3a8308130",
+        "response_sha256": "40c6b9ce63fc655802272c3b4daacca9359d36d7d9f364b7c16e908b7be1f530",
+        "seconds": 37.7912,
+        "completed_windows": 2,
+        "page_image_sha256": {
+          "a1": "518d456fac705cd88e86dfe8d053c3f4ca08ab0074c7f27ab43db1d3dfac5da2",
+          "a2": "6192f840f1ae9b800b7731e13dbf5d9567b29d9b01d5850b5fc1513518852575",
+          "b": "a604b08fbeb5b3dfd3d17f1e2835c7d653d66f93b8ceaff48102dcd3373f7fc9",
+          "blank": "d25a1b800c210da98bbcc3edd9e1a63e9d0639a89c4830b3222811cabed291eb"
+        },
+        "positive_boundary": [
+          3,
+          4
+        ],
+        "negative_boundary": [
+          4,
+          5
+        ],
+        "positive": "missed",
+        "negative": "separate",
+        "input_table_groups": {
+          "a1_a2_b_raw_positions": [
+            2,
+            4,
+            5
+          ],
+          "raw_table_tags": {
+            "a1": [],
+            "a2": [
+              "table"
+            ],
+            "b": [
+              "table"
+            ]
+          }
+        },
+        "markdown_table_count": 3,
+        "markdown_anchor_count": 18,
+        "markdown_anchor_order": true,
+        "markdown_critical_values_correct": 36,
+        "markdown_critical_values_total": 36
+      },
+      {
+        "case": "cmcc-same",
+        "input_pages": [
+          null,
+          94,
+          95,
+          96,
+          null
+        ],
+        "crop_mode": true,
+        "request_sha256": "7e3a4c85c243e52032f8e9681ff07988101e200e8a14188f6cdde56079eb2191",
+        "response_sha256": "aef32e5bcb44afb27310b576098a436eecd4795cb108d46e0dccb5b179108565",
+        "seconds": 36.3587,
+        "completed_windows": 2,
+        "page_image_sha256": {
+          "a1": "2cf5fb99dfe797dd8870d5f08f5c1d1f96390a7c11ac6afbe6653af23c746e08",
+          "a2": "5aa2568daf062b78b550d02ec959f571f69116b327dfd63b71774fea54187bd4",
+          "b": "ad886671d883da8f008e675b6d7b3cd921cde72030e890b224e5c8a98a3fa768",
+          "blank": "b155d0218d88bd7d3b75828fc50a68675fdb1402b4b2ba5a6a2d11db15a8ce40"
+        },
+        "positive_boundary": [
+          2,
+          3
+        ],
+        "negative_boundary": [
+          3,
+          4
+        ],
+        "positive": "missed",
+        "negative": "separate",
+        "input_table_groups": {
+          "a1_a2_b_raw_positions": [
+            1,
+            2,
+            4
+          ],
+          "raw_table_tags": {
+            "a1": [
+              "table",
+              "table"
+            ],
+            "a2": [],
+            "b": [
+              "table"
+            ]
+          }
+        },
+        "markdown_table_count": 4,
+        "markdown_anchor_count": 18,
+        "markdown_anchor_order": true,
+        "markdown_critical_values_correct": 36,
+        "markdown_critical_values_total": 36
+      },
+      {
+        "case": "cmcc-cross",
+        "input_pages": [
+          null,
+          null,
+          94,
+          95,
+          96
+        ],
+        "crop_mode": true,
+        "request_sha256": "1e4461c48a73436abc1d4c5978ebcb5f989da5e359137ca9f78115e33407f366",
+        "response_sha256": "ab841de0676d87d1902e384c9ce2c39fe1a6cba4824cda4f2a21b49a52e5338b",
+        "seconds": 36.0376,
+        "completed_windows": 2,
+        "page_image_sha256": {
+          "a1": "2cf5fb99dfe797dd8870d5f08f5c1d1f96390a7c11ac6afbe6653af23c746e08",
+          "a2": "5aa2568daf062b78b550d02ec959f571f69116b327dfd63b71774fea54187bd4",
+          "b": "ad886671d883da8f008e675b6d7b3cd921cde72030e890b224e5c8a98a3fa768",
+          "blank": "b155d0218d88bd7d3b75828fc50a68675fdb1402b4b2ba5a6a2d11db15a8ce40"
+        },
+        "positive_boundary": [
+          3,
+          4
+        ],
+        "negative_boundary": [
+          4,
+          5
+        ],
+        "positive": "missed",
+        "negative": "separate",
+        "input_table_groups": {
+          "a1_a2_b_raw_positions": [
+            2,
+            4,
+            5
+          ],
+          "raw_table_tags": {
+            "a1": [],
+            "a2": [
+              "table",
+              "table"
+            ],
+            "b": [
+              "table"
+            ]
+          }
+        },
+        "markdown_table_count": 4,
+        "markdown_anchor_count": 18,
+        "markdown_anchor_order": true,
+        "markdown_critical_values_correct": 36,
+        "markdown_critical_values_total": 36
+      }
+    ],
+    "prose_context": [
+      {
+        "case": "cmb-same",
+        "input_pages": [
+          9,
+          13,
+          14,
+          15,
+          24
+        ],
+        "crop_mode": true,
+        "request_sha256": "c215029c3a7a0d90522163216b469f602e95e018a17a617c118862c6379a615d",
+        "response_sha256": "cc39b90f408546c94b3a8010b455acf1b2160e0fba1cd9a530811b5e57d8e8ae",
+        "seconds": 54.8624,
+        "completed_windows": 2,
+        "page_image_sha256": {
+          "n1": "46d0b7d1af426b281f7b9d4186da06721924367806f204f0c3e98a23fdd811bf",
+          "a1": "518d456fac705cd88e86dfe8d053c3f4ca08ab0074c7f27ab43db1d3dfac5da2",
+          "a2": "6192f840f1ae9b800b7731e13dbf5d9567b29d9b01d5850b5fc1513518852575",
+          "b": "a604b08fbeb5b3dfd3d17f1e2835c7d653d66f93b8ceaff48102dcd3373f7fc9",
+          "n2": "9efb9bbb060e87df4f53ae053316f864374382e6bc4250a6733dee2bd84e3209"
+        },
+        "positive_boundary": [
+          2,
+          3
+        ],
+        "negative_boundary": [
+          3,
+          4
+        ],
+        "positive": "missed",
+        "negative": "separate",
+        "input_table_groups": {
+          "a1_a2_b_raw_positions": [
+            2,
+            3,
+            4
+          ],
+          "raw_table_tags": {
+            "a1": [
+              "table"
+            ],
+            "a2": [
+              "table"
+            ],
+            "b": [
+              "table"
+            ]
+          }
+        },
+        "markdown_table_count": 3,
+        "markdown_anchor_count": 18,
+        "markdown_anchor_order": true,
+        "markdown_critical_values_correct": 36,
+        "markdown_critical_values_total": 36
+      },
+      {
+        "case": "cmb-cross",
+        "input_pages": [
+          9,
+          24,
+          13,
+          14,
+          15
+        ],
+        "crop_mode": true,
+        "request_sha256": "d3f1f437aa5bb9d1299b7f541f93135aeee7f13b02720a2867786af673451fb1",
+        "response_sha256": "fe83d481876e5b35388c5b82c1303991272f69b22aa69be1aaef97c615e3c858",
+        "seconds": 54.9114,
+        "completed_windows": 2,
+        "page_image_sha256": {
+          "n1": "46d0b7d1af426b281f7b9d4186da06721924367806f204f0c3e98a23fdd811bf",
+          "a1": "518d456fac705cd88e86dfe8d053c3f4ca08ab0074c7f27ab43db1d3dfac5da2",
+          "a2": "6192f840f1ae9b800b7731e13dbf5d9567b29d9b01d5850b5fc1513518852575",
+          "b": "a604b08fbeb5b3dfd3d17f1e2835c7d653d66f93b8ceaff48102dcd3373f7fc9",
+          "n2": "9efb9bbb060e87df4f53ae053316f864374382e6bc4250a6733dee2bd84e3209"
+        },
+        "positive_boundary": [
+          3,
+          4
+        ],
+        "negative_boundary": [
+          4,
+          5
+        ],
+        "positive": "missed",
+        "negative": "separate",
+        "input_table_groups": {
+          "a1_a2_b_raw_positions": [
+            3,
+            4,
+            5
+          ],
+          "raw_table_tags": {
+            "a1": [
+              "table"
+            ],
+            "a2": [
+              "table"
+            ],
+            "b": [
+              "table"
+            ]
+          }
+        },
+        "markdown_table_count": 3,
+        "markdown_anchor_count": 18,
+        "markdown_anchor_order": true,
+        "markdown_critical_values_correct": 36,
+        "markdown_critical_values_total": 36
+      },
+      {
+        "case": "cmcc-same",
+        "input_pages": [
+          91,
+          94,
+          95,
+          96,
+          93
+        ],
+        "crop_mode": true,
+        "request_sha256": "a36e2ffc1787c255a24192c878196a99fa59ec01b7c8a63cb31e84e0c5fe75ec",
+        "response_sha256": "6355abc422ca8fbea260b8ef93e9fa961a69d5a496a2ac400a22bd575cc5efe7",
+        "seconds": 47.3739,
+        "completed_windows": 2,
+        "page_image_sha256": {
+          "n1": "7556e0d6e4e5f96d8c5a10cc383e056691601361eea3dddd79c7c364c395566c",
+          "a1": "2cf5fb99dfe797dd8870d5f08f5c1d1f96390a7c11ac6afbe6653af23c746e08",
+          "a2": "5aa2568daf062b78b550d02ec959f571f69116b327dfd63b71774fea54187bd4",
+          "b": "ad886671d883da8f008e675b6d7b3cd921cde72030e890b224e5c8a98a3fa768",
+          "n2": "6fea16bd5091c886c911c92ca4f4f960fcc3f7448a1250893567e7a731d65553"
+        },
+        "positive_boundary": [
+          2,
+          3
+        ],
+        "negative_boundary": [
+          3,
+          4
+        ],
+        "positive": "missed",
+        "negative": "separate",
+        "input_table_groups": {
+          "a1_a2_b_raw_positions": [
+            2,
+            3,
+            4
+          ],
+          "raw_table_tags": {
+            "a1": [
+              "table"
+            ],
+            "a2": [
+              "table",
+              "table"
+            ],
+            "b": [
+              "table"
+            ]
+          }
+        },
+        "markdown_table_count": 4,
+        "markdown_anchor_count": 18,
+        "markdown_anchor_order": true,
+        "markdown_critical_values_correct": 36,
+        "markdown_critical_values_total": 36
+      },
+      {
+        "case": "cmcc-cross",
+        "input_pages": [
+          91,
+          93,
+          94,
+          95,
+          96
+        ],
+        "crop_mode": true,
+        "request_sha256": "73c63d09a9e6f0e2d16a324774af921beb2b5055c622b1b2109105acc68d4f03",
+        "response_sha256": "d8d98c04c2f16cc0ed6a331998446bdce1c4a0563ed5ef4ad66194635171204f",
+        "seconds": 47.0467,
+        "completed_windows": 2,
+        "page_image_sha256": {
+          "n1": "7556e0d6e4e5f96d8c5a10cc383e056691601361eea3dddd79c7c364c395566c",
+          "a1": "2cf5fb99dfe797dd8870d5f08f5c1d1f96390a7c11ac6afbe6653af23c746e08",
+          "a2": "5aa2568daf062b78b550d02ec959f571f69116b327dfd63b71774fea54187bd4",
+          "b": "ad886671d883da8f008e675b6d7b3cd921cde72030e890b224e5c8a98a3fa768",
+          "n2": "6fea16bd5091c886c911c92ca4f4f960fcc3f7448a1250893567e7a731d65553"
+        },
+        "positive_boundary": [
+          3,
+          4
+        ],
+        "negative_boundary": [
+          4,
+          5
+        ],
+        "positive": "missed",
+        "negative": "separate",
+        "input_table_groups": {
+          "a1_a2_b_raw_positions": [
+            3,
+            4,
+            5
+          ],
+          "raw_table_tags": {
+            "a1": [
+              "table"
+            ],
+            "a2": [
+              "table",
+              "table"
+            ],
+            "b": [
+              "table"
+            ]
+          }
+        },
+        "markdown_table_count": 4,
+        "markdown_anchor_count": 18,
+        "markdown_anchor_order": true,
+        "markdown_critical_values_correct": 36,
+        "markdown_critical_values_total": 36
+      }
+    ]
+  },
+  "cleanup": {
+    "blank_diagnostic": {
+      "restored_models": [
+        4,
+        2,
+        1
+      ],
+      "acl_restored": true,
+      "recovery_probes_passed": 3,
+      "usage_removed": {
+        "model_usage_details": 4,
+        "model_usage_details_archive": 0,
+        "model_usages": 1
+      }
+    },
+    "prose_context": {
+      "restored_models": [
+        4,
+        2,
+        1
+      ],
+      "acl_restored": true,
+      "recovery_probes_passed": 3,
+      "usage_removed": {
+        "model_usage_details": 4,
+        "model_usage_details_archive": 0,
+        "model_usages": 1
+      }
+    }
+  }
+}
