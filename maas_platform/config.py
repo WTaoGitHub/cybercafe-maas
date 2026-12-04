@@ -47,6 +47,7 @@ class Settings:
     retry_unstarted_models: frozenset[str] = frozenset()
 
     boot_observe_cluster: int | None = None
+    sync_slot_wait_seconds: float = 3.0
 
     @classmethod
     def from_env(cls):
@@ -86,6 +87,10 @@ class Settings:
         if heartbeat is not None:
             try: values['heartbeat_seconds'] = float(heartbeat)
             except ValueError: raise ValueError('Invalid heartbeat configuration') from None
+        sync_wait = os.getenv('MAAS_SYNC_SLOT_WAIT_SECONDS')
+        if sync_wait is not None:
+            try: values['sync_slot_wait_seconds'] = float(sync_wait)
+            except ValueError: raise ValueError('Invalid sync slot wait configuration') from None
         database_url = os.environ['MAAS_DATABASE_URL']
         if not database_url.startswith(('postgresql://','postgres://')):
             raise ValueError('Task service requires a separate PostgreSQL database')
@@ -101,6 +106,8 @@ class Settings:
             raise ValueError('Limits and retention periods must be positive integers')
         if not math.isfinite(self.heartbeat_seconds) or not 0<self.heartbeat_seconds<self.lease_seconds/2:
             raise ValueError('Heartbeat must be positive and less than half of the lease duration')
+        if not math.isfinite(self.sync_slot_wait_seconds) or not 0<=self.sync_slot_wait_seconds<=120:
+            raise ValueError('Sync slot wait must be between 0 and 120 seconds')
         if self.max_project_queued>self.max_queued or self.max_project_running>self.max_running:
             raise ValueError('Project limits must not exceed global limits')
         if self.max_project_storage_bytes>self.max_storage_bytes:

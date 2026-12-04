@@ -3,7 +3,7 @@
 Only this ingress is covered. Native GPUStack/Playground/worker ports must be
 closed to customers at the network edge before claiming global maintenance.
 """
-import asyncio,json,uuid
+import asyncio,json,time,uuid
 from threading import BoundedSemaphore
 import httpx
 from fastapi.responses import Response
@@ -17,10 +17,16 @@ from .pp_ocr_execution import ATTEMPT_HEADER, check_success_headers, finished
 from .quarantine import save_scope, blocks, unresolved
 
 
+SYNC_WAITER_LEASE_SECONDS = 2.0
+SYNC_WAITER_POLL_SECONDS = 0.05
+
+
 class SyncIngress:
     def __init__(self,service,client_factory=None):
         self.service=service
         self.client_factory=client_factory or httpx.AsyncClient
+        self.wait_lease_seconds = SYNC_WAITER_LEASE_SECONDS
+        self.wait_poll_seconds = SYNC_WAITER_POLL_SECONDS
         settings = service.settings
         slots = getattr(settings, 'max_running', 1)
         self.request_slots = None
@@ -35,6 +41,12 @@ class SyncIngress:
         return token
 
     def begin_dispatch(self, who, name, runtime, probe=False, expected_model=None, request_id=None, *, validate_route=None):
+        _, token, route = self._try_begin_dispatch(
+            who, name, runtime, probe, expected_model, request_id, validate_route=validate_route)
+        return token, route
+
+    def _try_begin_dispatch(self, who, name, runtime, probe=False, expected_model=None, request_id=None, *,
+                            validate_route=None, waiter_id=None, register_waiter=False):
         with self.service.db.transaction() as c:
             maintenance=c.execute('SELECT * FROM maintenance WHERE id=1 FOR UPDATE').fetchone()
             self.service.expire_sync(c)
@@ -53,20 +65,39 @@ class SyncIngress:
             else:
                 reason = 'BACKEND_QUARANTINED' if blocks(unresolved(c), name, route, None) else None
             if reason != 'BACKEND_QUARANTINED':
+                sync_priority = False
+                pool_key = None
                 if admission:
                     if not admission.pool(name).get('total') or not admission.fresh(c):
                         admission.record('sync', name, who.project, 'CAPACITY_UNAVAILABLE', request_id=request_id)
                         raise unavailable()
-                    allowed = reason is None and admission.allows(name, who.project, asynchronous=False)
+                    pool_key = admission.aliases.get(name)
+                    sync_priority = bool(admission.gpustack_routed and admission.pool(name).get('sync_priority'))
+                    my_turn = True
+                    if sync_priority:
+                        head = c.execute('''SELECT id FROM sync_waiters WHERE pool=%s AND lease_until>clock_timestamp()
+                                            ORDER BY seq LIMIT 1''', (pool_key,)).fetchone()
+                        my_turn = head is None or (waiter_id is not None and head['id'] == waiter_id)
+                    allowed = my_turn and reason is None and admission.allows(name, who.project, asynchronous=False)
                 else:
                     slots=c.execute("SELECT count(*) total,count(*) FILTER (WHERE project=%s) own FROM inference_slots",(who.project,)).fetchone()
                     allowed = slots['total'] < self.service.settings.max_running and slots['own'] < self.service.settings.max_project_running
                 if not allowed:
+                    if register_waiter and not probe and sync_priority and reason is None and waiter_id is not None:
+                        c.execute("""INSERT INTO sync_waiters(id, pool, model, project, request_id, lease_until)
+                            VALUES(%s,%s,%s,%s,%s,clock_timestamp()+%s*interval '1 second')
+                            ON CONFLICT (id) DO UPDATE SET lease_until=EXCLUDED.lease_until""",
+                            (waiter_id, pool_key, name, who.project, request_id, self.wait_lease_seconds))
+                        return 'waiting', None, None
+                    if waiter_id is not None:
+                        c.execute('DELETE FROM sync_waiters WHERE id=%s', (waiter_id,))
                     if admission:
                         admission.record('sync', name, who.project, 'SYNC_CAPACITY', request_id=request_id)
                     raise ServiceError('SYNC_CAPACITY','Synchronous admission capacity reached',429,True)
                 if validate_route is not None:
                     validate_route(route)
+                if waiter_id is not None:
+                    c.execute('DELETE FROM sync_waiters WHERE id=%s', (waiter_id,))
                 scope = save_scope(c, admission.pool(name)) if admission else None
                 routed = bool(admission and admission.gpustack_routed)
                 if model.get('runtime_recovery') and not (routed or gpu or scope):
@@ -78,8 +109,49 @@ class SyncIngress:
                     (token,who.project,name,runtime,probe,route,pool_id,model.get('execution_guard',False),gpu,scope,routed))
                 if admission:
                     admission.record('sync', name, who.project, 'authorized', request_id=request_id, token=token)
-                return token, route
+                return 'admitted', token, route
         raise ServiceError('BACKEND_QUARANTINED','Unresolved backend activity blocks this inference scope',503)
+
+    def _release_waiter(self, waiter_id):
+        with self.service.db.transaction() as c:
+            c.execute('DELETE FROM sync_waiters WHERE id=%s', (waiter_id,))
+
+    async def _admit(self, who, name, runtime, probe, expected_model, request_id):
+        wait_budget = 0.0 if probe else getattr(self.service.settings, 'sync_slot_wait_seconds', 3.0)
+        if wait_budget <= 0:
+            return await run_in_threadpool(self.begin_dispatch, who, name, runtime, probe, expected_model, request_id)
+        waiter_id = uuid.uuid4()
+        deadline = time.monotonic() + wait_budget
+        waiter_used = False
+        admitted = False
+        try:
+            while True:
+                can_wait = time.monotonic() < deadline
+                if can_wait:
+                    waiter_used = True
+                state, token, route = await run_in_threadpool(
+                    self._try_begin_dispatch, who, name, runtime, probe, expected_model, request_id,
+                    waiter_id=waiter_id, register_waiter=can_wait)
+                if state == 'admitted':
+                    admitted = True
+                    return token, route
+                sleep_for = min(self.wait_poll_seconds, max(0.0, deadline - time.monotonic()))
+                if sleep_for > 0:
+                    await asyncio.sleep(sleep_for)
+        except asyncio.CancelledError:
+            if waiter_used and not admitted:
+                waiter_used = False
+                try:
+                    self._release_waiter(waiter_id)
+                except Exception:
+                    pass
+            raise
+        finally:
+            if waiter_used and not admitted:
+                try:
+                    await run_in_threadpool(self._release_waiter, waiter_id)
+                except Exception:
+                    pass
 
     def finish(self,token,confirmed,successful=False,metering=None):
         with self.service.db.transaction() as c:
@@ -126,13 +198,14 @@ class SyncIngress:
                 raise ServiceError('SYNC_CAPACITY','Synchronous input preparation is full',429,True)
             try:
                 body = await self.prepare(prepare_input)
-                token, route = await run_in_threadpool(self.begin_dispatch, who, name, runtime, probe, model, request_id)
+                token, route = await self._admit(who, name, runtime, probe, model, request_id)
             finally:
                 if input_slots is not None:
                     input_slots.release()
             prepare_input = None
         else:
-            token,route=await run_in_threadpool(self.begin_dispatch,who,name,runtime+(10 if prepare_input else 0),probe,model,request_id)
+            token, route = await self._admit(who, name, runtime + (10 if prepare_input else 0),
+                                              probe, model, request_id)
         confirmed=True;successful=False;metering=None
         guarded=model.get('execution_guard',False)
         headers={'Authorization':'Bearer '+key,'Accept-Encoding':'identity'}
