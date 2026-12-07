@@ -1,8 +1,8 @@
 openapi: 3.1.0
 info:
   title: SGLang Unlimited-OCR-2 推理后端 REST API
-  version: native-entry-r1
-  description: 本项目 GPUStack 部署 unlimited-ocr-2-nfs 使用的 SGLang 推理容器接口。基于现役镜像摘要、匹配的定制 wheel 路由与项目补丁整理。框架通用路由、可选运维功能与动态响应按源码记录，只有文档
+  version: native-entry-r1-tokens-r1
+  description: 本项目 GPUStack 部署 unlimited-ocr-2-nfs 使用的 SGLang 推理容器接口。基于现役镜像摘要、匹配的定制 wheel 路由与项目补丁整理（含 patch_logical_usage.py 为完整非流式文档新增的 usage.document_tokens）。框架通用路由、可选运维功能与动态响应按源码记录，只有文档
     Chat 路径完成业务验收。GPUStack 的该模型路由关闭 Generic Proxy，客户端通过 GPUStack 获授权的模型路由发起推理。
 servers:
 - url: /
@@ -13,16 +13,17 @@ externalDocs:
 x-deployment:
   backend: Unlimited-OCR-2-SGLang-engine-custom
   route: unlimited-ocr-2-nfs
-  verifiedOn: '2026-12-01'
-  imageDigest: sha256:0a4ee2f9351225fe2ff91fe1d7f638b86972b9b2f704ab848325f2d0bc0d2fa6
+  verifiedOn: '2026-12-07'
+  imageDigest: sha256:d83e1b9fd9edd1277e708b6729f236d324771056b60797633391068de9c0dbe4
   wheel: sglang-0.5.20.dev13+g75b9b06b02-py3-none-any.whl
   wheelSha256: 576c71dab3cacad843f6870739494e13b2e8169a69cc038f84395d6503e801ea
   source:
   - sglang/srt/entrypoints/http_server.py
   - sglang/srt/entrypoints/v1_loads.py
   - sglang/srt/entrypoints/elastic_ep.py
+  - deploy/unlimited-ocr-2/patch_logical_usage.py
   genericProxy: false
-  sourceNotes: 按固定源码声明转写静态 schema，仍由运行时校验器实施模型和可选功能约束。通用路由中 x-sglang-source-type 标示需参照原始类型的字段。动态响应保留通用
+  sourceNotes: 按固定源码声明与项目补丁（deploy/unlimited-ocr-2/patch_logical_usage.py）转写静态 schema，现役镜像新增 usage.document_tokens，仍由运行时校验器实施模型和可选功能约束。通用路由中 x-sglang-source-type 标示需参照原始类型的字段。动态响应保留通用
     schema。可配置路径以默认值记录。
 tags:
 - name: OCR 与生成
@@ -4552,6 +4553,21 @@ components:
           - type: 'null'
           minimum: 0
           default: null
+    DocumentTokens:
+      type: object
+      description: 仅在非流式 Unlimited-OCR-2 整份文档完成且引擎内部核对通过时返回的任务级 token 用量。
+      properties:
+        input_tokens:
+          type: integer
+          minimum: 0
+          description: 按原文档各页与模板计算的逻辑输入 token 数（不重复计入窗口复用或上下文重算）。
+        output_tokens:
+          type: integer
+          minimum: 0
+          description: 经调度器终止计数与逐窗核对一致后的整份生成 token 数。
+      required:
+      - input_tokens
+      - output_tokens
     EmbeddingObject:
       type: object
       properties:
@@ -7639,6 +7655,12 @@ components:
           - type: integer
           - type: 'null'
           default: 0
+        document_tokens:
+          anyOf:
+          - $ref: '#/components/schemas/DocumentTokens'
+          - type: 'null'
+          default: null
+          description: 完整且通过引擎核对的 Unlimited-OCR-2 文档响应携带此字段；其他情况省略。
     V1RerankReqInput:
       type: object
       properties:

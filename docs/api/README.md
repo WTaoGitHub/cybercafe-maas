@@ -462,12 +462,13 @@ OpenAPI Responses已内嵌本轮真实成功及部分错误响应；源数据见
 | 查询参数 | HTTP 200 响应示例 |
 | --- | --- |
 | `usage_type=images` | `{"successful_images":1}` |
+| `usage_type=pages` | `{"successful_pages":2}` |
 | `usage_type=tokens` | `{"input_tokens":11,"output_tokens":22}` |
 
-省略参数时返回完整收据。模型或推理框架未报告有效 token 用量时，指定 `tokens` 返回 HTTP 422 和 `USAGE_TYPE_UNSUPPORTED`。当前 PP-OCRv4 属于这种情况。未知类型返回 HTTP 422 和 `INPUT_INVALID`。没有最终用量记录时仍返回 HTTP 404。
+省略参数时返回完整收据。模型或推理框架未报告有效 token 用量时，指定 `tokens` 返回 HTTP 422 和 `USAGE_TYPE_UNSUPPORTED`；当前 PP-OCRv4 属于这种情况，而 OvisOCR3 与 Unlimited-OCR-2（2026-12-07 切换后）在上游提供有效统一用量时返回 `{"input_tokens": ..., "output_tokens": ...}`。未知类型返回 HTTP 422 和 `INPUT_INVALID`。没有最终用量记录时仍返回 HTTP 404。
 
 
-任务详情 `GET /maas/v1/tasks/{ident}` 的 `usage_type` 默认是 `images`。省略参数时，有最终收据的任务返回 `"usage":{"successful_images":1}`。它只筛选嵌套的 `usage` 字段，任务状态和识别结果仍随详情返回。任务没有最终收据时，详情中的 `usage` 为 `null`。
+任务详情 `GET /maas/v1/tasks/{ident}` 在省略 `usage_type` 时按模型返回默认汇总：单图模型（PP-OCRv4、OvisOCR3）默认 `images`（`{"successful_images":1}`），文档模型（`document.unlimited-ocr-2`）默认 `pages`（`{"successful_pages":2}`）。该参数只筛选嵌套的 `usage` 字段，任务状态和识别结果仍随详情返回。任务没有最终收据时，详情中的 `usage` 为 `null`。
 
 ```bash
 curl -H "Authorization: Bearer ${MAAS_API_KEY}" "${MAAS_BASE_URL}/maas/v1/tasks/task_example?usage_type=images"

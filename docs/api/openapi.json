@@ -5529,7 +5529,7 @@
               "null"
             ],
             "minimum": 0,
-            "description": "单图取上游 prompt_tokens。文档候选取 usage.document_tokens.input_tokens。不可用时为 null。"
+            "description": "单图取上游 prompt_tokens。文档取 usage.document_tokens.input_tokens。不可用时为 null。"
           },
           "output_tokens": {
             "type": [
@@ -5537,7 +5537,7 @@
               "null"
             ],
             "minimum": 0,
-            "description": "单图取上游 completion_tokens。文档候选取 usage.document_tokens.output_tokens。不可用时为 null。"
+            "description": "单图取上游 completion_tokens。文档取 usage.document_tokens.output_tokens。不可用时为 null。"
           },
           "source": {
             "type": [

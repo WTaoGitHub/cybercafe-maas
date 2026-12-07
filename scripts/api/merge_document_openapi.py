@@ -29,8 +29,8 @@ def merge_document(doc):
     document_usage['properties']['source_type'] = {'const': 'task'}
     schemas['DocumentUsage'] = document_usage
     token_fields = schemas['TokenUsage']['properties']
-    token_fields['input_tokens']['description'] = '单图取上游 prompt_tokens。文档候选取 usage.document_tokens.input_tokens。不可用时为 null。'
-    token_fields['output_tokens']['description'] = '单图取上游 completion_tokens。文档候选取 usage.document_tokens.output_tokens。不可用时为 null。'
+    token_fields['input_tokens']['description'] = '单图取上游 prompt_tokens。文档取 usage.document_tokens.input_tokens。不可用时为 null。'
+    token_fields['output_tokens']['description'] = '单图取上游 completion_tokens。文档取 usage.document_tokens.output_tokens。不可用时为 null。'
     token_fields['reason']['enum'].insert(-1, 'DOCUMENT_WINDOW_USAGE_UNVERIFIED')
     token_fields['reason']['description'] = 'available 时为 null。缺少报告为 UPSTREAM_USAGE_ABSENT，报告无效为 UPSTREAM_USAGE_INVALID。DOCUMENT_WINDOW_USAGE_UNVERIFIED 为历史文档收据原因。'
     schemas['DocumentResult'] = {'type': 'object', 'required': ['schema_version', 'provenance', 'parameters',

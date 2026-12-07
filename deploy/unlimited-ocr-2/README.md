@@ -1,6 +1,6 @@
 # Unlimited-OCR-2 候选镜像
 
-共享测试服务已使用 `Unlimited-OCR-2-SGLang-engine-custom` 的 `native-entry-r1` 版本。GPUStack 用 `python3 -m sglang.launch_server` 启动引擎，沿用原模型参数和 M1 固定镜像。下文的资源守卫入口属于早期试点。[现役配置及切换验收](../../docs/framework/DYNAMIC-CONCURRENCY-IMPLEMENTATION.md#三个现役模型切换)
+共享测试与现役文档服务在原固定 M1 镜像（`sha256:0a4ee2f9351225fe2ff91fe1d7f638b86972b9b2f704ab848325f2d0bc0d2fa6`）之上，通过 `Dockerfile.logical-usage` 追加了任务级 token 用量补丁，当前现役镜像摘要为 `sha256:d83e1b9fd9edd1277e708b6729f236d324771056b60797633391068de9c0dbe4`。GPUStack 仍以 `python3 -m sglang.launch_server` 启动引擎并沿用原模型参数。下文的资源守卫入口属于早期试点。[现役配置及切换验收](../../docs/framework/DYNAMIC-CONCURRENCY-IMPLEMENTATION.md#三个现役模型切换)
 
 此目录是隔离试点候选，尚不是生产部署。模型和 wheel 来源固定在 [执行计划](../../docs/framework/UNLIMITED-OCR-2-PLAN.md)及阶段报告中；不能复用旧 OCR driver。
 
@@ -60,3 +60,9 @@ curl 不配置自动重试。退出码0只说明HTTP/传输成功，仍须核对
 GPU 进程在启动第一页前领取整份文档的执行权。已领取的文档在调用方断连后继续运行。所有窗口结束并发出文档 KV 释放指令后，再通过同一 IPC 通道询问调度器。调度队列、请求槽和 KV 池都已回收，并完成 CUDA 同步后，才提交终态。MaaS 收不到回执时保留 `UNKNOWN`。调度器未确认回收时，当前实例暂停接收新请求，需核实后恢复。
 
 用 `python -m pytest tests/maas/test_uocr_execution.py` 回归执行权、窗口和调度器确认，用[现有任务库测试](../../tests/maas/test_document_tasks_integration.py)验证四页文档只派发一次并正确记账。
+
+## 任务级文档 token 用量补丁
+
+`Dockerfile.logical-usage` 以固定原生镜像（`sha256:0a4ee2f9351225fe2ff91fe1d7f638b86972b9b2f704ab848325f2d0bc0d2fa6`）为 `PARENT_IMAGE`，执行 `patch_logical_usage.py` 与构建期 CPU 自检 `test_logical_usage.py`，产出当前现役镜像 `sha256:d83e1b9fd9edd1277e708b6729f236d324771056b60797633391068de9c0dbe4`。
+
+`patch_logical_usage.py` 先校验 SGLang 四个源文件的 SHA-256，仅在非流式、`n=1`、`crop_mode=true` 的整份文档成功且引擎内部核对通过时返回 `usage.document_tokens`（`input_tokens` 按原文档各页与模板计算一次的逻辑输入，`output_tokens` 为经调度器终止计数与逐窗归属校验后的整份生成计数），任一证据缺失或不一致即省略该字段，同时保留原有 `prompt_tokens`/`completion_tokens`/`total_tokens`。参见[上游候选验收](../../results/unlimited-ocr-2/20261207-document-token-candidate/REPORT.md)与[正式收据切换验收](../../results/unlimited-ocr-2/20261207-production-document-token-receipt/REPORT.md)。

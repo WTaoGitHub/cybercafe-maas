@@ -9,7 +9,9 @@ import httpx
 import pytest
 from PIL import Image
 from pydantic import ValidationError
-from maas_platform.document_ocr import DOCUMENT_TOKEN_RUNTIME_DIGEST, DocumentOCRAdapter, GUARDED_RUNTIME_DIGEST
+from maas_platform.document_ocr import (
+    DOCUMENT_TOKEN_RUNTIME_DIGEST, DocumentOCRAdapter, GUARDED_RUNTIME_DIGEST, RUNTIME_DIGEST,
+)
 from maas_platform.document_output import parse_document_output
 from maas_platform.errors import ServiceError
 
@@ -129,10 +131,10 @@ def test_untrusted_options_and_catalog_drift_rejected():
 
 def test_native_catalog_accepts_the_pinned_document_token_runtime():
     adapter = DocumentOCRAdapter()
-    candidate = {**model(), 'runtime_image_digest': DOCUMENT_TOKEN_RUNTIME_DIGEST}
-    adapter.validate_model(candidate)
+    adapter.validate_model(model())
+    adapter.validate_model({**model(), 'runtime_image_digest': RUNTIME_DIGEST})
     with pytest.raises(ValueError):
-        adapter.validate_model({**candidate, 'execution_guard': True})
+        adapter.validate_model({**model(), 'execution_guard': True})
 
 
 @pytest.mark.parametrize('digest', [GUARDED_RUNTIME_DIGEST,
@@ -143,7 +145,7 @@ def test_guarded_catalog_accepts_guarded_image_and_legacy_mount(digest):
     with pytest.raises(ValueError):
         adapter.validate_model(derived)
     adapter.validate_model({**derived, 'execution_guard': True})
-    adapter.validate_model({**model(), 'execution_guard': True})
+    adapter.validate_model({**model(), 'runtime_image_digest': RUNTIME_DIGEST, 'execution_guard': True})
 
 
 def test_document_capabilities_advertise_pages_and_tokens(tmp_path):
