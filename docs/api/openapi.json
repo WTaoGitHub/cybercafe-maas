@@ -3,7 +3,7 @@
   "info": {
     "title": "Cybercafe MaaS OCR 与文档推理 API",
     "version": "2026-12-07",
-    "description": "## 概览与模型\nCybercafe MaaS 对外提供 12 个已上线客户接口，覆盖三类能力：\n- **标准单图 OCR（`PP-OCRv4` / 兼容名 `ocr.default`）**：支持同步 Chat（推荐 `POST /maas/v1/chat/completions`，保留兼容别名 `POST /gpustack/v1/chat/completions`）、异步快捷入口 `POST /maas/v1/ocr`（总期限 120s）与统一任务入口 `POST /maas/v1/tasks`。\n- **多模态单图抽取与 OCR（`OvisOCR3` / 兼容名 `ocr.ovisocr3`）**：通过 `POST /maas/v1/tasks` 提交单图与可选 `prompt`，支持 `text`、`json_object` 和 `json_schema` 输出约束。\n- **多页文档解析（`Unlimited-OCR-2` / 兼容名 `document.unlimited-ocr-2`）**：通过 `POST /maas/v1/tasks` 引用已上传 PDF/单图，输出结构化版面与 Markdown。\n\n通过 `GET /maas/v1/models` 查询当前凭据可见的对外模型（仅返回新名，兼容别名沿用同一授权）。\n\n## 认证与隔离\n所有接口均使用管理员登记且已授权的 **Bearer 推理 Key**（非管理 Key），所有资源按 `project` 严格隔离。\n\n## 输入与文档限额\n- 入口请求 JSON 默认上限 20 MiB；异步 `artifact_id` / `image_url` 引用请求上限 64 KiB；原始图片上传默认上限 10 MiB（解码后 ≤ 20 MP）。\n- `Unlimited-OCR-2` 单请求 PDF 契约：1–10 页、≤ 90 MiB（94,371,840 字节），渲染 150/200 DPI（默认 150），单页 ≤ 10,000,000 像素、整份 ≤ 21,770,000 像素，单次尝试 ≤ 600 秒、总期限 ≤ 900 秒（`max_attempts` 默认 2）。\n\n## 幂等、错误处理与计量\n- 异步任务创建使用 `Idempotency-Key` 保证项目内幂等；完成状态不明的推理不得换键重发。\n- 网关代理层在 `413`/`504` 等异常时可能返回 `text/html` 错误页，客户端应先校验 HTTP 状态码与 `Content-Type`。\n- 任务详情与用量接口均支持 `usage_type` 筛选（`images` / `pages` / `tokens`），其中 `PP-OCRv4` 不产生 token 计量。部分示例响应取自脱敏历史验收数据，历史 ID 不可直接复用。"
+    "description": "## 概览与模型\nCybercafe MaaS 对外提供 12 个已上线客户接口，覆盖三类能力：\n- **标准单图 OCR（`PP-OCRv4` / 兼容名 `ocr.default`）**：支持同步 Chat（推荐 `POST /maas/v1/chat/completions`，保留兼容别名 `POST /gpustack/v1/chat/completions`）、异步快捷入口 `POST /maas/v1/ocr`（总期限 120s）与统一任务入口 `POST /maas/v1/tasks`。\n- **多模态单图抽取与 OCR（`OvisOCR3` / 兼容名 `ocr.ovisocr3`）**：通过 `POST /maas/v1/tasks` 提交单图与可选 `prompt`，支持 `text`、`json_object` 和 `json_schema` 输出约束。\n- **多页文档解析（`Unlimited-OCR-2` / 兼容名 `document.unlimited-ocr-2`）**：通过 `POST /maas/v1/tasks` 引用已上传 PDF/单图，输出结构化版面与 Markdown。\n\n通过 `GET /maas/v1/models` 查询当前凭据可见的对外模型（仅返回新名，兼容别名沿用同一授权）。\n\n## 认证与隔离\n- 所有接口均使用管理员登记且已授权的 **Bearer 推理 Key**（非管理 Key）。\n- `project` 是 MaaS 的资源隔离与配额归属边界（不是 GPUStack cluster 或最终用户账号），由管理员在服务端绑定至 Bearer Key：一个 Key 唯一绑定一个 `project`，多个 Key 可共用同一 `project` 并共享其任务、文件、幂等空间及配额。\n- 调用方无需也不能在请求中指定或切换 `project`（`X-Project`、`X-User-ID` 等请求头不改变归属）；如需访问其他 `project`，请切换对应的 Bearer Key。跨 `project` 访问资源返回 `404`。\n\n## 输入与文档限额\n- 入口请求 JSON 默认上限 20 MiB；异步 `artifact_id` / `image_url` 引用请求上限 64 KiB；原始图片上传默认上限 10 MiB（解码后 ≤ 20 MP）。\n- `Unlimited-OCR-2` 单请求 PDF 契约：1–10 页、≤ 90 MiB（94,371,840 字节），渲染 150/200 DPI（默认 150），单页 ≤ 10,000,000 像素、整份 ≤ 21,770,000 像素，单次尝试 ≤ 600 秒、总期限 ≤ 900 秒（`max_attempts` 默认 2）。\n\n## 幂等、错误处理与计量\n- 异步任务创建使用 `Idempotency-Key` 保证项目内幂等；完成状态不明的推理不得换键重发。\n- 网关代理层在 `413`/`504` 等异常时可能返回 `text/html` 错误页，客户端应先校验 HTTP 状态码与 `Content-Type`。\n- 任务详情与用量接口均支持 `usage_type` 筛选（`images` / `pages` / `tokens`），其中 `PP-OCRv4` 不产生 token 计量。部分示例响应取自脱敏历史验收数据，历史 ID 不可直接复用。"
   },
   "servers": [
     {
@@ -1812,7 +1812,7 @@
       "BearerAuth": {
         "type": "http",
         "scheme": "bearer",
-        "description": "在 Swagger Authorize 或客户端中填入管理员登记的推理 Key（非管理 Key）。生成 curl 后请确认包含 `Authorization: Bearer ...`，勿将真实 Key 写入文档或示例。"
+        "description": "在 Swagger Authorize 或客户端中填入管理员登记的推理 Key（非管理 Key）。该 Key 在服务端唯一决定调用方的 `project` 归属与模型权限，客户端无法通过请求头或参数覆盖 `project`。生成 curl 后请确认包含 `Authorization: Bearer ...`，勿将真实 Key 写入文档或示例。"
       }
     },
     "headers": {

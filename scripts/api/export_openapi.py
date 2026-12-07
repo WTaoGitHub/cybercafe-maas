@@ -903,7 +903,9 @@ doc = {
             '- **多页文档解析（`Unlimited-OCR-2` / 兼容名 `document.unlimited-ocr-2`）**：通过 `POST /maas/v1/tasks` 引用已上传 PDF/单图，输出结构化版面与 Markdown。\n\n'
             '通过 `GET /maas/v1/models` 查询当前凭据可见的对外模型（仅返回新名，兼容别名沿用同一授权）。\n\n'
             '## 认证与隔离\n'
-            '所有接口均使用管理员登记且已授权的 **Bearer 推理 Key**（非管理 Key），所有资源按 `project` 严格隔离。\n\n'
+            '- 所有接口均使用管理员登记且已授权的 **Bearer 推理 Key**（非管理 Key）。\n'
+            '- `project` 是 MaaS 的资源隔离与配额归属边界（不是 GPUStack cluster 或最终用户账号），由管理员在服务端绑定至 Bearer Key：一个 Key 唯一绑定一个 `project`，多个 Key 可共用同一 `project` 并共享其任务、文件、幂等空间及配额。\n'
+            '- 调用方无需也不能在请求中指定或切换 `project`（`X-Project`、`X-User-ID` 等请求头不改变归属）；如需访问其他 `project`，请切换对应的 Bearer Key。跨 `project` 访问资源返回 `404`。\n\n'
             '## 输入与文档限额\n'
             '- 入口请求 JSON 默认上限 20 MiB；异步 `artifact_id` / `image_url` 引用请求上限 64 KiB；原始图片上传默认上限 10 MiB（解码后 ≤ 20 MP）。\n'
             '- `Unlimited-OCR-2` 单请求 PDF 契约待文档模块合并补充。\n\n'
@@ -941,6 +943,7 @@ doc = {
                 'scheme': 'bearer',
                 'description': (
                     '在 Swagger Authorize 或客户端中填入管理员登记的推理 Key（非管理 Key）。'
+                    '该 Key 在服务端唯一决定调用方的 `project` 归属与模型权限，客户端无法通过请求头或参数覆盖 `project`。'
                     '生成 curl 后请确认包含 `Authorization: Bearer ...`，勿将真实 Key 写入文档或示例。'
                 ),
             }
