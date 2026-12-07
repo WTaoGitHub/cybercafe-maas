@@ -94,7 +94,7 @@ class OvisOCRInput(BaseModel):
 class OvisOCRParameters(BaseModel):
     model_config = ConfigDict(extra='forbid')
     max_tokens: StrictInt = Field(default=DEFAULT_MAX_TOKENS, ge=1, le=MAX_OUTPUT_TOKENS)
-    temperature: StrictInt | StrictFloat = Field(default=0.0, ge=0, le=1, allow_inf_nan=False)
+    temperature: Annotated[StrictInt, Field(ge=0, le=1)] | Annotated[StrictFloat, Field(ge=0, le=1, allow_inf_nan=False)] = 0.0
     response_format: OvisResponseFormat | None = None
 
 

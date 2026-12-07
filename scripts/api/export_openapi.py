@@ -1,213 +1,963 @@
-"""Export the existing customer contract; does not change API/server routes."""
-import copy,json,sys
-from merge_batch_openapi import merge_batch
-from schema_examples import inline_local_schema_refs
+"""Export the customer OpenAPI 3.1 contract from implemented schemas and routes."""
+import copy
+import json
+import sys
 from pathlib import Path
-ROOT=Path(__file__).resolve().parents[2];sys.path.insert(0,str(ROOT))
-from maas_platform.schemas import ModelList,TaskCreate,TaskView,ApiError
-from maas_platform.consumer_ocr import AsyncConsumerOCRRequest,ConsumerOCRRequest
-from maas_platform.ocr_connector import OCRInput,OCRParameters,OCRResult
 
-def obj(properties,required=(),**kw):return {'type':'object','properties':properties,'required':list(required),**kw}
-def ref(n):return {'$ref':'#/components/schemas/'+n}
-def string(description,**kw):return {'type':'string','description':description,**kw}
-def response(description,schema):return {'description':description,'content':{'application/json':{'schema':schema}}}
-S={}
-for model in (ModelList,TaskCreate,TaskView,ApiError,ConsumerOCRRequest,AsyncConsumerOCRRequest,OCRInput,OCRParameters,OCRResult):
- schema=model.model_json_schema(ref_template='#/components/schemas/{model}');S.update(schema.pop('$defs',{}));S[model.__name__]=schema
-notes={
-'ModelList':{'object':'列表类型，固定为list。','data':'按逻辑模型ID排序的可用模型，可为空。'},
-'ListedModel':{'id':'MaaS 对外模型 ID，区分大小写。','object':'类型固定为model。','created':'上游报告的模型创建时间（Unix秒）。','owned_by':'上游报告的模型所有者。'},
-'TaskCreate':{'model':'已授权模型名。','input':'按模型校验输入。','parameters':'按模型校验参数。','timeout_seconds':'自受理开始的任务总期限，包含排队。','max_attempts':'最大尝试次数，包含首次尝试。在 GPUStack 原生调度模式中，若后台执行结果无法确认，任务仍有剩余次数且未取消或到期时可用原任务 ID 重新排队。'},
-'TaskView':{'id':'任务ID。','model':'逻辑模型名。','revision':'提交时绑定的模型版本。','state':'任务状态；HTTP200不代表任务成功。UNKNOWN是内部活动状态，不是任务state。','attempts':'领取次数，不一定等于真实GPU执行次数。','result_artifact_id':'成功结果文件ID，否则为null；需单独下载。','error_code':'失败原因代码，否则可为null。','deadline':'任务总期限。','created_at':'创建时间。','updated_at':'最近更新时间。'},
-'ConsumerOCRRequest':{'model':'已授权逻辑模型名。','image_url':'公开HTTP(S) PNG/JPEG地址，与image_base64恰好一个；不支持私网、鉴权下载及重定向。','image_base64':'严格标准裸base64或PNG/JPEG data URL；与image_url恰好一个。','language':'仅null/auto/zh/en，提示语义，不强制过滤输出或切换模型。','return_boxes':'严格布尔值；false时省略polygon。','request_id':'业务关联ID，禁止控制字符；不是幂等键，不保证去重。'},
-'OCRResult':{'text':'完整识别文字。','lines':'逐行文字、置信度及原图像素坐标。','elapsed_ms':'模型报告处理耗时，毫秒，不等于端到端时长。','node':'上游报告的处理节点标识，客户端不应依赖其格式。'},
-'OCRLine':{'text':'识别文字。','score':'0至1置信度。','box':'原图像素坐标点数组。'},
-'URLImage':{'image_url':'公开HTTP(S) PNG/JPEG地址，最长4096字符；202前安全下载并保存，image_url已部署。'},
-'InlineImage':{'image_base64':'严格PNG/JPEG裸base64或data URL；与artifact_id/image_url互斥。旧data_url为弃用别名，不与新字段同时提供。'},
-'ImageReference':{'artifact_id':'预先上传的同project且未过期输入artifact ID。'},
-'OCRInput':{'image':'单张图片：已有artifact_id引用、image_base64裸base64/data URL或公开image_url（三选一，image_url已部署）。'},
-'ApiError':{'error':'结构化错误。'},'ApiErrorDetail':{'code':'机器可读错误码。','message':'错误说明，不作为程序分支依据。','retryable':'错误的可重试提示，不授权重放完成状态未知的推理。','request_id':'服务器生成的关联ID。'}}
-notes['AsyncConsumerOCRRequest']={
- **notes['ConsumerOCRRequest'],
- 'model':'已授权的标准 OCR 模型 PP-OCRv4 或其兼容名 ocr.default。',
- 'language':'可选语言提示，仅支持 null、auto、zh、en。',
- 'return_boxes':'严格布尔值，默认 true。传 false 时结果文件的 outputs.lines 省略 box。',
- 'request_id':'业务关联 ID，禁止控制字符。在未提供 Idempotency-Key 和有效 X-Request-ID 时用作幂等键来源。',
- 'max_attempts':notes['TaskCreate']['max_attempts']}
-for n,schema in S.items():
- schema.setdefault('description',n+'（与当前实现一致）')
- for k,v in schema.get('properties',{}).items():v['description']=notes.get(n,{}).get(k,k+'字段，约束见schema。')
-for name in ('ConsumerOCRRequest','AsyncConsumerOCRRequest'):
- S[name]['oneOf']=[{'required':['image_url'],'properties':{'image_url':{'type':'string'},'image_base64':{'type':'null'}}},{'required':['image_base64'],'properties':{'image_base64':{'type':'string'},'image_url':{'type':'null'}}}]
- S[name]['properties']['language']['enum']=[None,'auto','zh','en']
-S['TaskCreate']['properties']['input']=ref('OCRInput');S['TaskCreate']['properties']['parameters']={**ref('OCRParameters'),'default':{},'description':notes['TaskCreate']['parameters']}
-S['ArtifactCreated']=obj({'id':string('生成的artifact ID。',example='art_example'),'size':{'type':'integer','minimum':1,'description':'文件字节数。'},'sha256':string('原始文件SHA256。',pattern='^[a-f0-9]{64}$')},['id','size','sha256'])
-S['OCRLine']['required'].remove('box')
-S['OCRLine']['properties']['box']['description']='文字坐标，return_boxes为false时省略。'
-S['TaskResult']=obj({'outputs':ref('OCRResult'),'model_revision':string('执行版本。'),'attempt':{'type':'integer','minimum':1,'description':'产出结果的尝试编号。'},'usage':obj({'unit':{'const':'task','description':'计量单位。'},'quantity':{'const':1,'description':'成功任务数量。'}},['unit','quantity'])},['outputs','model_revision','attempt','usage'])
-S['Capabilities']=obj({'model':string('逻辑模型名。'),'revision':string('当前登记版本。'),'execution_modes':{'type':'array','items':{'const':'async'},'description':'当前实际返回仅async；不表示系统没有独立同步接口。'},'max_runtime_s':{'type':'integer','description':'模型目录单次执行预算，当前OCR25秒，以运行配置为准。'},'input_schema':{'type':'object','additionalProperties':True,'description':'当前模型输入JSON Schema。'},'parameters_schema':{'type':'object','additionalProperties':True,'description':'模型参数JSON Schema，OCR支持return_boxes。'}},['model','revision','execution_modes','max_runtime_s','input_schema','parameters_schema'])
-S['TokenUsage']=obj({'status':{'type':'string','enum':['available','unavailable'],'description':'仅完整有效的上游token报告为available；不可用不能按0或免费处理。'},'input_tokens':{'type':['integer','null'],'minimum':0,'description':'上游prompt_tokens，缺失/无效为null。'},'output_tokens':{'type':['integer','null'],'minimum':0,'description':'上游completion_tokens，缺失/无效为null。'},'source':{'type':['string','null'],'enum':['upstream_reported',None],'description':'仅上游真实报告，不估算字符/像素/base64。'},'reason':{'type':['string','null'],'enum':['UPSTREAM_USAGE_ABSENT','UPSTREAM_USAGE_INVALID',None],'description':'不可用原因，available时null。'}},['status','input_tokens','output_tokens','source','reason'])
-S['OCRUsage']=obj({'id':string('稳定的计量ID，下游应按此去重。'),'status':{'const':'final','description':'最终成功用量事实，不是收费交易状态。'},'source_type':{'type':'string','enum':['task','sync'],'description':'异步任务或同步调用。'},'source_id':string('task时为任务ID；sync时为本次同步调用的内部活动ID，不提供同步请求去重。'),'model':string('逻辑模型名。'),'revision':string('本次执行的服务版本。'),'successful_images':{'type':'integer','const':1,'description':'当前单图OCR成功处理1张，空文字结果仍可为成功。'},'tokens':ref('TokenUsage'),'recorded_at':{'type':'string','format':'date-time','description':'收据构建时间，非GPU运行时间或数据库精确提交时刻。'}},['id','status','source_type','source_id','model','revision','successful_images','tokens','recorded_at'])
-S['TaskResult']['properties']['metering']={**ref('OCRUsage'),'description':'E16已部署OCR最终用量；历史结果或非OCR模型可没有此字段。原usage任务计量保持。'}
-S['OCRUsage']['examples']=[{'id':'usage_task_task_example','status':'final','source_type':'task','source_id':'task_example','model':'ocr.default','revision':'example-r1','successful_images':1,'tokens':{'status':'unavailable','input_tokens':None,'output_tokens':None,'source':None,'reason':'UPSTREAM_USAGE_ABSENT'},'recorded_at':'2026-11-02T00:00:00Z'}]
-S['ChatRequest']=obj({'model':string('逻辑模型名。',example='ocr.default'),'stream':{'type':'boolean','const':False,'default':False,'description':'仅非流式。'},'messages':{'type':'array','description':'当前受支持形式：user消息包含单张PNG/JPEG base64 data URL；其余结构由上游校验。','items':obj({'role':string('消息角色。',example='user'),'content':{'type':'array','items':obj({'type':{'const':'image_url'},'image_url':obj({'url':string('PNG/JPEG base64 data URL。',example='data:image/png;base64,...')},['url'])},['type','image_url'])}},['role','content'])}},['model','messages'],additionalProperties=True)
-S['ChatResponse']=obj({'choices':{'type':'array','description':'上游Chat响应；通常读取首个choice。','items':obj({'message':obj({'content':string('JSON编码的OCRResult字符串；需要第二次JSON解析。'),'role':string('通常assistant。')},['content'])},['message'])}},['choices'],additionalProperties=True)
-errors={'400':'请求无效或缺少Idempotency-Key（IDEMPOTENCY_REQUIRED）；不保证所有400都使用相同码。','401':'缺少或未登记的Bearer凭据。','403':'凭据撤销、模型无权限或上游拒绝。','404':'资源不存在/跨project不可见，或模型未登记。','408':'图片下载/准备超时（若适用）。','409':'幂等键已被不同请求内容使用。','410':'文件已过期或被清理（RESULT_EXPIRED）。','413':'请求体、文件或像素超限；代理层可能返回HTML。','415':'不支持的媒体类型。','422':'请求schema、图片、模型参数或上游校验不通过。','429':'队列、存储配额或同步并发容量已满。','502':'输出无效/超限、图片获取失败或上游异常（若适用）。','503':'服务/鉴权不可用、维护暂停或未知后台活动隔离。','504':'入口等待上游超时，可能是非JSON响应；不可自动重放。'}
-headers={'X-Request-ID':{'description':'服务器生成的请求关联ID；入口直接拒绝时可能没有。','schema':{'type':'string'}}}
-P={}
-def add(path,method,operation,summary,description,tag,success,body=None,params=(),codes=()):
- op={'operationId':operation,'summary':summary,'description':description,'tags':[tag],'parameters':list(params),'responses':{}}
- for status,(desc,schema) in success.items():op['responses'][str(status)]=response(desc,schema)
- for code in sorted(set(['401','403','413','422','503','504',*codes])):op['responses'][code]=response(errors[code],ref('ApiError'))
- for r in op['responses'].values():r['headers']=copy.deepcopy(headers)
- if body:op['requestBody']=body
- P.setdefault(path,{})[method]=op
-jsonbody=lambda n:{'required':True,'content':{'application/json':{'schema':ref(n)}}}
-ident={'name':'ident','in':'path','required':True,'description':'同project任务或文件ID，依路径类型确定。','schema':{'type':'string'}}
-add('/gpustack/v1/chat/completions','post','chatOCR','同步OCR（Chat格式）','返回上游Chat JSON；choices[0].message.content为OCRResult的JSON字符串。仅stream=false，不支持SSE；不提供持久去重。传输完成状态不明时不可自动重发。','同步OCR',{200:('非流式Chat响应。',ref('ChatResponse'))},jsonbody('ChatRequest'),codes=['400','404','429','502'])
-upload={'required':True,'description':'原始非空字节，不是JSON对象、base64或multipart。默认≤10485760字节。允许的非图片类型不代表OCR可处理。','content':{m:{'schema':{'type':'string','format':'binary'}} for m in ['image/png','image/jpeg','text/plain','application/json','application/octet-stream']}}
-add('/maas/v1/artifacts','post','uploadArtifact','上传输入文件','保存到当前project，默认24小时保留。返回ID/字节数/哈希，无公开URL及expires_at；上传并不保证图片可推理，无上传幂等。','文件',{201:('文件已保存。',ref('ArtifactCreated'))},upload,codes=['400','415','429'])
-P['/maas/v1/artifacts']['post']['responses']['400']['description']='上传 PDF 时连接中断（UPLOAD_INTERRUPTED）。'
-add('/maas/v1/artifacts/{ident}','get','downloadArtifact','下载输入或结果文件','需同project且文件可用。可下载原始结果文件；过期/清理可返回410，跨project或未知ID404。结果JSON包含outputs及版本、尝试、计量。','文件',{200:('返回原始输入字节或结果JSON。',ref('TaskResult'))},params=[ident],codes=['404','410'])
-r=P['/maas/v1/artifacts/{ident}']['get']['responses']['200'];r['content'].update({m:{'schema':{'type':'string','format':'binary'}} for m in ['image/png','image/jpeg','text/plain','application/octet-stream']});r['content']['application/json']['schema']={'anyOf':[ref('TaskResult'),{}],'description':'结果为TaskResult；上传的application/json输入按原始内容返回，不限于该schema。'};r['headers'].update({'Cache-Control':{'schema':{'const':'no-store'}},'Content-Disposition':{'schema':{'const':'attachment'}}})
-idem={'name':'Idempotency-Key','in':'header','required':True,'description':'project范围持久幂等键。示例值仅演示：每次新业务操作生成新UUID并保存，重试同一操作沿用原值和原body，不能反复用示例值提交不同任务。同键且同请求返回当前原任务；不同内容409。新artifact ID视为不同内容。不得换键重做完成不明推理。','schema':{'type':'string','minLength':1,'maxLength':128},'example':'ocr-550e8400-e29b-41d4-a716-446655440000'}
-add('/maas/v1/tasks','post','createTask','提交异步OCR任务','input.image支持artifact_id、image_base64或image_url三选一。三种规范输入已部署，兼容旧data_url/url别名。新版本保留data_url/url为弃用别名，新旧别名不可同时提供。image_base64接受严格PNG/JPEG裸base64或data URL。URL下载在202前完成，整体10秒，沿用公网限制，失败不创建任务；下载无持久任务ID。已受理同键不重下载，同键正在下载返回409/IDEMPOTENCY_IN_PROGRESS；下载容量全局4、每project4，满额429/IMAGE_FETCH_CAPACITY。无全局锁网络等待；同URL新key可获取不同内容。引用及URL请求仍≤65536字节；内嵌请求默认≤20MiB，解码图片≤10MiB且≤20MP。内部原子登记输入及任务，幂等复用不重复保存输入。新任务202、幂等复用200；受理只表示入队。维护暂停时仍可能入队；等待队列满429不创建任务。','异步任务',{202:('新任务已受理。',ref('TaskView')),200:('返回已有幂等任务的当前状态。',ref('TaskView'))},jsonbody('TaskCreate'),[idem],['400','404','408','409','415','429'])
-for status in ['200','202']:P['/maas/v1/tasks']['post']['responses'][status]['headers']['Location']={'description':'任务查询相对路径。','schema':{'type':'string'}}
-S['AsyncOCRRequest']=S.pop('AsyncConsumerOCRRequest')
-add('/maas/v1/ocr','post','submitOcrTask','提交异步 OCR 任务（快捷入口）','将顶层图片字段转换为任务 input.image，任务总期限为 120 秒。新任务返回 202，幂等复用返回 200。依次使用 Idempotency-Key、去除首尾空白后非空的 X-Request-ID、请求体 request_id，均缺失时生成新键。超过 128 字符的备用 ID 使用 SHA-256 映射。若需安全重试，调用方应提供稳定键，与任务入口共享项目内幂等空间。通过 Location 查询任务。','异步任务',{202:('新任务已受理。',ref('TaskView')),200:('返回原任务。',ref('TaskView'))},jsonbody('AsyncOCRRequest'),[{**idem,'required':False,'description':'可选。优先于两个备用 ID。'},{'name':'X-Request-ID','in':'header','required':False,'description':'省略 Idempotency-Key 时优先使用此 ID。重试复用同一 ID。','schema':{'type':'string'}}],['400','404','408','409','415','429'])
-for status in ('200','202'):
- P['/maas/v1/ocr']['post']['responses'][status]['headers']['Location']=copy.deepcopy(P['/maas/v1/tasks']['post']['responses'][status]['headers']['Location'])
-S['TaskDetail']=copy.deepcopy(S['TaskView'])
-detail=S['TaskDetail']['properties']
-detail['execution_state']={'description':'最近一次领取的后台活动状态，尚无派发记录时为 null。可随迟到的完成回执更新。','anyOf':[{'type':'string','enum':['DISPATCHING','UNKNOWN','COMPLETED','RESOLVED']},{'type':'null'}]}
-detail['status']=detail.pop('state')
-del detail['error_code']
-detail.update({
- 'error':{'anyOf':[obj({'code':string('错误代码。'),'message':string('可读错误说明。')},['code','message']),{'type':'null'}]},
- 'result':{'anyOf':[ref('OCRResult'),{'type':'null'}]},
- 'usage':{'anyOf':[ref('OCRUsage'),{'type':'null'}]},
-})
-S['TaskDetail']['required']=[('status' if name=='state' else name) for name in S['TaskDetail']['required'] if name!='error_code']+['error','result','usage']
-add('/maas/v1/tasks/{ident}','get','getTask','查询任务','status 为任务状态，execution_state 为最近一次尝试的后台活动状态。成功且结果文件可读时，result 为结果文件中的 outputs。文件过期或不可读时，result 为 null，error 包含 code 和 message，status 保留 SUCCEEDED。任务有最终收据时返回按 usage_type 选取的用量，文件过期后仍可查询。','异步任务',{200:('当前任务状态，需检查status。',ref('TaskDetail'))},params=[ident],codes=['404'])
-add('/maas/v1/tasks/{ident}/cancel','post','cancelTask','取消或请求取消任务','无需请求体。QUEUED/RETRY_WAIT→CANCELLED，RUNNING→CANCEL_REQUESTED，终态保持；重复调用不创建任务。不保证立即终止GPU活动。','异步任务',{200:('更新后或已有终态任务。',ref('TaskView'))},params=[ident],codes=['404'])
-add('/maas/v1/models','get','listModels','列出可用模型','按对外模型 ID 排序。PP-OCRv4、Unlimited-OCR-2、OvisOCR3 分别兼容请求名 ocr.default、document.unlimited-ocr-2、ocr.ovisocr3，沿用同一授权。列表仅展示新名，返回凭据有权使用且 GPUStack 当前列出的模型；没有匹配项时 data 为空数组。created 为上游创建时间（Unix 秒），owned_by 为上游所有者。','模型能力',{200:('OpenAI 兼容模型列表。',ref('ModelList'))})
-S['ModelList']['examples']=[{'object':'list','data':[{'id':'PP-OCRv4','object':'model','created':1700000000,'owned_by':'gpustack'}]}]
-P['/maas/v1/models']['get']['responses']['200']['headers']['Cache-Control']={'schema':{'const':'no-store'}}
-add('/maas/v1/models/{name}/capabilities','get','modelCapabilities','查询已授权模型能力','不是实时推理健康检查。当前execution_modes实际只列async，同步入口仍可独立使用；未知模型404、无权限403。','模型能力',{200:('当前登记的模型版本、预算及输入/参数schema。',ref('Capabilities'))},params=[{'name':'name','in':'path','required':True,'description':'已登记逻辑模型名，当前ocr.default；不是GPUStack内部部署名。','schema':{'type':'string','example':'ocr.default'}}],codes=['404'])
-add('/maas/v1/usage/{ident}','get','getOCRUsage','查询 OCR 最终用量收据','使用同步响应 X-Usage-ID 或异步结果 metering.id 查询同项目的收据。收据与文件有效期独立保存。收据不可用时返回 404/USAGE_NOT_AVAILABLE。PP-OCRv4 的 tokens 对象中，status 为 unavailable，输入和输出 token 数均为 null。','计量',{200:('成功OCR的最终用量事实。',ref('OCRUsage'))},params=[{'name':'ident','in':'path','required':True,'description':'usage_开头的计量ID，不是artifact ID。','schema':{'type':'string'}}],codes=['404'])
-add('/maas/v1/tasks/{ident}/usage','get','getTaskOCRUsage','按任务查询OCR最终用量','E16已部署并通过真实OCR验收。无需先下载结果即可查询；待执行、失败、取消或旧任务无新账本时404/USAGE_NOT_AVAILABLE，不回填推算。跨project任务404，文件过期不删除已有收据。','计量',{200:('此任务唯一的最终成功OCR用量。',ref('OCRUsage'))},params=[ident],codes=['404'])
-count={'type':'integer','minimum':0}
-usage_examples={'images':{'successful_images':1},'tokens':{'input_tokens':11,'output_tokens':22}}
-usage_schemas=[obj({key:count for key in example},example,additionalProperties=False)
-               for example in usage_examples.values()]
-S['TaskDetail']['properties']['usage']={'oneOf':[*usage_schemas,{'type':'null'}]}
-usage_paths=('/maas/v1/tasks/{ident}','/maas/v1/usage/{ident}','/maas/v1/tasks/{ident}/usage')
-for path in usage_paths:
- operation=P[path]['get']
- detail=path==usage_paths[0]
- operation['parameters'].append({'name':'usage_type','in':'query','required':False,
-  'description':('仅筛选任务详情的usage字段；无最终收据时usage为null。' if detail else '')+
-   'images返回成功图片数，tokens返回输入和输出token数。'+
-   ('省略时默认使用images。' if detail else '省略时返回完整收据。'),
-  'schema':{'type':'string','enum':['images','tokens'],**({'default':'images'} if detail else {})},
-  'examples':{kind:{'value':kind} for kind in usage_examples}})
- if not detail:
-  operation['responses']['200']['content']['application/json']['schema']={'oneOf':[ref('OCRUsage'),*usage_schemas]}
-  operation['responses']['200']['headers']['Cache-Control']={'schema':{'const':'no-store'},'description':'避免缓存客户用量数据。'}
- operation['responses']['422']=response('未知usage_type返回INPUT_INVALID；最终收据无有效token用量时返回USAGE_TYPE_UNSUPPORTED。',ref('ApiError'))
-for path in ('/gpustack/v1/chat/completions',):
- P[path]['post']['responses']['200']['headers']['X-Usage-ID']={'description':'E16已部署：已确认的单图OCR成功时提供，GET /maas/v1/usage/{ident}查询。内部探针、非单图/无法确认OCR输出的旧Chat透传没有该头；无同步持久去重，重复调用可能产生新用量。','schema':{'type':'string'}}
-doc={'openapi':'3.1.0','info':{'title':'Cybercafe MaaS 对外 OCR API','version':'2026-12-07','description':'MaaS 客户接口包含标准单图 OCR、OvisOCR3 多模态识别和 Unlimited-OCR-2 文档识别。GET /maas/v1/models 返回调用凭据可用的模型。同步 Chat 支持标准单图 OCR，POST /maas/v1/ocr 是标准单图 OCR 的异步快捷入口。所有已实现的操作要求管理员登记且具有相应权限的 Bearer 推理 key，资源按 project 隔离。三处任务详情或用量查询支持 usage_type。入口 JSON 默认最多 20 MiB，异步引用 JSON 最多 64 KiB，原始图片默认最多 10 MiB，PDF 上传采用独立限额。入口代理错误可能返回 HTML 或纯文本。此文件可导入支持 OpenAPI 3.1 的客户端或文档工具。'},'servers':[{'url':'http://{host}:{port}','description':'HTTP：本机/授权SSH转发或受控容器入口。localhost仅指当前调用环境；跨容器须替换host为运维提供的宿主机地址。','variables':{'host':{'default':'localhost'},'port':{'default':'18831'}}},{'url':'https://{host}:{port}','description':'HTTPS：本机或授权SSH转发的私有TLS入口；须使用正确host并信任运维提供的证书，不默认绕过校验。','variables':{'host':{'default':'localhost'},'port':{'default':'18832'}}}],'security':[{'BearerAuth':[]}],'tags':[{'name':n,'description':d} for n,d in [('同步OCR','同步完成并返回识别结果。'),('文件','上传和下载project隔离的输入/结果。'),('异步任务','受理、查询和取消持久任务。'),('模型能力','查询已登记及获授权能力，不代表实时GPU健康。'),('计量','成功图片与真实上游token用量事实，价格及收费归下游。')]],'paths':P,'components':{'securitySchemes':{'BearerAuth':{'type':'http','scheme':'bearer','description':'在Swagger Authorize或VSCode插件的HTTP Bearer认证设置中填入管理员登记的推理key（通常只填key，工具添加Bearer前缀）。生成curl后检查是否包含Authorization: Bearer；缺失时手动添加。不要把真实key保存进OpenAPI或示例。该key须在GPUStack有效且有模型权限，不是管理key。'}},'schemas':S}}
-S['TaskCreate']['examples']=[{'model':'ocr.default','input':{'image':{'artifact_id':'art_REPLACE_WITH_UPLOADED_ID'}},'parameters':{},'timeout_seconds':120,'max_attempts':1}]
-inline_example={'model':'ocr.default','input':{'image':{'image_base64':'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAQAAAADCAIAAAA7ljmRAAAAE0lEQVR4nGP8//8/AwwwwVnoHABvLQMDNeDq7AAAAABJRU5ErkJggg=='}},'parameters':{},'timeout_seconds':120,'max_attempts':1}
-S['TaskCreate']['examples'].append(inline_example)
-P['/maas/v1/tasks']['post']['requestBody']['content']['application/json']['examples']={
- 'artifactReference':{'summary':'方式一：引用已上传图片','description':'先POST /maas/v1/artifacts上传图片，将art_REPLACE_WITH_UPLOADED_ID替换为响应id；不能直接提交占位符。','value':S['TaskCreate']['examples'][0]},
- 'inlineBase64':{'summary':'方式二：image_base64内嵌PNG','description':'有效4×3白色PNG示例，识别结果可能为空；实际OCR请替换为自己的PNG/JPEG完整base64 data URL。须设置Authorization和Idempotency-Key，与artifact_id互斥。本示例的新名称已发布；旧data_url仅保留兼容。','value':inline_example}}
-P['/maas/v1/tasks']['post']['description']+='\n\n生成curl前：选择正确Server，配置HTTP Bearer认证并检查Authorization头，填写新的Idempotency-Key；选择artifactReference时替换真实文件ID，inlineBase64可直接提交单张图片。Accept包含text/html仅表示可能遇到入口HTML错误；客户端须先检查HTTP状态和Content-Type。'
-P['/maas/v1/tasks']['post']['x-codeSamples']=[{'lang': 'Shell', 'label': 'curl：已上传图片引用', 'source': '# 设置MAAS_BASE_URL、MAAS_API_KEY，并替换下面的真实artifact ID。\n# 新操作仅生成一次并保存；同次重试沿用原键和原JSON。\nIDEMPOTENCY_KEY="$(python3 -c \'import uuid; print(uuid.uuid4())\')"\ncurl -i --request POST \\\n  --url "$MAAS_BASE_URL/maas/v1/tasks" \\\n  --header "Authorization: Bearer $MAAS_API_KEY" \\\n  --header \'Accept: application/json\' \\\n  --header \'Content-Type: application/json\' \\\n  --header "Idempotency-Key: $IDEMPOTENCY_KEY" \\\n  --data \'{\n    "model": "ocr.default",\n    "input": {\n      "image": {\n        "artifact_id": "art_REPLACE_WITH_UPLOADED_ID"\n      }\n    },\n    "parameters": {},\n    "timeout_seconds": 120,\n    "max_attempts": 1\n  }\'\n'}]
-inline_curl='# image_base64规范字段已部署；兼容旧data_url。\n# 此处PNG为有效4×3白色图片；真实识别请替换为自己的完整PNG/JPEG data URL。\n# 先设置MAAS_BASE_URL、MAAS_API_KEY；同次重试保持原幂等键和原JSON。\nIDEMPOTENCY_KEY="$(python3 -c \'import uuid; print(uuid.uuid4())\')"\ncurl -i --request POST \\\n  --url "$MAAS_BASE_URL/maas/v1/tasks" \\\n  --header "Authorization: Bearer $MAAS_API_KEY" \\\n  --header \'Accept: application/json\' \\\n  --header \'Content-Type: application/json\' \\\n  --header "Idempotency-Key: $IDEMPOTENCY_KEY" \\\n  --data \'INLINE_JSON_PLACEHOLDER\'\n'.replace('INLINE_JSON_PLACEHOLDER',json.dumps(inline_example,ensure_ascii=False,indent=2))
-P['/maas/v1/tasks']['post']['x-codeSamples'].append({'lang':'Shell','label':'curl：image_base64内嵌图片','source':inline_curl})
-url_example={'model':'ocr.default','input':{'image':{'image_url':'https://example.org/replace-with-public-image.png'}},'parameters':{},'timeout_seconds':120,'max_attempts':1}
-S['TaskCreate']['examples'].append(url_example)
-P['/maas/v1/tasks']['post']['requestBody']['content']['application/json']['examples']['remoteImageUrl']={'summary':'方式三：公网图片URL','description':'替换为MaaS服务器可访问的公开PNG/JPEG地址；示例域名仅占位。无登录/重定向/私网，MaaS下载后才返回202，不是传给worker临时读取。','value':url_example}
-P['/maas/v1/tasks']['post']['responses']['409']['description']='IDEMPOTENCY_CONFLICT：同键不同内容；或IDEMPOTENCY_IN_PROGRESS：同键正在下载准备，稍后用原键及原body重试。'
-url_curl=inline_curl[:inline_curl.index('  --data ')]+'  --data '+"'"+json.dumps(url_example,ensure_ascii=False,indent=2)+"'"+'\n'
-url_curl=url_curl.replace('# image_base64规范字段已部署；兼容旧data_url。','# 异步image_url已部署；下载完成后才返回202。').replace('# 此处PNG为有效4×3白色图片；真实识别请替换为自己的完整PNG/JPEG data URL。','# 替换为服务器可下载的公开PNG/JPEG地址。')
-P['/maas/v1/tasks']['post']['x-codeSamples'].append({'lang':'Shell','label':'curl：远程图片URL','source':url_curl})
-S['ConsumerOCRRequest']['examples']=[{'model':'ocr.default','image_base64':'<PNG/JPEG base64>','return_boxes':True}]
-for path_item in P.values():
- for op in path_item.values():
-  for code in ('413','504'):
-   op['responses'][code]['content']['text/html']={'schema':{'type':'string'},'example':'<html>Gateway error</html>'}
-# Real captured responses are checked in after redacting node identities only.
-real_file=ROOT/'docs/api/examples/real-responses-20261102.json'
-if real_file.exists():
- real=json.loads(real_file.read_text())['responses']
- def actual(path,method,status,key,label,description):
-  op=P[path][method];target=op['responses'][str(status)]
-  media=target['content']['application/json'];media.pop('example',None)
-  body=copy.deepcopy(real[key]['body'])
-  detail='2026-11-02真实验收响应；自建文字图片，节点标识已脱敏。ID和时间为历史测试值，不可当成可复用输入。'
-  if key=='capabilities':
-   for field in ('input_schema','parameters_schema'):body[field]=inline_local_schema_refs(body[field])
-   detail+=' 为兼容预览器，仅此示例将嵌入JSON Schema的局部引用等价内联；真实HTTP响应与原始响应集合仍保留$defs/$ref。'
-  if path=='/maas/v1/tasks/{ident}' and method=='get':
-   body={**body,'usage':real['getUsage']['body'],'result':real['resultArtifact']['body']['outputs'],'error':None}
-   body['status']=body.pop('state')
-   del body['error_code']
-  media.setdefault('examples',{})[label]={'summary':description,'description':detail,'value':body}
-  for name,header in target.get('headers',{}).items():
-   if name.lower() in real[key]['headers']:header['example']=real[key]['headers'][name.lower()]
- for path,method,status,key,label,description in [
-  ('/gpustack/v1/chat/completions','post',200,'chatOCR','realChatOCR','真实Chat OCR成功，content仍是JSON字符串'),
-  ('/maas/v1/artifacts','post',201,'uploadArtifact','realUpload','真实图片上传响应'),
-  ('/maas/v1/artifacts/{ident}','get',200,'resultArtifact','realOCRResult','真实OCR结果文件及计量'),
-  ('/maas/v1/tasks','post',202,'createTaskInline','realInlineAccepted','真实image_base64受理'),
-  ('/maas/v1/tasks','post',202,'createTaskRemote','realURLAccepted','真实公网image_url下载后受理'),
-  ('/maas/v1/tasks','post',202,'createTaskReference','realReferenceAccepted','真实artifact_id受理'),
-  ('/maas/v1/tasks','post',200,'idempotentTask','realIdempotent','真实幂等复用已成功任务'),
-  ('/maas/v1/tasks','post',409,'idempotencyConflict','realConflict','真实同键不同内容冲突'),
-  ('/maas/v1/tasks','post',422,'sourceConflict','realSourceConflict','真实图片来源互斥错误'),
-  ('/maas/v1/tasks','post',422,'privateURL','realBlockedURL','真实私网图片URL拒绝'),
-  ('/maas/v1/tasks/{ident}','get',200,'getTask','realSucceeded','真实任务完成状态'),
-  ('/maas/v1/tasks/{ident}/cancel','post',200,'cancelCompletedTask','realAlreadySucceeded','真实取消已成功任务，终态保持SUCCEEDED'),
-  ('/maas/v1/models/{name}/capabilities','get',200,'capabilities','realCapabilities','真实模型能力及输入schema'),
-  ('/maas/v1/usage/{ident}','get',200,'getUsage','realAsyncUsage','真实异步用量，tokens不可用'),
-  ('/maas/v1/usage/{ident}','get',200,'syncUsage','realSyncUsage','真实同步用量，tokens不可用'),
-  ('/maas/v1/tasks/{ident}/usage','get',200,'taskUsage','realTaskUsage','真实按任务查询用量')]:actual(path,method,status,key,label,description)
- S['OCRUsage']['examples']=[real['getUsage']['body'],real['syncUsage']['body']]
- S['ArtifactCreated']['examples']=[real['uploadArtifact']['body']]
- S['TaskResult']['examples']=[real['resultArtifact']['body']]
- S['OCRResult']['examples']=[real['resultArtifact']['body']['outputs']]
- S['TaskView']['examples']=[real['getTask']['body']]
- S['TokenUsage']['examples']=[real['getUsage']['body']['tokens']]
- doc['info']['description']+=' 成功及部分错误响应示例取自2026-11-02真实验收，自建文字测试图与默认白图请求不同；节点已脱敏，历史测试ID不可复用，不包含凭据或真实连接地址。'
-P['/maas/v1/ocr']['post']['responses']['409']['description']=P['/maas/v1/tasks']['post']['responses']['409']['description']
-P['/maas/v1/ocr']['post']['requestBody']['content']['application/json']['examples']={
- 'base64':{'value':{'model':'ocr.default','image_base64':inline_example['input']['image']['image_base64']}},
- 'withoutBoxes':{'value':{'model':'ocr.default','image_base64':inline_example['input']['image']['image_base64'],'return_boxes':False,'max_attempts':1}},
- 'url':{'value':{'model':'ocr.default','image_url':url_example['input']['image']['image_url']}},
+from schema_examples import inline_local_schema_refs
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
+
+from maas_platform.consumer_ocr import AsyncConsumerOCRRequest
+from maas_platform.ocr_connector import OCRInput, OCRParameters, OCRResult
+from maas_platform.schemas import ApiError, ModelList, TaskCreate, TaskView
+
+
+def obj(properties, required=(), **kw):
+    return {'type': 'object', 'properties': properties, 'required': list(required), **kw}
+
+
+def ref(name):
+    return {'$ref': '#/components/schemas/' + name}
+
+
+def href(name):
+    return {'$ref': '#/components/headers/' + name}
+
+
+def pref(name):
+    return {'$ref': '#/components/parameters/' + name}
+
+
+def rref(name):
+    return {'$ref': '#/components/responses/' + name}
+
+
+def string(description, **kw):
+    return {'type': 'string', 'description': description, **kw}
+
+
+def json_response(description, schema, headers=None):
+    resp = {'description': description, 'content': {'application/json': {'schema': schema}}}
+    if headers is not None:
+        resp['headers'] = headers
+    return resp
+
+
+S = {}
+for model in (ModelList, TaskCreate, TaskView, ApiError, AsyncConsumerOCRRequest, OCRInput, OCRParameters, OCRResult):
+    schema = model.model_json_schema(ref_template='#/components/schemas/{model}')
+    S.update(schema.pop('$defs', {}))
+    S[model.__name__] = schema
+
+canonical_model_note = (
+    '规范逻辑模型名（提交的对外模型名如 PP-OCRv4、OvisOCR3、Unlimited-OCR-2 '
+    '会归一化为 ocr.default、ocr.ovisocr3、document.unlimited-ocr-2 返回）。'
+)
+
+notes = {
+    'ModelList': {
+        'object': '列表类型，固定为 list。',
+        'data': '按对外模型 ID 排序的可用模型，可为空。',
+    },
+    'ListedModel': {
+        'id': 'MaaS 对外模型 ID，区分大小写。',
+        'object': '类型固定为 model。',
+        'created': '上游报告的模型创建时间（Unix 秒）。',
+        'owned_by': '上游报告的模型所有者。',
+    },
+    'TaskCreate': {
+        'model': '已授权模型名。',
+        'input': '按模型校验输入。',
+        'parameters': '按模型校验参数。',
+        'timeout_seconds': '自受理开始的任务总期限（秒），包含排队。',
+        'max_attempts': '最大尝试次数（含首次尝试）。后台执行结果无法确认且仍有剩余次数时，任务可按原任务 ID 重新排队。',
+    },
+    'TaskView': {
+        'id': '任务 ID。',
+        'model': canonical_model_note,
+        'revision': '提交时绑定的模型版本。',
+        'state': '任务状态；HTTP 200 不代表任务成功。UNKNOWN 为内部活动状态，不是任务 state。',
+        'attempts': '领取次数，不一定等于真实 GPU 执行次数。',
+        'result_artifact_id': '成功结果文件 ID，否则为 null；需单独下载或通过任务详情读取。',
+        'error_code': '失败原因代码，否则可为 null。',
+        'deadline': '任务总期限。',
+        'created_at': '创建时间。',
+        'updated_at': '最近更新时间。',
+    },
+    'AsyncConsumerOCRRequest': {
+        'model': '已授权的标准 OCR 模型 PP-OCRv4 或其兼容逻辑名 ocr.default。',
+        'image_url': '公开 HTTP(S) PNG/JPEG 地址，与 image_base64 恰好提供其一；不支持私网、鉴权下载及重定向。',
+        'image_base64': '严格标准裸 base64 或 PNG/JPEG data URL；与 image_url 恰好提供其一。',
+        'language': '可选语言提示，仅支持 null、auto、zh、en（提示语义，不强制过滤输出或切换模型）。',
+        'return_boxes': '严格布尔值，默认 true；为 false 时结果文件的 outputs.lines 省略 box。',
+        'request_id': '业务关联 ID，禁止控制字符；未提供 Idempotency-Key 和有效 X-Request-ID 时用作幂等键来源。',
+        'max_attempts': '最大尝试次数（含首次尝试）。后台执行结果无法确认且仍有剩余次数时，任务可按原任务 ID 重新排队。',
+    },
+    'OCRResult': {
+        'text': '完整识别文字。',
+        'lines': '逐行文字、置信度及原图像素坐标。',
+        'elapsed_ms': '模型报告处理耗时（毫秒），不等于端到端时长。',
+        'node': '上游报告的处理节点标识（已脱敏），客户端不应依赖其格式。',
+    },
+    'OCRLine': {
+        'text': '识别文字。',
+        'score': '0 至 1 置信度。',
+        'box': '原图像素坐标点数组；return_boxes 为 false 时省略。',
+    },
+    'URLImage': {
+        'image_url': '公开 HTTP(S) PNG/JPEG 地址，最长 4096 字符；受理前安全下载并保存。旧别名 url 仅作兼容，不可混用。',
+    },
+    'InlineImage': {
+        'image_base64': '严格 PNG/JPEG 裸 base64 或 data URL；与 artifact_id / image_url 互斥。旧别名 data_url 仅作兼容，不可混用。',
+    },
+    'ImageReference': {
+        'artifact_id': '预先上传的同 project 且未过期输入 artifact ID。',
+    },
+    'OCRInput': {
+        'image': '单张图片：artifact_id、image_base64 或公开 image_url 三选一。',
+    },
+    'ApiError': {'error': '结构化错误。'},
+    'ApiErrorDetail': {
+        'code': '机器可读错误码。',
+        'message': '错误说明，不作为程序分支依据。',
+        'retryable': '错误的可重试提示；完成状态不明的推理不得直接换键重放。',
+        'request_id': '服务器生成的关联 ID。',
+    },
 }
-for path in usage_paths:
- media=P[path]['get']['responses']['200']['content']['application/json']
- task_example=media.get('examples',{}).pop('realSucceeded',None) if path==usage_paths[0] else None
- for kind, example in usage_examples.items():
-  value=example
-  if path==usage_paths[0]:
-   if task_example is None:continue
-   value={**task_example['value'],'usage':example}
-  media.setdefault('examples',{})[kind]={'summary':f'usage_type={kind}（示例）','value':value}
-# Keep the existing document order for readers comparing API versions.
-doc['paths']={'/maas/v1/ocr':P['/maas/v1/ocr'],**{path:item for path,item in P.items() if path != '/maas/v1/ocr'}}
-merge_batch(doc)
+
+for name, schema in S.items():
+    schema.setdefault('description', name + '（与当前实现一致）')
+    for prop, prop_schema in schema.get('properties', {}).items():
+        prop_schema['description'] = notes.get(name, {}).get(prop, prop + ' 字段，约束见 schema。')
+
+S['AsyncConsumerOCRRequest']['oneOf'] = [
+    {'required': ['image_url'], 'properties': {'image_url': {'type': 'string'}, 'image_base64': {'type': 'null'}}},
+    {'required': ['image_base64'], 'properties': {'image_base64': {'type': 'string'}, 'image_url': {'type': 'null'}}},
+]
+S['AsyncConsumerOCRRequest']['properties']['language']['enum'] = [None, 'auto', 'zh', 'en']
+S['AsyncOCRRequest'] = S.pop('AsyncConsumerOCRRequest')
+S['AsyncOCRRequest']['title'] = 'AsyncOCRRequest'
+S['AsyncOCRRequest']['description'] = 'AsyncOCRRequest（与当前实现一致）'
+
+S['TaskCreate']['properties']['input'] = ref('OCRInput')
+S['TaskCreate']['properties']['parameters'] = {
+    **ref('OCRParameters'),
+    'default': {},
+    'description': notes['TaskCreate']['parameters'],
+}
+
+S['ArtifactCreated'] = obj(
+    {
+        'id': string('生成的 artifact ID。', example='art_example'),
+        'size': {'type': 'integer', 'minimum': 1, 'description': '文件字节数。'},
+        'sha256': string('原始文件 SHA256。', pattern='^[a-f0-9]{64}$'),
+    },
+    ['id', 'size', 'sha256'],
+)
+
+S['OCRLine']['required'].remove('box')
+S['OCRLine']['properties']['box']['description'] = '文字坐标，return_boxes 为 false 时省略。'
+
+S['TaskResult'] = obj(
+    {
+        'outputs': ref('OCRResult'),
+        'model_revision': string('执行版本。'),
+        'attempt': {'type': 'integer', 'minimum': 1, 'description': '产出结果的尝试编号。'},
+        'usage': obj(
+            {
+                'unit': {'const': 'task', 'description': '计量单位。'},
+                'quantity': {'const': 1, 'description': '成功任务数量。'},
+            },
+            ['unit', 'quantity'],
+        ),
+    },
+    ['outputs', 'model_revision', 'attempt', 'usage'],
+)
+
+S['Capabilities'] = obj(
+    {
+        'model': string('查询时传入的模型名。'),
+        'revision': string('当前登记版本。'),
+        'execution_modes': {
+            'type': 'array',
+            'items': {'const': 'async'},
+            'description': '当前仅列出 async；标准单图 OCR 另有独立同步 Chat 接口可用。',
+        },
+        'max_runtime_s': {
+            'type': 'integer',
+            'description': '模型目录单次执行预算（秒），以运行配置为准。',
+        },
+        'input_schema': {'type': 'object', 'additionalProperties': True, 'description': '当前模型输入 JSON Schema。'},
+        'parameters_schema': {'type': 'object', 'additionalProperties': True, 'description': '模型参数 JSON Schema。'},
+    },
+    ['model', 'revision', 'execution_modes', 'max_runtime_s', 'input_schema', 'parameters_schema'],
+)
+
+S['TokenUsage'] = obj(
+    {
+        'status': {
+            'type': 'string',
+            'enum': ['available', 'unavailable'],
+            'description': '仅完整有效的上游 token 报告为 available；unavailable 不表示免费或 0 token。',
+        },
+        'input_tokens': {'type': ['integer', 'null'], 'minimum': 0, 'description': '输入 token 数；不可用时为 null。'},
+        'output_tokens': {'type': ['integer', 'null'], 'minimum': 0, 'description': '输出 token 数；不可用时为 null。'},
+        'source': {
+            'type': ['string', 'null'],
+            'enum': ['upstream_reported', None],
+            'description': '仅记录上游真实报告，不按字符、像素或 base64 估算。',
+        },
+        'reason': {
+            'type': ['string', 'null'],
+            'enum': ['UPSTREAM_USAGE_ABSENT', 'UPSTREAM_USAGE_INVALID', None],
+            'description': 'available 时为 null；否则说明不可用原因。',
+        },
+    },
+    ['status', 'input_tokens', 'output_tokens', 'source', 'reason'],
+)
+
+S['OCRUsage'] = obj(
+    {
+        'id': string('稳定的计量 ID，下游应按此去重。'),
+        'status': {'const': 'final', 'description': '最终成功用量事实，不是收费交易状态。'},
+        'source_type': {'type': 'string', 'enum': ['task', 'sync'], 'description': '异步任务或同步调用。'},
+        'source_id': string('task 时为任务 ID；sync 时为本次同步调用的内部活动 ID（无同步请求去重）。'),
+        'model': string(canonical_model_note),
+        'revision': string('本次执行的服务版本。'),
+        'successful_images': {'type': 'integer', 'const': 1, 'description': '成功处理的图片数（空文字结果仍可为成功）。'},
+        'tokens': ref('TokenUsage'),
+        'recorded_at': {'type': 'string', 'format': 'date-time', 'description': '收据构建时间（UTC）。'},
+    },
+    ['id', 'status', 'source_type', 'source_id', 'model', 'revision', 'successful_images', 'tokens', 'recorded_at'],
+)
+
+S['TaskResult']['properties']['metering'] = {
+    **ref('OCRUsage'),
+    'description': '最终成功用量收据；历史结果文件可能不包含此字段，可改查计量接口。',
+}
+
+S['ChatRequest'] = obj(
+    {
+        'model': string('已授权模型名，如 PP-OCRv4（兼容逻辑名 ocr.default）。', example='PP-OCRv4'),
+        'stream': {'type': 'boolean', 'const': False, 'default': False, 'description': '仅支持非流式。'},
+        'messages': {
+            'type': 'array',
+            'description': '当前受支持形式：user 消息包含单张 PNG/JPEG base64 data URL；其余结构由上游校验。',
+            'items': obj(
+                {
+                    'role': string('消息角色。', example='user'),
+                    'content': {
+                        'type': 'array',
+                        'items': obj(
+                            {
+                                'type': {'const': 'image_url'},
+                                'image_url': obj(
+                                    {'url': string('PNG/JPEG base64 data URL。', example='data:image/png;base64,...')},
+                                    ['url'],
+                                ),
+                            },
+                            ['type', 'image_url'],
+                        ),
+                    },
+                },
+                ['role', 'content'],
+            ),
+        },
+    },
+    ['model', 'messages'],
+    additionalProperties=True,
+)
+
+S['ChatResponse'] = obj(
+    {
+        'choices': {
+            'type': 'array',
+            'description': '上游 Chat 响应；通常读取首个 choice。',
+            'items': obj(
+                {
+                    'message': obj(
+                        {
+                            'content': string('JSON 编码的 OCRResult 字符串，需二次 JSON 解析。'),
+                            'role': string('通常为 assistant。'),
+                        },
+                        ['content'],
+                    )
+                },
+                ['message'],
+            ),
+        }
+    },
+    ['choices'],
+    additionalProperties=True,
+)
+
+S['TaskDetail'] = copy.deepcopy(S['TaskView'])
+S['TaskDetail']['title'] = 'TaskDetail'
+S['TaskDetail']['description'] = '任务详情（与当前实现一致）'
+detail_props = S['TaskDetail']['properties']
+detail_props['execution_state'] = {
+    'description': '最近一次领取的后台活动状态；尚无派发记录时为 null，可随迟到回执更新。',
+    'anyOf': [{'type': 'string', 'enum': ['DISPATCHING', 'UNKNOWN', 'COMPLETED', 'RESOLVED']}, {'type': 'null'}],
+}
+detail_props['status'] = detail_props.pop('state')
+del detail_props['error_code']
+detail_props.update(
+    {
+        'error': {'anyOf': [obj({'code': string('错误代码。'), 'message': string('可读错误说明。')}, ['code', 'message']), {'type': 'null'}]},
+        'result': {'oneOf': [ref('OCRResult'), {'type': 'null'}]},
+        'usage': {'oneOf': [ref('OCRUsage'), {'type': 'null'}]},
+    }
+)
+S['TaskDetail']['required'] = [
+    ('status' if name == 'state' else name) for name in S['TaskDetail']['required'] if name != 'error_code'
+] + ['error', 'result', 'usage']
+
+HEADERS = {
+    'XRequestId': {
+        'description': '服务器生成的请求关联 ID；入口代理直接拒绝时可能缺失。',
+        'schema': {'type': 'string'},
+    },
+    'Location': {
+        'description': '任务查询相对路径。',
+        'schema': {'type': 'string'},
+    },
+    'CacheControlNoStore': {
+        'description': '禁止缓存响应内容。',
+        'schema': {'const': 'no-store'},
+    },
+    'ContentDispositionAttachment': {
+        'description': '附件下载响应头。',
+        'schema': {'const': 'attachment'},
+    },
+    'XUsageId': {
+        'description': '已确认的单图 OCR 成功时返回，可用于 GET /maas/v1/usage/{ident} 查询；内部探针或非单图旧透传不返回该头。同步调用无持久去重，重复调用可能产生新用量。',
+        'schema': {'type': 'string'},
+    },
+}
+
+PARAMETERS = {
+    'TaskIdent': {
+        'name': 'ident',
+        'in': 'path',
+        'required': True,
+        'description': '同 project 的任务 ID。',
+        'schema': {'type': 'string'},
+    },
+    'ArtifactIdent': {
+        'name': 'ident',
+        'in': 'path',
+        'required': True,
+        'description': '同 project 的文件 ID。',
+        'schema': {'type': 'string'},
+    },
+    'UsageIdent': {
+        'name': 'ident',
+        'in': 'path',
+        'required': True,
+        'description': 'usage_ 开头的计量 ID（不是 artifact ID）。',
+        'schema': {'type': 'string'},
+    },
+    'ModelName': {
+        'name': 'name',
+        'in': 'path',
+        'required': True,
+        'description': '已授权模型名（对外 ID 或兼容逻辑名均可），如 PP-OCRv4、OvisOCR3 或 Unlimited-OCR-2。',
+        'schema': {'type': 'string', 'example': 'PP-OCRv4'},
+    },
+    'IdempotencyKeyRequired': {
+        'name': 'Idempotency-Key',
+        'in': 'header',
+        'required': True,
+        'description': (
+            'project 范围持久幂等键。示例值仅作演示：每次新业务操作应生成新 UUID 并保存，'
+            '重试同一操作须沿用原键与原请求体。同键同内容返回已有任务；同键不同内容返回 409。'
+            '不得换键重做完成状态不明的推理。'
+        ),
+        'schema': {'type': 'string', 'minLength': 1, 'maxLength': 128},
+        'example': 'ocr-550e8400-e29b-41d4-a716-446655440000',
+    },
+    'IdempotencyKeyOptional': {
+        'name': 'Idempotency-Key',
+        'in': 'header',
+        'required': False,
+        'description': '可选。优先于 X-Request-ID 与请求体 request_id。',
+        'schema': {'type': 'string', 'minLength': 1, 'maxLength': 128},
+        'example': 'ocr-550e8400-e29b-41d4-a716-446655440000',
+    },
+    'XRequestIdHeader': {
+        'name': 'X-Request-ID',
+        'in': 'header',
+        'required': False,
+        'description': '省略 Idempotency-Key 时优先使用此 ID；重试须复用同一 ID。',
+        'schema': {'type': 'string'},
+    },
+    'UsageTypeDetail': {
+        'name': 'usage_type',
+        'in': 'query',
+        'required': False,
+        'description': (
+            'images 返回单图成功图片数；pages 返回文档成功页数；tokens 仅在可核验上游用量可用时返回。'
+            '单位不匹配返回 422/USAGE_TYPE_UNSUPPORTED。省略时图像模型默认返回 images，文档模型默认返回 pages；'
+            '无最终收据时 usage 为 null。'
+        ),
+        'schema': {'type': 'string', 'enum': ['images', 'pages', 'tokens']},
+        'examples': {'images': {'value': 'images'}, 'pages': {'value': 'pages'}, 'tokens': {'value': 'tokens'}},
+    },
+    'UsageTypeReceipt': {
+        'name': 'usage_type',
+        'in': 'query',
+        'required': False,
+        'description': (
+            'images 返回单图成功图片数；pages 返回文档成功页数；tokens 仅在可核验上游用量可用时返回。'
+            '单位不匹配返回 422/USAGE_TYPE_UNSUPPORTED。省略时返回完整最终收据。'
+        ),
+        'schema': {'type': 'string', 'enum': ['images', 'pages', 'tokens']},
+        'examples': {'images': {'value': 'images'}, 'pages': {'value': 'pages'}, 'tokens': {'value': 'tokens'}},
+    },
+}
+
+ERROR_RESPONSES = {
+    'BadRequest': ('400', '请求无效。'),
+    'BadRequestIdempotency': ('400', '请求无效或缺少 Idempotency-Key（IDEMPOTENCY_REQUIRED）。'),
+    'BadRequestUploadInterrupted': ('400', '上传 PDF 时连接中断（UPLOAD_INTERRUPTED）。'),
+    'Unauthorized': ('401', '缺少或未登记的 Bearer 凭据。'),
+    'Forbidden': ('403', '凭据已撤销、模型无权限或上游拒绝。'),
+    'NotFound': ('404', '资源不存在、跨 project 不可见，或模型未登记。'),
+    'RequestTimeout': ('408', '图片下载或输入准备超时。'),
+    'ConflictIdempotency': ('409', 'IDEMPOTENCY_CONFLICT：同键不同内容；或 IDEMPOTENCY_IN_PROGRESS：同键正在下载准备，请稍后使用原键及原请求体重试。'),
+    'Gone': ('410', '文件已过期或被清理（RESULT_EXPIRED）。'),
+    'PayloadTooLarge': ('413', '请求体、文件或像素超限；代理层可能返回 HTML。'),
+    'UnsupportedMediaType': ('415', '不支持的媒体类型。'),
+    'UnprocessableEntity': ('422', '请求 schema、图片、模型参数或上游校验不通过。'),
+    'UnprocessableEntityUsageType': ('422', '未知 usage_type 返回 INPUT_INVALID；最终收据不支持所请求的计量单位时返回 USAGE_TYPE_UNSUPPORTED。'),
+    'TooManyRequests': ('429', '队列、存储配额或同步并发容量已满。'),
+    'BadGateway': ('502', '输出无效/超限、图片获取失败或上游异常。'),
+    'ServiceUnavailable': ('503', '服务/鉴权不可用、维护暂停或后台活动隔离。'),
+    'GatewayTimeout': ('504', '入口等待上游超时，可能返回非 JSON 响应；不可自动重放。'),
+}
+
+RESPONSES = {}
+for resp_name, (code, desc) in ERROR_RESPONSES.items():
+    resp = json_response(desc, ref('ApiError'), {'X-Request-ID': href('XRequestId')})
+    if code in ('413', '504'):
+        resp['content']['text/html'] = {'schema': {'type': 'string'}, 'example': '<html>Gateway error</html>'}
+    RESPONSES[resp_name] = resp
+
+RESPONSE_CODE_MAP = {
+    '400': 'BadRequest',
+    '401': 'Unauthorized',
+    '403': 'Forbidden',
+    '404': 'NotFound',
+    '408': 'RequestTimeout',
+    '409': 'ConflictIdempotency',
+    '410': 'Gone',
+    '413': 'PayloadTooLarge',
+    '415': 'UnsupportedMediaType',
+    '422': 'UnprocessableEntity',
+    '429': 'TooManyRequests',
+    '502': 'BadGateway',
+    '503': 'ServiceUnavailable',
+    '504': 'GatewayTimeout',
+}
+
+P = {}
+
+
+def add(path, method, operation, summary, description, tag, success, body=None, params=(), codes=(), overrides=None):
+    op = {
+        'operationId': operation,
+        'summary': summary,
+        'description': description,
+        'tags': [tag],
+        'parameters': list(params),
+        'responses': {},
+    }
+    for status, resp in success.items():
+        op['responses'][str(status)] = resp
+    base_codes = ['401', '403', '422', '503', '504']
+    if method == 'post' and body is not None:
+        base_codes.append('413')
+    for code in sorted(set(base_codes) | set(codes)):
+        comp_name = (overrides or {}).get(code) or RESPONSE_CODE_MAP[code]
+        op['responses'][code] = rref(comp_name)
+    if body is not None:
+        op['requestBody'] = body
+    P.setdefault(path, {})[method] = op
+
+
+jsonbody = lambda name: {'required': True, 'content': {'application/json': {'schema': ref(name)}}}
+
+std_headers = {'X-Request-ID': href('XRequestId')}
+task_created_headers = {'X-Request-ID': href('XRequestId'), 'Location': href('Location')}
+sync_headers = {
+    'X-Request-ID': href('XRequestId'),
+    'X-Usage-ID': href('XUsageId'),
+    'Cache-Control': href('CacheControlNoStore'),
+}
+usage_headers = {
+    'X-Request-ID': href('XRequestId'),
+    'Cache-Control': href('CacheControlNoStore'),
+}
+
+inline_example = {
+    'model': 'PP-OCRv4',
+    'input': {
+        'image': {
+            'image_base64': 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAQAAAADCAIAAAA7ljmRAAAAE0lEQVR4nGP8//8/AwwwwVnoHABvLQMDNeDq7AAAAABJRU5ErkJggg=='
+        }
+    },
+    'parameters': {},
+    'timeout_seconds': 120,
+    'max_attempts': 1,
+}
+url_example = {
+    'model': 'PP-OCRv4',
+    'input': {'image': {'image_url': 'https://example.org/replace-with-public-image.png'}},
+    'parameters': {},
+    'timeout_seconds': 120,
+    'max_attempts': 1,
+}
+ref_example = {
+    'model': 'PP-OCRv4',
+    'input': {'image': {'artifact_id': 'art_REPLACE_WITH_UPLOADED_ID'}},
+    'parameters': {},
+    'timeout_seconds': 120,
+    'max_attempts': 1,
+}
+
+# 1. /maas/v1/ocr
+add(
+    '/maas/v1/ocr',
+    'post',
+    'submitOcrTask',
+    '提交异步 OCR 任务（快捷入口）',
+    '仅受理标准 OCR 模型（`PP-OCRv4` / 兼容名 `ocr.default`）；提交 `OvisOCR3`、`Unlimited-OCR-2` 或其他模型返回 `422/INPUT_INVALID`，请直接使用 `POST /maas/v1/tasks`。\n\n'
+    '- 将顶层图片字段转换为任务 `input.image`，任务总期限固定为 120 秒。\n'
+    '- 新任务返回 `202`，幂等复用返回 `200`，并通过 `Location` 返回任务查询路径。\n'
+    '- 幂等键按优先级依次取 `Idempotency-Key`、去首尾空白后非空的 `X-Request-ID`、请求体 `request_id`，均缺失时自动生成（超过 128 字符的备用 ID 按 SHA-256 映射）。如需安全重试，请显式传入稳定键；与 `/maas/v1/tasks` 共享项目内幂等空间。',
+    '异步任务',
+    {
+        202: json_response('新任务已受理。', ref('TaskView'), copy.deepcopy(task_created_headers)),
+        200: json_response('幂等复用，返回原任务当前状态。', ref('TaskView'), copy.deepcopy(task_created_headers)),
+    },
+    jsonbody('AsyncOCRRequest'),
+    params=[pref('IdempotencyKeyOptional'), pref('XRequestIdHeader')],
+    codes=['400', '404', '408', '409', '415', '429'],
+    overrides={'400': 'BadRequestIdempotency'},
+)
+P['/maas/v1/ocr']['post']['requestBody']['content']['application/json']['examples'] = {
+    'base64': {'value': {'model': 'PP-OCRv4', 'image_base64': inline_example['input']['image']['image_base64']}},
+    'withoutBoxes': {
+        'value': {
+            'model': 'PP-OCRv4',
+            'image_base64': inline_example['input']['image']['image_base64'],
+            'return_boxes': False,
+            'max_attempts': 1,
+        }
+    },
+    'url': {'value': {'model': 'PP-OCRv4', 'image_url': url_example['input']['image']['image_url']}},
+}
+
+# 2. /maas/v1/chat/completions (recommended)
+sync_desc_base = (
+    '同步执行标准单图 OCR 并返回上游 Chat JSON；`choices[0].message.content` 为 `OCRResult` 的 JSON 字符串（需二次解析）。\n\n'
+    '- 仅支持 `stream=false`（不支持 SSE）。\n'
+    '- 不提供持久幂等去重；传输完成状态不明时不可自动重发。'
+)
+add(
+    '/maas/v1/chat/completions',
+    'post',
+    'maasChatOCR',
+    '同步 OCR（Chat 格式，推荐入口）',
+    '推荐使用的标准单图同步 OCR 入口。\n\n' + sync_desc_base,
+    '同步OCR',
+    {200: json_response('非流式 Chat 响应。', ref('ChatResponse'), copy.deepcopy(sync_headers))},
+    jsonbody('ChatRequest'),
+    codes=['400', '404', '429', '502'],
+    overrides={'400': 'BadRequest'},
+)
+
+# 3. /gpustack/v1/chat/completions (compatible alias)
+add(
+    '/gpustack/v1/chat/completions',
+    'post',
+    'chatOCR',
+    '同步 OCR（Chat 格式，兼容别名）',
+    '与 `POST /maas/v1/chat/completions` 行为完全等价的历史兼容入口；新接入请优先使用 `POST /maas/v1/chat/completions`。\n\n'
+    + sync_desc_base,
+    '同步OCR',
+    {200: json_response('非流式 Chat 响应。', ref('ChatResponse'), copy.deepcopy(sync_headers))},
+    jsonbody('ChatRequest'),
+    codes=['400', '404', '429', '502'],
+    overrides={'400': 'BadRequest'},
+)
+
+# 4. /maas/v1/artifacts POST
+upload_body = {
+    'required': True,
+    'description': '原始非空字节，不是 JSON 对象、base64 或 multipart。图片等默认 ≤ 10 MiB（10,485,760 字节）；已授权文档模型的 PDF 另有独立上限。允许的非图片 MIME 不代表 OCR 可处理。',
+    'content': {
+        m: {'schema': {'type': 'string', 'format': 'binary'}}
+        for m in ['image/png', 'image/jpeg', 'text/plain', 'application/json', 'application/octet-stream']
+    },
+}
+add(
+    '/maas/v1/artifacts',
+    'post',
+    'uploadArtifact',
+    '上传输入文件',
+    '将原始输入字节保存到当前 project（默认保留 24 小时），返回文件 ID、字节数与 SHA256；不返回公开 URL 或 `expires_at`。\n\n'
+    '- 上传接口无幂等去重，也不保证文件可通过推理阶段的格式/像素校验。',
+    '文件',
+    {201: json_response('文件已保存。', ref('ArtifactCreated'), copy.deepcopy(std_headers))},
+    upload_body,
+    codes=['400', '415', '429'],
+    overrides={'400': 'BadRequestUploadInterrupted'},
+)
+
+# 5. /maas/v1/artifacts/{ident} GET
+download_200 = json_response(
+    '返回原始输入字节或任务结果 JSON。',
+    {'anyOf': [ref('TaskResult'), {}], 'description': '结果为 TaskResult；上传的 application/json 输入按原始内容返回，不限于该 schema。'},
+    {
+        'X-Request-ID': href('XRequestId'),
+        'Cache-Control': href('CacheControlNoStore'),
+        'Content-Disposition': href('ContentDispositionAttachment'),
+    },
+)
+download_200['content'].update(
+    {m: {'schema': {'type': 'string', 'format': 'binary'}} for m in ['image/png', 'image/jpeg', 'text/plain', 'application/octet-stream']}
+)
+add(
+    '/maas/v1/artifacts/{ident}',
+    'get',
+    'downloadArtifact',
+    '下载输入或结果文件',
+    '下载同 project 且未过期的输入文件或结果 JSON。文件过期或已被清理返回 `410/RESULT_EXPIRED`，跨 project 或不存在返回 `404`。\n\n'
+    '结果 JSON 包含 `outputs`、执行版本、尝试编号以及最终计量收据。',
+    '文件',
+    {200: download_200},
+    params=[pref('ArtifactIdent')],
+    codes=['404', '410'],
+)
+
+# 6. /maas/v1/tasks POST
+add(
+    '/maas/v1/tasks',
+    'post',
+    'createTask',
+    '提交异步任务',
+    '统一异步任务受理入口，按 `model` 校验输入与参数；新任务返回 `202`，幂等复用返回 `200`（受理仅表示入队；维护暂停期间仍可能入队，等待队列满返回 `429` 且不创建任务）。\n\n'
+    '### 模型与输入规则\n'
+    '- **标准单图 OCR（`PP-OCRv4` / `ocr.default`）**：`input.image` 支持 `artifact_id`、`image_base64`（严格 PNG/JPEG 裸 base64 或 data URL）或公开 `image_url` 三选一（保留旧 `data_url`/`url` 弃用别名，不可混用）。`image_url` 在返回 `202` 前同步抓取（10 秒超时、限公网 80/443 无重定向、并发全局 4 / 每 project 4，满额 `429/IMAGE_FETCH_CAPACITY`），同键抓取中返回 `409/IDEMPOTENCY_IN_PROGRESS`。引用与 URL 请求 JSON ≤ 64 KiB；内嵌 JSON ≤ 20 MiB；解码图片 ≤ 10 MiB 且 ≤ 20 MP。`parameters` 支持 `return_boxes`。\n'
+    '- **多模态单图抽取/OCR（`OvisOCR3` / `ocr.ovisocr3`）**：`input` 支持上述三类单图及可选 `prompt`（1–8000 字符）；`parameters` 支持 `max_tokens`（1–8192，默认 4096）、`temperature`（0.0–1.0，默认 0.0）与 `response_format`（`text` / `json_object` / ≤16384B `json_schema`），`enable_thinking` 固定关闭；输出为 `OvisOCRResult`。\n'
+    '- **多页文档解析（`Unlimited-OCR-2` / `document.unlimited-ocr-2`）**：在文档合并模块补充规则。\n\n'
+    '### 调用与重试注意事项\n'
+    '- 每次新业务操作请生成新的 `Idempotency-Key`，重试沿用原键与原请求体；不得对完成状态不明的请求换键重发。\n'
+    '- 若 `Accept` 包含 `text/html`，仅表示网关代理在 `413`/`504` 时可能返回 HTML；客户端应先检查 HTTP 状态码与 `Content-Type`。',
+    '异步任务',
+    {
+        202: json_response('新任务已受理。', ref('TaskView'), copy.deepcopy(task_created_headers)),
+        200: json_response('返回已有幂等任务的当前状态。', ref('TaskView'), copy.deepcopy(task_created_headers)),
+    },
+    jsonbody('TaskCreate'),
+    params=[pref('IdempotencyKeyRequired')],
+    codes=['400', '404', '408', '409', '415', '429'],
+    overrides={'400': 'BadRequestIdempotency'},
+)
+P['/maas/v1/tasks']['post']['responses']['409'] = json_response(
+    ERROR_RESPONSES['ConflictIdempotency'][1],
+    ref('ApiError'),
+    {'X-Request-ID': href('XRequestId')},
+)
+P['/maas/v1/tasks']['post']['responses']['422'] = json_response(
+    ERROR_RESPONSES['UnprocessableEntity'][1],
+    ref('ApiError'),
+    {'X-Request-ID': href('XRequestId')},
+)
+
+S['TaskCreate']['examples'] = [ref_example, inline_example, url_example]
+P['/maas/v1/tasks']['post']['requestBody']['content']['application/json']['examples'] = {
+    'artifactReference': {
+        'summary': '方式一：引用已上传图片',
+        'description': '先通过 POST /maas/v1/artifacts 上传图片，将 art_REPLACE_WITH_UPLOADED_ID 替换为真实返回 ID。',
+        'value': ref_example,
+    },
+    'inlineBase64': {
+        'summary': '方式二：image_base64 内嵌 PNG',
+        'description': '有效 4×3 白色 PNG 示例；实际调用请替换为业务图片完整 base64 或 data URL。',
+        'value': inline_example,
+    },
+    'remoteImageUrl': {
+        'summary': '方式三：公网图片 URL',
+        'description': '替换为服务端可直连下载的公开 HTTP(S) PNG/JPEG 地址（80/443 端口、无重定向/私网/鉴权）。',
+        'value': url_example,
+    },
+}
+
+inline_curl = (
+    '# 设置 MAAS_BASE_URL、MAAS_API_KEY；同次重试保持原幂等键与原 JSON。\n'
+    'IDEMPOTENCY_KEY="$(python3 -c \'import uuid; print(uuid.uuid4())\')"\n'
+    'curl -i --request POST \\\n'
+    '  --url "$MAAS_BASE_URL/maas/v1/tasks" \\\n'
+    '  --header "Authorization: Bearer $MAAS_API_KEY" \\\n'
+    '  --header \'Accept: application/json\' \\\n'
+    '  --header \'Content-Type: application/json\' \\\n'
+    '  --header "Idempotency-Key: $IDEMPOTENCY_KEY" \\\n'
+    f"  --data '{json.dumps(inline_example, ensure_ascii=False, indent=2)}'\n"
+)
+ref_curl = inline_curl[:inline_curl.index('  --data ')] + "  --data '" + json.dumps(ref_example, ensure_ascii=False, indent=2) + "'\n"
+url_curl = inline_curl[:inline_curl.index('  --data ')] + "  --data '" + json.dumps(url_example, ensure_ascii=False, indent=2) + "'\n"
+P['/maas/v1/tasks']['post']['x-codeSamples'] = [
+    {'lang': 'Shell', 'label': 'curl：已上传图片引用', 'source': ref_curl},
+    {'lang': 'Shell', 'label': 'curl：image_base64 内嵌图片', 'source': inline_curl},
+    {'lang': 'Shell', 'label': 'curl：远程图片 URL', 'source': url_curl},
+]
+
+# 7. /maas/v1/tasks/{ident} GET
+add(
+    '/maas/v1/tasks/{ident}',
+    'get',
+    'getTask',
+    '查询任务',
+    '`status` 为任务状态，`execution_state` 为最近一次尝试的后台活动状态。\n\n'
+    '- 成功且结果文件可读时，`result` 返回结果文件中的 `outputs`；文件过期或不可读时 `result` 为 `null`，`error` 给出对应说明，`status` 保持 `SUCCEEDED`。\n'
+    '- 任务已有最终收据时，按 `usage_type` 返回计量摘要（结果文件过期后仍可查询）。',
+    '异步任务',
+    {200: json_response('当前任务状态（需检查 status 字段判断任务是否成功）。', ref('TaskDetail'), copy.deepcopy(std_headers))},
+    params=[pref('TaskIdent'), pref('UsageTypeDetail')],
+    codes=['404', '422'],
+    overrides={'422': 'UnprocessableEntityUsageType'},
+)
+
+# 8. /maas/v1/tasks/{ident}/cancel POST
+add(
+    '/maas/v1/tasks/{ident}/cancel',
+    'post',
+    'cancelTask',
+    '取消或请求取消任务',
+    '无需请求体。`QUEUED`/`RETRY_WAIT` 立即转为 `CANCELLED`，`RUNNING` 转为 `CANCEL_REQUESTED`，已终结任务保持原终态；重复调用幂等，不保证立即终止已在执行的 GPU 活动。',
+    '异步任务',
+    {200: json_response('更新后或已有的任务状态。', ref('TaskView'), copy.deepcopy(std_headers))},
+    params=[pref('TaskIdent')],
+    codes=['404'],
+)
+
+# 9. /maas/v1/models GET
+add(
+    '/maas/v1/models',
+    'get',
+    'listModels',
+    '列出可用模型',
+    '返回当前凭据有权使用且上游当前可见的模型列表（按对外模型 ID 排序，如 `PP-OCRv4`、`OvisOCR3`、`Unlimited-OCR-2`）；无匹配项时 `data` 为空数组。\n\n'
+    '兼容请求别名 `ocr.default`、`ocr.ovisocr3`、`document.unlimited-ocr-2` 沿用对应授权，列表中仅展示对外模型 ID。',
+    '模型能力',
+    {
+        200: json_response(
+            'OpenAI 兼容模型列表。',
+            ref('ModelList'),
+            {'X-Request-ID': href('XRequestId'), 'Cache-Control': href('CacheControlNoStore')},
+        )
+    },
+)
+S['ModelList']['examples'] = [
+    {'object': 'list', 'data': [{'id': 'PP-OCRv4', 'object': 'model', 'created': 1700000000, 'owned_by': 'gpustack'}]}
+]
+
+# 10. /maas/v1/models/{name}/capabilities GET
+add(
+    '/maas/v1/models/{name}/capabilities',
+    'get',
+    'modelCapabilities',
+    '查询已授权模型能力',
+    '查询已登记模型的版本、执行预算及输入/参数 JSON Schema（不是实时 GPU 健康检查）。未知模型返回 `404`，无权限返回 `403`。',
+    '模型能力',
+    {200: json_response('当前登记的模型版本、预算及输入/参数 schema。', ref('Capabilities'), copy.deepcopy(std_headers))},
+    params=[pref('ModelName')],
+    codes=['404'],
+)
+P['/maas/v1/models/{name}/capabilities']['get']['responses']['200']['content']['application/json']['examples'] = {
+    'ppOcrCapabilities': {
+        'summary': 'PP-OCRv4 能力及输入/参数 schema',
+        'description': '由当前 OCRInput / OCRParameters 模型生成（局部 $defs 已内联，便于通用 OpenAPI 预览器展示）。',
+        'value': {
+            'model': 'PP-OCRv4',
+            'revision': 'ocr-registry-r1',
+            'execution_modes': ['async'],
+            'max_runtime_s': 25,
+            'input_schema': inline_local_schema_refs(OCRInput.model_json_schema()),
+            'parameters_schema': inline_local_schema_refs(OCRParameters.model_json_schema()),
+        },
+    }
+}
+
+# 11. /maas/v1/usage/{ident} GET
+usage_summary_schemas = [
+    obj({'successful_images': {'type': 'integer', 'minimum': 0}}, ['successful_images'], additionalProperties=False),
+    obj(
+        {
+            'input_tokens': {'type': 'integer', 'minimum': 0},
+            'output_tokens': {'type': 'integer', 'minimum': 0},
+        },
+        ['input_tokens', 'output_tokens'],
+        additionalProperties=False,
+    ),
+]
+S['TaskDetail']['properties']['usage'] = {'oneOf': [*usage_summary_schemas, {'type': 'null'}]}
+
+add(
+    '/maas/v1/usage/{ident}',
+    'get',
+    'getOCRUsage',
+    '查询最终用量收据',
+    '使用同步响应头 `X-Usage-ID` 或异步结果中的 `metering.id` 查询同 project 的最终成功用量收据（独立于结果文件 TTL 长期保存）。收据不可用时返回 `404/USAGE_NOT_AVAILABLE`。\n\n'
+    '- `PP-OCRv4` 不上报 token 用量，其 `tokens.status` 为 `unavailable`（`input_tokens` / `output_tokens` 为 `null`）。',
+    '计量',
+    {200: json_response('最终成功用量事实。', {'oneOf': [ref('OCRUsage'), *usage_summary_schemas]}, copy.deepcopy(usage_headers))},
+    params=[pref('UsageIdent'), pref('UsageTypeReceipt')],
+    codes=['404', '422'],
+    overrides={'422': 'UnprocessableEntityUsageType'},
+)
+
+# 12. /maas/v1/tasks/{ident}/usage GET
+add(
+    '/maas/v1/tasks/{ident}/usage',
+    'get',
+    'getTaskOCRUsage',
+    '按任务查询最终用量',
+    '按任务 ID 直接查询唯一的最终成功用量收据（无需先下载结果文件；文件过期不删除收据）。待执行、失败或已取消任务返回 `404/USAGE_NOT_AVAILABLE`。',
+    '计量',
+    {200: json_response('此任务唯一的最终成功用量收据。', {'oneOf': [ref('OCRUsage'), *usage_summary_schemas]}, copy.deepcopy(usage_headers))},
+    params=[pref('TaskIdent'), pref('UsageTypeReceipt')],
+    codes=['404', '422'],
+    overrides={'422': 'UnprocessableEntityUsageType'},
+)
+
+# Attach sanitized real response captures where they accurately reflect current contract.
+real_file = ROOT / 'docs/api/examples/real-responses-20261102.json'
+if real_file.exists():
+    real = json.loads(real_file.read_text())['responses']
+    capture_note = '脱敏真实验收响应（节点标识已脱敏；ID 与时间为历史测试值，不可直接复用）。'
+
+    def add_real(path, method, status, key, label, summary):
+        media = P[path][method]['responses'][str(status)]['content']['application/json']
+        media.pop('example', None)
+        body = copy.deepcopy(real[key]['body'])
+        if path == '/maas/v1/tasks/{ident}' and method == 'get':
+            body = {
+                **body,
+                'execution_state': 'COMPLETED',
+                'usage': {'successful_images': 1},
+                'result': real['resultArtifact']['body']['outputs'],
+                'error': None,
+            }
+            body['status'] = body.pop('state')
+            del body['error_code']
+        media.setdefault('examples', {})[label] = {'summary': summary, 'description': capture_note, 'value': body}
+
+    captures = [
+        ('/maas/v1/chat/completions', 'post', 200, 'chatOCR', 'realChatOCR', '真实 Chat OCR 成功（content 为 JSON 字符串）'),
+        ('/gpustack/v1/chat/completions', 'post', 200, 'chatOCR', 'realChatOCR', '真实 Chat OCR 成功（content 为 JSON 字符串）'),
+        ('/maas/v1/artifacts', 'post', 201, 'uploadArtifact', 'realUpload', '真实图片上传响应'),
+        ('/maas/v1/artifacts/{ident}', 'get', 200, 'resultArtifact', 'realOCRResult', '真实 OCR 结果文件及计量'),
+        ('/maas/v1/tasks', 'post', 202, 'createTaskInline', 'realInlineAccepted', '真实 image_base64 受理'),
+        ('/maas/v1/tasks', 'post', 202, 'createTaskRemote', 'realURLAccepted', '真实公网 image_url 下载后受理'),
+        ('/maas/v1/tasks', 'post', 202, 'createTaskReference', 'realReferenceAccepted', '真实 artifact_id 受理'),
+        ('/maas/v1/tasks', 'post', 200, 'idempotentTask', 'realIdempotent', '真实幂等复用已成功任务'),
+        ('/maas/v1/tasks', 'post', 409, 'idempotencyConflict', 'realConflict', '真实同键不同内容冲突'),
+        ('/maas/v1/tasks', 'post', 422, 'sourceConflict', 'realSourceConflict', '真实图片来源互斥错误'),
+        ('/maas/v1/tasks', 'post', 422, 'privateURL', 'realBlockedURL', '真实私网图片 URL 拒绝'),
+        ('/maas/v1/tasks/{ident}', 'get', 200, 'getTask', 'images', 'usage_type=images（PP-OCRv4 示例）'),
+        ('/maas/v1/tasks/{ident}/cancel', 'post', 200, 'cancelCompletedTask', 'realAlreadySucceeded', '真实取消已成功任务（终态保持 SUCCEEDED）'),
+        ('/maas/v1/usage/{ident}', 'get', 200, 'getUsage', 'realAsyncUsage', '真实异步用量（PP-OCRv4 tokens 不可用）'),
+        ('/maas/v1/usage/{ident}', 'get', 200, 'syncUsage', 'realSyncUsage', '真实同步用量（PP-OCRv4 tokens 不可用）'),
+        ('/maas/v1/tasks/{ident}/usage', 'get', 200, 'taskUsage', 'realTaskUsage', '真实按任务查询用量'),
+    ]
+    for item in captures:
+        add_real(*item)
+
+    S['OCRUsage']['examples'] = [real['getUsage']['body'], real['syncUsage']['body']]
+    S['ArtifactCreated']['examples'] = [real['uploadArtifact']['body']]
+    S['TaskResult']['examples'] = [real['resultArtifact']['body']]
+    S['OCRResult']['examples'] = [real['resultArtifact']['body']['outputs']]
+    S['TaskView']['examples'] = [real['getTask']['body']]
+    S['TokenUsage']['examples'] = [real['getUsage']['body']['tokens']]
+
+for usage_path in ('/maas/v1/usage/{ident}', '/maas/v1/tasks/{ident}/usage'):
+    ex = P[usage_path]['get']['responses']['200']['content']['application/json'].setdefault('examples', {})
+    ex['images'] = {'summary': 'usage_type=images 响应片段', 'value': {'successful_images': 1}}
+    ex['tokens'] = {'summary': 'usage_type=tokens 响应片段（OvisOCR3 / Unlimited-OCR-2）', 'value': {'input_tokens': 512, 'output_tokens': 64}}
+
+doc = {
+    'openapi': '3.1.0',
+    'info': {
+        'title': 'Cybercafe MaaS OCR 与文档推理 API',
+        'version': '2026-12-07',
+        'description': (
+            '## 概览与模型\n'
+            'Cybercafe MaaS 对外提供 12 个已上线客户接口，覆盖三类能力：\n'
+            '- **标准单图 OCR（`PP-OCRv4` / 兼容名 `ocr.default`）**：支持同步 Chat（推荐 `POST /maas/v1/chat/completions`，保留兼容别名 `POST /gpustack/v1/chat/completions`）、异步快捷入口 `POST /maas/v1/ocr`（总期限 120s）与统一任务入口 `POST /maas/v1/tasks`。\n'
+            '- **多模态单图抽取与 OCR（`OvisOCR3` / 兼容名 `ocr.ovisocr3`）**：通过 `POST /maas/v1/tasks` 提交单图与可选 `prompt`，支持 `text`、`json_object` 和 `json_schema` 输出约束。\n'
+            '- **多页文档解析（`Unlimited-OCR-2` / 兼容名 `document.unlimited-ocr-2`）**：通过 `POST /maas/v1/tasks` 引用已上传 PDF/单图，输出结构化版面与 Markdown。\n\n'
+            '通过 `GET /maas/v1/models` 查询当前凭据可见的对外模型（仅返回新名，兼容别名沿用同一授权）。\n\n'
+            '## 认证与隔离\n'
+            '所有接口均使用管理员登记且已授权的 **Bearer 推理 Key**（非管理 Key），所有资源按 `project` 严格隔离。\n\n'
+            '## 输入与文档限额\n'
+            '- 入口请求 JSON 默认上限 20 MiB；异步 `artifact_id` / `image_url` 引用请求上限 64 KiB；原始图片上传默认上限 10 MiB（解码后 ≤ 20 MP）。\n'
+            '- `Unlimited-OCR-2` 单请求 PDF 契约待文档模块合并补充。\n\n'
+            '## 幂等、错误处理与计量\n'
+            '- 异步任务创建使用 `Idempotency-Key` 保证项目内幂等；完成状态不明的推理不得换键重发。\n'
+            '- 网关代理层在 `413`/`504` 等异常时可能返回 `text/html` 错误页，客户端应先校验 HTTP 状态码与 `Content-Type`。\n'
+            '- 任务详情与用量接口均支持 `usage_type` 筛选（`images` / `pages` / `tokens`），其中 `PP-OCRv4` 不产生 token 计量。部分示例响应取自脱敏历史验收数据，历史 ID 不可直接复用。'
+        ),
+    },
+    'servers': [
+        {
+            'url': 'http://{host}:{port}',
+            'description': 'HTTP：本机/授权 SSH 转发或受控容器入口。localhost 仅指当前调用环境；跨容器须替换 host 为运维提供的宿主机地址。',
+            'variables': {'host': {'default': 'localhost'}, 'port': {'default': '18831'}},
+        },
+        {
+            'url': 'https://{host}:{port}',
+            'description': 'HTTPS：本机或授权 SSH 转发的私有 TLS 入口；须使用正确 host 并信任运维提供的证书，不默认绕过校验。',
+            'variables': {'host': {'default': 'localhost'}, 'port': {'default': '18832'}},
+        },
+    ],
+    'security': [{'BearerAuth': []}],
+    'tags': [
+        {'name': '同步OCR', 'description': '同步完成并返回识别结果。'},
+        {'name': '文件', 'description': '上传和下载 project 隔离的输入与结果文件。'},
+        {'name': '异步任务', 'description': '受理、查询和取消持久任务。'},
+        {'name': '模型能力', 'description': '查询已登记及获授权能力（非实时 GPU 健康检查）。'},
+        {'name': '计量', 'description': '最终成功图片/页数与上游真实 token 用量事实，价格与计费归下游。'},
+    ],
+    'paths': P,
+    'components': {
+        'securitySchemes': {
+            'BearerAuth': {
+                'type': 'http',
+                'scheme': 'bearer',
+                'description': (
+                    '在 Swagger Authorize 或客户端中填入管理员登记的推理 Key（非管理 Key）。'
+                    '生成 curl 后请确认包含 `Authorization: Bearer ...`，勿将真实 Key 写入文档或示例。'
+                ),
+            }
+        },
+        'headers': HEADERS,
+        'parameters': PARAMETERS,
+        'responses': RESPONSES,
+        'schemas': S,
+    },
+}
+
 from merge_document_openapi import merge_document
 merge_document(doc)
+
 from merge_ovis_openapi import merge_ovis
 merge_ovis(doc)
-chat_alias = copy.deepcopy(doc['paths']['/gpustack/v1/chat/completions']['post'])
-chat_alias['operationId'] = 'maasChatOCR'
-doc['paths']['/maas/v1/chat/completions'] = {'post': chat_alias}
-path=ROOT/'docs/api/openapi.json';path.write_text(json.dumps(doc,ensure_ascii=False,indent=2)+'\n')
-print('Exported',len(doc['paths']),'paths',sum(method in ('get','post') for item in doc['paths'].values() for method in item),'operations')
+
+out_path = ROOT / 'docs/api/openapi.json'
+out_path.write_text(json.dumps(doc, ensure_ascii=False, indent=2) + '\n')
+print('Exported', len(doc['paths']), 'paths', sum(m in ('get', 'post') for item in doc['paths'].values() for m in item), 'operations')

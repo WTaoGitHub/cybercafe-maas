@@ -176,3 +176,13 @@ def test_default_ocr_adapter_still_rejects_ovis_parameters():
         OCRAdapter().validate({'image': {'artifact_id': 'art_1'}}, {'max_tokens': 1024})
     with pytest.raises(ValidationError):
         OCRAdapter().validate({'image': {'artifact_id': 'art_1'}, 'prompt': 'hi'}, {})
+
+
+def test_ovis_parameters_json_schema_uses_standard_bounds():
+    schema = OvisOCRAdapter.parameter_schema.model_json_schema()
+    temp = schema['properties']['temperature']
+    assert 'ge' not in temp and 'le' not in temp
+    assert len(temp['anyOf']) == 2
+    for branch in temp['anyOf']:
+        assert branch['minimum'] == 0
+        assert branch['maximum'] == 1
