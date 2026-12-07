@@ -394,7 +394,14 @@ def test_document_deadlines_include_queue_and_result_commit(env, monkeypatch):
     catalog[NAME]['max_runtime_s'] = 600
     settings.catalog_file.write_text(json.dumps(catalog))
     artifact = upload(client).json()['id']
-    assert submit(client, artifact, timeout_seconds=901).status_code == 422
+    assert submit(client, artifact, timeout_seconds=3601).status_code == 422
+    extended = submit(client, artifact, idem='document-hour', timeout_seconds=3600)
+    assert extended.status_code == 202
+    extended_task = extended.json()
+    extended_deadline = datetime.fromisoformat(extended_task['deadline'])
+    assert (extended_deadline - datetime.fromisoformat(extended_task['created_at'])).total_seconds() == 3600
+    assert client.post(extended.headers['location'] + '/cancel', headers=headers()).status_code == 200
+
     response = submit(client, artifact)
     task = response.json()
     assert (datetime.fromisoformat(task['deadline']) - datetime.fromisoformat(task['created_at'])).total_seconds() == 900
@@ -408,7 +415,7 @@ def test_document_deadlines_include_queue_and_result_commit(env, monkeypatch):
     def check_budget(row, started):
         ctx = make_context(row, started)
         assert 345 < ctx.deadline - time.monotonic() <= 350
-        assert 595 < make_context({**row, 'deadline': datetime.fromisoformat(task['deadline'])},
+        assert 595 < make_context({**row, 'deadline': extended_deadline},
                                   started).deadline - time.monotonic() <= 600
         return ctx
 

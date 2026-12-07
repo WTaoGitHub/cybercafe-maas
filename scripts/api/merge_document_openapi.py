@@ -29,8 +29,6 @@ def merge_document(doc):
         'default': {},
         'description': '按 model 校验参数。',
     }
-    schemas['TaskCreate']['properties']['timeout_seconds']['description'] += ' 文档任务省略时默认 900 秒，显式值不得超过 900 秒。'
-
     document_usage = copy.deepcopy(schemas['OCRUsage'])
     document_usage.pop('examples', None)
     document_usage['required'].remove('successful_images')
@@ -173,7 +171,7 @@ def merge_document(doc):
         '- **多页文档解析（`Unlimited-OCR-2` / `document.unlimited-ocr-2`）**：'
         '`input.document.artifact_id` 引用同 project 的 PDF、PNG 或 JPEG。PDF 渲染 `dpi` 仅允许 `150` 或 `200`（默认 `150`），'
         '执行时校验每页 ≤ 10,000,000 像素、整份总像素 ≤ 21,770,000 且发往上游的完整 JSON ≤ 96 MiB；'
-        '每次尝试最多 600 秒，任务总期限默认/上限 900 秒，`max_attempts` 默认 2。所有页面完整后才发布结果 JSON 与成功页收据。'
+        '每次尝试最多 600 秒。任务总期限可设为 1–3,600 秒，默认 900 秒。`max_attempts` 默认 2。所有页面完整后才发布结果 JSON 与成功页收据。'
     )
     create['description'] = create['description'].replace(
         '- **多页文档解析（`Unlimited-OCR-2` / `document.unlimited-ocr-2`）**：在文档合并模块补充规则。',
@@ -207,7 +205,7 @@ def merge_document(doc):
 
     doc_info_rule = (
         f'- `Unlimited-OCR-2` 单请求 PDF 契约：1–10 页、≤ {pdf_upload_limit}，渲染 150/200 DPI（默认 150），'
-        '单页 ≤ 10,000,000 像素、整份 ≤ 21,770,000 像素，单次尝试 ≤ 600 秒、总期限 ≤ 900 秒（`max_attempts` 默认 2）。'
+        '单页 ≤ 10,000,000 像素、整份 ≤ 21,770,000 像素。单次尝试最多 600 秒，任务总期限默认 900 秒，可设为 1–3,600 秒。'
     )
     doc['info']['description'] = doc['info']['description'].replace(
         '- `Unlimited-OCR-2` 单请求 PDF 契约待文档模块合并补充。',

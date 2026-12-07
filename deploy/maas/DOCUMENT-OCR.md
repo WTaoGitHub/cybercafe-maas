@@ -8,7 +8,7 @@ PDF解析/渲染在独立进程执行：Linux地址空间512 MiB、CPU时间15�
 
 本机测试：安装 `requirements-maas.txt` 和 `requirements-document.txt` 后执行 `python -m pytest tests/maas/test_documents.py -q`。测试覆盖真实PDF渲染、损坏/加密/超页数/像素预算、取消清理及图片方向；本机测试不替代Linux、GPU及实际下游验收。本次固定配置的实测范围见M2报告。
 
-逻辑模型为 `document.unlimited-ocr-2`。模型、SGLang 运行镜像、上游后处理器和 PDF 渲染配置版本纳入任务模型指纹。发布新版前先排空旧版文档任务，再联合切换 MaaS 代码与 catalog 中的 `revision` 和 `document_profile`。文档任务沿用异步 API 的 `max_attempts`，范围为 1–3，默认 2，包含首次尝试。文档任务总期限默认 900 秒，最多 900 秒，包含排队、重试和结果发布。每次尝试最多 600 秒，受整份任务的剩余期限约束。心跳与任务租约沿用公共执行链。 [登记模板](catalog.document.example.json)
+逻辑模型为 `document.unlimited-ocr-2`。模型、SGLang 运行镜像、上游后处理器和 PDF 渲染配置版本纳入任务模型指纹。发布新版前先排空旧版文档任务，再联合切换 MaaS 代码与 catalog 中的 `revision` 和 `document_profile`。文档任务沿用异步 API 的 `max_attempts`，范围为 1–3，默认 2，包含首次尝试。调用方可指定 1–3,600 秒的任务总期限，默认 900 秒，包含排队、执行、重试和结果发布。每次尝试最多 600 秒，受整份任务的剩余期限约束。心跳与任务租约沿用公共执行链。 [登记模板](catalog.document.example.json)
 
 文档只支持异步artifact引用，不增加公共同步、内嵌、URL或多文件接口。请求示例（先上传PDF取得实际ID，入口使用运维提供的文档试点URL）：
 

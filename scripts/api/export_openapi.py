@@ -71,7 +71,7 @@ notes = {
         'model': '已授权模型名。',
         'input': '按模型校验输入。',
         'parameters': '按模型校验参数。',
-        'timeout_seconds': '自受理开始的任务总期限（秒），包含排队。',
+        'timeout_seconds': '自受理开始的任务总期限，包含排队、执行、重试与结果保存。调用方可指定 1–3,600 秒。PP-OCRv4 和 OvisOCR3 默认 120 秒，Unlimited-OCR-2 默认 900 秒。',
         'max_attempts': '最大尝试次数（含首次尝试）。后台执行结果无法确认且仍有剩余次数时，任务可按原任务 ID 重新排队。',
     },
     'TaskView': {

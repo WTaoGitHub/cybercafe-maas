@@ -84,11 +84,8 @@ class TaskService:
         if not idem or len(idem) > 128:
             raise ServiceError('IDEMPOTENCY_REQUIRED', 'Supply Idempotency-Key (1..128 characters)')
         model = self.model(body.model); self.auth.authorize(identity, body.model, model)
-        if model['driver'] == 'gpustack.document_ocr':
-            if 'timeout_seconds' not in body.model_fields_set:
-                body = body.model_copy(update={'timeout_seconds': 900})
-            elif body.timeout_seconds > 900:
-                raise ServiceError('INPUT_INVALID', 'Document task deadline cannot exceed 900 seconds', 422)
+        if model['driver'] == 'gpustack.document_ocr' and 'timeout_seconds' not in body.model_fields_set:
+            body = body.model_copy(update={'timeout_seconds': 900})
         try:
             inp, params, art_id = adapter_for(model['driver']).validate(body.input, body.parameters)
         except ValidationError:
