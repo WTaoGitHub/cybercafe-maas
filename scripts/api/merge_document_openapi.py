@@ -58,7 +58,7 @@ def merge_document(doc):
         'input_limits': {'type': 'object', 'description': '仅文档模型返回资源预算。',
                          'examples': [DocumentOCRAdapter.input_limits]},
         'output_schema_version': {'const': 'unlimited-ocr-2.document.v1'},
-        'usage_types': {'type': 'array', 'items': {'const': 'pages'}}})
+        'usage_types': {'type': 'array', 'items': {'type': 'string', 'enum': ['pages', 'tokens']}}})
     upload = paths['/maas/v1/artifacts']['post']
     upload['requestBody']['content']['application/pdf'] = {'schema': {'type': 'string', 'format': 'binary'}}
     upload['requestBody']['description'] += f' 已授权文档模型的PDF原始文件最多 {pdf_upload_limit}。'
