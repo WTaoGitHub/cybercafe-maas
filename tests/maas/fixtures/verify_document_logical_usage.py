@@ -1,4 +1,4 @@
-"""Verify logical token usage for the 18 Unlimited-OCR-2 GPUStack requests.
+r"""Verify logical token usage for the 18 Unlimited-OCR-2 GPUStack requests.
 
 Generate a matrix with make_document_token_probe.py and score its original
 request JSON files with count_unlimited_ocr_input.py before passing them here.
@@ -9,6 +9,10 @@ for the authorized GPUStack logical gateway, and a scoped GPUSTACK_API_KEY:
     python -B tests/maas/fixtures/verify_document_logical_usage.py \
         --manifest <matrix>/manifest.json --reference <reference.jsonl> \
         --model <candidate-logical-model> <new-output-directory>
+
+Use --document-tokens for the unified usage field. Its input must equal the
+offline reference and its output must match native completion usage and the
+completed-window counts when the engine emits split metadata.
 
 Only the top-level request model is changed. Original request and offline
 reference hashes are checked before inference. Requests are sent serially,
@@ -31,6 +35,7 @@ sys.path.insert(0, str(ROOT / "tests/maas/fixtures"))
 
 from maas_platform.document_output import PAGES_PER_WINDOW, parse_document_output
 from maas_platform.errors import ServiceError
+from maas_platform.metering import document_token_shadow
 from run_gateway_document_probe import submit
 
 EXPECTED_MARKER = re.compile(r"\bRECORD\s+(?:ALPHA|BRAVO|CHARLIE|DELTA|ECHO)\b", re.I)
@@ -73,12 +78,11 @@ def prepare(model, manifest_path, reference_path, output):
     return inputs, attempts
 
 
-def extract(row, response, case):
+def extract(row, response, case, *, document_tokens=False):
     usage = response.get("usage") or {}
     metadata = response.get("metadata") or {}
     choices = response.get("choices") or [{}]
     row.update(
-        logical_prompt_tokens=usage.get("logical_prompt_tokens"),
         prompt_tokens=usage.get("prompt_tokens"),
         completion_tokens=usage.get("completion_tokens"),
         total_tokens=usage.get("total_tokens"),
@@ -95,15 +99,36 @@ def extract(row, response, case):
     ]
     if row["page_markers"] != [[page["marker"]] for page in case["pages"]]:
         raise ValueError("page marker or order differs")
-    if (type(row["logical_prompt_tokens"]) is not int
-            or row["logical_prompt_tokens"] != row["logical_reference"]):
-        raise ValueError("logical token count differs")
     numbers = row["prompt_tokens"], row["completion_tokens"], row["total_tokens"]
     if any(type(n) is not int or n < 0 for n in numbers) or numbers[0] + numbers[1] != numbers[2]:
         raise ValueError("original usage fields are inconsistent")
+    if not document_tokens:
+        row["logical_prompt_tokens"] = usage.get("logical_prompt_tokens")
+        if (type(row["logical_prompt_tokens"]) is not int
+                or row["logical_prompt_tokens"] != row["logical_reference"]):
+            raise ValueError("logical token count differs")
+        return
+
+    counts = usage.get("document_tokens")
+    if not isinstance(counts, dict) or set(counts) != {"input_tokens", "output_tokens"}:
+        raise ValueError("document token pair is missing or invalid")
+    row["document_tokens"] = counts
+    if type(counts["input_tokens"]) is not int or counts["input_tokens"] != row["logical_reference"]:
+        raise ValueError("document input token count differs")
+    if type(counts["output_tokens"]) is not int or counts["output_tokens"] != row["completion_tokens"]:
+        raise ValueError("document output token count differs from native completion usage")
+    row["legacy_logical_prompt_tokens_present"] = "logical_prompt_tokens" in usage
+    if row["legacy_logical_prompt_tokens_present"]:
+        raise ValueError("retired logical_prompt_tokens field is still present")
+    evidence = document_token_shadow(response, result["window_count"])
+    row["output_evidence"] = evidence["status"]
+    if evidence["status"] not in {"single_window", "verified"}:
+        raise ValueError("document output token count lacks completed-window evidence")
+    if evidence["status"] == "verified":
+        row["window_output_tokens"] = evidence["window_output_tokens"]
 
 
-def run(model, manifest, reference, output, base, key, timeout):
+def run(model, manifest, reference, output, base, key, timeout, *, document_tokens=False):
     output.mkdir(mode=0o700)
     inputs, attempts = prepare(model, manifest, reference, output)
     originals = {}
@@ -132,12 +157,18 @@ def run(model, manifest, reference, output, base, key, timeout):
                 if state["request_sha256"] != request_sha:
                     raise ValueError("sent request digest differs")
                 response = json.loads((reply_dir / "response.bin").read_bytes())
-                extract(row, response, case)
-                repeat_tuple = request_sha, row["logical_prompt_tokens"], row["actual_windows"]
-                if repeat and originals[name] != repeat_tuple:
-                    raise ValueError("repeated request result differs")
-                if not repeat:
-                    originals[name] = repeat_tuple
+                extract(row, response, case, document_tokens=document_tokens)
+                counts = row["document_tokens"] if document_tokens else {}
+                repeated_input = counts["input_tokens"] if document_tokens else row["logical_prompt_tokens"]
+                repeat_tuple = request_sha, repeated_input, row["actual_windows"]
+                if repeat:
+                    original_tuple, original_output = originals[name]
+                    if original_tuple != repeat_tuple:
+                        raise ValueError("repeated request body, input count, or windows differ")
+                    if document_tokens:
+                        row["repeat_output_matches"] = original_output == counts["output_tokens"]
+                else:
+                    originals[name] = repeat_tuple, counts.get("output_tokens")
                 row["passed"] = True
             except (ValueError, KeyError, TypeError, AttributeError, OSError, ServiceError) as exc:
                 row["failure"] = type(exc).__name__
@@ -158,10 +189,12 @@ if __name__ == "__main__":
     parser.add_argument("--reference", type=Path, required=True)
     parser.add_argument("--model", required=True)
     parser.add_argument("--timeout", type=float, default=180)
+    parser.add_argument("--document-tokens", action="store_true")
     parser.add_argument("output", type=Path)
     args = parser.parse_args()
     if not args.model or not os.environ.get("GPUSTACK_BASE_URL") or not os.environ.get("GPUSTACK_API_KEY"):
         parser.error("expected --model, GPUSTACK_BASE_URL and GPUSTACK_API_KEY")
     os.umask(0o077)
     raise SystemExit(run(args.model, args.manifest, args.reference, args.output,
-                         os.environ["GPUSTACK_BASE_URL"], os.environ["GPUSTACK_API_KEY"], args.timeout))
+                         os.environ["GPUSTACK_BASE_URL"], os.environ["GPUSTACK_API_KEY"], args.timeout,
+                         document_tokens=args.document_tokens))

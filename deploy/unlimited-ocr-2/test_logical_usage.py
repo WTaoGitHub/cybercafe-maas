@@ -71,9 +71,11 @@ def env_for_source(root, tokenizer_file):
         methods(processor, 'UnlimitedOCRV2Processor', 'MediaCounter', 'Input',
                 ('count_logical_prompt_tokens',)),
         definition(protocol, 'PromptTokensDetails'),
+        definition(protocol, 'DocumentTokens'),
         definition(protocol, 'UsageInfo'),
         methods(chat, 'OpenAIServingChat', 'ChatHandler', 'BaseHandler',
-                ('handle_request', '_with_logical_prompt_usage')),
+                ('handle_request', '_with_document_usage', '_terminal_document_output_tokens',
+                 '_split_document_output_tokens')),
     ], env)
 
     if tokenizer_file is None:
@@ -125,8 +127,8 @@ async def check_delivery(env, processor, page):
     usage_type = env['UsageInfo']
     response_type = env['ChatCompletionResponse']
     clean_usage = usage_type(prompt_tokens=12, completion_tokens=20, total_tokens=32).model_dump()
-    assert 'logical_prompt_tokens' not in clean_usage
-    assert '"logical_prompt_tokens"' not in usage_type().model_dump_json()
+    assert 'document_tokens' not in clean_usage
+    assert '"document_tokens"' not in usage_type().model_dump_json()
 
     handler = env['ChatHandler']()
     released = []
@@ -136,20 +138,57 @@ async def check_delivery(env, processor, page):
     handler._apply_page_cap = lambda request: None
     handler.create_error_response = lambda message: SimpleNamespace(error=message)
 
-    async def run(plan, finish='stop', complete=True, stream=False, output_pages=4):
-        prompt = '<PAGE><image>' * 4 + 'Multi page parsing.'
-        images = [SimpleNamespace(type='image_url', image_url=SimpleNamespace(url=page, detail='auto'))] * 4
+    def terminal(count, *, finish='stop', ids=None, reused=False):
+        return {'meta_info': {'finish_reason': {'type': finish}, 'completion_tokens': count, 'reused': reused},
+                'output_ids': [1] * count if ids is None else ids}
+
+    assert handler._terminal_document_output_tokens([terminal(3)]) == 3
+    assert handler._terminal_document_output_tokens([terminal(3, reused=True)]) == 3
+    for raw in (terminal(3, finish='length'), terminal(True, ids=[1]), terminal(3, ids=[1] * 2),
+                terminal(3, ids=[1] * 4), terminal(3, ids=[1] * 5, reused=True),
+                terminal(3, ids=[1] * 2, reused=True),
+                {'output_ids': [1], 'meta_info': {'finish_reason': {'type': 'stop'}}}):
+        assert handler._terminal_document_output_tokens([raw]) is None
+
+    async def run(plan, *, pages=4, finish='stop', complete=True, stream=False, invalid=None):
+        prompt = '<PAGE><image>' * pages + 'Multi page parsing.'
+        images = [SimpleNamespace(type='image_url', image_url=SimpleNamespace(url=page, detail='auto'))] * pages
         request = SimpleNamespace(
             n=1, doc_split_options=None, stream=stream, input_ids=None, continue_final_message=False,
             images_config={'crop_mode': True},
             messages=[SimpleNamespace(role='user', content=[*images, SimpleNamespace(type='text', text=prompt)])],
             model_copy=lambda deep: request,
         )
+        metadata = None
+        if plan is None:
+            native = handler._terminal_document_output_tokens([terminal(20, finish=finish)])
+        else:
+            counts = [20] if len(plan) == 1 else [7, 13]
+            metadata = {'doc_split_complete': complete, 'doc_split_batch_completion_tokens': counts.copy()}
+            batches = [
+                {'index': index, 'finish': finish, 'incomplete': not complete, 'owned_page_count': hi - first,
+                 'completion_tokens': count, 'native_completion_tokens': count}
+                for index, ((_, hi, first), count) in enumerate(zip(plan, counts))
+            ]
+            if invalid == 'missing_window_usage':
+                metadata.pop('doc_split_batch_completion_tokens')
+            if invalid == 'ordered_windows':
+                batches.reverse()
+            if invalid == 'bad_window_count':
+                metadata['doc_split_batch_completion_tokens'][0] = True
+            if invalid == 'terminal_mismatch':
+                batches[-1]['native_completion_tokens'] += 1
+            final_count = 19 if invalid == 'split_final_mismatch' else 20
+            native = handler._split_document_output_tokens(plan, batches, metadata, pages, final_count)
+        usage = usage_type(**clean_usage)
+        if invalid == 'legacy_total_mismatch':
+            usage.total_tokens += 1
         handler.response = response_type(
-            choices=[SimpleNamespace(finish_reason=finish, message=SimpleNamespace(content='<PAGE>' * output_pages))],
-            metadata={'doc_split_complete': complete} if plan else None,
-            usage=usage_type(**clean_usage),
+            choices=[SimpleNamespace(finish_reason=finish,
+                                     message=SimpleNamespace(content='<PAGE>' * (pages - (invalid == 'missing_page'))))],
+            metadata=metadata, usage=usage, _document_output_tokens=native,
         )
+        original_usage = usage.model_dump()
         handler._plan_doc_split = lambda request: plan
         handler._apply_conversation_template = lambda request, is_multimodal: SimpleNamespace(prompt=prompt)
 
@@ -164,17 +203,22 @@ async def check_delivery(env, processor, page):
             return None
         assert response is handler.response
         values = response.usage.model_dump()
-        count = values.pop('logical_prompt_tokens', None)
-        assert values == clean_usage
+        count = values.pop('document_tokens', None)
+        assert values == original_usage
         return count
 
-    for plan in (None, [(0, 4, 0)], [(0, 3, 0), (3, 4, 3)]):
-        assert await run(plan) == 3621
+    assert await run(None, pages=1) == {'input_tokens': 909, 'output_tokens': 20}
+    assert await run([(0, 2, 0)], pages=2) == {'input_tokens': 1813, 'output_tokens': 20}
+    multi = [(0, 3, 0), (3, 4, 3)]
+    assert await run(multi) == {'input_tokens': 3621, 'output_tokens': 20}
     assert len(released) == 1
     assert await run([(0, 4, 0)], complete=False) is None
+    for invalid in ('missing_window_usage', 'ordered_windows', 'bad_window_count',
+                    'terminal_mismatch', 'split_final_mismatch', 'legacy_total_mismatch'):
+        assert await run(multi, invalid=invalid) is None
     assert await run(None, finish='length') is None
     assert await run(None, finish='abort') is None
-    assert await run(None, output_pages=3) is None
+    assert await run(None, invalid='missing_page') is None
     assert await run(None, stream=True) is None
     handler.template_manager.chat_template_name = 'other'
     assert await run(None) is None
@@ -198,7 +242,7 @@ def main():
     env, counter = env_for_source(args.source_root, args.tokenizer)
     page = check_counts(counter)
     asyncio.run(check_delivery(env, counter, page))
-    print('logical prompt usage: visual counts, three response paths, omission and legacy usage passed')
+    print('document token usage: visual counts, native output, three response paths and omission passed')
 
 
 if __name__ == '__main__':

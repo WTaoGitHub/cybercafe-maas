@@ -1,0 +1,1150 @@
+{
+  "local_cleanup": {
+    "ssh_process_exited": true,
+    "listener_absent": true,
+    "local_revoked_candidate_key_files_removed": 2
+  },
+  "parent_image_digest": "sha256:0a4ee2f9351225fe2ff91fe1d7f638b86972b9b2f704ab848325f2d0bc0d2fa6",
+  "preliminary_trial": {
+    "candidate_image_digest": "sha256:8a652f536983e23bc19d5e93c29a7d28152542f395bd1cb8bbec961e53529224",
+    "route_and_engine": "GPUStack v2.2.3 Higress and SGLang 0.5.20.dev13+g75b9b06b02",
+    "began_at": "2026-12-07T11:30:45.994311+08:00",
+    "ended_at": "2026-12-07T11:31:55.333063+08:00",
+    "passed": 18,
+    "client_posts": 18,
+    "total_pages": 87,
+    "truncated_control": {
+      "http_status": 200,
+      "client_posts": 1,
+      "elapsed_seconds": 0.266,
+      "request_sha256": "acb6e26acf341c849aeb76fea3c0a8490fa9fb40fec311b047c090cf6968a3f0",
+      "response_sha256": "f06997b8de7a1d4e9b8597d12f18f016427a25f18f7ae005ce02dc2aa2b1583a",
+      "max_tokens": 1,
+      "finish_reason": "length",
+      "document_tokens_present": false,
+      "ordinary_usage": {
+        "prompt_tokens": 909,
+        "completion_tokens": 1,
+        "total_tokens": 910
+      },
+      "passed": true
+    },
+    "restoration": {
+      "restored": true,
+      "original": {
+        "ready_replicas": 2,
+        "active_ready_route_targets": 1,
+        "instance_startups": [
+          {
+            "instance_id": 33,
+            "worker_id": 2,
+            "sglang_ready_log": true,
+            "uvicorn_bind_matches_native_port": true
+          },
+          {
+            "instance_id": 29,
+            "worker_id": 1,
+            "sglang_ready_log": true,
+            "uvicorn_bind_matches_native_port": true
+          }
+        ]
+      },
+      "original_acl_preserved": true,
+      "regulator": {
+        "policy_mode": "apply",
+        "paused": false,
+        "pending_write": false
+      },
+      "temporary_resources_remaining": {
+        "models": 0,
+        "routes": 0,
+        "backends": 0,
+        "users": 0,
+        "keys": 0
+      },
+      "temporary_usage_remaining": {
+        "model_usages": 0,
+        "model_usage_details": 0,
+        "model_usage_details_archive": 0
+      },
+      "usage_deleted": {
+        "model_usages": 1,
+        "model_usage_details": 15,
+        "model_usage_details_archive": 0
+      },
+      "cleaned": true,
+      "errors": {},
+      "candidate_backend_id": 17,
+      "candidate_model_id": 6,
+      "candidate_route_id": 6,
+      "test_user_id": 17,
+      "test_key_id": 16
+    },
+    "sums": {
+      "input_tokens": 77478,
+      "output_tokens": 3955
+    },
+    "registry_cleanup": {
+      "candidate_registry_tag_status": 404,
+      "candidate_registry_repository_absent": true,
+      "new_unreferenced_blobs_removed": 4,
+      "new_shared_blobs_kept": 0,
+      "controller_validation_image_refs_absent": true
+    }
+  },
+  "final_trial": {
+    "candidate_image_digest": "sha256:a7be0704d9388ddf14ef4156f45fb50c6ee4e66521f682b03cbd980995006c04",
+    "candidate_patch_sha256": "634d0cb132d43bd8a89ad8e9f016ae7b6a3ebfb3fdbaa0bdb5f21f14120acfd0",
+    "candidate_selftest_sha256": "97373efed32016f136302672628ff612d1234eabab8ff23c6ed6ad9902d36980",
+    "patched_serving_chat_sha256": "fe95eadb39a3ee5d7c26f1fa24905a37b593604eed7ce184ffc47c4fd8ac2792",
+    "route_and_engine": "GPUStack v2.2.3 Higress and SGLang 0.5.20.dev13+g75b9b06b02",
+    "began_at": "2026-12-07T11:36:24.631406+08:00",
+    "ended_at": "2026-12-07T11:37:33.678186+08:00",
+    "passed": 18,
+    "client_posts": 18,
+    "total_pages": 87,
+    "rows": [
+      {
+        "actual_windows": 1,
+        "cached_tokens": 0,
+        "case": "scale-01-150",
+        "client_posts": 1,
+        "completion_tokens": 42,
+        "document_tokens": {
+          "input_tokens": 909,
+          "output_tokens": 42
+        },
+        "dpi": 150,
+        "elapsed_seconds": 2.299,
+        "expected_windows": 1,
+        "finish_reason": "stop",
+        "http_status": 200,
+        "legacy_logical_prompt_tokens_present": false,
+        "logical_reference": 909,
+        "output_evidence": "single_window",
+        "page_markers": [
+          [
+            "RECORD ALPHA"
+          ]
+        ],
+        "pages": 1,
+        "passed": true,
+        "prompt_tokens": 909,
+        "request_sha256": "8d73eebd9953cf57734b959af82a9b5fb3ba85181d804688a2c3684e74d6b6dd",
+        "response_sha256": "9a97ceabd35160adb2fd6207e693c4a7755b672c32a0328fbb84fe401b2e8202",
+        "reused_batches": null,
+        "total_tokens": 951,
+        "ordinary_usage_matches_previous": {
+          "prompt_tokens": true,
+          "completion_tokens": true,
+          "total_tokens": true
+        }
+      },
+      {
+        "actual_windows": 1,
+        "cached_tokens": 0,
+        "case": "scale-02-150",
+        "client_posts": 1,
+        "completion_tokens": 90,
+        "document_tokens": {
+          "input_tokens": 1813,
+          "output_tokens": 90
+        },
+        "dpi": 150,
+        "elapsed_seconds": 1.694,
+        "expected_windows": 1,
+        "finish_reason": "stop",
+        "http_status": 200,
+        "legacy_logical_prompt_tokens_present": false,
+        "logical_reference": 1813,
+        "output_evidence": "verified",
+        "page_markers": [
+          [
+            "RECORD ALPHA"
+          ],
+          [
+            "RECORD ALPHA"
+          ]
+        ],
+        "pages": 2,
+        "passed": true,
+        "prompt_tokens": 1813,
+        "request_sha256": "695774b40b34293738a0b03dad25eb4b32cda0a9d8b2b792f0f8a49774c7f3b4",
+        "response_sha256": "56549de3aa402a11e6d7214cc79167e5403b2fb25aacfa0a48a75612542b81d9",
+        "reused_batches": [],
+        "total_tokens": 1903,
+        "window_output_tokens": [
+          90
+        ],
+        "ordinary_usage_matches_previous": {
+          "prompt_tokens": true,
+          "completion_tokens": true,
+          "total_tokens": true
+        }
+      },
+      {
+        "actual_windows": 1,
+        "cached_tokens": 0,
+        "case": "scale-03-150",
+        "client_posts": 1,
+        "completion_tokens": 135,
+        "document_tokens": {
+          "input_tokens": 2717,
+          "output_tokens": 135
+        },
+        "dpi": 150,
+        "elapsed_seconds": 3.761,
+        "expected_windows": 1,
+        "finish_reason": "stop",
+        "http_status": 200,
+        "legacy_logical_prompt_tokens_present": false,
+        "logical_reference": 2717,
+        "output_evidence": "verified",
+        "page_markers": [
+          [
+            "RECORD ALPHA"
+          ],
+          [
+            "RECORD ALPHA"
+          ],
+          [
+            "RECORD ALPHA"
+          ]
+        ],
+        "pages": 3,
+        "passed": true,
+        "prompt_tokens": 2717,
+        "request_sha256": "1361aa766bfb484422c2924e447f4439936130f7fd22ba3b482739db8cf8bed5",
+        "response_sha256": "7909654cb4c8ec18c7b2dfe7c7da5fb762c221263c371542ae4298e4981e307e",
+        "reused_batches": [],
+        "total_tokens": 2852,
+        "window_output_tokens": [
+          135
+        ],
+        "ordinary_usage_matches_previous": {
+          "prompt_tokens": true,
+          "completion_tokens": true,
+          "total_tokens": true
+        }
+      },
+      {
+        "actual_windows": 2,
+        "cached_tokens": 0,
+        "case": "scale-04-150",
+        "client_posts": 1,
+        "completion_tokens": 185,
+        "document_tokens": {
+          "input_tokens": 3621,
+          "output_tokens": 185
+        },
+        "dpi": 150,
+        "elapsed_seconds": 3.343,
+        "expected_windows": 2,
+        "finish_reason": "stop",
+        "http_status": 200,
+        "legacy_logical_prompt_tokens_present": false,
+        "logical_reference": 3621,
+        "output_evidence": "verified",
+        "page_markers": [
+          [
+            "RECORD ALPHA"
+          ],
+          [
+            "RECORD ALPHA"
+          ],
+          [
+            "RECORD ALPHA"
+          ],
+          [
+            "RECORD ALPHA"
+          ]
+        ],
+        "pages": 4,
+        "passed": true,
+        "prompt_tokens": 4679,
+        "request_sha256": "3a467ebff56762563e9daa9a22a540231fca9f6dead815174a1474c1e476fb73",
+        "response_sha256": "08cf58ccfc23b21d700291ebebd5426c65eb6228d6404a549f63e9cfad596163",
+        "reused_batches": [
+          1
+        ],
+        "total_tokens": 4864,
+        "window_output_tokens": [
+          138,
+          47
+        ],
+        "ordinary_usage_matches_previous": {
+          "prompt_tokens": true,
+          "completion_tokens": true,
+          "total_tokens": true
+        }
+      },
+      {
+        "actual_windows": 2,
+        "cached_tokens": 0,
+        "case": "scale-05-150",
+        "client_posts": 1,
+        "completion_tokens": 230,
+        "document_tokens": {
+          "input_tokens": 4525,
+          "output_tokens": 230
+        },
+        "dpi": 150,
+        "elapsed_seconds": 4.539,
+        "expected_windows": 2,
+        "finish_reason": "stop",
+        "http_status": 200,
+        "legacy_logical_prompt_tokens_present": false,
+        "logical_reference": 4525,
+        "output_evidence": "verified",
+        "page_markers": [
+          [
+            "RECORD ALPHA"
+          ],
+          [
+            "RECORD ALPHA"
+          ],
+          [
+            "RECORD ALPHA"
+          ],
+          [
+            "RECORD ALPHA"
+          ],
+          [
+            "RECORD ALPHA"
+          ]
+        ],
+        "pages": 5,
+        "passed": true,
+        "prompt_tokens": 5583,
+        "request_sha256": "846b62906a7421a198719347c2e49074475a34c6dd7f57b0bb4f0752a5a2c148",
+        "response_sha256": "d5fe726eb9d6853e6f2d773fad40b145577be8200d3431684c09595bc043b247",
+        "reused_batches": [
+          1
+        ],
+        "total_tokens": 5813,
+        "window_output_tokens": [
+          138,
+          92
+        ],
+        "ordinary_usage_matches_previous": {
+          "prompt_tokens": true,
+          "completion_tokens": true,
+          "total_tokens": true
+        }
+      },
+      {
+        "actual_windows": 2,
+        "cached_tokens": 0,
+        "case": "scale-06-150",
+        "client_posts": 1,
+        "completion_tokens": 275,
+        "document_tokens": {
+          "input_tokens": 5429,
+          "output_tokens": 275
+        },
+        "dpi": 150,
+        "elapsed_seconds": 4.297,
+        "expected_windows": 2,
+        "finish_reason": "stop",
+        "http_status": 200,
+        "legacy_logical_prompt_tokens_present": false,
+        "logical_reference": 5429,
+        "output_evidence": "verified",
+        "page_markers": [
+          [
+            "RECORD ALPHA"
+          ],
+          [
+            "RECORD ALPHA"
+          ],
+          [
+            "RECORD ALPHA"
+          ],
+          [
+            "RECORD ALPHA"
+          ],
+          [
+            "RECORD ALPHA"
+          ],
+          [
+            "RECORD ALPHA"
+          ]
+        ],
+        "pages": 6,
+        "passed": true,
+        "prompt_tokens": 6487,
+        "request_sha256": "c3414cffdf518f9f08d6686222a5f0984c479c471141350a3d5893583bfc526f",
+        "response_sha256": "9aacda72ec811497730cb8e8adf65f2a7468f7cc2f7062892799c920a0750982",
+        "reused_batches": [
+          1
+        ],
+        "total_tokens": 6762,
+        "window_output_tokens": [
+          138,
+          137
+        ],
+        "ordinary_usage_matches_previous": {
+          "prompt_tokens": true,
+          "completion_tokens": true,
+          "total_tokens": true
+        }
+      },
+      {
+        "actual_windows": 3,
+        "cached_tokens": 0,
+        "case": "scale-07-150",
+        "client_posts": 1,
+        "completion_tokens": 322,
+        "document_tokens": {
+          "input_tokens": 6333,
+          "output_tokens": 322
+        },
+        "dpi": 150,
+        "elapsed_seconds": 5.08,
+        "expected_windows": 3,
+        "finish_reason": "stop",
+        "http_status": 200,
+        "legacy_logical_prompt_tokens_present": false,
+        "logical_reference": 6333,
+        "output_evidence": "verified",
+        "page_markers": [
+          [
+            "RECORD ALPHA"
+          ],
+          [
+            "RECORD ALPHA"
+          ],
+          [
+            "RECORD ALPHA"
+          ],
+          [
+            "RECORD ALPHA"
+          ],
+          [
+            "RECORD ALPHA"
+          ],
+          [
+            "RECORD ALPHA"
+          ],
+          [
+            "RECORD ALPHA"
+          ]
+        ],
+        "pages": 7,
+        "passed": true,
+        "prompt_tokens": 8442,
+        "request_sha256": "fc8b5ef0d3c5ba85ce9818263bb1e46cbf1b17e3e8cb1df1447a4d8e8c734349",
+        "response_sha256": "90870939fe434d9c3a5bf2784b04d6af64e83c950f3b1798f95852b7515344c4",
+        "reused_batches": [
+          1,
+          2
+        ],
+        "total_tokens": 8764,
+        "window_output_tokens": [
+          138,
+          137,
+          47
+        ],
+        "ordinary_usage_matches_previous": {
+          "prompt_tokens": true,
+          "completion_tokens": true,
+          "total_tokens": true
+        }
+      },
+      {
+        "actual_windows": 3,
+        "cached_tokens": 0,
+        "case": "scale-08-150",
+        "client_posts": 1,
+        "completion_tokens": 367,
+        "document_tokens": {
+          "input_tokens": 7237,
+          "output_tokens": 367
+        },
+        "dpi": 150,
+        "elapsed_seconds": 5.926,
+        "expected_windows": 3,
+        "finish_reason": "stop",
+        "http_status": 200,
+        "legacy_logical_prompt_tokens_present": false,
+        "logical_reference": 7237,
+        "output_evidence": "verified",
+        "page_markers": [
+          [
+            "RECORD ALPHA"
+          ],
+          [
+            "RECORD ALPHA"
+          ],
+          [
+            "RECORD ALPHA"
+          ],
+          [
+            "RECORD ALPHA"
+          ],
+          [
+            "RECORD ALPHA"
+          ],
+          [
+            "RECORD ALPHA"
+          ],
+          [
+            "RECORD ALPHA"
+          ],
+          [
+            "RECORD ALPHA"
+          ]
+        ],
+        "pages": 8,
+        "passed": true,
+        "prompt_tokens": 9346,
+        "request_sha256": "6c4c91205f61cfc0a7bec0d0bd0abb5791c6c0dfc1753307a88742a09b7cd7d9",
+        "response_sha256": "7b563ad5062c1d2c345926f50cba7b852989ae3c2fb64b39124c2772e459b3b5",
+        "reused_batches": [
+          1,
+          2
+        ],
+        "total_tokens": 9713,
+        "window_output_tokens": [
+          138,
+          137,
+          92
+        ],
+        "ordinary_usage_matches_previous": {
+          "prompt_tokens": true,
+          "completion_tokens": true,
+          "total_tokens": true
+        }
+      },
+      {
+        "actual_windows": 3,
+        "cached_tokens": 0,
+        "case": "scale-09-150",
+        "client_posts": 1,
+        "completion_tokens": 412,
+        "document_tokens": {
+          "input_tokens": 8141,
+          "output_tokens": 412
+        },
+        "dpi": 150,
+        "elapsed_seconds": 6.371,
+        "expected_windows": 3,
+        "finish_reason": "stop",
+        "http_status": 200,
+        "legacy_logical_prompt_tokens_present": false,
+        "logical_reference": 8141,
+        "output_evidence": "verified",
+        "page_markers": [
+          [
+            "RECORD ALPHA"
+          ],
+          [
+            "RECORD ALPHA"
+          ],
+          [
+            "RECORD ALPHA"
+          ],
+          [
+            "RECORD ALPHA"
+          ],
+          [
+            "RECORD ALPHA"
+          ],
+          [
+            "RECORD ALPHA"
+          ],
+          [
+            "RECORD ALPHA"
+          ],
+          [
+            "RECORD ALPHA"
+          ],
+          [
+            "RECORD ALPHA"
+          ]
+        ],
+        "pages": 9,
+        "passed": true,
+        "prompt_tokens": 10250,
+        "request_sha256": "7fb47a38aa686621749c612b155cf423bdb0b217143e968f9a089e3f96fda07c",
+        "response_sha256": "2f9d640f0132a30a56f7082f64a6fbcc891655a6342d5b0418143db5f5a8e301",
+        "reused_batches": [
+          1,
+          2
+        ],
+        "total_tokens": 10662,
+        "window_output_tokens": [
+          138,
+          137,
+          137
+        ],
+        "ordinary_usage_matches_previous": {
+          "prompt_tokens": true,
+          "completion_tokens": true,
+          "total_tokens": true
+        }
+      },
+      {
+        "actual_windows": 4,
+        "cached_tokens": 0,
+        "case": "scale-10-150",
+        "client_posts": 1,
+        "completion_tokens": 459,
+        "document_tokens": {
+          "input_tokens": 9045,
+          "output_tokens": 459
+        },
+        "dpi": 150,
+        "elapsed_seconds": 7.193,
+        "expected_windows": 4,
+        "finish_reason": "stop",
+        "http_status": 200,
+        "legacy_logical_prompt_tokens_present": false,
+        "logical_reference": 9045,
+        "output_evidence": "verified",
+        "page_markers": [
+          [
+            "RECORD ALPHA"
+          ],
+          [
+            "RECORD ALPHA"
+          ],
+          [
+            "RECORD ALPHA"
+          ],
+          [
+            "RECORD ALPHA"
+          ],
+          [
+            "RECORD ALPHA"
+          ],
+          [
+            "RECORD ALPHA"
+          ],
+          [
+            "RECORD ALPHA"
+          ],
+          [
+            "RECORD ALPHA"
+          ],
+          [
+            "RECORD ALPHA"
+          ],
+          [
+            "RECORD ALPHA"
+          ]
+        ],
+        "pages": 10,
+        "passed": true,
+        "prompt_tokens": 12198,
+        "request_sha256": "4df3f8a838c2311cf1387aaa5677fdfe3b340b95ea1c4e846d0e0788ef005072",
+        "response_sha256": "1c34a17449ea7ec6e7b5fda62c5fb5e3f90a614787289c23e22f41dcd8d44969",
+        "reused_batches": [
+          1,
+          2,
+          3
+        ],
+        "total_tokens": 12657,
+        "window_output_tokens": [
+          138,
+          137,
+          137,
+          47
+        ],
+        "ordinary_usage_matches_previous": {
+          "prompt_tokens": true,
+          "completion_tokens": true,
+          "total_tokens": true
+        }
+      },
+      {
+        "actual_windows": 2,
+        "cached_tokens": 0,
+        "case": "mix-a3-before-150",
+        "client_posts": 1,
+        "completion_tokens": 176,
+        "document_tokens": {
+          "input_tokens": 3621,
+          "output_tokens": 176
+        },
+        "dpi": 150,
+        "elapsed_seconds": 3.14,
+        "expected_windows": 2,
+        "finish_reason": "stop",
+        "http_status": 200,
+        "legacy_logical_prompt_tokens_present": false,
+        "logical_reference": 3621,
+        "output_evidence": "verified",
+        "page_markers": [
+          [
+            "RECORD BRAVO"
+          ],
+          [
+            "RECORD CHARLIE"
+          ],
+          [
+            "RECORD ECHO"
+          ],
+          [
+            "RECORD DELTA"
+          ]
+        ],
+        "pages": 4,
+        "passed": true,
+        "prompt_tokens": 4679,
+        "request_sha256": "9c3e2ad63d0f7c1e005657891face44e3d2b3a5cf54dea32459c6a9fe222de12",
+        "response_sha256": "e4bf5a7032cf119563f28415db509272965e878acc51ddee32b9370f5e79384d",
+        "reused_batches": [
+          1
+        ],
+        "total_tokens": 4855,
+        "window_output_tokens": [
+          133,
+          43
+        ],
+        "ordinary_usage_matches_previous": {
+          "prompt_tokens": true,
+          "completion_tokens": true,
+          "total_tokens": true
+        }
+      },
+      {
+        "actual_windows": 2,
+        "cached_tokens": 0,
+        "case": "mix-a3-before-200",
+        "client_posts": 1,
+        "completion_tokens": 176,
+        "document_tokens": {
+          "input_tokens": 3621,
+          "output_tokens": 176
+        },
+        "dpi": 200,
+        "elapsed_seconds": 3.281,
+        "expected_windows": 2,
+        "finish_reason": "stop",
+        "http_status": 200,
+        "legacy_logical_prompt_tokens_present": false,
+        "logical_reference": 3621,
+        "output_evidence": "verified",
+        "page_markers": [
+          [
+            "RECORD BRAVO"
+          ],
+          [
+            "RECORD CHARLIE"
+          ],
+          [
+            "RECORD ECHO"
+          ],
+          [
+            "RECORD DELTA"
+          ]
+        ],
+        "pages": 4,
+        "passed": true,
+        "prompt_tokens": 4679,
+        "request_sha256": "98229f77a167155af3108734696a78e7ed1232f6fef02bc9ad76e3e3c0eb8499",
+        "response_sha256": "e600b2d337ae150eeaabf524b5131bbcca3e86382cee2472383f9b2e59fd2fbb",
+        "reused_batches": [
+          1
+        ],
+        "total_tokens": 4855,
+        "window_output_tokens": [
+          133,
+          43
+        ],
+        "ordinary_usage_matches_previous": {
+          "prompt_tokens": true,
+          "completion_tokens": true,
+          "total_tokens": true
+        }
+      },
+      {
+        "actual_windows": 2,
+        "cached_tokens": 0,
+        "case": "mix-a3-after-150",
+        "client_posts": 1,
+        "completion_tokens": 179,
+        "document_tokens": {
+          "input_tokens": 3621,
+          "output_tokens": 179
+        },
+        "dpi": 150,
+        "elapsed_seconds": 3.05,
+        "expected_windows": 2,
+        "finish_reason": "stop",
+        "http_status": 200,
+        "legacy_logical_prompt_tokens_present": false,
+        "logical_reference": 3621,
+        "output_evidence": "verified",
+        "page_markers": [
+          [
+            "RECORD BRAVO"
+          ],
+          [
+            "RECORD CHARLIE"
+          ],
+          [
+            "RECORD DELTA"
+          ],
+          [
+            "RECORD ECHO"
+          ]
+        ],
+        "pages": 4,
+        "passed": true,
+        "prompt_tokens": 4679,
+        "request_sha256": "333f4fea328668d5cfa51210afc7fecff731eb5ba24a96f616e59861f406de0f",
+        "response_sha256": "2f055e3d5021a73e00a9f11df7bdd04453d1818b4bdd6fe01360f5df5768e8a4",
+        "reused_batches": [
+          1
+        ],
+        "total_tokens": 4858,
+        "window_output_tokens": [
+          136,
+          43
+        ],
+        "ordinary_usage_matches_previous": {
+          "prompt_tokens": true,
+          "completion_tokens": true,
+          "total_tokens": true
+        }
+      },
+      {
+        "actual_windows": 2,
+        "cached_tokens": 0,
+        "case": "mix-a3-after-200",
+        "client_posts": 1,
+        "completion_tokens": 179,
+        "document_tokens": {
+          "input_tokens": 3621,
+          "output_tokens": 179
+        },
+        "dpi": 200,
+        "elapsed_seconds": 3.056,
+        "expected_windows": 2,
+        "finish_reason": "stop",
+        "http_status": 200,
+        "legacy_logical_prompt_tokens_present": false,
+        "logical_reference": 3621,
+        "output_evidence": "verified",
+        "page_markers": [
+          [
+            "RECORD BRAVO"
+          ],
+          [
+            "RECORD CHARLIE"
+          ],
+          [
+            "RECORD DELTA"
+          ],
+          [
+            "RECORD ECHO"
+          ]
+        ],
+        "pages": 4,
+        "passed": true,
+        "prompt_tokens": 4679,
+        "request_sha256": "dfc91a172074d4433603f6193d3aaaf3f93e2fd8340afc389ad59de4bd4a9cdf",
+        "response_sha256": "c8a3ffe6e04d3a8ce92a00586a0f2989e74115323cf46823305ad1ab95f594ae",
+        "reused_batches": [
+          1
+        ],
+        "total_tokens": 4858,
+        "window_output_tokens": [
+          136,
+          43
+        ],
+        "ordinary_usage_matches_previous": {
+          "prompt_tokens": true,
+          "completion_tokens": true,
+          "total_tokens": true
+        }
+      },
+      {
+        "actual_windows": 2,
+        "cached_tokens": 0,
+        "case": "scale-04-150-repeat",
+        "client_posts": 1,
+        "completion_tokens": 185,
+        "document_tokens": {
+          "input_tokens": 3621,
+          "output_tokens": 185
+        },
+        "dpi": 150,
+        "elapsed_seconds": 2.809,
+        "expected_windows": 2,
+        "finish_reason": "stop",
+        "http_status": 200,
+        "legacy_logical_prompt_tokens_present": false,
+        "logical_reference": 3621,
+        "output_evidence": "verified",
+        "page_markers": [
+          [
+            "RECORD ALPHA"
+          ],
+          [
+            "RECORD ALPHA"
+          ],
+          [
+            "RECORD ALPHA"
+          ],
+          [
+            "RECORD ALPHA"
+          ]
+        ],
+        "pages": 4,
+        "passed": true,
+        "prompt_tokens": 4679,
+        "repeat_output_matches": true,
+        "request_sha256": "3a467ebff56762563e9daa9a22a540231fca9f6dead815174a1474c1e476fb73",
+        "response_sha256": "23fd900a579a6b9b82307a3d3bca5bbee8097ea954930ea946608f57447f03fe",
+        "reused_batches": [
+          1
+        ],
+        "total_tokens": 4864,
+        "window_output_tokens": [
+          138,
+          47
+        ],
+        "ordinary_usage_matches_previous": {
+          "prompt_tokens": true,
+          "completion_tokens": true,
+          "total_tokens": true
+        }
+      },
+      {
+        "actual_windows": 2,
+        "cached_tokens": 0,
+        "case": "mix-a3-after-200-repeat",
+        "client_posts": 1,
+        "completion_tokens": 179,
+        "document_tokens": {
+          "input_tokens": 3621,
+          "output_tokens": 179
+        },
+        "dpi": 200,
+        "elapsed_seconds": 3.075,
+        "expected_windows": 2,
+        "finish_reason": "stop",
+        "http_status": 200,
+        "legacy_logical_prompt_tokens_present": false,
+        "logical_reference": 3621,
+        "output_evidence": "verified",
+        "page_markers": [
+          [
+            "RECORD BRAVO"
+          ],
+          [
+            "RECORD CHARLIE"
+          ],
+          [
+            "RECORD DELTA"
+          ],
+          [
+            "RECORD ECHO"
+          ]
+        ],
+        "pages": 4,
+        "passed": true,
+        "prompt_tokens": 4679,
+        "repeat_output_matches": true,
+        "request_sha256": "dfc91a172074d4433603f6193d3aaaf3f93e2fd8340afc389ad59de4bd4a9cdf",
+        "response_sha256": "2c801c10dd514b4732cd4faa917cd740f817659680ffa2b7e1d47f219576f175",
+        "reused_batches": [
+          1
+        ],
+        "total_tokens": 4858,
+        "window_output_tokens": [
+          136,
+          43
+        ],
+        "ordinary_usage_matches_previous": {
+          "prompt_tokens": true,
+          "completion_tokens": true,
+          "total_tokens": true
+        }
+      },
+      {
+        "actual_windows": 2,
+        "cached_tokens": 0,
+        "case": "contrast-small-before-150",
+        "client_posts": 1,
+        "completion_tokens": 182,
+        "document_tokens": {
+          "input_tokens": 2991,
+          "output_tokens": 182
+        },
+        "dpi": 150,
+        "elapsed_seconds": 2.968,
+        "expected_windows": 2,
+        "finish_reason": "stop",
+        "http_status": 200,
+        "legacy_logical_prompt_tokens_present": false,
+        "logical_reference": 2991,
+        "output_evidence": "verified",
+        "page_markers": [
+          [
+            "RECORD BRAVO"
+          ],
+          [
+            "RECORD CHARLIE"
+          ],
+          [
+            "RECORD ECHO"
+          ],
+          [
+            "RECORD DELTA"
+          ]
+        ],
+        "pages": 4,
+        "passed": true,
+        "prompt_tokens": 4027,
+        "request_sha256": "9ca83ee86d45ff5357b29acdac80fbcfe3c191b853467c788bb261d5d2cc93fb",
+        "response_sha256": "ad39040da6b06f145871aac6e8a54589f78dac72e4494d8a15393cf309669633",
+        "reused_batches": [
+          1
+        ],
+        "total_tokens": 4209,
+        "window_output_tokens": [
+          136,
+          46
+        ],
+        "ordinary_usage_matches_previous": {
+          "prompt_tokens": true,
+          "completion_tokens": true,
+          "total_tokens": true
+        }
+      },
+      {
+        "actual_windows": 2,
+        "cached_tokens": 0,
+        "case": "contrast-small-after-150",
+        "client_posts": 1,
+        "completion_tokens": 182,
+        "document_tokens": {
+          "input_tokens": 2991,
+          "output_tokens": 182
+        },
+        "dpi": 150,
+        "elapsed_seconds": 3.1,
+        "expected_windows": 2,
+        "finish_reason": "stop",
+        "http_status": 200,
+        "legacy_logical_prompt_tokens_present": false,
+        "logical_reference": 2991,
+        "output_evidence": "verified",
+        "page_markers": [
+          [
+            "RECORD BRAVO"
+          ],
+          [
+            "RECORD CHARLIE"
+          ],
+          [
+            "RECORD DELTA"
+          ],
+          [
+            "RECORD ECHO"
+          ]
+        ],
+        "pages": 4,
+        "passed": true,
+        "prompt_tokens": 3419,
+        "request_sha256": "2f74c0c9002a20ecf6bc4c8a79293d5d61fbcb9e0db9ecdfd9937958f43f8693",
+        "response_sha256": "dc0f9d20a1f6a94486c5ea43d67180982fe0672e10bbdbc29a5a28da0c223908",
+        "reused_batches": [
+          1
+        ],
+        "total_tokens": 3601,
+        "window_output_tokens": [
+          136,
+          46
+        ],
+        "ordinary_usage_matches_previous": {
+          "prompt_tokens": true,
+          "completion_tokens": true,
+          "total_tokens": true
+        }
+      }
+    ],
+    "truncated_control": {
+      "http_status": 200,
+      "client_posts": 1,
+      "elapsed_seconds": 0.248,
+      "request_sha256": "fb402ad7a729767dcaec8fd0c81e14bc60228f0b3c0497f3d206fd33c59d1076",
+      "response_sha256": "ab484b2d3fe047c04b12b2f94d7d5681681efadc92562c7a070bdf45ba95426e",
+      "max_tokens": 1,
+      "finish_reason": "length",
+      "document_tokens_present": false,
+      "ordinary_usage": {
+        "prompt_tokens": 909,
+        "completion_tokens": 1,
+        "total_tokens": 910
+      },
+      "passed": true
+    },
+    "restoration": {
+      "restored": true,
+      "original": {
+        "ready_replicas": 2,
+        "active_ready_route_targets": 1,
+        "instance_startups": [
+          {
+            "instance_id": 35,
+            "worker_id": 2,
+            "sglang_ready_log": true,
+            "uvicorn_bind_matches_native_port": true
+          },
+          {
+            "instance_id": 29,
+            "worker_id": 1,
+            "sglang_ready_log": true,
+            "uvicorn_bind_matches_native_port": true
+          }
+        ]
+      },
+      "original_acl_preserved": true,
+      "regulator": {
+        "policy_mode": "apply",
+        "paused": false,
+        "pending_write": false
+      },
+      "temporary_resources_remaining": {
+        "models": 0,
+        "routes": 0,
+        "backends": 0,
+        "users": 0,
+        "keys": 0
+      },
+      "temporary_usage_remaining": {
+        "model_usages": 0,
+        "model_usage_details": 0,
+        "model_usage_details_archive": 0
+      },
+      "usage_deleted": {
+        "model_usages": 1,
+        "model_usage_details": 16,
+        "model_usage_details_archive": 0
+      },
+      "cleaned": true,
+      "errors": {},
+      "candidate_backend_id": 18,
+      "candidate_model_id": 7,
+      "candidate_route_id": 7,
+      "test_user_id": 18,
+      "test_key_id": 17
+    },
+    "sums": {
+      "input_tokens": 77478,
+      "output_tokens": 3955
+    },
+    "registry_cleanup": {
+      "candidate_registry_tag_status": 404,
+      "candidate_registry_repository_absent": true,
+      "new_unreferenced_blobs_removed": 4,
+      "new_shared_blobs_kept": 0,
+      "controller_validation_image_refs_absent": true
+    }
+  }
+}

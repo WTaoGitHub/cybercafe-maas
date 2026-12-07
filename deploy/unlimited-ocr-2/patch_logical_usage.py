@@ -1,4 +1,4 @@
-"""Patch the pinned native SGLang wheel to report the document's logical prompt."""
+"""Patch the pinned native SGLang wheel to report complete document token usage."""
 import hashlib
 import importlib.util
 from pathlib import Path
@@ -148,39 +148,112 @@ def patch_processor(source):
 
 
 def patch_protocol(source):
-    anchor = 'class UsageInfo(BaseModel):\n'
-    return replace_once(source, anchor, anchor + '''    logical_prompt_tokens: Optional[int] = Field(
-        default=None, ge=0, exclude_if=lambda value: value is None
+    source = replace_once(source, '    StrictBool,\n', '    PrivateAttr,\n    StrictBool,\n')
+    source = replace_once(source, 'class UsageInfo(BaseModel):\n', '''class DocumentTokens(BaseModel):
+    input_tokens: int = Field(strict=True, ge=0)
+    output_tokens: int = Field(strict=True, ge=0)
+
+
+class UsageInfo(BaseModel):
+    document_tokens: Optional[DocumentTokens] = Field(
+        default=None, exclude_if=lambda value: value is None
     )
 ''')
+    anchor = 'class ChatCompletionResponse(BaseModel):\n'
+    return replace_once(source, anchor, anchor + '    _document_output_tokens: Optional[int] = PrivateAttr(default=None)\n\n')
 
 
 def patch_chat(source):
+    source = replace_once(source, '    ChatCompletionResponse,\n', '    ChatCompletionResponse,\n    DocumentTokens,\n')
+    terminal = '''        response = self._build_chat_response(
+            request,
+            ret,
+            int(time.time()),
+        )
+'''
+    source = replace_once(source, terminal, terminal + '''        if (isinstance(response, ChatCompletionResponse)
+            and self.template_manager.chat_template_name == "unlimited-ocr"):
+            response._document_output_tokens = self._terminal_document_output_tokens(ret)
+''')
+    batch_fields = '''                    "completion_tokens": completion_tokens,
+                    "prompt_tokens_details": resp.usage.prompt_tokens_details,
+'''
+    source = replace_once(source, batch_fields, batch_fields + '''                    "native_completion_tokens": resp._document_output_tokens,
+                    "owned_page_count": len(bodies),
+''')
+    merge = '        last_response.metadata = {**inherited, **mark}\n'
+    source = replace_once(source, merge, merge + '''        last_response._document_output_tokens = self._split_document_output_tokens(
+            plan, batches, mark, doc_split.count_images(request.messages),
+            last_response.usage.completion_tokens,
+        )
+''')
     no_split = '''            return await super().handle_request(request, raw_request)
         # Splitting always reuses'''
     source = replace_once(source, no_split, '''            response = await super().handle_request(request, raw_request)
-            return await self._with_logical_prompt_usage(request, response, split=False)
+            return await self._with_document_usage(request, response)
         # Splitting always reuses''')
     source = replace_once(
         source, '            return await self._handle_split_document(\n',
         '            response = await self._handle_split_document(\n',
     )
     anchor = '    def _plan_doc_split(self, request):\n'
-    return replace_once(source, anchor, '''        return await self._with_logical_prompt_usage(request, response, split=True)
+    return replace_once(source, anchor, '''        return await self._with_document_usage(request, response)
 
-    async def _with_logical_prompt_usage(self, request, response, *, split):
+    @staticmethod
+    def _terminal_document_output_tokens(ret):
+        if len(ret) != 1 or not isinstance(ret[0], dict):
+            return None
+        meta = ret[0].get("meta_info")
+        if not isinstance(meta, dict):
+            return None
+        stop = meta.get("finish_reason")
+        count = meta.get("completion_tokens")
+        ids = ret[0].get("output_ids")
+        if (not isinstance(stop, dict) or stop.get("type") != "stop"
+            or type(count) is not int or count < 0 or type(ids) is not list
+            or len(ids) != count):
+            return None
+        return count
+
+    @staticmethod
+    def _split_document_output_tokens(plan, batches, metadata, page_count, completion_tokens):
+        counts = metadata.get("doc_split_batch_completion_tokens")
+        if (metadata.get("doc_split_complete") is not True or not plan
+            or type(counts) is not list or len(counts) != len(plan) or len(batches) != len(plan)
+            or type(completion_tokens) is not int or completion_tokens < 0):
+            return None
+        next_page = 0
+        for index, ((lo, hi, first), batch, count) in enumerate(zip(plan, batches, counts)):
+            native_count = batch.get("native_completion_tokens")
+            if (first != next_page or not 0 <= lo <= first < hi <= page_count
+                or batch.get("index") != index or batch.get("finish") != "stop"
+                or batch.get("incomplete") is not False or batch.get("owned_page_count") != hi - first
+                or type(count) is not int or count < 0 or type(native_count) is not int
+                or count != native_count or count != batch.get("completion_tokens")):
+                return None
+            next_page = hi
+        return completion_tokens if next_page == page_count and sum(counts) == completion_tokens else None
+
+    async def _with_document_usage(self, request, response):
         if (
             request.stream
             or not isinstance(response, ChatCompletionResponse)
             or len(response.choices) != 1
             or response.choices[0].finish_reason != "stop"
-            or (split and (response.metadata or {}).get("doc_split_complete") is not True)
             or self.template_manager.chat_template_name != "unlimited-ocr"
             or request.images_config != {"crop_mode": True}
             or request.input_ids is not None
             or request.continue_final_message
             or self.reasoning_parser
         ):
+            return response
+
+        output_tokens = response._document_output_tokens
+        usage = response.usage
+        if (type(output_tokens) is not int or output_tokens < 0
+            or type(usage.completion_tokens) is not int or output_tokens != usage.completion_tokens
+            or type(usage.prompt_tokens) is not int or usage.prompt_tokens < 0
+            or type(usage.total_tokens) is not int or usage.total_tokens != usage.prompt_tokens + output_tokens):
             return response
 
         processor = getattr(self.tokenizer_manager, "mm_processor", None)
@@ -205,11 +278,13 @@ def patch_chat(source):
             return response
         try:
             prompt = self._apply_conversation_template(request, is_multimodal=True).prompt
-            response.usage.logical_prompt_tokens = await asyncio.to_thread(
+            input_tokens = await asyncio.to_thread(
                 count_prompt, prompt, [image.image_url.url for image in images], request.images_config
             )
+            if type(input_tokens) is int and input_tokens >= 0:
+                usage.document_tokens = DocumentTokens(input_tokens=input_tokens, output_tokens=output_tokens)
         except Exception as error:
-            logger.warning("Unlimited OCR logical prompt usage omitted (%s)", type(error).__name__)
+            logger.warning("Unlimited OCR document token usage omitted (%s)", type(error).__name__)
         return response
 
 ''' + anchor)
