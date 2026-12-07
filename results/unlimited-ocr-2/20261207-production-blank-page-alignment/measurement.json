@@ -1,0 +1,412 @@
+{
+  "released_source_revision": "d611562b02216bfe0760cf254c9e60ddf8d918d8",
+  "previous_image_id": "sha256:feb8639bdf7957441e037f9033cea117d01a074c7a79ef0e97fb6ae20b1b209e",
+  "image_id": "sha256:0b2950fa4a98aa19ac53b216431e21c44b48ae0a0aca2004e25de86b7bceaf06",
+  "switched_at": "2026-12-07T15:06:16+08:00",
+  "maintenance_generations": [
+    192,
+    193,
+    194
+  ],
+  "capacity_policy_sha256": "326390c5e22f875ee8ed9bc1251d095887ce812f2dd78a65e86ebd3932bc8d72",
+  "restored_capacity": 7,
+  "capacity_observer_generation": 156180,
+  "schema_migrations": {
+    "count": 26,
+    "matched": true,
+    "sha256": "f01d3a295e4045db97c1034bc07d1ad6aa90bbf7a1f762e8f626a77323b5d00a"
+  },
+  "three_model_probes": [
+    "ocr.default",
+    "document.unlimited-ocr-2",
+    "ocr.ovisocr3"
+  ],
+  "rehearsal": [
+    {
+      "phase": "baseline",
+      "revision": "unlimited-ocr-2-0480966-document-v2-nfs-native-r1-tokens-r1",
+      "profile": "pdfium5.15.2-pages10-pixels21770000-rgb8-json-v2",
+      "historical_results_verified": 0,
+      "pages": 2,
+      "blank_pages": [],
+      "frozen_and_drained": true
+    },
+    {
+      "phase": "candidate",
+      "revision": "unlimited-ocr-2-0480966-document-v2-nfs-native-r1-tokens-r2",
+      "profile": "pdfium5.15.2-pages10-pixels21770000-rgb8-json-v3",
+      "historical_results_verified": 1,
+      "pages": 5,
+      "blank_pages": [
+        1,
+        5
+      ],
+      "frozen_and_drained": true
+    },
+    {
+      "phase": "rollback",
+      "revision": "unlimited-ocr-2-0480966-document-v2-nfs-native-r1-tokens-r1",
+      "profile": "pdfium5.15.2-pages10-pixels21770000-rgb8-json-v2",
+      "historical_results_verified": 2,
+      "pages": 2,
+      "blank_pages": [],
+      "frozen_and_drained": false
+    }
+  ],
+  "frozen_live_gate_http_status": 503,
+  "historical_record_only_unknown_unchanged": true,
+  "customer_ingress_database_ops_and_gpu_server_containers_unchanged": true,
+  "dpi": 150,
+  "crop_mode": true,
+  "pages_per_window": 3,
+  "cases": [
+    {
+      "case": "cmb-same",
+      "passed": true,
+      "errors": [],
+      "pdf_sha256": "bcb7127f3fd9ad1ef189f93340e041316fe67d2c69fb1a7cbb4f697a45b4ad80",
+      "source_pages": [
+        null,
+        13,
+        14,
+        15,
+        null
+      ],
+      "blank_slots": [
+        1,
+        5
+      ],
+      "page_count": 5,
+      "window_count": 2,
+      "groups": {
+        "a1": {
+          "original_pdf_page": 13,
+          "published_page": 2,
+          "anchors_correct": 5,
+          "anchors_total": 5,
+          "key_fields_correct": 10,
+          "key_fields_total": 10,
+          "anchor_order_correct": true
+        },
+        "a2": {
+          "original_pdf_page": 14,
+          "published_page": 3,
+          "anchors_correct": 7,
+          "anchors_total": 7,
+          "key_fields_correct": 14,
+          "key_fields_total": 14,
+          "anchor_order_correct": true
+        },
+        "b": {
+          "original_pdf_page": 15,
+          "published_page": 4,
+          "anchors_correct": 6,
+          "anchors_total": 6,
+          "key_fields_correct": 12,
+          "key_fields_total": 12,
+          "anchor_order_correct": true
+        }
+      },
+      "anchors_correct": 18,
+      "key_fields_correct": 36,
+      "document_markdown_order_correct": true,
+      "raw_output_sha256": "5928890a6890f8446d508d08d63d5673ace6a2b2213a4e12c3b7949d1fd2ff20",
+      "raw_group_slots_diagnostic": {
+        "a1": [
+          1
+        ],
+        "a2": [
+          2
+        ],
+        "b": [
+          4
+        ]
+      },
+      "task_sha256": "f83dba42abc254988eef434d695cf17431fa456454fbfb3da8b7affc3accd1e4",
+      "attempts": 1,
+      "revision": "unlimited-ocr-2-0480966-document-v2-nfs-native-r1-tokens-r2",
+      "document_profile": "pdfium5.15.2-pages10-pixels21770000-rgb8-json-v3",
+      "successful_pages": 5,
+      "tokens": {
+        "input_tokens": 4525,
+        "output_tokens": 2885,
+        "reason": null,
+        "source": "upstream_reported",
+        "status": "available"
+      },
+      "receipt_matches_download_and_both_full_api_reads": true,
+      "explicit_token_usage_matches": true,
+      "explicit_page_usage_matches": true,
+      "ledger": {
+        "artifacts": 2,
+        "attempts": 1,
+        "dispatches": 1,
+        "receipts": 1,
+        "status": "SUCCEEDED",
+        "success_events": 1,
+        "task": true
+      }
+    },
+    {
+      "case": "cmb-cross",
+      "passed": true,
+      "errors": [],
+      "pdf_sha256": "25e23aecd0833fb056b476d27ad8987d3f489b7a3d4dd81fe416f76d1cc22e96",
+      "source_pages": [
+        null,
+        null,
+        13,
+        14,
+        15
+      ],
+      "blank_slots": [
+        1,
+        2
+      ],
+      "page_count": 5,
+      "window_count": 2,
+      "groups": {
+        "a1": {
+          "original_pdf_page": 13,
+          "published_page": 3,
+          "anchors_correct": 5,
+          "anchors_total": 5,
+          "key_fields_correct": 10,
+          "key_fields_total": 10,
+          "anchor_order_correct": true
+        },
+        "a2": {
+          "original_pdf_page": 14,
+          "published_page": 4,
+          "anchors_correct": 7,
+          "anchors_total": 7,
+          "key_fields_correct": 14,
+          "key_fields_total": 14,
+          "anchor_order_correct": true
+        },
+        "b": {
+          "original_pdf_page": 15,
+          "published_page": 5,
+          "anchors_correct": 6,
+          "anchors_total": 6,
+          "key_fields_correct": 12,
+          "key_fields_total": 12,
+          "anchor_order_correct": true
+        }
+      },
+      "anchors_correct": 18,
+      "key_fields_correct": 36,
+      "document_markdown_order_correct": true,
+      "raw_output_sha256": "bc051beffc8c35a555ed1c1aef15524416e07070148d0e2baf9e3cd1d886dea1",
+      "raw_group_slots_diagnostic": {
+        "a1": [
+          2
+        ],
+        "a2": [
+          4
+        ],
+        "b": [
+          5
+        ]
+      },
+      "task_sha256": "7bacd523888912e8b2a73f6841a2f72454ca9eef215b25459e386b47e569f1d1",
+      "attempts": 1,
+      "revision": "unlimited-ocr-2-0480966-document-v2-nfs-native-r1-tokens-r2",
+      "document_profile": "pdfium5.15.2-pages10-pixels21770000-rgb8-json-v3",
+      "successful_pages": 5,
+      "tokens": {
+        "input_tokens": 4525,
+        "output_tokens": 2885,
+        "reason": null,
+        "source": "upstream_reported",
+        "status": "available"
+      },
+      "receipt_matches_download_and_both_full_api_reads": true,
+      "explicit_token_usage_matches": true,
+      "explicit_page_usage_matches": true,
+      "ledger": {
+        "artifacts": 2,
+        "attempts": 1,
+        "dispatches": 1,
+        "receipts": 1,
+        "status": "SUCCEEDED",
+        "success_events": 1,
+        "task": true
+      }
+    },
+    {
+      "case": "cmcc-same",
+      "passed": true,
+      "errors": [],
+      "pdf_sha256": "b1947460b6d247b87c27a91dbeaf51a0d2727e655173a317d18371ae4b144fd2",
+      "source_pages": [
+        null,
+        94,
+        95,
+        96,
+        null
+      ],
+      "blank_slots": [
+        1,
+        5
+      ],
+      "page_count": 5,
+      "window_count": 2,
+      "groups": {
+        "a1": {
+          "original_pdf_page": 94,
+          "published_page": 2,
+          "anchors_correct": 6,
+          "anchors_total": 6,
+          "key_fields_correct": 12,
+          "key_fields_total": 12,
+          "anchor_order_correct": true
+        },
+        "a2": {
+          "original_pdf_page": 95,
+          "published_page": 3,
+          "anchors_correct": 6,
+          "anchors_total": 6,
+          "key_fields_correct": 12,
+          "key_fields_total": 12,
+          "anchor_order_correct": true
+        },
+        "b": {
+          "original_pdf_page": 96,
+          "published_page": 4,
+          "anchors_correct": 6,
+          "anchors_total": 6,
+          "key_fields_correct": 12,
+          "key_fields_total": 12,
+          "anchor_order_correct": true
+        }
+      },
+      "anchors_correct": 18,
+      "key_fields_correct": 36,
+      "document_markdown_order_correct": true,
+      "raw_output_sha256": "464273249763e75abc54791e4892cd97711df89e5643ef6005a3ba879690d264",
+      "raw_group_slots_diagnostic": {
+        "a1": [
+          1
+        ],
+        "a2": [
+          2
+        ],
+        "b": [
+          4
+        ]
+      },
+      "task_sha256": "87b608651f012d900dcadd39a6a8f2e6e19c30ccd21f63fcc9888d7e17a9e8b0",
+      "attempts": 1,
+      "revision": "unlimited-ocr-2-0480966-document-v2-nfs-native-r1-tokens-r2",
+      "document_profile": "pdfium5.15.2-pages10-pixels21770000-rgb8-json-v3",
+      "successful_pages": 5,
+      "tokens": {
+        "input_tokens": 4525,
+        "output_tokens": 2725,
+        "reason": null,
+        "source": "upstream_reported",
+        "status": "available"
+      },
+      "receipt_matches_download_and_both_full_api_reads": true,
+      "explicit_token_usage_matches": true,
+      "explicit_page_usage_matches": true,
+      "ledger": {
+        "artifacts": 2,
+        "attempts": 1,
+        "dispatches": 1,
+        "receipts": 1,
+        "status": "SUCCEEDED",
+        "success_events": 1,
+        "task": true
+      }
+    },
+    {
+      "case": "cmcc-cross",
+      "passed": true,
+      "errors": [],
+      "pdf_sha256": "84fec94250a414b3674e298322a69619e8a377965f15dc40de80a020bc7dd8f7",
+      "source_pages": [
+        null,
+        null,
+        94,
+        95,
+        96
+      ],
+      "blank_slots": [
+        1,
+        2
+      ],
+      "page_count": 5,
+      "window_count": 2,
+      "groups": {
+        "a1": {
+          "original_pdf_page": 94,
+          "published_page": 3,
+          "anchors_correct": 6,
+          "anchors_total": 6,
+          "key_fields_correct": 12,
+          "key_fields_total": 12,
+          "anchor_order_correct": true
+        },
+        "a2": {
+          "original_pdf_page": 95,
+          "published_page": 4,
+          "anchors_correct": 6,
+          "anchors_total": 6,
+          "key_fields_correct": 12,
+          "key_fields_total": 12,
+          "anchor_order_correct": true
+        },
+        "b": {
+          "original_pdf_page": 96,
+          "published_page": 5,
+          "anchors_correct": 6,
+          "anchors_total": 6,
+          "key_fields_correct": 12,
+          "key_fields_total": 12,
+          "anchor_order_correct": true
+        }
+      },
+      "anchors_correct": 18,
+      "key_fields_correct": 36,
+      "document_markdown_order_correct": true,
+      "raw_output_sha256": "6cb02cb835d896dc06a35244d0430780080e51556d5f18b810c326bf11c7d13c",
+      "raw_group_slots_diagnostic": {
+        "a1": [
+          2
+        ],
+        "a2": [
+          4
+        ],
+        "b": [
+          5
+        ]
+      },
+      "task_sha256": "4ba74311da8771075efad5568148ac7cd28ac415eaed0ef0688263b730b5e12f",
+      "attempts": 1,
+      "revision": "unlimited-ocr-2-0480966-document-v2-nfs-native-r1-tokens-r2",
+      "document_profile": "pdfium5.15.2-pages10-pixels21770000-rgb8-json-v3",
+      "successful_pages": 5,
+      "tokens": {
+        "input_tokens": 4525,
+        "output_tokens": 2757,
+        "reason": null,
+        "source": "upstream_reported",
+        "status": "available"
+      },
+      "receipt_matches_download_and_both_full_api_reads": true,
+      "explicit_token_usage_matches": true,
+      "explicit_page_usage_matches": true,
+      "ledger": {
+        "artifacts": 2,
+        "attempts": 1,
+        "dispatches": 1,
+        "receipts": 1,
+        "status": "SUCCEEDED",
+        "success_events": 1,
+        "task": true
+      }
+    }
+  ]
+}

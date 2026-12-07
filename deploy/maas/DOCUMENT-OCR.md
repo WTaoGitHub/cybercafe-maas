@@ -26,7 +26,7 @@ PDF解析/渲染在独立进程执行：Linux地址空间512 MiB、CPU时间15�
 
 结果JSON的 `outputs.schema_version` 为 `unlimited-ocr-2.document.v1`，包含输入顺序的页面、渲染尺寸和源尺寸、版面块、原始标记与Markdown。块的bbox在方向归一化后的渲染页面中使用0–1000坐标，未提供行置信度。首版不生成裁剪图，转换器的悬空图片链接替换为 `[image omitted]`，只登记一个结果artifact。下游显示原文或Markdown时应按不可信文档内容处理。
 
-候选 `document_profile=pdfium5.15.2-pages10-pixels21770000-rgb8-json-v3` 包含空白页修复，按上述流程与 catalog 一并切换。MaaS 结合渲染确认的纯白页与引擎的窗口裁剪计数，恢复被裁掉的空白位置。无法确认页位时，任务返回 `OUTPUT_INVALID`。逐页使用 `outputs.pages`，整份阅读使用 `outputs.markdown`。`outputs.raw_output` 原样保留引擎响应，其中的页标记仍可能偏移。自动合表暂不作为交付承诺。 [修复与样本回归](../../results/unlimited-ocr-2/20261207-blank-page-alignment/REPORT.md)
+2026-12-07，空白页修复随 `document_profile=pdfium5.15.2-pages10-pixels21770000-rgb8-json-v3` 受控上线。MaaS 结合渲染确认的纯白页与引擎的窗口裁剪计数，恢复被裁掉的空白位置。无法确认页位时，任务返回 `OUTPUT_INVALID`。逐页使用 `outputs.pages`，整份阅读使用 `outputs.markdown`。`outputs.raw_output` 原样保留引擎响应，其中的页标记仍可能偏移。自动合表暂不作为交付承诺。 [现网上线验收](../../results/unlimited-ocr-2/20261207-production-blank-page-alignment/REPORT.md)
 
 任务、结果 artifact、计量事件和页收据在同一成功事务内提交。`/maas/v1/tasks/{id}/usage` 和 `/maas/v1/usage/{id}` 默认返回完整收据。`usage_type=pages` 返回 `successful_pages`，也是文档任务详情的默认用量。失败、取消、结果未提交或 UNKNOWN 均无成功页收据。
 
