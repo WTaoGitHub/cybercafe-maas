@@ -31,8 +31,6 @@ MaaS 负责客户任务、权限、配额、结果和计量，并在这些职责
 
 测试、维护或故障恢复需要关停宿主机时，agent 可以准备基线，等待管理员操作通知，并通过控制面观察和验证结果。
 
-## 默认 worker 注册方式与旧退役插件
+## GPUStack Server 插件退役
 
-默认使用 GPU UUID 作为 worker 的 `name` 和 `external_id`。保留 MaaS 自动预登记（enrollment）、发证、接续（handoff）及显式永久退役入口。修改这些能力时，遵循本文的 GPUStack 交互边界。
-
-旧 `maas-gpustack-worker-retirement` 插件仅保留源码，供历史随机命名 worker 研究。禁止将其安装或部署到当前 GPUStack 镜像、容器或默认部署流程。
+GPUStack Server 不再部署 `maas-gpustack-worker-enrollment`、`maas-gpustack-worker-retirement` 或 `maas-gpustack-replica`。保留前两者的历史源码，以及独立 MaaS 副本调节器依赖的共享规划模块。后续修改 worker 注册方式时，遵循本文的 GPUStack 交互边界。

@@ -1,5 +1,7 @@
 # GPUStack 无盘 worker 预登记
 
+2026-12-07 退役。下文保留历史实现和隔离复现方法。现役 GPUStack Server 已卸载插件，原无盘引导的预登记、发证、接续和永久退役流程一并退出支持。
+
 P1 插件面向 GPUStack v2.2.3、PostgreSQL 和一个指定的 Docker 集群。安装 wheel 后，同时设置以下两项才能启用入口。
 
 - `MAAS_WORKER_ENROLLMENT_CLUSTER_ID` 指定集群 ID。

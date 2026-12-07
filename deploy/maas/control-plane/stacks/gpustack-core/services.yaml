@@ -10,6 +10,13 @@ batch_4:
   active_server: gpustack-core-server-1
   rollback_server: maas-control-gpustack-observe
   known_incident: E9-INC-001
+plugin_retirement:
+  applied: '2026-12-07'
+  server_version: '2.2.3'
+  image_id: sha256:998ab8a9f73856be0cf1241ccb256cffb0279e46f41387fdb55d39153b244271
+  retired_packages: [maas-gpustack-worker-enrollment, maas-gpustack-replica]
+  active_state_volume: GPUSTACK_STATE_VOLUME
+  replica_controller: maas-ops-replica-controller-1
 baseline_rechecked: "2026-12-03T14:39+08:00"
 batch_1_starts: []
 current_containers:
@@ -25,8 +32,8 @@ roles:
   server:
     current_containers: [maas-control-gpustack-observe]
     purpose: GPUStack 2.2.3 Server 和内嵌 Higress 网关，接受 worker 注册并为逻辑模型选择可用副本。
-    runtime_dependencies: [GPUStack 原生数据库和身份状态卷, 现役登记及副本管理扩展与授权, worker 原生注册与心跳]
-    write_authority: gpustack-core-server-1 独占 GPUStack 状态卷。模型部署字段由受授权的 GPUStack 接口处理。
+    runtime_dependencies: [GPUStack 原生数据库和身份状态卷, worker 原生注册与心跳]
+    write_authority: gpustack-core-server-1 独占 GPUSTACK_STATE_VOLUME 指定的 GPUStack 状态卷。模型部署字段由受授权的 GPUStack 接口处理。
     permission_scope: 运维凭据管理模型与注册；MaaS 使用推理和控制角色各自的授权范围。
     handoff_batch: 4
     handoff: 保留现役版本和扩展组合，停旧 Server 并确认卷写入释放后再让候选接卷。
@@ -36,4 +43,4 @@ resource_owners:
   networks:
     maas-backend: 宿主 Docker 管理的专用 bridge，与仓库后端共用；Server 发布到宿主回环。
   volumes:
-    maas-control-gpustack: gpustack-core-server-1 独占读写。MaaS 数据库另有独立卷。
+    gpustack-state: 通过 GPUSTACK_STATE_VOLUME 显式选择现役外部卷。切换镜像前核对新清单解析出的卷名和现役容器的挂载一致。MaaS 数据库使用独立卷。

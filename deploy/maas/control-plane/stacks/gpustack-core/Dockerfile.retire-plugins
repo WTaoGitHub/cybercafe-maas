@@ -1,0 +1,10 @@
+ARG GPUSTACK_BASE_IMAGE=cybercafe-gpustack-no-retirement:20261112
+FROM ${GPUSTACK_BASE_IMAGE}
+
+RUN PIP_DISABLE_PIP_VERSION_CHECK=1 python -B -m pip uninstall --yes \
+    maas-gpustack-worker-enrollment maas-gpustack-replica
+
+ENV MAAS_WORKER_ENROLLMENT_CLUSTER_ID="" \
+    MAAS_WORKER_ENROLLMENT_KEY_FILE="" \
+    MAAS_WORKER_HANDOFF_MODE="" \
+    MAAS_REPLICA_POLICY_PATH=""

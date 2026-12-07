@@ -9,6 +9,8 @@ services:
     restart: unless-stopped
     hostname: ${GPUSTACK_HOSTNAME:?set GPUSTACK_HOSTNAME}
     command: [--system-default-container-registry, quay.io, --gateway-mode, embedded, --port, '80', --api-port, '30080']
+    environment:
+      GPUSTACK_BOOTSTRAP_PASSWORD: ${GPUSTACK_BOOTSTRAP_PASSWORD:-}
     stop_grace_period: 90s
     ports: ['127.0.0.1:18080:80']
     logging:
@@ -19,21 +21,11 @@ services:
         ipv4_address: ${GPUSTACK_BACKEND_ADDRESS:?set GPUSTACK_BACKEND_ADDRESS}
     volumes:
       - gpustack-state:/var/lib/gpustack
-      - type: bind
-        source: ${GPUSTACK_REPLICA_POLICY_DIR:?set GPUSTACK_REPLICA_POLICY_DIR}
-        target: /run/maas-replica
-        read_only: true
-        bind: {create_host_path: false}
-      - type: bind
-        source: ${ENROLLMENT_KEY:?set ENROLLMENT_KEY}
-        target: /run/maas-enrollment.key
-        read_only: true
-        bind: {create_host_path: false}
 
 volumes:
   gpustack-state:
     external: true
-    name: maas-control-gpustack
+    name: ${GPUSTACK_STATE_VOLUME:?set GPUSTACK_STATE_VOLUME}
 
 networks:
   backend:
