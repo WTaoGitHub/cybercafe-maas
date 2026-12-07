@@ -180,7 +180,7 @@ with httpx.Client(base_url=BASE_URL, verify=context, headers=headers,
 | SUCCEEDED | 结果已提交，可在保留期内下载 |
 | FAILED / CANCELLED | 终态；检查error_code，别盲目重做UNKNOWN相关失败 |
 
-异步下载JSON的主要结构：
+异步结果文件的基础字段如下。OCR 用量收据见结果文件的 `metering` 字段。[完整下载响应示例](../api/openapi.yaml)
 
 ```json
 {
@@ -191,8 +191,7 @@ with httpx.Client(base_url=BASE_URL, verify=context, headers=headers,
     "node": "执行节点标识"
   },
   "model_revision": "已登记版本",
-  "attempt": 1,
-  "usage": {"unit": "task", "quantity": 1}
+  "attempt": 1
 }
 ```
 

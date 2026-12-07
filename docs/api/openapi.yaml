@@ -330,7 +330,7 @@ paths:
       description: '下载同 project 且未过期的输入文件或结果 JSON。文件过期或已被清理返回 `410/RESULT_EXPIRED`，跨 project 或不存在返回 `404`。
 
 
-        结果 JSON 包含 `outputs`、执行版本、尝试编号以及最终计量收据。'
+        结果 JSON 包含 `outputs`、执行版本、尝试编号以及最终计量收据。历史结果文件按保存时的内容返回，可能含旧任务计数字段 `usage`。'
       tags:
       - 文件
       parameters:
@@ -348,7 +348,7 @@ paths:
               examples:
                 realOCRResult:
                   summary: 真实 OCR 结果文件及计量
-                  description: 脱敏真实验收响应（节点标识已脱敏；ID 与时间为历史测试值，不可直接复用）。
+                  description: 脱敏真实验收响应（节点标识已脱敏；ID 与时间为历史测试值，不可直接复用）。 已按当前结果文件格式整理。
                   value:
                     attempt: 1
                     metering:
@@ -409,12 +409,9 @@ paths:
                         Invoice number: TEST-20261102
 
                         Amount: 123.45'
-                    usage:
-                      quantity: 1
-                      unit: task
                 documentResult:
                   summary: Unlimited-OCR-2 两页 PDF 结果与用量收据
-                  description: 示例为一份两页 PDF，第二页为空白页。usage 计 1 个任务，metering 计 2 个成功页。ID、版本和用量均为演示值。
+                  description: 示例为一份两页 PDF，第二页为空白页。metering 计 2 个成功页。ID、版本和用量均为演示值。
                   value:
                     outputs:
                       schema_version: unlimited-ocr-2.document.v1
@@ -462,9 +459,6 @@ paths:
                       window_count: 1
                     model_revision: example-document-r1
                     attempt: 1
-                    usage:
-                      unit: task
-                      quantity: 1
                     metering:
                       id: usage_task_task_example_document
                       status: final
@@ -2212,18 +2206,6 @@ components:
           type: integer
           minimum: 1
           description: 产出结果的尝试编号。
-        usage:
-          type: object
-          properties:
-            unit:
-              const: task
-              description: 计量单位。
-            quantity:
-              const: 1
-              description: 成功任务数量。
-          required:
-          - unit
-          - quantity
         metering:
           oneOf:
           - $ref: '#/components/schemas/OCRUsage'
@@ -2232,7 +2214,6 @@ components:
       - outputs
       - model_revision
       - attempt
-      - usage
       examples:
       - attempt: 1
         metering:
@@ -2293,9 +2274,6 @@ components:
             Invoice number: TEST-20261102
 
             Amount: 123.45'
-        usage:
-          quantity: 1
-          unit: task
     Capabilities:
       type: object
       properties:

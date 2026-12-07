@@ -126,7 +126,10 @@ def test_ovis_plain_text_task_and_receipt(env, monkeypatch, tmp_path, finish_rea
         return
     assert row['state'] == 'SUCCEEDED' and row['attempts'] == 1
     data, _ = service.artifact(identity, row['result_artifact_id'])
-    assert json.loads(data)['outputs'] == {'text': '128\n12 minutes'}
+    result = json.loads(data)
+    assert result['outputs'] == {'text': '128\n12 minutes'}
+    assert 'usage' not in result
+    assert result['metering'] == row['usage']
     assert row['usage']['successful_images'] == 1
     assert row['usage']['tokens']['input_tokens'] == 8
     assert service.metrics()['successful_tasks'] == 1

@@ -115,7 +115,7 @@ class Worker:
         ctx.check()
         task, model = ctx.task, ctx.model
         output = {'outputs': outputs, 'model_revision': task['revision'],
-                  'attempt': task['attempts'], 'usage': {'unit': 'task', 'quantity': 1}}
+                  'attempt': task['attempts']}
         metering = None
         if model['driver'] in ('gpustack.ocr', 'gpustack.document_ocr', 'gpustack.ovisocr3'):
             from .metering import receipt

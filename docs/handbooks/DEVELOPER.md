@@ -110,7 +110,7 @@ Swagger `/docs`、`/openapi.json`与 `/healthz`仅可经API私有18830访问，�
 
 TaskCreate 有 `model/input/parameters/timeout_seconds/max_attempts`。调用方可指定 1–3,600 秒的任务总期限，从受理入队开始计时。PP-OCRv4 和 OvisOCR3 默认 120 秒，Unlimited-OCR-2 默认 900 秒。尝试次数默认 2，取值 1–3。标准 OCR 的文件输入示例为 `{"image":{"artifact_id":"art_..."}}`。
 
-异步结果artifact外层为 `outputs/model_revision/attempt/usage`；OCR的outputs含text、lines、elapsed_ms、node。同步外层为Chat completion，`choices[0].message.content`是需要再次JSON解析的OCR对象。两者不是同一层级。
+异步结果文件包含 `outputs`、`model_revision` 和 `attempt`。OCR 结果还包含 `metering` 用量收据。标准单图 OCR 的 `outputs` 含 `text`、`lines`、`elapsed_ms` 和 `node`。同步 Chat 的 OCR 对象在 `choices[0].message.content` 中，需要再次解析 JSON。
 
 ## 6. 任务与远端执行状态
 

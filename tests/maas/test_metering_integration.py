@@ -26,7 +26,7 @@ def test_async_images_tokens_and_queries_survive_file_expiry(env,monkeypatch,usa
     client,s,_=configured(env,monkeypatch,usage);task=post(client).json();assert Worker(s).run_once()
     row=client.get('/maas/v1/tasks/'+task['id'],headers=headers()).json();assert row['status']=='SUCCEEDED'
     result=client.get('/maas/v1/artifacts/'+row['result_artifact_id'],headers=headers()).json()
-    assert result['usage']=={'unit':'task','quantity':1}
+    assert 'usage' not in result
     meter=result['metering'];assert meter['successful_images']==1 and meter['tokens']['status']==('available' if available else 'unavailable')
     assert row['usage']=={'successful_images':1}
     assert row['result']==result['outputs'] and row['error'] is None

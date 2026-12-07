@@ -188,7 +188,7 @@ def merge_document(doc):
     }
     download_content['application/json'].setdefault('examples', {})['documentResult'] = {
         'summary': 'Unlimited-OCR-2 两页 PDF 结果与用量收据',
-        'description': '示例为一份两页 PDF，第二页为空白页。usage 计 1 个任务，metering 计 2 个成功页。ID、版本和用量均为演示值。',
+        'description': '示例为一份两页 PDF，第二页为空白页。metering 计 2 个成功页。ID、版本和用量均为演示值。',
         'value': {
             'outputs': {
                 'schema_version': 'unlimited-ocr-2.document.v1',
@@ -221,7 +221,6 @@ def merge_document(doc):
             },
             'model_revision': metering_example['revision'],
             'attempt': 1,
-            'usage': {'unit': 'task', 'quantity': 1},
             'metering': metering_example,
         },
     }

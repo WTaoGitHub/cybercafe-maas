@@ -160,7 +160,7 @@ def test_ocr_nested_artifact_is_checked_before_measurement():
 
 def test_result_download_rejects_wrong_revision_even_when_http_succeeded():
     class Observer:scope=('a','e3-test12345:','ocr.default','1')
-    result={'outputs':{'lines':[]},'model_revision':'1','attempt':1,'usage':{'unit':'task','quantity':1}}
+    result={'outputs':{'lines':[]},'model_revision':'1','attempt':1}
     with httpx.Client(base_url='http://test',transport=httpx.MockTransport(lambda _:httpx.Response(200,json=result))) as client:
         backend=TaskBackend(client,Observer(),[{'input':{'text':'x'}}])
         rows=[{'result_artifact_id':'art_example'}]
@@ -172,7 +172,7 @@ def test_result_download_rejects_wrong_revision_even_when_http_succeeded():
 def test_async_quality_matches_the_image_associated_with_its_sequence():
     import hashlib
     class Observer:scope=('a','e3-test12345:','ocr.default','1')
-    result={'outputs':{'lines':[{'text':'first'}]},'model_revision':'1','attempt':1,'usage':{'unit':'task','quantity':1}}
+    result={'outputs':{'lines':[{'text':'first'}]},'model_revision':'1','attempt':1}
     fixtures=[{'input':{'text':'x'},'expected_text_sha256':hashlib.sha256(t.encode()).hexdigest()} for t in ('first','second')]
     with httpx.Client(base_url='http://test',transport=httpx.MockTransport(lambda _:httpx.Response(200,json=result))) as client:
         backend=TaskBackend(client,Observer(),fixtures)

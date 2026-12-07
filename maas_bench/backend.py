@@ -158,8 +158,8 @@ class TaskBackend:
                 raise RuntimeError('Result download/integrity verification failed')
             result=response.json()
             if (result.get('model_revision')!=self.observer.scope[3] or result.get('attempt')!=1
-                    or result.get('usage')!={'unit':'task','quantity':1} or not isinstance(result.get('outputs'),dict)):
-                raise RuntimeError('Result envelope/revision/usage mismatch')
+                    or not isinstance(result.get('outputs'),dict)):
+                raise RuntimeError('Result envelope or revision mismatch')
             if self.observer.scope[2].startswith('ocr.') and not isinstance(result['outputs'].get('lines'),list):
                 raise RuntimeError('OCR result schema mismatch')
             if any('expected_text_sha256' in f for f in self.fixtures):

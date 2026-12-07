@@ -169,15 +169,8 @@ S['TaskResult'] = obj(
         'outputs': ref('OCRResult'),
         'model_revision': string('执行版本。'),
         'attempt': {'type': 'integer', 'minimum': 1, 'description': '产出结果的尝试编号。'},
-        'usage': obj(
-            {
-                'unit': {'const': 'task', 'description': '计量单位。'},
-                'quantity': {'const': 1, 'description': '成功任务数量。'},
-            },
-            ['unit', 'quantity'],
-        ),
     },
-    ['outputs', 'model_revision', 'attempt', 'usage'],
+    ['outputs', 'model_revision', 'attempt'],
 )
 
 S['Capabilities'] = obj(
@@ -622,7 +615,7 @@ add(
     'downloadArtifact',
     '下载输入或结果文件',
     '下载同 project 且未过期的输入文件或结果 JSON。文件过期或已被清理返回 `410/RESULT_EXPIRED`，跨 project 或不存在返回 `404`。\n\n'
-    '结果 JSON 包含 `outputs`、执行版本、尝试编号以及最终计量收据。',
+    '结果 JSON 包含 `outputs`、执行版本、尝试编号以及最终计量收据。历史结果文件按保存时的内容返回，可能含旧任务计数字段 `usage`。',
     '文件',
     {200: download_200},
     params=[pref('ArtifactIdent')],
@@ -826,12 +819,16 @@ add(
 real_file = ROOT / 'docs/api/examples/real-responses-20261102.json'
 if real_file.exists():
     real = json.loads(real_file.read_text())['responses']
+    real['resultArtifact']['body'].pop('usage', None)
     capture_note = '脱敏真实验收响应（节点标识已脱敏；ID 与时间为历史测试值，不可直接复用）。'
 
     def add_real(path, method, status, key, label, summary):
         media = P[path][method]['responses'][str(status)]['content']['application/json']
         media.pop('example', None)
         body = copy.deepcopy(real[key]['body'])
+        description = capture_note
+        if key == 'resultArtifact':
+            description += ' 已按当前结果文件格式整理。'
         if path == '/maas/v1/tasks/{ident}' and method == 'get':
             body = {
                 **body,
@@ -842,7 +839,7 @@ if real_file.exists():
             }
             body['status'] = body.pop('state')
             del body['error_code']
-        media.setdefault('examples', {})[label] = {'summary': summary, 'description': capture_note, 'value': body}
+        media.setdefault('examples', {})[label] = {'summary': summary, 'description': description, 'value': body}
 
     captures = [
         ('/maas/v1/chat/completions', 'post', 200, 'chatOCR', 'realChatOCR', '真实 Chat OCR 成功（content 为 JSON 字符串）'),

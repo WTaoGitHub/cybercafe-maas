@@ -305,14 +305,13 @@ UNKNOWN不是任务查询的 status，而是内部远端活动状态；任务可
 
 text为合并文字；lines为行级文本/框/置信度，空文字图可返回空列表。score范围0–1，不是识别正确保证；box来自识别坐标，当前不提供文档结构或语义还原。node为后端节点/GPU标识，不是客户选择worker的参数。elapsed_ms是后端OCR测量值，不含整个异步排队，也不是计费GPU秒。
 
-异步下载artifact外层：
+异步结果文件的基础字段如下。OCR 用量收据见结果文件的 `metering` 字段。[完整下载响应示例](openapi.yaml)
 
 ```json
 {
   "outputs": {"text": "", "lines": [], "elapsed_ms": 120.0, "node": "GPU-node-identifier"},
   "model_revision": "registered-ocr-revision",
-  "attempt": 1,
-  "usage": {"unit": "task", "quantity": 1}
+  "attempt": 1
 }
 ```
 
@@ -444,7 +443,7 @@ retryable表示错误类型的建议，不是无限重试许可。同步发送�
 
 ## 计量查询（E16已上线）
 
-- 异步结果保留原usage，并增加metering收据。也可直接GET /maas/v1/tasks/{任务ID}/usage，无需下载结果文件。
+- 新生成的异步 OCR 结果通过 `metering` 提供用量收据。历史文件可能仍含固定任务计数 `usage`。也可直接调用 `GET /maas/v1/tasks/{ident}/usage` 查询收据。
 - 同步成功且符合单图OCR契约时响应头X-Usage-ID可用于GET /maas/v1/usage/{计量ID}；原OCR/Chat响应体不变。
 - successful_images为当前成功处理图片数1，tokens只反映真实上游报告。PP-OCRv4实际没有报告，因此input_tokens/output_tokens为null，status=unavailable，不代表0或免费。
 - 结果文件过期不清理收据；新表当前无自动TTL。历史旧任务不补账，没有最终收据时404/USAGE_NOT_AVAILABLE。跨project不可见。

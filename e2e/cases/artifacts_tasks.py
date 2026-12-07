@@ -49,8 +49,7 @@ def async_roundtrip(c):
     check(row['state'] == 'SUCCEEDED', 'Async OCR did not succeed')
     result = c.request('GET', '/maas/v1/artifacts/' + row['result_artifact_id']).expect(200).json()
     check(isinstance(result['outputs']['lines'], list), 'Missing async OCR lines')
-    check(result['model_revision'] == row['revision'] and result['usage'] == {'unit': 'task', 'quantity': 1},
-          'Async result revision/usage contract differs')
+    check(result['model_revision'] == row['revision'], 'Async result revision mismatch')
     check(result['attempt'] == row['attempts'], 'Result attempt mismatch')
     c.current['observations'] = {'task_id': task['id'], 'result_artifact_id': row['result_artifact_id'],
                                'line_count': len(result['outputs']['lines'])}

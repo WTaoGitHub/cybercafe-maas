@@ -160,6 +160,7 @@ def test_document_tokens_in_task_result_and_receipt(env, monkeypatch, pages, usa
         assert f'Reference {number}' in page['markdown']
 
     snapshot = client.get('/maas/v1/artifacts/'+task['result_artifact_id'], headers=headers()).json()
+    assert 'usage' not in snapshot
     assert snapshot['outputs'] == task['result']
     receipt = client.get(task_path+'/usage', headers=headers()).json()
     receipt_path = '/maas/v1/usage/'+receipt['id']
