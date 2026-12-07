@@ -11,12 +11,24 @@ from maas_platform.errors import ServiceError
 pdfium = pytest.importorskip('pypdfium2', reason='Install requirements-document.txt for PDF tests')
 
 
-def pdf(pages=1, width=300, height=400, *, sizes=None):
+def pdf(pages=1, width=300, height=400, *, sizes=None, blank_pages=()):
     output = io.BytesIO()
     document = pdfium.PdfDocument.new()
     try:
-        for w, h in sizes or [(width, height)] * pages:
-            document.new_page(w, h).close()
+        for number, (w, h) in enumerate(sizes or [(width, height)] * pages, 1):
+            page = document.new_page(w, h)
+            try:
+                if number not in blank_pages:
+                    # Make the page visibly nonblank for mocked OCR responses that return text.
+                    ink = pdfium.PdfBitmap.from_pil(Image.new('RGB', (2, 2), 'black'))
+                    image = pdfium.PdfImage.new(document)
+                    image.set_bitmap(ink)
+                    ink.close()
+                    image.set_matrix(pdfium.PdfMatrix().scale(10, 10))
+                    page.insert_obj(image)
+                    page.gen_content()
+            finally:
+                page.close()
         document.save(output)
     finally:
         document.close()
@@ -31,11 +43,12 @@ def pixel_budget_pdf(dpi, *, over=False):
 
 def test_pdf_render_and_private_cleanup(tmp_path, monkeypatch):
     monkeypatch.setattr(tempfile, 'tempdir', str(tmp_path))
-    data = pdf(2)
+    data = pdf(2, blank_pages=(1,))
     validate_pdf(data)
     with prepare_document(data, 'application/pdf') as (root, metadata):
         assert metadata['page_count'] == 2
         assert [p['number'] for p in metadata['pages']] == [1, 2]
+        assert [p['_rendered_blank'] for p in metadata['pages']] == [True, False]
         page = metadata['pages'][0]
         assert (page['width'], page['height']) == (625, 834)
         assert page['source_unit'] == 'pdf_point'

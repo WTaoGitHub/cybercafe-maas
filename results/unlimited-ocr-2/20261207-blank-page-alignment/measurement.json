@@ -1,0 +1,315 @@
+{
+  "pdf_dpi": 150,
+  "crop_mode": true,
+  "pages_per_window": 3,
+  "inference": "existing GPUStack gateway, four separate serial requests",
+  "delivery": "isolated local candidate MaaS API with recorded genuine gateway responses",
+  "cases": [
+    {
+      "case": "cmb-same",
+      "blank_slots": [
+        1,
+        5
+      ],
+      "source_pdf_pages": [
+        null,
+        13,
+        14,
+        15,
+        null
+      ],
+      "groups": {
+        "a1": {
+          "anchors_found": 5,
+          "anchors_total": 5,
+          "order_of_visible_anchors": true,
+          "tables": [
+            0
+          ],
+          "key_fields_correct": 10,
+          "key_fields_total": 10
+        },
+        "a2": {
+          "anchors_found": 7,
+          "anchors_total": 7,
+          "order_of_visible_anchors": true,
+          "tables": [
+            0
+          ],
+          "key_fields_correct": 14,
+          "key_fields_total": 14
+        },
+        "b": {
+          "anchors_found": 6,
+          "anchors_total": 6,
+          "order_of_visible_anchors": true,
+          "tables": [
+            0
+          ],
+          "key_fields_correct": 12,
+          "key_fields_total": 12
+        }
+      },
+      "raw_blank_slots": [
+        5
+      ],
+      "successful_pages": 5,
+      "native_tokens_equal": true,
+      "source_sha256": "704bf7214580b3b7ece7262217e297e2e93a81751040c5eb37b9ac3a32c1db4b",
+      "request_sha256": "050f59928b802f51b669effa0532de41e65a43406f3f156537350082d7ad8a96",
+      "response_sha256": "23359f999f0225ba3ffe25bb4316f9fdb13d02478f04ef3f279f5836717f3dda",
+      "http_status": 200,
+      "inference_requests": 1,
+      "gateway_seconds": 40.33,
+      "window_count": 2,
+      "windows_complete": true,
+      "window_implementation": "contiguous-pages-v3",
+      "window_leading_page_markers": [
+        2,
+        0
+      ],
+      "window_generated_marker_counts": [
+        4,
+        2
+      ],
+      "window_page_body_counts_after_trimming": [
+        3,
+        3
+      ],
+      "raw_key_fields_at_expected_page_slot": 12,
+      "published_key_fields_at_expected_page_slot": 36
+    },
+    {
+      "case": "cmb-cross",
+      "blank_slots": [
+        1,
+        2
+      ],
+      "source_pdf_pages": [
+        null,
+        null,
+        13,
+        14,
+        15
+      ],
+      "groups": {
+        "a1": {
+          "anchors_found": 5,
+          "anchors_total": 5,
+          "order_of_visible_anchors": true,
+          "tables": [
+            0
+          ],
+          "key_fields_correct": 10,
+          "key_fields_total": 10
+        },
+        "a2": {
+          "anchors_found": 7,
+          "anchors_total": 7,
+          "order_of_visible_anchors": true,
+          "tables": [
+            0
+          ],
+          "key_fields_correct": 14,
+          "key_fields_total": 14
+        },
+        "b": {
+          "anchors_found": 6,
+          "anchors_total": 6,
+          "order_of_visible_anchors": true,
+          "tables": [
+            0
+          ],
+          "key_fields_correct": 12,
+          "key_fields_total": 12
+        }
+      },
+      "raw_blank_slots": [
+        1
+      ],
+      "successful_pages": 5,
+      "native_tokens_equal": true,
+      "source_sha256": "704bf7214580b3b7ece7262217e297e2e93a81751040c5eb37b9ac3a32c1db4b",
+      "request_sha256": "e69eba9b54098f100eb7469bfbae8baae53935130d73ba5d6c1afeb3a8308130",
+      "response_sha256": "b391714b378f191f748ce77db1d603538e2b12d9cb0a4e4bf629b47396743318",
+      "http_status": 200,
+      "inference_requests": 1,
+      "gateway_seconds": 37.59,
+      "window_count": 2,
+      "windows_complete": true,
+      "window_implementation": "contiguous-pages-v3",
+      "window_leading_page_markers": [
+        3,
+        0
+      ],
+      "window_generated_marker_counts": [
+        4,
+        3
+      ],
+      "window_page_body_counts_after_trimming": [
+        3,
+        4
+      ],
+      "raw_key_fields_at_expected_page_slot": 26,
+      "published_key_fields_at_expected_page_slot": 36
+    },
+    {
+      "case": "cmcc-same",
+      "blank_slots": [
+        1,
+        5
+      ],
+      "source_pdf_pages": [
+        null,
+        94,
+        95,
+        96,
+        null
+      ],
+      "groups": {
+        "a1": {
+          "anchors_found": 6,
+          "anchors_total": 6,
+          "order_of_visible_anchors": true,
+          "tables": [
+            0
+          ],
+          "key_fields_correct": 12,
+          "key_fields_total": 12
+        },
+        "a2": {
+          "anchors_found": 6,
+          "anchors_total": 6,
+          "order_of_visible_anchors": true,
+          "tables": [
+            0
+          ],
+          "key_fields_correct": 12,
+          "key_fields_total": 12
+        },
+        "b": {
+          "anchors_found": 6,
+          "anchors_total": 6,
+          "order_of_visible_anchors": true,
+          "tables": [
+            0
+          ],
+          "key_fields_correct": 12,
+          "key_fields_total": 12
+        }
+      },
+      "raw_blank_slots": [
+        5
+      ],
+      "successful_pages": 5,
+      "native_tokens_equal": true,
+      "source_sha256": "9320df7bbb9de076b0fcf8ac9286457792d048f957c9ed908b31a7d9b39e7c5a",
+      "request_sha256": "7e3a4c85c243e52032f8e9681ff07988101e200e8a14188f6cdde56079eb2191",
+      "response_sha256": "fb73a5a19e5dd5083b8dce647aa31b7abae5d049f24bd89671b841c602b86b9f",
+      "http_status": 200,
+      "inference_requests": 1,
+      "gateway_seconds": 36.064,
+      "window_count": 2,
+      "windows_complete": true,
+      "window_implementation": "contiguous-pages-v3",
+      "window_leading_page_markers": [
+        2,
+        0
+      ],
+      "window_generated_marker_counts": [
+        4,
+        2
+      ],
+      "window_page_body_counts_after_trimming": [
+        3,
+        3
+      ],
+      "raw_key_fields_at_expected_page_slot": 12,
+      "published_key_fields_at_expected_page_slot": 36
+    },
+    {
+      "case": "cmcc-cross",
+      "blank_slots": [
+        1,
+        2
+      ],
+      "source_pdf_pages": [
+        null,
+        null,
+        94,
+        95,
+        96
+      ],
+      "groups": {
+        "a1": {
+          "anchors_found": 6,
+          "anchors_total": 6,
+          "order_of_visible_anchors": true,
+          "tables": [
+            0
+          ],
+          "key_fields_correct": 12,
+          "key_fields_total": 12
+        },
+        "a2": {
+          "anchors_found": 6,
+          "anchors_total": 6,
+          "order_of_visible_anchors": true,
+          "tables": [
+            0
+          ],
+          "key_fields_correct": 12,
+          "key_fields_total": 12
+        },
+        "b": {
+          "anchors_found": 6,
+          "anchors_total": 6,
+          "order_of_visible_anchors": true,
+          "tables": [
+            0
+          ],
+          "key_fields_correct": 12,
+          "key_fields_total": 12
+        }
+      },
+      "raw_blank_slots": [
+        1
+      ],
+      "successful_pages": 5,
+      "native_tokens_equal": true,
+      "source_sha256": "9320df7bbb9de076b0fcf8ac9286457792d048f957c9ed908b31a7d9b39e7c5a",
+      "request_sha256": "1e4461c48a73436abc1d4c5978ebcb5f989da5e359137ca9f78115e33407f366",
+      "response_sha256": "ca97404fd798f821d844497cf64bf315ddcb4bcef3199a5674f5da521425e776",
+      "http_status": 200,
+      "inference_requests": 1,
+      "gateway_seconds": 35.811,
+      "window_count": 2,
+      "windows_complete": true,
+      "window_implementation": "contiguous-pages-v3",
+      "window_leading_page_markers": [
+        3,
+        0
+      ],
+      "window_generated_marker_counts": [
+        4,
+        3
+      ],
+      "window_page_body_counts_after_trimming": [
+        3,
+        4
+      ],
+      "raw_key_fields_at_expected_page_slot": 24,
+      "published_key_fields_at_expected_page_slot": 36
+    }
+  ],
+  "gateway_cleanup": {
+    "key_revoked": true,
+    "test_user_deleted": true,
+    "usage_rows_removed": {
+      "model_usage_details": 4,
+      "model_usage_details_archive": 0,
+      "model_usages": 1
+    },
+    "same_route_and_running_replicas": true
+  }
+}

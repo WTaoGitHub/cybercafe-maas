@@ -72,6 +72,62 @@ def test_complete_windows_and_blank_pages():
     assert all(p['blocks'] == [] for p in output['pages'])
 
 
+@pytest.mark.parametrize('fragments,expected,head', [
+    (('合并表', '续表', '<BLOCK>', '独立表', ''), ('', '合并表', '续表', '独立表', ''), '<PAGE><PAGE>合并表'),
+    (('', '合并表', '<BLOCK>', '续表', '独立表'), ('', '', '合并表', '续表', '独立表'), '<PAGE><PAGE><PAGE>合并表'),
+    (('', '', '合并表', '<BLOCK>image[1,1,2,2]<FORK>', ''), ('', '', '合并表', '', ''), None),
+    (('', '合并表', '续表', '独立表', ''), ('', '合并表', '续表', '独立表', ''), '<PAGE><PAGE><PAGE>合并表'),
+])
+def test_restore_rendered_blank_slots_within_each_window(fragments, expected, head):
+    text = ''.join('<PAGE>' + fragment for fragment in fragments)
+    metadata = {'doc_split_complete': True, 'doc_split_batches': 2}
+    if head:
+        metadata.update({'doc_split_implementation': 'contiguous-pages-v3',
+                         'doc_split_batch_marker_counts': [4, 2], 'doc_split_batch_page_counts': [3, 2],
+                         'doc_split_batch_heads': [head, ''], 'doc_split_reused_batches': [1]})
+    value = result(text, 5, metadata=metadata)
+    for page, content in zip(value['pages'], expected):
+        page['_rendered_blank'] = not content
+    output = parse_document_output(value)
+    assert [p['number'] for p in output['pages']] == [1, 2, 3, 4, 5]
+    assert [p['markdown'] for p in output['pages']] == list(expected)
+    assert [bool(p['blocks']) for p in output['pages']] == list(map(bool, expected))
+    assert output['raw_output'] == text and '_rendered_blank' not in output['pages'][0]
+    assert output['markdown'].index('合并表') == 0
+
+
+def test_reject_misaligned_content_without_evidence_of_a_native_trim():
+    value = result('<PAGE>疑似幻觉<PAGE>合并表<PAGE>', 3)
+    value['pages'][0]['_rendered_blank'] = True
+    with pytest.raises(ServiceError, match='incomplete or has invalid layout'):
+        parse_document_output(value)
+
+
+@pytest.mark.parametrize('tail', ['<BLOCK>', '需要保留的文字'])
+def test_recover_trimmed_blank_in_reused_window_without_discarding_text(tail):
+    value = result('<PAGE>甲<PAGE>乙<PAGE>丙<PAGE>丁<PAGE>戊<PAGE>' + tail, 6, metadata={
+        'doc_split_implementation': 'contiguous-pages-v3', 'doc_split_complete': True, 'doc_split_batches': 2,
+        'doc_split_batch_heads': ['<PAGE>甲', '<PAGE>丁'], 'doc_split_reused_batches': [1],
+        'doc_split_batch_marker_counts': [3, 3], 'doc_split_batch_page_counts': [3, 3],
+    })
+    value['pages'][3]['_rendered_blank'] = True
+    if tail == '<BLOCK>':
+        output = parse_document_output(value)
+        assert [p['markdown'] for p in output['pages']] == ['甲', '乙', '丙', '', '丁', '戊']
+    else:
+        with pytest.raises(ServiceError, match='incomplete or has invalid layout'):
+            parse_document_output(value)
+
+
+def test_reject_blank_alignment_that_would_move_content_between_windows():
+    value = result('<PAGE>合并表<PAGE>续表<PAGE><PAGE>独立表<PAGE>', 5,
+                   metadata={'doc_split_complete': True, 'doc_split_batches': 2})
+    for index in (0, 1):
+        value['pages'][index]['_rendered_blank'] = True
+    with pytest.raises(ServiceError, match='incomplete or has invalid layout'):
+        parse_document_output(value)
+
+
 def context(data):
     service = SimpleNamespace(settings=SimpleNamespace(gpustack_url='http://gateway.test', max_output_bytes=20 * 1024**2),
         auth=SimpleNamespace(key_for=lambda _: 'fixture-key'), begin_backend=Mock(return_value=None), complete_backend=Mock())

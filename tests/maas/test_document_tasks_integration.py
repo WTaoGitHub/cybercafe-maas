@@ -10,7 +10,7 @@ import pytest
 from psycopg.types.json import Jsonb
 from maas_platform.capacity import ready_replica_budget
 from maas_platform.capacity_admission import configuration
-from maas_platform.document_ocr import DocumentOCRAdapter, MAX_RENDERED_REQUEST_BYTES
+from maas_platform.document_ocr import DocumentOCRAdapter, GUARDED_RUNTIME_DIGEST, MAX_RENDERED_REQUEST_BYTES
 from maas_platform.errors import ServiceError
 from maas_platform.worker import Worker
 from test_integration import env, headers
@@ -21,12 +21,12 @@ NAME = 'document.unlimited-ocr-2'
 
 
 def setup(env, monkeypatch, *, status=200, incomplete=False, guard=None, received=None,
-          usage=None, window_completion_tokens=None):
+          usage=None, window_completion_tokens=None, document_response=None):
     client, service, settings, auth, revoked = env
     settings.max_running = settings.max_project_running = 1
     catalog = json.loads(settings.catalog_file.read_text());catalog[NAME] = model()
     if guard is not None:
-        catalog[NAME]['execution_guard'] = True
+        catalog[NAME].update(execution_guard=True, runtime_image_digest=GUARDED_RUNTIME_DIGEST)
     settings.catalog_file.write_text(json.dumps(catalog))
     bindings = json.loads(settings.bindings_file.read_text())
     for row in bindings['credentials']:
@@ -42,6 +42,9 @@ def setup(env, monkeypatch, *, status=200, incomplete=False, guard=None, receive
         count = sum(p['type'] == 'image_url' for p in body['messages'][0]['content'])
         text = ''.join(f'<PAGE><BLOCK>text[0,0,1000,500]<FORK>Reference {i+1}\n' for i in range(count))
         code = status(len(calls)) if callable(status) else status
+        if document_response is not None:
+            assert code == 200
+            return httpx.Response(200, json=document_response)
         windows = (count+2)//3
         envelope = {'choices': [{'finish_reason': 'length' if incomplete else 'stop', 'message': {'content': text}}]}
         if windows > 1 or window_completion_tokens is not None:
@@ -65,6 +68,28 @@ def upload(client, data=None, media='application/pdf', key='a'):
 def submit(client, artifact, *, key='a', idem='document-1', **fields):
     return client.post('/maas/v1/tasks', headers=headers(key, idem),
         json={'model': NAME, 'input': {'document': {'artifact_id': artifact}}, **fields})
+
+
+def test_blank_page_alignment_published_in_task_and_artifact(env, monkeypatch):
+    raw = '<PAGE>项目甲<PAGE>项目乙<PAGE><BLOCK><PAGE>项目丙<PAGE>'
+    envelope = {'choices': [{'finish_reason': 'stop', 'message': {'content': raw}}],
+                'metadata': {'doc_split_implementation': 'contiguous-pages-v3', 'doc_split_complete': True,
+                             'doc_split_batches': 2, 'doc_split_batch_marker_counts': [4, 2],
+                             'doc_split_batch_page_counts': [3, 3], 'doc_split_reused_batches': [1],
+                             'doc_split_batch_heads': ['<PAGE><PAGE>项目甲', '项目丙']}}
+    client, service, _, calls = setup(env, monkeypatch, document_response=envelope)
+    artifact = upload(client, pdf(5, blank_pages=(1, 5))).json()['id']
+    task_path = submit(client, artifact).headers['location']
+    assert Worker(service).run_once()
+    task = client.get(task_path, headers=headers()).json()
+    assert task['status'] == 'SUCCEEDED' and len(calls) == 1
+    outputs = task['result']
+    assert [p['number'] for p in outputs['pages']] == [1, 2, 3, 4, 5]
+    assert [p['markdown'] for p in outputs['pages']] == ['', '项目甲', '项目乙', '项目丙', '']
+    assert outputs['raw_output'] == raw
+    artifact = client.get('/maas/v1/artifacts/' + task['result_artifact_id'], headers=headers()).json()
+    assert artifact['outputs'] == outputs
+    assert artifact['metering']['successful_pages'] == 5
 
 
 def test_document_execution_guard_uses_one_attempt_for_multiple_windows(env, monkeypatch, tmp_path):

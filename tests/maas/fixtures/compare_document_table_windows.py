@@ -11,6 +11,8 @@ in order and move one context page from the end to before A1 for the cross
 case. Give two non-table source page numbers via --context-pages. Without
 context page numbers, prepare inserts two blanks for a separate diagnostic.
 This puts the A2/B negative control on the other kind of boundary.
+For blank-page regression, save the prepare JSON and pass it to score with
+--prepared. The scorer then checks the restored page slots and their content.
 Freeze ordered row anchors and expected cells for groups a1, a2 and b before
 inference. The score validates the real service output and measures structural
 merges in final document Markdown separately from per-page OCR.
@@ -73,7 +75,8 @@ def prepare(source, truth, out, sample, route, context_pages=(None, None)):
             images[case] = {group: items[i]['image_url']['url'] for i, group in enumerate(layout)}
             (out / f'{sample}-{case}.json').write_bytes(raw)
             proofs[case] = {'page_map': [pages.get(k) for k in layout], 'request_sha256': digest(raw),
-                            'request_bytes': len(raw), 'page_dimensions': [[p['width'], p['height']] for p in metas]}
+                            'request_bytes': len(raw), 'page_dimensions': [[p['width'], p['height']] for p in metas],
+                            'prepared_pages': metas}
     assert images['same'] == images['cross'], 'Paired requests changed source or context pixel bytes'
     return {'source_sha256': digest(source_data), 'dpi': 150, 'inputs': proofs,
             'page_image_sha256': {k: digest(v.encode()) for k, v in images['same'].items()}}
@@ -170,10 +173,11 @@ def rendered_table_page_groups(raw):
     return groups
 
 
-def score(truth, case, envelope):
+def score(truth, case, envelope, prepared_pages=None):
     layout = LAYOUTS[case]
     refs = references(truth)
-    parsed = parse_document_output({'envelope': envelope, 'pages': [{} for _ in layout],
+    parsed = parse_document_output({'envelope': envelope,
+                                    'pages': prepared_pages if prepared_pages is not None else [{} for _ in layout],
                                     'provenance': {}, 'parameters': {}})
     raw, native_tags = {}, {}
     for group in SOURCE_GROUPS:
@@ -184,7 +188,8 @@ def score(truth, case, envelope):
     tables = document_tables(parsed['markdown'])
     merged = match_groups(refs, tables)
     final = summarize(merged)
-    page_groups = rendered_table_page_groups(parsed['raw_output'])
+    # Raw marker indices can be shifted when scoring a restored blank layout.
+    page_groups = [] if prepared_pages is not None else rendered_table_page_groups(parsed['raw_output'])
     a1, a2, b = (set(final[key]['tables']) for key in SOURCE_GROUPS)
     enough = all(final[key]['anchors_found'] >= min(3, final[key]['anchors_total'])
                  for key in ('a1', 'a2'))
@@ -206,6 +211,7 @@ def score(truth, case, envelope):
     else:
         negative = 'unresolved'
     return {'pages': parsed['page_count'], 'windows': parsed['window_count'],
+            'blank_slots': [i for i, p in enumerate(parsed['pages'], 1) if not p['blocks'] and not p['markdown']],
             'positive_boundary': [left, right], 'negative_boundary': [right, independent],
             'positive': positive, 'negative': negative, 'native_tags': native_tags,
             'rendered_table_page_groups': page_groups,
@@ -228,12 +234,14 @@ def main():
     measure.add_argument('truth', type=Path)
     measure.add_argument('case', choices=LAYOUTS)
     measure.add_argument('response', type=Path)
+    measure.add_argument('--prepared', type=Path)
     args = parser.parse_args()
     truth = json.loads(args.truth.read_bytes())
     if args.command == 'prepare':
         result = prepare(args.source, truth, args.out, args.sample, args.route, args.context_pages)
     else:
-        result = score(truth, args.case, json.loads(args.response.read_bytes()))
+        pages = json.loads(args.prepared.read_bytes())['inputs'][args.case]['prepared_pages'] if args.prepared else None
+        result = score(truth, args.case, json.loads(args.response.read_bytes()), pages)
     print(json.dumps(result, ensure_ascii=False, indent=2))
 
 

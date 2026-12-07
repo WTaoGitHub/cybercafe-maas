@@ -71,6 +71,7 @@ def pdf_pages(path, output, dpi, inspect_only):
                         if width * height > MAX_PAGE_PIXELS or total_pixels > MAX_TOTAL_PIXELS:
                             raise DocumentError('DOCUMENT_PIXELS')
                         filename = f'page-{index + 1:04}.png'
+                        rendered_blank = image.getextrema() == ((255, 255),) * 3
                         image.save(output / filename, format='PNG')
                     finally:
                         image.close()
@@ -82,7 +83,7 @@ def pdf_pages(path, output, dpi, inspect_only):
                 pages.append({'number': index + 1, 'width': width, 'height': height,
                     'source_width': source_width, 'source_height': source_height,
                     'source_unit': 'pdf_point', 'rotation_degrees': page.get_rotation(),
-                    'media_type': 'image/png', 'filename': filename})
+                    'media_type': 'image/png', 'filename': filename, '_rendered_blank': rendered_blank})
             finally:
                 page.close()
         return {'page_count': len(pages), 'pages': pages}
