@@ -1,0 +1,57 @@
+{
+  "run_id": "uocr-logical-20261207-100414-mock",
+  "date": "2026-12-07",
+  "scope": "separate GPUStack/Higress Docker network and empty database over non-streaming Chat Completions",
+  "container_image_sha256": "ce1d4516309d18476b24f7819c0f8eb5f5e67ebd9baa2cfe46a1ecff2e53bfcb",
+  "gateway_version": "v2.2.3",
+  "fresh_database": true,
+  "worker_proxy_mode": "direct",
+  "anonymous_status": 401,
+  "cases": [
+    {
+      "case": "logical-present",
+      "status": 200,
+      "usage": {
+        "prompt_tokens": 8765,
+        "completion_tokens": 23,
+        "total_tokens": 8788,
+        "logical_prompt_tokens": 2731
+      }
+    },
+    {
+      "case": "legacy-missing",
+      "status": 200,
+      "usage": {
+        "prompt_tokens": 8765,
+        "completion_tokens": 23,
+        "total_tokens": 8788
+      }
+    }
+  ],
+  "higress_package_version": "0.3.0",
+  "gateway_usage_rollup": {
+    "api_requests": 2,
+    "input_tokens": 17530,
+    "output_tokens": 46,
+    "total_tokens": 17576,
+    "input_cached_tokens": 0
+  },
+  "gateway_usage_rollup_selection": "exact active test route ID; excludes the deleted earlier test route",
+  "setup_recovery": [
+    "Used a labeled Docker-native state volume to initialize PostgreSQL and s6 after the private bind directory failed permissions.",
+    "Disabled image-default worker handoff only for the isolated instance, and used a cookie-free worker heartbeat.",
+    "Added HTTP chunked request parsing to the mock after the first authorized test route received a 503."
+  ],
+  "fixture_local_recheck": {
+    "content_length_case": 200,
+    "chunked_case": 200,
+    "loopback_listener_closed": true
+  },
+  "cleanup": {
+    "containers_cleared": true,
+    "network_cleared": true,
+    "database_volume_cleared": true,
+    "remote_path_cleared": true,
+    "host_ports_published": false
+  }
+}
