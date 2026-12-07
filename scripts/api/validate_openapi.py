@@ -10,17 +10,111 @@ from jsonschema import Draft202012Validator, FormatChecker
 from openapi_spec_validator import validate_spec
 
 ROOT = Path(__file__).resolve().parents[2]
-doc = json.loads((ROOT / 'docs/api/openapi.json').read_text())
-validate_spec(doc)
 
-if '--write-yaml' in sys.argv:
-    (ROOT / 'docs/api/openapi.yaml').write_text(
-        yaml.safe_dump(doc, allow_unicode=True, sort_keys=False, width=110)
-    )
-assert yaml.safe_load((ROOT / 'docs/api/openapi.yaml').read_text()) == doc
+SINGLE_SCHEMA_KEYS = (
+    'items',
+    'additionalProperties',
+    'not',
+    'if',
+    'then',
+    'else',
+    'contains',
+    'propertyNames',
+    'contentSchema',
+    'unevaluatedItems',
+    'unevaluatedProperties',
+)
+ARRAY_SCHEMA_KEYS = ('anyOf', 'oneOf', 'allOf', 'prefixItems')
+MAP_SCHEMA_KEYS = ('properties', 'patternProperties', '$defs', 'definitions', 'dependentSchemas')
+NON_STANDARD_SCHEMA_KEYS = ('ge', 'le', 'gt', 'lt')
 
 
-def resolve(obj):
+def walk_tree(obj):
+    if isinstance(obj, dict):
+        yield obj
+        for v in obj.values():
+            yield from walk_tree(v)
+    elif isinstance(obj, list):
+        for v in obj:
+            yield from walk_tree(v)
+
+
+def walk_schema(node):
+    if not isinstance(node, dict):
+        return
+    yield node
+    for key in SINGLE_SCHEMA_KEYS:
+        val = node.get(key)
+        if isinstance(val, dict):
+            yield from walk_schema(val)
+    for key in ARRAY_SCHEMA_KEYS:
+        val = node.get(key)
+        if isinstance(val, list):
+            for item in val:
+                yield from walk_schema(item)
+    for key in MAP_SCHEMA_KEYS:
+        val = node.get(key)
+        if isinstance(val, dict):
+            for subschema in val.values():
+                yield from walk_schema(subschema)
+
+
+def _schema_roots(doc):
+    components = doc.get('components', {})
+    yield from components.get('schemas', {}).values()
+    for param in components.get('parameters', {}).values():
+        if isinstance(param, dict) and 'schema' in param:
+            yield param['schema']
+    for header in components.get('headers', {}).values():
+        if isinstance(header, dict) and 'schema' in header:
+            yield header['schema']
+    for resp in components.get('responses', {}).values():
+        if isinstance(resp, dict):
+            for header in resp.get('headers', {}).values():
+                if isinstance(header, dict) and 'schema' in header:
+                    yield header['schema']
+            for media in resp.get('content', {}).values():
+                if isinstance(media, dict) and 'schema' in media:
+                    yield media['schema']
+    for path_item in doc.get('paths', {}).values():
+        if not isinstance(path_item, dict):
+            continue
+        for param in path_item.get('parameters', []):
+            if isinstance(param, dict) and 'schema' in param:
+                yield param['schema']
+        for method in ('get', 'post'):
+            op = path_item.get(method)
+            if not isinstance(op, dict):
+                continue
+            for param in op.get('parameters', []):
+                if isinstance(param, dict) and 'schema' in param:
+                    yield param['schema']
+            req_body = op.get('requestBody')
+            if isinstance(req_body, dict):
+                for media in req_body.get('content', {}).values():
+                    if isinstance(media, dict) and 'schema' in media:
+                        yield media['schema']
+            for resp in op.get('responses', {}).values():
+                if not isinstance(resp, dict):
+                    continue
+                for header in resp.get('headers', {}).values():
+                    if isinstance(header, dict) and 'schema' in header:
+                        yield header['schema']
+                for media in resp.get('content', {}).values():
+                    if isinstance(media, dict) and 'schema' in media:
+                        yield media['schema']
+
+
+def check_schema_keywords(doc):
+    for root in _schema_roots(doc):
+        for schema_obj in walk_schema(root):
+            for bad_key in NON_STANDARD_SCHEMA_KEYS:
+                assert bad_key not in schema_obj, (
+                    f'Non-standard JSON Schema keyword {bad_key!r} found in {schema_obj}'
+                )
+
+
+def resolve(doc, obj):
     seen = set()
     while isinstance(obj, dict) and isinstance(obj.get('$ref'), str) and obj['$ref'].startswith('#/'):
         pointer = obj['$ref']
@@ -33,145 +127,150 @@ def resolve(obj):
     return obj
 
 
-# 1. Verify documented routes match implemented routes and edge nginx allowlist.
-tree = ast.parse((ROOT / 'maas_platform/api.py').read_text())
-actual = set()
-for node in ast.walk(tree):
-    if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-        for d in node.decorator_list:
-            if (
-                isinstance(d, ast.Call)
-                and isinstance(d.func, ast.Attribute)
-                and d.func.attr in ('get', 'post')
-                and d.args
-                and isinstance(d.args[0], ast.Constant)
-            ):
-                path = d.args[0].value
-                if path != '/healthz':
-                    actual.add((path, d.func.attr))
+def main(argv=None):
+    argv = sys.argv[1:] if argv is None else argv
+    doc = json.loads((ROOT / 'docs/api/openapi.json').read_text())
+    validate_spec(doc)
 
-documented = {
-    (p, m)
-    for p, v in doc['paths'].items()
-    for m, op in v.items()
-    if m in ('get', 'post')
-}
-assert documented == actual, (documented - actual, actual - documented)
+    if '--write-yaml' in argv:
+        (ROOT / 'docs/api/openapi.yaml').write_text(
+            yaml.safe_dump(doc, allow_unicode=True, sort_keys=False, width=110)
+        )
+    assert yaml.safe_load((ROOT / 'docs/api/openapi.yaml').read_text()) == doc
 
-edge = (ROOT / 'deploy/maas/edge.nginx.conf').read_text()
-rules = re.findall(r'^\s*(\S+) 1;', edge, re.M)
-for path, method in actual:
-    url = path.replace('{ident}', 'task_example').replace('{name}', 'ocr.default')
-    assert any((re.search(rule[1:], url) if rule.startswith('~') else rule == url) for rule in rules), url
-    op = doc['paths'][path][method]
-    assert op['description'] and op['summary'] and op['responses']
-    if method == 'post' and not path.endswith('/cancel'):
-        assert op['requestBody']['required']
-assert doc['security'] == [{'BearerAuth': []}]
-assert '/v1/models' not in doc['paths'] and '/healthz' not in doc['paths']
+    # 1. Verify documented routes match implemented routes and edge nginx allowlist.
+    tree = ast.parse((ROOT / 'maas_platform/api.py').read_text())
+    actual = set()
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            for d in node.decorator_list:
+                if (
+                    isinstance(d, ast.Call)
+                    and isinstance(d.func, ast.Attribute)
+                    and d.func.attr in ('get', 'post')
+                    and d.args
+                    and isinstance(d.args[0], ast.Constant)
+                ):
+                    path = d.args[0].value
+                    if path != '/healthz':
+                        actual.add((path, d.func.attr))
 
-# 2. Regression assertions for contract hygiene and schema validity.
-def walk_tree(obj):
-    if isinstance(obj, dict):
-        yield obj
-        for v in obj.values():
-            yield from walk_tree(v)
-    elif isinstance(obj, list):
-        for v in obj:
-            yield from walk_tree(v)
+    documented = {
+        (p, m)
+        for p, v in doc['paths'].items()
+        for m, op in v.items()
+        if m in ('get', 'post')
+    }
+    assert documented == actual, (documented - actual, actual - documented)
 
+    edge = (ROOT / 'deploy/maas/edge.nginx.conf').read_text()
+    rules = re.findall(r'^\s*(\S+) 1;', edge, re.M)
+    for path, method in actual:
+        url = path.replace('{ident}', 'task_example').replace('{name}', 'ocr.default')
+        assert any((re.search(rule[1:], url) if rule.startswith('~') else rule == url) for rule in rules), url
+        op = doc['paths'][path][method]
+        assert op['description'] and op['summary'] and op['responses']
+        if method == 'post' and not path.endswith('/cancel'):
+            assert op['requestBody']['required']
+    assert doc['security'] == [{'BearerAuth': []}]
+    assert '/v1/models' not in doc['paths'] and '/healthz' not in doc['paths']
 
-for node in walk_tree(doc):
-    assert node.get('x-implementation-status') != 'draft', f'Draft item leaked into contract: {node}'
-    for bad_key in ('ge', 'le', 'gt', 'lt'):
-        assert bad_key not in node, f'Non-standard JSON Schema keyword {bad_key!r} found in {node}'
+    # 2. Regression assertions for contract hygiene and schema validity.
+    for node in walk_tree(doc):
+        assert node.get('x-implementation-status') != 'draft', f'Draft item leaked into contract: {node}'
 
-# Reachability check from paths -> all referenced schemas.
-reachable_schemas = set()
-queue = [doc['paths']]
-visited_ptrs = set()
-while queue:
-    cur = queue.pop()
-    for node in walk_tree(cur):
-        ref_str = node.get('$ref')
-        if isinstance(ref_str, str) and ref_str.startswith('#/'):
-            if ref_str.startswith('#/components/schemas/'):
-                reachable_schemas.add(ref_str.split('/')[-1])
-            if ref_str not in visited_ptrs:
-                visited_ptrs.add(ref_str)
-                queue.append(resolve({'$ref': ref_str}))
-unused_schemas = sorted(set(doc['components']['schemas']) - reachable_schemas)
-assert not unused_schemas, f'Unused schemas in components.schemas: {unused_schemas}'
+    check_schema_keywords(doc)
 
-assert doc['components']['schemas']['TaskDetail']['title'] == 'TaskDetail'
+    # Reachability check from paths -> all referenced schemas.
+    reachable_schemas = set()
+    queue = [doc['paths']]
+    visited_ptrs = set()
+    while queue:
+        cur = queue.pop()
+        for node in walk_tree(cur):
+            ref_str = node.get('$ref')
+            if isinstance(ref_str, str) and ref_str.startswith('#/'):
+                if ref_str.startswith('#/components/schemas/'):
+                    reachable_schemas.add(ref_str.split('/')[-1])
+                if ref_str not in visited_ptrs:
+                    visited_ptrs.add(ref_str)
+                    queue.append(resolve(doc, {'$ref': ref_str}))
+    unused_schemas = sorted(set(doc['components']['schemas']) - reachable_schemas)
+    assert not unused_schemas, f'Unused schemas in components.schemas: {unused_schemas}'
 
-for path, path_item in doc['paths'].items():
-    for method, operation in path_item.items():
-        if method not in ('get', 'post'):
-            continue
-        if method == 'get' or path.endswith('/cancel'):
-            assert '413' not in operation['responses'], f'Unexpected 413 on {method.upper()} {path}'
-        for code, raw_resp in operation['responses'].items():
-            resp = resolve(raw_resp)
-            headers = {k: resolve(v) for k, v in resp.get('headers', {}).items()}
-            assert 'X-Request-ID' in headers, f'Missing X-Request-ID on {method.upper()} {path} {code}'
+    assert doc['components']['schemas']['TaskDetail']['title'] == 'TaskDetail'
 
-for sync_path in ('/maas/v1/chat/completions', '/gpustack/v1/chat/completions'):
-    sync_op = doc['paths'][sync_path]['post']
-    ok_headers = resolve(sync_op['responses']['200']).get('headers', {})
-    assert 'Cache-Control' in ok_headers, f'Missing Cache-Control on {sync_path} 200'
-    bad_req = resolve(sync_op['responses']['400'])
-    assert 'Idempotency-Key' not in bad_req['description'], f'Unexpected Idempotency-Key mention on {sync_path} 400'
-
-# 3. Validate all examples (inline responses, components.responses, requestBodies, schemas).
-count = 0
-for path_item in doc['paths'].values():
-    for method, operation in path_item.items():
-        if method not in ('get', 'post'):
-            continue
-        for raw_response in operation['responses'].values():
-            response = resolve(raw_response)
-            media = response.get('content', {}).get('application/json')
-            if not media:
+    for path, path_item in doc['paths'].items():
+        for method, operation in path_item.items():
+            if method not in ('get', 'post'):
                 continue
-            schema = {'allOf': [media['schema']], 'components': doc['components']}
-            values = [e['value'] for e in media.get('examples', {}).values()]
-            if 'example' in media:
-                values.append(media['example'])
-            for value in values:
-                Draft202012Validator(schema, format_checker=FormatChecker()).validate(value)
-                count += 1
-        req_body = operation.get('requestBody')
-        if req_body:
-            for media in req_body.get('content', {}).values():
-                values = ([media['example']] if 'example' in media else []) + [
-                    e['value'] for e in media.get('examples', {}).values()
-                ]
+            if method == 'get' or path.endswith('/cancel'):
+                assert '413' not in operation['responses'], f'Unexpected 413 on {method.upper()} {path}'
+            for code, raw_resp in operation['responses'].items():
+                resp = resolve(doc, raw_resp)
+                headers = {k: resolve(doc, v) for k, v in resp.get('headers', {}).items()}
+                assert 'X-Request-ID' in headers, f'Missing X-Request-ID on {method.upper()} {path} {code}'
+
+    for sync_path in ('/maas/v1/chat/completions', '/gpustack/v1/chat/completions'):
+        sync_op = doc['paths'][sync_path]['post']
+        ok_headers = resolve(doc, sync_op['responses']['200']).get('headers', {})
+        assert 'Cache-Control' in ok_headers, f'Missing Cache-Control on {sync_path} 200'
+        bad_req = resolve(doc, sync_op['responses']['400'])
+        assert 'Idempotency-Key' not in bad_req['description'], f'Unexpected Idempotency-Key mention on {sync_path} 400'
+
+    # 3. Validate all examples (inline responses, components.responses, requestBodies, schemas).
+    count = 0
+    for path_item in doc['paths'].values():
+        for method, operation in path_item.items():
+            if method not in ('get', 'post'):
+                continue
+            for raw_response in operation['responses'].values():
+                response = resolve(doc, raw_response)
+                media = response.get('content', {}).get('application/json')
+                if not media:
+                    continue
+                schema = {'allOf': [media['schema']], 'components': doc['components']}
+                values = [e['value'] for e in media.get('examples', {}).values()]
+                if 'example' in media:
+                    values.append(media['example'])
                 for value in values:
-                    Draft202012Validator({'allOf': [media['schema']], 'components': doc['components']}).validate(value)
+                    Draft202012Validator(schema, format_checker=FormatChecker()).validate(value)
                     count += 1
+            req_body = operation.get('requestBody')
+            if req_body:
+                for media in req_body.get('content', {}).values():
+                    values = ([media['example']] if 'example' in media else []) + [
+                        e['value'] for e in media.get('examples', {}).values()
+                    ]
+                    for value in values:
+                        Draft202012Validator({'allOf': [media['schema']], 'components': doc['components']}).validate(value)
+                        count += 1
 
-for response in doc['components'].get('responses', {}).values():
-    media = response.get('content', {}).get('application/json')
-    if not media:
-        continue
-    schema = {'allOf': [media['schema']], 'components': doc['components']}
-    values = [e['value'] for e in media.get('examples', {}).values()]
-    if 'example' in media:
-        values.append(media['example'])
-    for value in values:
-        Draft202012Validator(schema, format_checker=FormatChecker()).validate(value)
-        count += 1
+    for response in doc['components'].get('responses', {}).values():
+        media = response.get('content', {}).get('application/json')
+        if not media:
+            continue
+        schema = {'allOf': [media['schema']], 'components': doc['components']}
+        values = [e['value'] for e in media.get('examples', {}).values()]
+        if 'example' in media:
+            values.append(media['example'])
+        for value in values:
+            Draft202012Validator(schema, format_checker=FormatChecker()).validate(value)
+            count += 1
 
-for name, schema in doc['components']['schemas'].items():
-    for value in schema.get('examples', []):
-        Draft202012Validator(
-            {'$ref': '#/components/schemas/' + name, 'components': doc['components']},
-            format_checker=FormatChecker(),
-        ).validate(value)
-        count += 1
+    for name, schema in doc['components']['schemas'].items():
+        for value in schema.get('examples', []):
+            Draft202012Validator(
+                {'$ref': '#/components/schemas/' + name, 'components': doc['components']},
+                format_checker=FormatChecker(),
+            ).validate(value)
+            count += 1
 
-print(
-    f'OpenAPI 3.1 schema valid; all {len(actual)} customer operations match code and edge; '
-    f'descriptions, auth, headers, schema reachability and {count} examples checked.'
-)
+    print(
+        f'OpenAPI 3.1 schema valid; all {len(actual)} customer operations match code and edge; '
+        f'descriptions, auth, headers, schema reachability and {count} examples checked.'
+    )
+
+
+if __name__ == '__main__':
+    main()

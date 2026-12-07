@@ -19,6 +19,9 @@ info:
     通过 `GET /maas/v1/models` 查询当前凭据可见的对外模型（仅返回新名，兼容别名沿用同一授权）。
 
 
+    > **Batch 批处理状态提示**：Batch 批处理尚未实现，仅作参考；其独立草案维护在仓库 `docs/api/batch.openapi.yaml`（[E2 #3](https://github.com/WTaoGitHub/cybercafe-maas/issues/3)），不包含在本正式规范中。
+
+
     ## 认证与隔离
 
     - 所有接口均使用管理员登记且已授权的 **Bearer 推理 Key**（非管理 Key）。
@@ -32,7 +35,8 @@ info:
 
     ## 输入与文档限额
 
-    - 入口请求 JSON 默认上限 20 MiB；异步 `artifact_id` / `image_url` 引用请求上限 64 KiB；原始图片上传默认上限 10 MiB（解码后 ≤ 20 MP）。
+    - 入口请求 JSON 默认上限 20 MiB；异步 `artifact_id` / `image_url` 引用请求上限 64 KiB；普通文件上传（`POST /maas/v1/artifacts`）默认上限 10
+    MiB（上传阶段仅检查字节数与媒体类型，不解码图片也不校验像素）；单图内嵌/URL 受理及图片解码校验上限为解码后 ≤ 10 MiB 且 ≤ 20 MP（20,000,000 像素）。
 
     - `Unlimited-OCR-2` 单请求 PDF 契约：1–10 页、≤ 90 MiB（94,371,840 字节），渲染 150/200 DPI（默认 150），单页 ≤ 10,000,000 像素、整份 ≤
     21,770,000 像素，单次尝试 ≤ 600 秒、总期限 ≤ 900 秒（`max_attempts` 默认 2）。
