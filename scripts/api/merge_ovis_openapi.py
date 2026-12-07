@@ -50,7 +50,7 @@ def merge_ovis(doc):
         'description': '按 model 校验。PP-OCRv4 支持 return_boxes；OvisOCR3 支持 max_tokens、temperature、response_format；Unlimited-OCR-2 PDF仅支持150或200 DPI，默认150。',
     }
     schemas['TaskCreate']['properties']['model']['description'] = (
-        '已授权逻辑模型名：PP-OCRv4（ocr.default）、OvisOCR3（ocr.ovisocr3）或受控试点 Unlimited-OCR-2（document.unlimited-ocr-2）。'
+        '已授权模型名：PP-OCRv4（ocr.default）、OvisOCR3（ocr.ovisocr3）或 Unlimited-OCR-2（document.unlimited-ocr-2）。'
     )
 
     schemas['TaskResult']['properties']['outputs'] = {
@@ -166,7 +166,6 @@ def merge_ovis(doc):
         '收据 model 统一为 ocr.ovisocr3，请按收据 id 去重；截断或失败任务不计费。'
     )
     paths['/maas/v1/models/{name}/capabilities']['get']['parameters'][0]['description'] = (
-        '已授权逻辑模型名（对外 ID 或内部逻辑名均可），如 PP-OCRv4（ocr.default）、OvisOCR3（ocr.ovisocr3）'
-        '或受控文档入口的 Unlimited-OCR-2（document.unlimited-ocr-2）。'
+        '已授权模型名（对外 ID 或兼容逻辑名均可），如 PP-OCRv4（ocr.default）、OvisOCR3（ocr.ovisocr3）'
+        '或 Unlimited-OCR-2（document.unlimited-ocr-2）。'
     )
-    doc['info']['version'] = '2026-12-02'

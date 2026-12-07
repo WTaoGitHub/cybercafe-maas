@@ -5,11 +5,17 @@ from pathlib import Path
 import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
+BATCH_REFERENCE = '尚未实现，仅作参考'
+BATCH_TAG = f'Batch 批处理（{BATCH_REFERENCE}）'
 
 
 def merge_batch(doc):
     draft = yaml.safe_load((ROOT / 'docs/api/batch.openapi.yaml').read_text())
-    doc['info']['description'] += ' E2 批次接口及文件接口的 JSONL/ZIP 扩展为待实现草案。'
+    doc['info']['description'] += (
+        f' E2 Batch 批处理{BATCH_REFERENCE}。参考范围包括批次创建、查询、取消、批量上传图片，'
+        '以及单文件接口中的 JSONL 清单上传和 JSONL/ZIP 结果下载。'
+    )
+    doc['tags'].append({'name': BATCH_TAG, 'description': 'E2 批处理提案。当前 MaaS 不提供这些批处理操作。'})
 
     schemas = draft['components']['schemas']
     batch_error = schemas.pop('ApiError')
@@ -30,10 +36,12 @@ def merge_batch(doc):
          ('application/x-ndjson', 'application/zip')),
     )
     for operation, target, source, media_types in additions:
-        operation['description'] += ' E2 批次媒体类型扩展待实现。'
+        operation['description'] += f' Batch 批处理扩展（{"、".join(media_types)}）{BATCH_REFERENCE}。'
         for media_type in media_types:
             media = source['content'][media_type]
             media['x-implementation-status'] = 'draft'
+            schema = media['schema']
+            schema['description'] = f'Batch 批处理媒体类型，{BATCH_REFERENCE}。' + schema.get('description', '')
             target['content'][media_type] = media
 
     for path, item in paths.items():
@@ -42,7 +50,9 @@ def merge_batch(doc):
             if method == 'parameters':
                 continue
             operation['x-implementation-status'] = 'draft'
-            operation['description'] = 'E2 草案，待实现。' + operation.get('description', '')
+            operation['tags'] = [BATCH_TAG]
+            operation['summary'] = f'【{BATCH_REFERENCE}】' + operation['summary']
+            operation['description'] = f'E2 Batch 批处理{BATCH_REFERENCE}。' + operation.get('description', '')
             for response in operation['responses'].values():
                 schema = response.get('content', {}).get('application/json', {}).get('schema')
                 if schema == {'$ref': '#/components/schemas/ApiError'}:

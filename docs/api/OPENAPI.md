@@ -6,7 +6,7 @@
 
 > **2026-11-02现网已发布**：11个操作均已部署，新图片字段与远程URL、E16计量查询已完成真实OCR验收。当前PP-OCRv4 tokens为null/unavailable；Responses中的真实示例已脱敏，历史ID不可复用。
 
-2026-11-02。机器可读文档：[openapi.yaml](openapi.yaml) / [openapi.json](openapi.json)，OpenAPI **3.1.0**，可导入支持3.1的Swagger Editor或Swagger UI。JSON本身就是合法OpenAPI格式，并不要求YAML后缀。
+2026-12-07 更新。两种格式均为 OpenAPI **3.1.0**，可导入支持 3.1 的 Swagger Editor 或 Swagger UI。 [openapi.yaml](openapi.yaml) · [openapi.json](openapi.json)
 
 覆盖以下客户操作：`POST /maas/v1/ocr`、`POST /gpustack/v1/chat/completions`、`POST /maas/v1/chat/completions`、上传/下载artifact、创建/查询/取消任务、模型列表 `GET /maas/v1/models`、模型capabilities和两个计量查询。每个操作有说明、成功/错误响应、请求头/路径参数、请求体和响应schema。共用Bearer鉴权，项目身份由管理员绑定决定。
 
@@ -17,7 +17,9 @@
 3. 同步使用 `/gpustack/v1/chat/completions` 并在 `messages` 中提供图片。异步可调用 `/maas/v1/ocr`，也可上传图片后用 artifact ID 提交任务、查询和下载结果。
 4. “Try it out”需要浏览器能访问目标地址、证书受信且跨域策略允许。当前入口未配置通用CORS，浏览器调用失败不等于curl不可用；本次不改变CORS、监听或服务器路由。实际调用可按[API手册](README.md)使用curl/Python。
 
-当前未暴露Swagger UI、`/openapi.json`、`/healthz`或`/v1/models`客户路径；不能把文档文件路径当成服务器API。内部FastAPI自动schema未补全所有动态返回，不作为此客户文档替代。三种图片输入及E16计量已于2026-11-02部署；多模型/批次接口不包含在内。
+OpenAPI 文件供离线导入。客户模型列表使用 `GET /maas/v1/models`，文档任务沿用统一 MaaS 客户入口。
+
+**Batch 批处理尚未实现，仅作参考。** 两份 OpenAPI 文件保留批次操作、批量上传及 JSONL/ZIP 媒体类型提案，并标记为 `x-implementation-status: draft`。独立运维接口见各自的 OpenAPI 文件。 [E2 #3](https://github.com/WTaoGitHub/cybercafe-maas/issues/3) · [派发上限](dispatch-limits.openapi.yaml) · [调节器](replica-regulator.openapi.yaml)
 
 capabilities当前实际返回`execution_modes: ["async"]`，独立同步接口另有提供；此差异如实记录。能力查询不是真实GPU健康检查。错误可能来自代理并返回HTML，调用方需检查HTTP状态和Content-Type；模型输出及运行预算的可配置值以实际环境为准。在单槽双模式模型上，同步请求会在执行预算之外先等待下一个空位（默认最多3秒）再决定是否返回可重试的 `429 SYNC_CAPACITY`；错误码和响应格式保持不变。
 
@@ -27,7 +29,7 @@ capabilities当前实际返回`execution_modes: ["async"]`，独立同步接口�
 - `scripts/api/validate_openapi.py`需要`openapi-spec-validator`和`pyyaml`，用于OpenAPI标准校验并核对当前API路由、入口白名单及操作描述。可在独立工具环境安装，避免改变业务依赖。
 - 运行校验器时添加`--write-yaml`可从JSON刷新等价YAML；默认校验两种格式内容一致。
 
-本次为源码核对后的文档交付，不是新一轮在线验收或接口发布。[当前接力状态](../framework/CURRENT-HANDOFF.md)。
+当前文档依据客户路由、入口白名单和已记录的发布结果。 [Unlimited-OCR-2 空白页上线验收](../../results/unlimited-ocr-2/20261207-production-blank-page-alignment/REPORT.md)
 
 ## VSCode插件生成curl的注意事项（2026-11-02）
 
