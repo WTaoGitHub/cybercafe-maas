@@ -6,7 +6,10 @@ import json
 from pathlib import Path
 from pydantic import BaseModel, ConfigDict, Field
 from .document_output import POSTPROCESSOR_REVISION, POSTPROCESSOR_SHA256
-from .documents import DEFAULT_PDF_DPI, MAX_DOCUMENT_IMAGE_BYTES, MAX_PDF_BYTES, PDF_DPI, prepare_document, parse_document
+from .documents import (
+    DEFAULT_PDF_DPI, MAX_DIRECT_DOCUMENT_BYTES, MAX_DOCUMENT_IMAGE_BYTES, MAX_PDF_BYTES, PDF_DPI,
+    prepare_document, parse_document,
+)
 from .document_render import MAX_PAGES, MAX_PAGE_PIXELS, MAX_TOTAL_PIXELS
 from .errors import ServiceError
 from .metering import document_tokens_from_response
@@ -22,9 +25,19 @@ PROFILE = 'pdfium5.15.2-pages10-pixels21770000-rgb8-json-v3'
 MAX_RENDERED_REQUEST_BYTES = 96 * 1024**2
 
 
+class InlineDocument(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    document_base64: str = Field(min_length=1, description='Strict raw base64 or PDF/PNG/JPEG data URL.')
+
+
+class URLDocument(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    document_url: str = Field(min_length=1, max_length=4096, description='Public HTTP(S) PDF/PNG/JPEG URL.')
+
+
 class DocumentInput(BaseModel):
     model_config = ConfigDict(extra='forbid')
-    document: ImageReference
+    document: ImageReference | InlineDocument | URLDocument
 
 
 class DocumentParameters(BaseModel):
@@ -38,6 +51,7 @@ class DocumentOCRAdapter(OCRAdapter):
     parameter_schema = DocumentParameters
     max_request_bytes = MAX_RENDERED_REQUEST_BYTES
     input_limits = {'max_bytes': MAX_PDF_BYTES, 'max_image_bytes': MAX_DOCUMENT_IMAGE_BYTES,
+        'max_direct_input_bytes': MAX_DIRECT_DOCUMENT_BYTES,
         'max_pdf_pages': MAX_PAGES, 'pdf_dpi': list(PDF_DPI), 'default_dpi': DEFAULT_PDF_DPI,
         'max_dpi': max(PDF_DPI), 'max_pdf_page_pixels': MAX_PAGE_PIXELS,
         'max_total_pixels': MAX_TOTAL_PIXELS, 'max_image_pixels': 20_000_000,
@@ -48,7 +62,7 @@ class DocumentOCRAdapter(OCRAdapter):
     def validate(self, payload, parameters):
         inp = self.input_schema.model_validate(payload).model_dump()
         params = self.parameter_schema.model_validate(parameters).model_dump()
-        return inp, params, inp['document']['artifact_id']
+        return inp, params, inp['document'].get('artifact_id')
 
     def validate_model(self, model):
         required = {'model_revision': MODEL_REVISION,

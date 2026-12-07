@@ -61,7 +61,7 @@ class PublicImageTransport(httpx.AsyncHTTPTransport):
 class PublicImageFetcher:
     def __init__(self,client_factory=None):self.client_factory=client_factory
 
-    async def fetch(self,url,limit):
+    async def fetch(self, url, limit, *, accept='image/png,image/jpeg'):
         url=image_url(url)
         try:
             factory=self.client_factory or httpx.AsyncClient
@@ -69,7 +69,7 @@ class PublicImageFetcher:
             if self.client_factory is None:options['transport']=PublicImageTransport()
             async with factory(**options) as client:
                 # Never forward API keys, cookies or caller headers to the image host.
-                async with client.stream('GET',url,headers={'Accept-Encoding':'identity','Accept':'image/png,image/jpeg'}) as response:
+                async with client.stream('GET',url,headers={'Accept-Encoding':'identity','Accept':accept}) as response:
                     if 300<=response.status_code<400:
                         raise ServiceError('IMAGE_URL_REDIRECT','Image URL redirects are not supported',422)
                     if response.status_code!=200:

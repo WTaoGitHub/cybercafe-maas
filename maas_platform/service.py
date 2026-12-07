@@ -5,6 +5,7 @@ from psycopg.types.json import Jsonb
 from pydantic import ValidationError
 from .artifacts import ArtifactStore, serialized_artifacts, lifecycle_lock
 from .db import Database
+from .documents import DOCUMENT_MEDIA_TYPES, MAX_DIRECT_DOCUMENT_BYTES, validate_document_input
 from .errors import ServiceError
 from .adapters import adapter_for
 from .artifact_gc import ArtifactGC
@@ -90,16 +91,23 @@ class TaskService:
             inp, params, art_id = adapter_for(model['driver']).validate(body.input, body.parameters)
         except ValidationError:
             raise ServiceError('INPUT_INVALID', 'Input or parameters do not match model schema', 422)
-        if model['driver'] in ('gpustack.ocr', 'gpustack.ovisocr3') and 'image_url' in inp['image']:
-            from .task_image_url import submit_url
-            return submit_url(self,identity,body,idem,model,inp,params)
         inline = None
-        if model['driver'] in ('gpustack.ocr', 'gpustack.ovisocr3') and 'image_base64' in inp['image']:
-            from .consumer_ocr import decode_base64, validate_image
-            value = inp['image']['image_base64']
-            raw, declared = decode_base64(value, self.settings.max_input_bytes)
-            media = validate_image(raw, declared)
-            inline = (raw, media)
+        if model['driver'] in ('gpustack.ocr', 'gpustack.ovisocr3', 'gpustack.document_ocr'):
+            source = 'document' if model['driver'] == 'gpustack.document_ocr' else 'image'
+            if source + '_url' in inp[source]:
+                from .task_image_url import submit_url
+                return submit_url(self, identity, body, idem, model, inp, params, source=source)
+            if source + '_base64' in inp[source]:
+                from .consumer_ocr import decode_base64, validate_image
+                value = inp[source][source + '_base64']
+                if source == 'document':
+                    limit = min(self.settings.max_input_bytes, MAX_DIRECT_DOCUMENT_BYTES)
+                    raw, declared = decode_base64(value, limit, DOCUMENT_MEDIA_TYPES)
+                    media = validate_document_input(raw, params['dpi'], declared)
+                else:
+                    raw, declared = decode_base64(value, self.settings.max_input_bytes)
+                    media = validate_image(raw, declared)
+                inline = (raw, media)
         return self._accept(identity,body,idem,model,inp,params,art_id,inline)
 
     @staticmethod
@@ -128,7 +136,8 @@ class TaskService:
                     c.execute("INSERT INTO artifacts(id,project,kind,media_type,size,sha256,expires_at) VALUES(%s,%s,'input',%s,%s,%s,now()+%s*interval '1 second')",
                               (record['id'], identity.project, media, record['size'], record['sha256'], self.settings.input_ttl_seconds))
                     art_id = record['id']
-                    inp = {**inp, 'image': {'artifact_id': art_id}}
+                    source = 'document' if model['driver'] == 'gpustack.document_ocr' else 'image'
+                    inp = {**inp, source: {'artifact_id': art_id}}
                     # Never delete on an ambiguous commit; orphan GC reconciles unreferenced files.
                 if art_id:
                     row = c.execute('SELECT * FROM artifacts WHERE id=%s AND project=%s AND kind=\'input\' AND deleted_at IS NULL AND expires_at>now() FOR UPDATE', (art_id, identity.project)).fetchone()

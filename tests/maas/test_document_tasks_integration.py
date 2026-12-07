@@ -1,4 +1,5 @@
 """Existing async API and ledger, on the disposable PostgreSQL fixture only."""
+import base64
 import json
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
@@ -68,6 +69,60 @@ def upload(client, data=None, media='application/pdf', key='a'):
 def submit(client, artifact, *, key='a', idem='document-1', **fields):
     return client.post('/maas/v1/tasks', headers=headers(key, idem),
         json={'model': NAME, 'input': {'document': {'artifact_id': artifact}}, **fields})
+
+
+@pytest.mark.parametrize('source', ['data_url', 'bare_base64', 'document_url'])
+def test_document_direct_sources_save_one_input_and_run_async(env, monkeypatch, source):
+    client, service, _, calls = setup(env, monkeypatch)
+    raw = pdf(2)
+    url = 'https://example.org/document.pdf?signature=fixture'
+    fetched = []
+
+    async def fetch(self, address, limit, *, accept):
+        assert address == url and limit == 10 * 1024**2 and 'application/pdf' in accept
+        fetched.append(address)
+        return raw
+
+    monkeypatch.setattr('maas_platform.task_image_url.PublicImageFetcher.fetch', fetch)
+    encoded = base64.b64encode(raw).decode()
+    if source == 'document_url':
+        document = {'document_url': url}
+    else:
+        prefix = 'data:application/pdf;base64,' if source == 'data_url' else ''
+        document = {'document_base64': prefix + encoded}
+    body = {'model': 'Unlimited-OCR-2', 'input': {'document': document}}
+    accepted = client.post('/maas/v1/tasks', headers=headers(idem='direct-document'), json=body)
+    assert accepted.status_code == 202, accepted.json()
+    replay = client.post('/maas/v1/tasks', headers=headers(idem='direct-document'), json=body)
+    assert replay.status_code == 200 and replay.json()['id'] == accepted.json()['id']
+    assert fetched == ([url] if source == 'document_url' else [])
+    with service.db.transaction() as conn:
+        saved = conn.execute('SELECT input, input_artifact_id FROM tasks').fetchone()
+        assert saved['input'] == {'document': {'artifact_id': saved['input_artifact_id']}}
+        assert conn.execute("SELECT count(*) n FROM artifacts WHERE kind='input'").fetchone()['n'] == 1
+    download = client.get('/maas/v1/artifacts/' + saved['input_artifact_id'], headers=headers())
+    assert download.content == raw and download.headers['content-type'] == 'application/pdf'
+    assert Worker(service).run_once() and len(calls) == 1
+    detail = client.get(accepted.headers['location'], headers=headers()).json()
+    assert detail['status'] == 'SUCCEEDED' and detail['usage'] == {'successful_pages': 2}
+
+
+@pytest.mark.parametrize('document,status', [
+    ({'artifact_id': 'art_x', 'document_base64': 'eA=='}, 422),
+    ({'document_url': 'http://127.0.0.1/document.pdf'}, 422),
+    ({'document_base64': 'data:application/pdf;base64,eA=='}, 422),
+    ({'document_base64': base64.b64encode(bytes(65)).decode()}, 413),
+])
+def test_document_direct_input_rejections_leave_no_artifacts(env, monkeypatch, document, status):
+    client, service, settings, _ = setup(env, monkeypatch)
+    settings.max_input_bytes = 64
+    response = client.post('/maas/v1/tasks', headers=headers(idem='rejected-document'), json={
+        'model': NAME, 'input': {'document': document},
+    })
+    assert response.status_code == status, response.json()
+    with service.db.transaction() as conn:
+        assert conn.execute('SELECT count(*) n FROM tasks').fetchone()['n'] == 0
+        assert conn.execute('SELECT count(*) n FROM artifacts').fetchone()['n'] == 0
 
 
 def test_blank_page_alignment_published_in_task_and_artifact(env, monkeypatch):

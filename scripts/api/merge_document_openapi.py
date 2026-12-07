@@ -12,11 +12,21 @@ def merge_document(doc):
 
     for model in (DocumentInput, DocumentParameters):
         schema = model.model_json_schema(ref_template='#/components/schemas/{model}')
-        schema.pop('$defs', None)  # ImageReference is already exported by the image model.
+        for name, definition in schema.pop('$defs', {}).items():
+            schemas.setdefault(name, definition)
         schemas[model.__name__] = schema
 
-    schemas['DocumentInput']['description'] = 'Unlimited-OCR-2 文档输入（仅支持引用同 project 已上传的 PDF/PNG/JPEG artifact_id）。'
-    schemas['DocumentInput']['properties']['document']['description'] = '预先上传的同 project 且未过期 PDF/PNG/JPEG artifact。'
+    schemas['DocumentInput']['description'] = 'Unlimited-OCR-2 的 PDF/PNG/JPEG 输入。'
+    schemas['DocumentInput']['properties']['document']['description'] = (
+        'artifact_id、document_base64 或 document_url 三选一。'
+        '支持引用同 project 已上传的未过期文件、内嵌 Base64 或从公开 URL 下载。'
+    )
+    schemas['InlineDocument']['properties']['document_base64']['description'] = (
+        '严格的裸 Base64 或 PDF/PNG/JPEG data URL。解码后默认最多 10 MiB。'
+    )
+    schemas['URLDocument']['properties']['document_url']['description'] = (
+        '公开 HTTP(S) PDF/PNG/JPEG URL。MaaS 受理前下载并校验，文件默认最多 10 MiB。'
+    )
     schemas['DocumentParameters']['description'] = 'Unlimited-OCR-2 文档参数。'
     schemas['DocumentParameters']['properties']['dpi']['description'] = (
         'PDF 渲染分辨率（仅允许 150 或 200，默认 150，对 PDF 传入其他值返回 422/INPUT_INVALID）；'
@@ -228,7 +238,10 @@ def merge_document(doc):
     create = paths['/maas/v1/tasks']['post']
     doc_rule = (
         '- **多页文档解析（`Unlimited-OCR-2` / `document.unlimited-ocr-2`）**：'
-        '`input.document.artifact_id` 引用同 project 的 PDF、PNG 或 JPEG。PDF 渲染 `dpi` 仅允许 `150` 或 `200`（默认 `150`），'
+        '`input.document` 支持 PDF、PNG 或 JPEG，使用 `artifact_id`、`document_base64` 或 `document_url` 三选一。'
+        'Base64 解码或 URL 下载的文件默认最多 10 MiB，受理前校验并保存。'
+        '文档 URL 与图片 URL 共用公网地址检查、下载超时和并发槽位。'
+        'PDF 渲染 `dpi` 仅允许 `150` 或 `200`（默认 `150`），'
         '执行时校验每页 ≤ 10,000,000 像素、整份总像素 ≤ 21,770,000 且发往上游的完整 JSON ≤ 96 MiB；'
         '每次尝试最多 600 秒。任务总期限可设为 1–3,600 秒，默认 900 秒。所有页面完整后才发布结果 JSON 与成功页收据。'
     )
@@ -249,6 +262,18 @@ def merge_document(doc):
         'summary': 'Unlimited-OCR-2：PDF 或单图文档',
         'description': '先通过 POST /maas/v1/artifacts 上传 PDF 或图片，再替换为返回的 artifact ID。',
         'value': example,
+    }
+    create_examples = create['requestBody']['content']['application/json']['examples']
+    inline_image = create_examples['inlineBase64']['value']['input']['image']['image_base64']
+    create_examples['documentBase64'] = {
+        'summary': 'Unlimited-OCR-2 内嵌 Base64',
+        'description': '示例内嵌单张 PNG。提交 PDF 时可使用 data:application/pdf;base64, 后接完整 Base64。',
+        'value': {**example, 'input': {'document': {'document_base64': inline_image}}},
+    }
+    create_examples['documentUrl'] = {
+        'summary': 'Unlimited-OCR-2 公网文档 URL',
+        'description': '请替换为 MaaS 可直接下载的公开 PDF、PNG 或 JPEG 地址。',
+        'value': {**example, 'input': {'document': {'document_url': 'https://example.org/replace-with-document.pdf'}}},
     }
 
     for path in ('/maas/v1/usage/{ident}', '/maas/v1/tasks/{ident}/usage'):

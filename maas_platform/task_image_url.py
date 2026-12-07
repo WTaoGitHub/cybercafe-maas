@@ -1,8 +1,9 @@
-"""Bounded pre-admission image fetch; no network waits under global/file locks."""
+"""Bounded pre-admission input fetch; no network waits under global/file locks."""
 import asyncio
 import hashlib
 from contextlib import contextmanager
 import psycopg
+from .documents import DOCUMENT_MEDIA_TYPES, MAX_DIRECT_DOCUMENT_BYTES, validate_document_input
 from .errors import ServiceError
 from .image_fetch import PublicImageFetcher, image_url
 from .consumer_ocr import validate_image
@@ -34,17 +35,18 @@ def download_slot(database_url, project, idem):
         yield
 
 
-async def fetch_image(url, limit):
+async def fetch_image(url, limit, **options):
     try:
         async with asyncio.timeout(DOWNLOAD_SECONDS):
-            return await PublicImageFetcher().fetch(url,limit)
+            return await PublicImageFetcher().fetch(url, limit, **options)
     except TimeoutError:
         raise ServiceError('IMAGE_FETCH_TIMEOUT','Image preparation exceeded download budget',408) from None
 
 
-def submit_url(service, identity, body, idem, model, inp, params):
+def submit_url(service, identity, body, idem, model, inp, params, *, source='image'):
     from .service import fingerprint
-    url=inp['image']['image_url']; image_url(url)
+    url = inp[source][source + '_url']
+    image_url(url)
     digest,previous=service.submission_hashes(body,model)
     def preflight():
         with service.db.transaction() as conn:
@@ -61,10 +63,15 @@ def submit_url(service, identity, body, idem, model, inp, params):
     with download_slot(service.db.url,identity.project,idem):
         old=preflight()
         if old:return old
-        raw=asyncio.run(fetch_image(url,service.settings.max_input_bytes))
-        if not raw or len(raw)>service.settings.max_input_bytes:
-            raise ServiceError('INPUT_SIZE','Empty or oversized image',413)
-        media=validate_image(raw)
+        limit = service.settings.max_input_bytes
+        options = {}
+        if source == 'document':
+            limit = min(limit, MAX_DIRECT_DOCUMENT_BYTES)
+            options['accept'] = ','.join(DOCUMENT_MEDIA_TYPES)
+        raw = asyncio.run(fetch_image(url, limit, **options))
+        if not raw or len(raw) > min(limit, service.settings.max_input_bytes):
+            raise ServiceError('INPUT_SIZE', 'Empty or oversized input file', 413)
+        media = validate_document_input(raw, params['dpi']) if source == 'document' else validate_image(raw)
         fresh=service.auth.for_task(identity.credential_id,identity.project)
         current=service.model(body.model);service.auth.authorize(fresh,body.model,current)
         if fingerprint(current)!=fingerprint(model):

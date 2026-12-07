@@ -29,9 +29,15 @@ class JsonBodyLimit:
         if scope.get('path')=='/maas/v1/tasks' and len(body)>self.limit:
             try:
                 value=json.loads(body)
-                image=value['input']['image']
-                inline=isinstance(image,dict) and any(isinstance(image.get(k),str) for k in ('image_base64','data_url'))
-            except (ValueError,KeyError,TypeError):inline=False
+                inp = value['input']
+                image = inp.get('image')
+                document = inp.get('document')
+                inline = (
+                    isinstance(image, dict) and any(isinstance(image.get(key), str) for key in ('image_base64', 'data_url'))
+                    or isinstance(document, dict) and isinstance(document.get('document_base64'), str)
+                )
+            except (ValueError, KeyError, TypeError, AttributeError):
+                inline = False
             if not inline:
                 await too_large();return
         sent=False

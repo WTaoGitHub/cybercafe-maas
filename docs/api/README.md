@@ -199,12 +199,12 @@ Idempotency-Key: client-business-request-001
 | 字段 | 必需 | 说明 |
 |---|---|---|
 | model | 是 | 非空逻辑模型名，最长128字符 |
-| input | 是 | image.artifact_id、image.image_base64、image.image_url三选一；引用同project未过期输入、直接内嵌图片或公开图片URL |
+| input | 是 | 单图模型使用 `input.image`，在 `artifact_id`、`image_base64` 和 `image_url` 中选一种。Unlimited-OCR-2 使用 `input.document`，在 `artifact_id`、`document_base64` 和 `document_url` 中选一种。 |
 | parameters | 否 | 默认{}；新版 OCR 支持 `return_boxes`，默认 true |
 | timeout_seconds | 否 | 1–3,600 秒，自受理起计时，包含排队、执行、重试与结果保存。PP-OCRv4 和 OvisOCR3 默认 120 秒，Unlimited-OCR-2 默认 900 秒。 |
 | max_attempts | 否 | 适用于所有异步任务。每个任务默认最多尝试 2 次，可设为 1–3 次，包含首次尝试。 |
 
-请求包络及OCR input/parameters禁止未定义字段。不支持远程图片URL或裸base64；允许image.image_base64为严格PNG/JPEG裸base64或data URL，image.image_url为受限公开HTTP(S)图片地址。示例300秒是显式设置，单次模型执行仍受模型预算限制。
+请求包络、模型输入和参数只接受声明的字段。内嵌文件支持严格的裸 Base64 或 data URL，URL 输入要求使用受限公开 HTTP(S) 地址。Unlimited-OCR-2 的内嵌或下载文件最多 10 MiB。PDF 通过 artifact 上传时最多 90 MiB。示例中的 300 秒是任务总期限，单次模型执行仍受模型预算限制。[文档输入说明](../../deploy/maas/DOCUMENT-OCR.md)
 
 内嵌图片示例（已部署，无须预先上传）：
 

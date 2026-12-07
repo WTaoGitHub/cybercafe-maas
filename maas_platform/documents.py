@@ -12,6 +12,8 @@ from .errors import ServiceError
 
 MAX_PDF_BYTES = 90 * 1024**2
 MAX_DOCUMENT_IMAGE_BYTES = 10 * 1024**2
+MAX_DIRECT_DOCUMENT_BYTES = 10 * 1024**2
+DOCUMENT_MEDIA_TYPES = ('application/pdf', 'image/png', 'image/jpeg')
 DEFAULT_PDF_DPI = 150
 PDF_DPI = (150, 200)
 RENDER_SLOT = threading.BoundedSemaphore(1)
@@ -63,7 +65,7 @@ def _process(data, media, dpi, check, mode):
 
 @contextmanager
 def prepare_document(data, media, dpi=DEFAULT_PDF_DPI, check=lambda: None, *, inspect_only=False):
-    if media not in ('application/pdf', 'image/png', 'image/jpeg'):
+    if media not in DOCUMENT_MEDIA_TYPES:
         raise ServiceError('MEDIA_TYPE', 'Document OCR requires PDF, PNG or JPEG', 415)
     limit = MAX_PDF_BYTES if media == 'application/pdf' else MAX_DOCUMENT_IMAGE_BYTES
     size = data.stat().st_size if isinstance(data, Path) else len(data)
@@ -86,3 +88,14 @@ def validate_pdf(data):
 def validate_pdf_dpi(dpi):
     if dpi not in PDF_DPI:
         raise ServiceError('INPUT_INVALID', 'PDF dpi must be 150 or 200', 422)
+
+
+def validate_document_input(data, dpi, declared=None):
+    if data.startswith(b'%PDF-') or declared == 'application/pdf':
+        if declared not in (None, 'application/pdf'):
+            raise ServiceError('DOCUMENT_FORMAT', 'Data URL media type does not match the PDF', 415)
+        validate_pdf_dpi(dpi)
+        validate_pdf(data)
+        return 'application/pdf'
+    from .consumer_ocr import validate_image
+    return validate_image(data, declared)

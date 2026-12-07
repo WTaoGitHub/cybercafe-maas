@@ -27,6 +27,9 @@ def test_existing_and_inline_schema():
  ('/maas/v1/tasks',{'input':{'image':{'artifact_id':'x'*100}}},413),
  ('/maas/v1/tasks',{'input':{'image':{'image_base64':'x'*500}}},413),
  ('/maas/v1/tasks',{'input':{'image':None},'padding':'x'*100},413),
+ ('/maas/v1/tasks',{'input':{'document':{'document_base64':'x'*100}}},200),
+ ('/maas/v1/tasks',{'input':{'document':{'document_url':'https://example.org/'+'x'*100}}},413),
+ ('/maas/v1/tasks',{'input':None,'padding':'x'*100},413),
  ('/other',{'input':{'image':{'image_base64':'x'*100}}},413),
 ])
 def test_path_and_chunked_body_limits(path,payload,expected):

@@ -29,13 +29,13 @@ class AsyncConsumerOCRRequest(ConsumerOCRRequest):
     max_attempts: int = Field(default=DEFAULT_MAX_ATTEMPTS, ge=1, le=MAX_ATTEMPTS)
 
 
-def decode_base64(value,limit):
+def decode_base64(value, limit, media_types=('image/png', 'image/jpeg')):
     media=None
     if value.startswith('data:'):
         try:prefix,value=value.split(',',1)
         except ValueError:raise ServiceError('IMAGE_BASE64','Invalid image data URL',422) from None
-        if prefix not in ('data:image/png;base64','data:image/jpeg;base64'):
-            raise ServiceError('IMAGE_FORMAT','Only PNG and JPEG data URLs are supported',415)
+        if prefix not in {f'data:{media_type};base64' for media_type in media_types}:
+            raise ServiceError('IMAGE_FORMAT', 'Unsupported data URL media type', 415)
         media=prefix[5:-7]
     if len(value)>4*((limit+2)//3):raise ServiceError('INPUT_SIZE','Image exceeds decoded byte limit',413)
     try:raw=base64.b64decode(value,validate=True)

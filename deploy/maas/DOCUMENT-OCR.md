@@ -10,7 +10,15 @@ PDF解析/渲染在独立进程执行：Linux地址空间512 MiB、CPU时间15�
 
 逻辑模型为 `document.unlimited-ocr-2`。模型、SGLang 运行镜像、上游后处理器和 PDF 渲染配置版本纳入任务模型指纹。发布新版前先排空旧版文档任务，再联合切换 MaaS 代码与 catalog 中的 `revision` 和 `document_profile`。文档任务沿用异步 API 的 `max_attempts`，范围为 1–3，默认 2，包含首次尝试。调用方可指定 1–3,600 秒的任务总期限，默认 900 秒，包含排队、执行、重试和结果发布。每次尝试最多 600 秒，受整份任务的剩余期限约束。心跳与任务租约沿用公共执行链。 [登记模板](catalog.document.example.json)
 
-文档只支持异步artifact引用，不增加公共同步、内嵌、URL或多文件接口。请求示例（先上传PDF取得实际ID，入口使用运维提供的文档试点URL）：
+通过统一 MaaS 入口异步提交文档。PDF、PNG 或 JPEG 使用 `input.document` 中的一种来源。
+
+| 字段 | 输入与限额 |
+|---|---|
+| `artifact_id` | 引用同 project 已上传且未过期的文件。PDF 上传限额为 90 MiB。 |
+| `document_base64` | 严格的裸 Base64 或 PDF/PNG/JPEG data URL。整个 JSON 请求体默认最多 20 MiB，解码后的文件最多 10 MiB。 |
+| `document_url` | 公开 HTTP(S) 文件 URL。请求 JSON 最多 64 KiB，下载文件最多 10 MiB。共用图片 URL 的公网地址检查、10 秒下载预算和全局／每 project 4 个下载槽。 |
+
+内嵌或远程文档由 MaaS 在受理前校验并保存。同键重提沿用原请求体，已受理的 URL 不重复下载。下面使用 `artifact_id` 示范提交。
 
 ```json
 {
