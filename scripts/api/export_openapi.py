@@ -11,7 +11,7 @@ sys.path.insert(0, str(ROOT))
 
 from maas_platform.consumer_ocr import AsyncConsumerOCRRequest
 from maas_platform.ocr_connector import OCRInput, OCRParameters, OCRResult
-from maas_platform.schemas import ApiError, ModelList, TaskCreate, TaskView
+from maas_platform.schemas import DEFAULT_MAX_ATTEMPTS, MAX_ATTEMPTS, ApiError, ModelList, TaskCreate, TaskView
 
 
 def obj(properties, required=(), **kw):
@@ -55,6 +55,10 @@ canonical_model_note = (
     '规范逻辑模型名（提交的对外模型名如 PP-OCRv4、OvisOCR3、Unlimited-OCR-2 '
     '会归一化为 ocr.default、ocr.ovisocr3、document.unlimited-ocr-2 返回）。'
 )
+max_attempts_note = (
+    f'适用于所有异步任务。每个任务默认最多尝试 {DEFAULT_MAX_ATTEMPTS} 次，可设为 1–{MAX_ATTEMPTS} 次，包含首次尝试。'
+    '后台执行结果无法确认且仍有剩余次数时，任务可按原任务 ID 重新排队。'
+)
 
 notes = {
     'ModelList': {
@@ -72,7 +76,7 @@ notes = {
         'input': '按模型校验输入。',
         'parameters': '按模型校验参数。',
         'timeout_seconds': '自受理开始的任务总期限，包含排队、执行、重试与结果保存。调用方可指定 1–3,600 秒。PP-OCRv4 和 OvisOCR3 默认 120 秒，Unlimited-OCR-2 默认 900 秒。',
-        'max_attempts': '最大尝试次数（含首次尝试）。后台执行结果无法确认且仍有剩余次数时，任务可按原任务 ID 重新排队。',
+        'max_attempts': max_attempts_note,
     },
     'TaskView': {
         'id': '任务 ID。',
@@ -93,7 +97,7 @@ notes = {
         'language': '可选语言提示，仅支持 null、auto、zh、en（提示语义，不强制过滤输出或切换模型）。',
         'return_boxes': '严格布尔值，默认 true；为 false 时结果文件的 outputs.lines 省略 box。',
         'request_id': '业务关联 ID，禁止控制字符；未提供 Idempotency-Key 和有效 X-Request-ID 时用作幂等键来源。',
-        'max_attempts': '最大尝试次数（含首次尝试）。后台执行结果无法确认且仍有剩余次数时，任务可按原任务 ID 重新排队。',
+        'max_attempts': max_attempts_note,
     },
     'OCRResult': {
         'text': '完整识别文字。',
@@ -655,6 +659,7 @@ add(
     '- **多模态单图抽取/OCR（`OvisOCR3` / `ocr.ovisocr3`）**：`input` 支持上述三类单图及可选 `prompt`（1–8000 字符）；`parameters` 支持 `max_tokens`（1–8192，默认 4096）、`temperature`（0.0–1.0，默认 0.0）与 `response_format`（`text` / `json_object` / ≤16384B `json_schema`），`enable_thinking` 固定关闭；输出为 `OvisOCRResult`。\n'
     '- **多页文档解析（`Unlimited-OCR-2` / `document.unlimited-ocr-2`）**：在文档合并模块补充规则。\n\n'
     '### 调用与重试注意事项\n'
+    f'- `max_attempts` {max_attempts_note}\n'
     '- 每次新业务操作请生成新的 `Idempotency-Key`，重试沿用原键与原请求体；不得对完成状态不明的请求换键重发。\n'
     '- 若 `Accept` 包含 `text/html`，仅表示网关代理在 `413`/`504` 时可能返回 HTML；客户端应先检查 HTTP 状态码与 `Content-Type`。',
     '异步任务',

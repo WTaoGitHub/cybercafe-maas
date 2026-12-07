@@ -171,7 +171,7 @@ def merge_document(doc):
         '- **多页文档解析（`Unlimited-OCR-2` / `document.unlimited-ocr-2`）**：'
         '`input.document.artifact_id` 引用同 project 的 PDF、PNG 或 JPEG。PDF 渲染 `dpi` 仅允许 `150` 或 `200`（默认 `150`），'
         '执行时校验每页 ≤ 10,000,000 像素、整份总像素 ≤ 21,770,000 且发往上游的完整 JSON ≤ 96 MiB；'
-        '每次尝试最多 600 秒。任务总期限可设为 1–3,600 秒，默认 900 秒。`max_attempts` 默认 2。所有页面完整后才发布结果 JSON 与成功页收据。'
+        '每次尝试最多 600 秒。任务总期限可设为 1–3,600 秒，默认 900 秒。所有页面完整后才发布结果 JSON 与成功页收据。'
     )
     create['description'] = create['description'].replace(
         '- **多页文档解析（`Unlimited-OCR-2` / `document.unlimited-ocr-2`）**：在文档合并模块补充规则。',

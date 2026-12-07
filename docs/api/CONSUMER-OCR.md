@@ -2,7 +2,7 @@
 
 ## 当前异步接口
 
-新版 `POST /maas/v1/ocr` 仅受理标准 OCR 驱动（`PP-OCRv4` / `ocr.default`），接受原顶层 `model`、`image_base64` 或 `image_url`，并接受可选的 `Idempotency-Key` 请求头。服务把图片字段放入 `input.image`，调用 `POST /maas/v1/tasks` 使用的同一提交逻辑；`OvisOCR3` 请直接使用 `POST /maas/v1/tasks`。任务采用默认超时 120 秒、默认最多 3 次尝试及映射后的 `parameters`。重试仍遵守现有任务执行规则。
+新版 `POST /maas/v1/ocr` 仅受理标准 OCR 驱动（`PP-OCRv4` / `ocr.default`），接受原顶层 `model`、`image_base64` 或 `image_url`，并接受可选的 `Idempotency-Key` 请求头。服务把图片字段放入 `input.image`，调用 `POST /maas/v1/tasks` 使用的同一提交逻辑。`OvisOCR3` 请直接使用 `POST /maas/v1/tasks`。快捷入口的任务总期限为 120 秒。`max_attempts` 沿用异步任务的通用规则，默认 2 次，可设为 1–3 次，包含首次尝试。
 
 依次使用 `Idempotency-Key`、`X-Request-ID`、请求体 `request_id`。三个来源均缺失时每次生成新键，重复提交会创建新任务。超过 128 字符的备用 ID 使用 SHA-256 映射。需要安全重试时，调用方应在首次提交前保存自己的键，并在重试时复用。标准任务入口仍要求此请求头。
 
