@@ -1,0 +1,743 @@
+{
+  "date": "2026-12-07",
+  "gpu_gateway_version": "v2.2.3",
+  "parent_image_digest": "sha256:0a4ee2f9351225fe2ff91fe1d7f638b86972b9b2f704ab848325f2d0bc0d2fa6",
+  "candidate_image_digest": "sha256:a551a2796a542391a8c18e153502b85e5f3aa389678e350836ae6b7389ced3ca",
+  "candidate_patch_sha256": "701d8e1bb714c32ca361f38f0dcaf2d9190f0aafe9f0f2ba23c58980f8b633d0",
+  "first_gpu_trial": {
+    "case": "scale-01-150",
+    "http_status": 503,
+    "client_posts": 1,
+    "elapsed_seconds": 0.212,
+    "gateway_error": "upstream connect refused",
+    "candidate_readiness_path": null
+  },
+  "second_gpu_trial": {
+    "candidate_readiness_path": "/health",
+    "passed_requests": 18,
+    "total_pages": 87,
+    "rows": [
+      {
+        "case": "scale-01-150",
+        "dpi": 150,
+        "pages": 1,
+        "logical_reference": 909,
+        "logical_prompt_tokens": 909,
+        "prompt_tokens": 909,
+        "completion_tokens": 42,
+        "total_tokens": 951,
+        "actual_windows": 1,
+        "expected_windows": 1,
+        "cached_tokens": 0,
+        "reused_batches": null,
+        "page_markers": [
+          [
+            "RECORD ALPHA"
+          ]
+        ],
+        "http_status": 200,
+        "client_posts": 1,
+        "elapsed_seconds": 2.451,
+        "request_sha256": "c0ce3bf593b8843c14b48389534895063ebef980125927e81a11f4f9663d0a73",
+        "response_sha256": "2cc15c69de52ffd9a131f07530098777a3d21b153c870f6dcebd50148b22abae"
+      },
+      {
+        "case": "scale-02-150",
+        "dpi": 150,
+        "pages": 2,
+        "logical_reference": 1813,
+        "logical_prompt_tokens": 1813,
+        "prompt_tokens": 1813,
+        "completion_tokens": 90,
+        "total_tokens": 1903,
+        "actual_windows": 1,
+        "expected_windows": 1,
+        "cached_tokens": 0,
+        "reused_batches": [],
+        "page_markers": [
+          [
+            "RECORD ALPHA"
+          ],
+          [
+            "RECORD ALPHA"
+          ]
+        ],
+        "http_status": 200,
+        "client_posts": 1,
+        "elapsed_seconds": 1.703,
+        "request_sha256": "ea65107019543e00635fe343a5c5a184103afa6d0bae455d9de23b705f74c7d1",
+        "response_sha256": "d6556b161ebc7328721c3b6206e41ec6557b82b23233f1a4c5b001a0ccdcc495"
+      },
+      {
+        "case": "scale-03-150",
+        "dpi": 150,
+        "pages": 3,
+        "logical_reference": 2717,
+        "logical_prompt_tokens": 2717,
+        "prompt_tokens": 2717,
+        "completion_tokens": 135,
+        "total_tokens": 2852,
+        "actual_windows": 1,
+        "expected_windows": 1,
+        "cached_tokens": 0,
+        "reused_batches": [],
+        "page_markers": [
+          [
+            "RECORD ALPHA"
+          ],
+          [
+            "RECORD ALPHA"
+          ],
+          [
+            "RECORD ALPHA"
+          ]
+        ],
+        "http_status": 200,
+        "client_posts": 1,
+        "elapsed_seconds": 3.869,
+        "request_sha256": "18d1cf02a5cd6aedaf0b71ac1c1bc9858004c1b1b5c063879f9397806359bec4",
+        "response_sha256": "d3d4341f0c3f5f24c118479dfe994a225d833a1ef825c5c8e5b5903f417618f6"
+      },
+      {
+        "case": "scale-04-150",
+        "dpi": 150,
+        "pages": 4,
+        "logical_reference": 3621,
+        "logical_prompt_tokens": 3621,
+        "prompt_tokens": 4679,
+        "completion_tokens": 185,
+        "total_tokens": 4864,
+        "actual_windows": 2,
+        "expected_windows": 2,
+        "cached_tokens": 0,
+        "reused_batches": [
+          1
+        ],
+        "page_markers": [
+          [
+            "RECORD ALPHA"
+          ],
+          [
+            "RECORD ALPHA"
+          ],
+          [
+            "RECORD ALPHA"
+          ],
+          [
+            "RECORD ALPHA"
+          ]
+        ],
+        "http_status": 200,
+        "client_posts": 1,
+        "elapsed_seconds": 3.348,
+        "request_sha256": "409df3c6b8e4428d1390dffde6f7f6c06ca56d24ba47633eabc29fc223e68721",
+        "response_sha256": "d1093a3f65b97d85770f06d7a4f92990412fd269006a142eb4e8a3eb119f03e7"
+      },
+      {
+        "case": "scale-05-150",
+        "dpi": 150,
+        "pages": 5,
+        "logical_reference": 4525,
+        "logical_prompt_tokens": 4525,
+        "prompt_tokens": 5583,
+        "completion_tokens": 230,
+        "total_tokens": 5813,
+        "actual_windows": 2,
+        "expected_windows": 2,
+        "cached_tokens": 0,
+        "reused_batches": [
+          1
+        ],
+        "page_markers": [
+          [
+            "RECORD ALPHA"
+          ],
+          [
+            "RECORD ALPHA"
+          ],
+          [
+            "RECORD ALPHA"
+          ],
+          [
+            "RECORD ALPHA"
+          ],
+          [
+            "RECORD ALPHA"
+          ]
+        ],
+        "http_status": 200,
+        "client_posts": 1,
+        "elapsed_seconds": 4.59,
+        "request_sha256": "60ae8ab40a5efe379720cb3c6433517995f8064429cbf072dfba5c30d013995d",
+        "response_sha256": "0e822a1c04c9ff7e4afa8ebf88fda144de42bcfdbfad6cbaa32aec564d97b099"
+      },
+      {
+        "case": "scale-06-150",
+        "dpi": 150,
+        "pages": 6,
+        "logical_reference": 5429,
+        "logical_prompt_tokens": 5429,
+        "prompt_tokens": 6487,
+        "completion_tokens": 275,
+        "total_tokens": 6762,
+        "actual_windows": 2,
+        "expected_windows": 2,
+        "cached_tokens": 0,
+        "reused_batches": [
+          1
+        ],
+        "page_markers": [
+          [
+            "RECORD ALPHA"
+          ],
+          [
+            "RECORD ALPHA"
+          ],
+          [
+            "RECORD ALPHA"
+          ],
+          [
+            "RECORD ALPHA"
+          ],
+          [
+            "RECORD ALPHA"
+          ],
+          [
+            "RECORD ALPHA"
+          ]
+        ],
+        "http_status": 200,
+        "client_posts": 1,
+        "elapsed_seconds": 4.491,
+        "request_sha256": "e47ad23b09bfa13f0178b563a2830bd2086737113f94027f7aa93b21c4aeef95",
+        "response_sha256": "2d1e4fefc136b5204b16907235ce65d48d48289df0d650e290d46eb7125a662c"
+      },
+      {
+        "case": "scale-07-150",
+        "dpi": 150,
+        "pages": 7,
+        "logical_reference": 6333,
+        "logical_prompt_tokens": 6333,
+        "prompt_tokens": 8442,
+        "completion_tokens": 322,
+        "total_tokens": 8764,
+        "actual_windows": 3,
+        "expected_windows": 3,
+        "cached_tokens": 0,
+        "reused_batches": [
+          1,
+          2
+        ],
+        "page_markers": [
+          [
+            "RECORD ALPHA"
+          ],
+          [
+            "RECORD ALPHA"
+          ],
+          [
+            "RECORD ALPHA"
+          ],
+          [
+            "RECORD ALPHA"
+          ],
+          [
+            "RECORD ALPHA"
+          ],
+          [
+            "RECORD ALPHA"
+          ],
+          [
+            "RECORD ALPHA"
+          ]
+        ],
+        "http_status": 200,
+        "client_posts": 1,
+        "elapsed_seconds": 5.018,
+        "request_sha256": "ffb249755c97b2f79d2f8c03dcc99f1dd1ec6a6c693b702887c8b283baff09b6",
+        "response_sha256": "742a964ecdadff726aa75a3d0d09d2c2a812d3834843ebaead244cc0368dc9a8"
+      },
+      {
+        "case": "scale-08-150",
+        "dpi": 150,
+        "pages": 8,
+        "logical_reference": 7237,
+        "logical_prompt_tokens": 7237,
+        "prompt_tokens": 9346,
+        "completion_tokens": 367,
+        "total_tokens": 9713,
+        "actual_windows": 3,
+        "expected_windows": 3,
+        "cached_tokens": 0,
+        "reused_batches": [
+          1,
+          2
+        ],
+        "page_markers": [
+          [
+            "RECORD ALPHA"
+          ],
+          [
+            "RECORD ALPHA"
+          ],
+          [
+            "RECORD ALPHA"
+          ],
+          [
+            "RECORD ALPHA"
+          ],
+          [
+            "RECORD ALPHA"
+          ],
+          [
+            "RECORD ALPHA"
+          ],
+          [
+            "RECORD ALPHA"
+          ],
+          [
+            "RECORD ALPHA"
+          ]
+        ],
+        "http_status": 200,
+        "client_posts": 1,
+        "elapsed_seconds": 5.84,
+        "request_sha256": "839214fced3363ceca007f9f0381562b8a3124d157c30337252b45f4a157ed22",
+        "response_sha256": "099239ca39efec86b7088112bf3645fc7b015df3d4b509222606e5f697740755"
+      },
+      {
+        "case": "scale-09-150",
+        "dpi": 150,
+        "pages": 9,
+        "logical_reference": 8141,
+        "logical_prompt_tokens": 8141,
+        "prompt_tokens": 10250,
+        "completion_tokens": 412,
+        "total_tokens": 10662,
+        "actual_windows": 3,
+        "expected_windows": 3,
+        "cached_tokens": 0,
+        "reused_batches": [
+          1,
+          2
+        ],
+        "page_markers": [
+          [
+            "RECORD ALPHA"
+          ],
+          [
+            "RECORD ALPHA"
+          ],
+          [
+            "RECORD ALPHA"
+          ],
+          [
+            "RECORD ALPHA"
+          ],
+          [
+            "RECORD ALPHA"
+          ],
+          [
+            "RECORD ALPHA"
+          ],
+          [
+            "RECORD ALPHA"
+          ],
+          [
+            "RECORD ALPHA"
+          ],
+          [
+            "RECORD ALPHA"
+          ]
+        ],
+        "http_status": 200,
+        "client_posts": 1,
+        "elapsed_seconds": 6.368,
+        "request_sha256": "66c8eeda7d495019ef576ef1a58289f59378346744b2839d45d64ccca10862e9",
+        "response_sha256": "aff7a67debc7e0ac1b176599f5f463e51a1fb7f8a0421ddfd5164c70dc5b96a8"
+      },
+      {
+        "case": "scale-10-150",
+        "dpi": 150,
+        "pages": 10,
+        "logical_reference": 9045,
+        "logical_prompt_tokens": 9045,
+        "prompt_tokens": 12198,
+        "completion_tokens": 459,
+        "total_tokens": 12657,
+        "actual_windows": 4,
+        "expected_windows": 4,
+        "cached_tokens": 0,
+        "reused_batches": [
+          1,
+          2,
+          3
+        ],
+        "page_markers": [
+          [
+            "RECORD ALPHA"
+          ],
+          [
+            "RECORD ALPHA"
+          ],
+          [
+            "RECORD ALPHA"
+          ],
+          [
+            "RECORD ALPHA"
+          ],
+          [
+            "RECORD ALPHA"
+          ],
+          [
+            "RECORD ALPHA"
+          ],
+          [
+            "RECORD ALPHA"
+          ],
+          [
+            "RECORD ALPHA"
+          ],
+          [
+            "RECORD ALPHA"
+          ],
+          [
+            "RECORD ALPHA"
+          ]
+        ],
+        "http_status": 200,
+        "client_posts": 1,
+        "elapsed_seconds": 7.242,
+        "request_sha256": "071e7b23b4cdccbb30bfc5a34f4a915d1eed32cce2a99697a3b2ee657c5a7b94",
+        "response_sha256": "46bb86bfff63f42a345aa305c7b664f1c93ef69a8728050420dbc60c6dd8172b"
+      },
+      {
+        "case": "mix-a3-before-150",
+        "dpi": 150,
+        "pages": 4,
+        "logical_reference": 3621,
+        "logical_prompt_tokens": 3621,
+        "prompt_tokens": 4679,
+        "completion_tokens": 176,
+        "total_tokens": 4855,
+        "actual_windows": 2,
+        "expected_windows": 2,
+        "cached_tokens": 0,
+        "reused_batches": [
+          1
+        ],
+        "page_markers": [
+          [
+            "RECORD BRAVO"
+          ],
+          [
+            "RECORD CHARLIE"
+          ],
+          [
+            "RECORD ECHO"
+          ],
+          [
+            "RECORD DELTA"
+          ]
+        ],
+        "http_status": 200,
+        "client_posts": 1,
+        "elapsed_seconds": 3.138,
+        "request_sha256": "4a700c1b56999c5a139f920017d9a2d9d416ee679393ee105bb1ccaff01260c9",
+        "response_sha256": "9d0cc342f9fd67e951b96f6a93f1791f7c0eb6634ed23153eafa25b8d0be6079"
+      },
+      {
+        "case": "mix-a3-before-200",
+        "dpi": 200,
+        "pages": 4,
+        "logical_reference": 3621,
+        "logical_prompt_tokens": 3621,
+        "prompt_tokens": 4679,
+        "completion_tokens": 176,
+        "total_tokens": 4855,
+        "actual_windows": 2,
+        "expected_windows": 2,
+        "cached_tokens": 0,
+        "reused_batches": [
+          1
+        ],
+        "page_markers": [
+          [
+            "RECORD BRAVO"
+          ],
+          [
+            "RECORD CHARLIE"
+          ],
+          [
+            "RECORD ECHO"
+          ],
+          [
+            "RECORD DELTA"
+          ]
+        ],
+        "http_status": 200,
+        "client_posts": 1,
+        "elapsed_seconds": 3.332,
+        "request_sha256": "0821b78febad70623179498dd2d2a75830437207c238dab242eb788cab417d62",
+        "response_sha256": "d08c116b213862215c995b81bb328985e91725367b9f2d4352c9eecc8dd3e2fa"
+      },
+      {
+        "case": "mix-a3-after-150",
+        "dpi": 150,
+        "pages": 4,
+        "logical_reference": 3621,
+        "logical_prompt_tokens": 3621,
+        "prompt_tokens": 4679,
+        "completion_tokens": 179,
+        "total_tokens": 4858,
+        "actual_windows": 2,
+        "expected_windows": 2,
+        "cached_tokens": 0,
+        "reused_batches": [
+          1
+        ],
+        "page_markers": [
+          [
+            "RECORD BRAVO"
+          ],
+          [
+            "RECORD CHARLIE"
+          ],
+          [
+            "RECORD DELTA"
+          ],
+          [
+            "RECORD ECHO"
+          ]
+        ],
+        "http_status": 200,
+        "client_posts": 1,
+        "elapsed_seconds": 3.075,
+        "request_sha256": "17e8c11c5ca7c3c77f4b7d7363b3f830d9b4398d5b581d4fa04a2e7c236e0131",
+        "response_sha256": "b7ee14c1211da7140f7aae5c71109b3777617e07cd1427ffc26455dfc13594de"
+      },
+      {
+        "case": "mix-a3-after-200",
+        "dpi": 200,
+        "pages": 4,
+        "logical_reference": 3621,
+        "logical_prompt_tokens": 3621,
+        "prompt_tokens": 4679,
+        "completion_tokens": 179,
+        "total_tokens": 4858,
+        "actual_windows": 2,
+        "expected_windows": 2,
+        "cached_tokens": 0,
+        "reused_batches": [
+          1
+        ],
+        "page_markers": [
+          [
+            "RECORD BRAVO"
+          ],
+          [
+            "RECORD CHARLIE"
+          ],
+          [
+            "RECORD DELTA"
+          ],
+          [
+            "RECORD ECHO"
+          ]
+        ],
+        "http_status": 200,
+        "client_posts": 1,
+        "elapsed_seconds": 3.085,
+        "request_sha256": "2ed9bd41c1f33e541b55106f8ce12cbfd655adc98e58c6931a7d6e78f0894277",
+        "response_sha256": "a9a56f63394fe127da8adcefab5e5d132e2b353de1ba18cbe5cebf1fedbef7ab"
+      },
+      {
+        "case": "scale-04-150-repeat",
+        "dpi": 150,
+        "pages": 4,
+        "logical_reference": 3621,
+        "logical_prompt_tokens": 3621,
+        "prompt_tokens": 4679,
+        "completion_tokens": 185,
+        "total_tokens": 4864,
+        "actual_windows": 2,
+        "expected_windows": 2,
+        "cached_tokens": 0,
+        "reused_batches": [
+          1
+        ],
+        "page_markers": [
+          [
+            "RECORD ALPHA"
+          ],
+          [
+            "RECORD ALPHA"
+          ],
+          [
+            "RECORD ALPHA"
+          ],
+          [
+            "RECORD ALPHA"
+          ]
+        ],
+        "http_status": 200,
+        "client_posts": 1,
+        "elapsed_seconds": 2.772,
+        "request_sha256": "409df3c6b8e4428d1390dffde6f7f6c06ca56d24ba47633eabc29fc223e68721",
+        "response_sha256": "946a22f9f96ea3a807c0e3448ff64855ec065e49eedad32959d499eed4b7ad71"
+      },
+      {
+        "case": "mix-a3-after-200-repeat",
+        "dpi": 200,
+        "pages": 4,
+        "logical_reference": 3621,
+        "logical_prompt_tokens": 3621,
+        "prompt_tokens": 4679,
+        "completion_tokens": 179,
+        "total_tokens": 4858,
+        "actual_windows": 2,
+        "expected_windows": 2,
+        "cached_tokens": 0,
+        "reused_batches": [
+          1
+        ],
+        "page_markers": [
+          [
+            "RECORD BRAVO"
+          ],
+          [
+            "RECORD CHARLIE"
+          ],
+          [
+            "RECORD DELTA"
+          ],
+          [
+            "RECORD ECHO"
+          ]
+        ],
+        "http_status": 200,
+        "client_posts": 1,
+        "elapsed_seconds": 3.088,
+        "request_sha256": "2ed9bd41c1f33e541b55106f8ce12cbfd655adc98e58c6931a7d6e78f0894277",
+        "response_sha256": "9be54fe1655bdc5d4215efcb1504feeaff01e2e2ac8d46e9108f28b0d0d3a971"
+      },
+      {
+        "case": "contrast-small-before-150",
+        "dpi": 150,
+        "pages": 4,
+        "logical_reference": 2991,
+        "logical_prompt_tokens": 2991,
+        "prompt_tokens": 4027,
+        "completion_tokens": 182,
+        "total_tokens": 4209,
+        "actual_windows": 2,
+        "expected_windows": 2,
+        "cached_tokens": 0,
+        "reused_batches": [
+          1
+        ],
+        "page_markers": [
+          [
+            "RECORD BRAVO"
+          ],
+          [
+            "RECORD CHARLIE"
+          ],
+          [
+            "RECORD ECHO"
+          ],
+          [
+            "RECORD DELTA"
+          ]
+        ],
+        "http_status": 200,
+        "client_posts": 1,
+        "elapsed_seconds": 2.98,
+        "request_sha256": "07045e22fe3d62eb2a222aa63a6c3455f81385febea952b79d46782377787ff3",
+        "response_sha256": "e230fbcd6959fe041cb53cca08b7cd86f58243ae15cfddc66e829d7dd22b0743"
+      },
+      {
+        "case": "contrast-small-after-150",
+        "dpi": 150,
+        "pages": 4,
+        "logical_reference": 2991,
+        "logical_prompt_tokens": 2991,
+        "prompt_tokens": 3419,
+        "completion_tokens": 182,
+        "total_tokens": 3601,
+        "actual_windows": 2,
+        "expected_windows": 2,
+        "cached_tokens": 0,
+        "reused_batches": [
+          1
+        ],
+        "page_markers": [
+          [
+            "RECORD BRAVO"
+          ],
+          [
+            "RECORD CHARLIE"
+          ],
+          [
+            "RECORD DELTA"
+          ],
+          [
+            "RECORD ECHO"
+          ]
+        ],
+        "http_status": 200,
+        "client_posts": 1,
+        "elapsed_seconds": 3.324,
+        "request_sha256": "8bc635b2d4d3002e248914511aa65124a393d2667d9dd84b3160b51507266155",
+        "response_sha256": "d0251ca0b5cb982969f4c6a927f9b4f3151a89f9d99b4bea529b88d3c30fd4f5"
+      }
+    ]
+  },
+  "restoration": {
+    "original_desired_ready": [
+      2,
+      2
+    ],
+    "original_route_acl_unchanged": true,
+    "native_readiness": {
+      "route_ready_targets": 1,
+      "active_native_targets": 1,
+      "instance_startups": [
+        {
+          "sglang_ready_log": true,
+          "uvicorn_bind_matches_native_port": true
+        },
+        {
+          "sglang_ready_log": true,
+          "uvicorn_bind_matches_native_port": true
+        }
+      ]
+    },
+    "regulator": {
+      "mode": "apply",
+      "paused": false,
+      "pending_write": false
+    },
+    "temporary_resources_remaining": {
+      "backends": 0,
+      "models": 0,
+      "routes": 0,
+      "identities": 0,
+      "api_keys": 0
+    },
+    "temporary_usage_remaining": {
+      "model_usages": 0,
+      "model_usage_details": 0,
+      "model_usage_details_archive": 0
+    },
+    "second_round_usage_removed": {
+      "model_usages": 1,
+      "model_usage_details": 16,
+      "model_usage_details_archive": 0
+    }
+  },
+  "candidate_registry_cleanup": {
+    "candidate_tag_http_status": 404,
+    "exclusive_new_blobs_removed": 4
+  }
+}

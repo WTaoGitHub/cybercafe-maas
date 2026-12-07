@@ -1,0 +1,4 @@
+ARG PARENT_IMAGE
+FROM ${PARENT_IMAGE}
+COPY patch_logical_usage.py test_logical_usage.py /opt/maas/
+RUN python3 -B /opt/maas/patch_logical_usage.py && python3 -B /opt/maas/test_logical_usage.py
