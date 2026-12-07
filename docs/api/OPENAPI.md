@@ -2,24 +2,24 @@
 
 批量下线 VPC 前，可用运维接口查询在途数、分档降低派发上限并排空。测试环境已于 2026-11-30 发布。[运维 API 手册](DISPATCH-LIMITS.md) · [独立 OpenAPI 3.1](dispatch-limits.openapi.yaml)
 
-> **当前接口契约**。同步推荐 `POST /maas/v1/chat/completions`（保留兼容别名 `POST /gpustack/v1/chat/completions`）。`POST /maas/v1/ocr` 用于异步提交，可选传入 `Idempotency-Key`，返回 202 或幂等复用 200。旧 `POST /ocr` 已退役。 [消费者接口](CONSUMER-OCR.md)
+> **当前接口契约**。同步调用使用 `POST /maas/v1/chat/completions`。`POST /maas/v1/ocr` 用于异步提交，可选传入 `Idempotency-Key`，返回 202 或幂等复用 200。旧 `POST /ocr` 已退役。 [消费者接口](CONSUMER-OCR.md)
 
-> **现网已发布**：12 个客户操作均已部署，新图片字段、远程 URL、OvisOCR3、Unlimited-OCR-2 与计量查询已完成验收。`PP-OCRv4` 的 `tokens` 为 `null`/`unavailable`；Responses 中的脱敏历史示例 ID 不可直接复用。
+> 新图片字段、远程 URL、OvisOCR3、Unlimited-OCR-2 与计量查询已完成现网验收。PP-OCRv4 的 token 用量为 `unavailable`。Responses 中的脱敏历史示例 ID 不可直接复用。
 
 2026-12-07 更新。两种格式均为 OpenAPI **3.1.0**，可导入支持 3.1 的 Swagger Editor 或 Swagger UI。 [openapi.yaml](openapi.yaml) · [openapi.json](openapi.json)
 
-覆盖全部 12 个已实现客户操作：`POST /maas/v1/ocr`、`POST /maas/v1/chat/completions`（推荐）、`POST /gpustack/v1/chat/completions`（兼容别名）、上传/下载 artifact、创建/查询/取消任务、模型列表 `GET /maas/v1/models`、模型 capabilities 和两个计量查询。每个操作均通过 `components` 复用标准错误响应、请求头与路径/查询参数，共用 Bearer 鉴权，项目身份由管理员绑定决定。
+规范覆盖 11 个客户操作，包括 `POST /maas/v1/ocr`、`POST /maas/v1/chat/completions`、上传与下载 artifact、创建与查询及取消任务、模型列表 `GET /maas/v1/models`、模型 capabilities 和两个计量查询。每个操作均通过 `components` 复用标准错误响应、请求头与路径或查询参数。所有操作共用 Bearer 鉴权，项目身份由管理员绑定决定。
 
 ## 阅读与使用
 
 1. 导入 `openapi.yaml` 或 `openapi.json`；选择 HTTP 或 HTTPS 服务器，替换 host/port 为运维提供的可达入口。
 2. 在 Authorize 中输入已登记推理 key，不能使用管理 key 代替。不把真实 key 保存进文档。
-3. 同步推荐使用 `POST /maas/v1/chat/completions`（兼容别名 `/gpustack/v1/chat/completions`）并在 `messages` 中提供图片。异步可调用 `/maas/v1/ocr`，也可通过 `/maas/v1/tasks` 提交 `PP-OCRv4`、`OvisOCR3` 或 `Unlimited-OCR-2` 任务、查询并下载结果。
+3. 同步调用使用 `POST /maas/v1/chat/completions` 并在 `messages` 中提供图片。异步可调用 `/maas/v1/ocr`，也可通过 `/maas/v1/tasks` 提交 `PP-OCRv4`、`OvisOCR3` 或 `Unlimited-OCR-2` 任务、查询并下载结果。
 4. “Try it out”需要浏览器能访问目标地址、证书受信且跨域策略允许。当前入口未配置通用CORS，浏览器调用失败不等于curl不可用；本次不改变CORS、监听或服务器路由。实际调用可按[API手册](README.md)使用curl/Python。
 
 OpenAPI 文件供离线导入。客户模型列表使用 `GET /maas/v1/models`，文档任务沿用统一 MaaS 客户入口。
 
-**未实现的 Batch 提案与运维接口已剥离出正式客户契约。** `openapi.yaml` 和 `openapi.json` 仅包含当前已上线的 12 个客户接口；尚未实现的 E2 Batch 批处理提案独立保留在 [batch.openapi.yaml](batch.openapi.yaml)，运维接口见各自的独立 OpenAPI 文件。 [E2 #3](https://github.com/WTaoGitHub/cybercafe-maas/issues/3) · [派发上限](dispatch-limits.openapi.yaml) · [调节器](replica-regulator.openapi.yaml)
+**E2 Batch 批处理尚未实现，仅作参考。** 批处理草案与运维接口各有独立的 OpenAPI 文件。 [批处理草案](batch.openapi.yaml) · [E2 #3](https://github.com/WTaoGitHub/cybercafe-maas/issues/3) · [派发上限](dispatch-limits.openapi.yaml) · [调节器](replica-regulator.openapi.yaml)
 
 capabilities当前实际返回`execution_modes: ["async"]`，独立同步接口另有提供；此差异如实记录。能力查询不是真实GPU健康检查。错误可能来自代理并返回HTML，调用方需检查HTTP状态和Content-Type；模型输出及运行预算的可配置值以实际环境为准。在单槽双模式模型上，同步请求会在执行预算之外先等待下一个空位（默认最多3秒）再决定是否返回可重试的 `429 SYNC_CAPACITY`；错误码和响应格式保持不变。
 

@@ -4,10 +4,10 @@ info:
   version: '2026-12-07'
   description: '## 概览与模型
 
-    Cybercafe MaaS 对外提供 12 个已上线客户接口，覆盖三类能力：
+    本规范覆盖 Cybercafe MaaS 已上线的 11 个客户操作。
 
-    - **标准单图 OCR（`PP-OCRv4` / 兼容名 `ocr.default`）**：支持同步 Chat（推荐 `POST /maas/v1/chat/completions`，保留兼容别名 `POST /gpustack/v1/chat/completions`）、异步快捷入口
-    `POST /maas/v1/ocr`（总期限 120s）与统一任务入口 `POST /maas/v1/tasks`。
+    - **标准单图 OCR（`PP-OCRv4` / 兼容名 `ocr.default`）**支持同步 Chat `POST /maas/v1/chat/completions`、异步快捷入口 `POST /maas/v1/ocr`（总期限
+    120 秒）与统一任务入口 `POST /maas/v1/tasks`。
 
     - **多模态单图抽取与 OCR（`OvisOCR3` / 兼容名 `ocr.ovisocr3`）**：通过 `POST /maas/v1/tasks` 提交单图与可选 `prompt`，支持 `text`、`json_object`
     和 `json_schema` 输出约束。
@@ -174,92 +174,13 @@ paths:
   /maas/v1/chat/completions:
     post:
       operationId: maasChatOCR
-      summary: 同步 OCR（Chat 格式，推荐入口）
-      description: '推荐使用的标准单图同步 OCR 入口。
+      summary: 同步 OCR（Chat 格式）
+      description: '同步执行标准单图 OCR 并返回上游 Chat JSON。`choices[0].message.content` 为 `OCRResult` 的 JSON 字符串，需要二次解析。
 
 
-        同步执行标准单图 OCR 并返回上游 Chat JSON；`choices[0].message.content` 为 `OCRResult` 的 JSON 字符串（需二次解析）。
+        - 仅支持 `stream=false`。
 
-
-        - 仅支持 `stream=false`（不支持 SSE）。
-
-        - 不提供持久幂等去重；传输完成状态不明时不可自动重发。'
-      tags:
-      - 同步OCR
-      parameters: []
-      responses:
-        '200':
-          description: 非流式 Chat 响应。
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ChatResponse'
-              examples:
-                realChatOCR:
-                  summary: 真实 Chat OCR 成功（content 为 JSON 字符串）
-                  description: 脱敏真实验收响应（节点标识已脱敏；ID 与时间为历史测试值，不可直接复用）。
-                  value:
-                    id: ocr-984b4252d1c0404a9ddf06a0a140048b
-                    object: chat.completion
-                    created: 1793613486
-                    model: maas-ocr-registry-r1
-                    choices:
-                    - index: 0
-                      message:
-                        role: assistant
-                        content: '{"text": "MaaS OCR TEST\nInvoice number: TEST-20261102\nAmount: 123.45", "lines":
-                          [{"box": [[54.0, 71.0], [558.0, 71.0], [558.0, 122.0], [54.0, 122.0]], "text": "MaaS OCR
-                          TEST", "score": 0.9463106989860535}, {"box": [[54.0, 212.0], [997.0, 211.0], [997.0, 261.0],
-                          [54.0, 263.0]], "text": "Invoice number: TEST-20261102", "score": 0.9932732746518892},
-                          {"box": [[52.0, 352.0], [504.0, 352.0], [504.0, 401.0], [52.0, 401.0]], "text": "Amount:
-                          123.45", "score": 0.973566757781165}], "elapsed_ms": 310.51, "node": "worker-redacted"}'
-                      finish_reason: stop
-          headers:
-            X-Request-ID:
-              $ref: '#/components/headers/XRequestId'
-            X-Usage-ID:
-              $ref: '#/components/headers/XUsageId'
-            Cache-Control:
-              $ref: '#/components/headers/CacheControlNoStore'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '413':
-          $ref: '#/components/responses/PayloadTooLarge'
-        '422':
-          $ref: '#/components/responses/UnprocessableEntity'
-        '429':
-          $ref: '#/components/responses/TooManyRequests'
-        '502':
-          $ref: '#/components/responses/BadGateway'
-        '503':
-          $ref: '#/components/responses/ServiceUnavailable'
-        '504':
-          $ref: '#/components/responses/GatewayTimeout'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/ChatRequest'
-  /gpustack/v1/chat/completions:
-    post:
-      operationId: chatOCR
-      summary: 同步 OCR（Chat 格式，兼容别名）
-      description: '与 `POST /maas/v1/chat/completions` 行为完全等价的历史兼容入口；新接入请优先使用 `POST /maas/v1/chat/completions`。
-
-
-        同步执行标准单图 OCR 并返回上游 Chat JSON；`choices[0].message.content` 为 `OCRResult` 的 JSON 字符串（需二次解析）。
-
-
-        - 仅支持 `stream=false`（不支持 SSE）。
-
-        - 不提供持久幂等去重；传输完成状态不明时不可自动重发。'
+        - 传输完成状态不明时请避免自动重发，同步请求的重发会被当作新请求处理。'
       tags:
       - 同步OCR
       parameters: []

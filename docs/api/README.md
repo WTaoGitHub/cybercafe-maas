@@ -65,7 +65,7 @@ key须由管理员登记到MaaS credential/project/逻辑模型，并在GPUStack
 | 方法 | 路径 | 成功状态 | 用途 |
 |---|---|---:|---|
 | POST | `/maas/v1/ocr` | 202/200 | 异步 OCR 任务提交；详见[契约](CONSUMER-OCR.md) |
-| POST | `/maas/v1/chat/completions` 或 `/gpustack/v1/chat/completions` | 200 | 同步 Chat OCR，stream=false |
+| POST | `/maas/v1/chat/completions` | 200 | 同步 Chat OCR，stream=false |
 | POST | `/maas/v1/artifacts` | 201 | 上传输入文件 |
 | GET | `/maas/v1/artifacts/{ident}` | 200 | 下载同project的未过期输入或结果 |
 | POST | `/maas/v1/tasks` | 202 / 200 | 新建异步任务 / 幂等复用 |
@@ -92,7 +92,7 @@ OpenAI 客户端可将 `base_url` 设为 `<MaaS 入口>/maas/v1`，使用现有 
 
 ### 3.2 同步 Chat 入口
 
-`POST /maas/v1/chat/completions` 与 `POST /gpustack/v1/chat/completions` 等价。切换路径时，沿用同一 Bearer 凭据和请求体。
+通过 `POST /maas/v1/chat/completions` 发起同步 Chat OCR 请求，使用已登记的 Bearer 凭据。
 
 请求体：
 
@@ -321,7 +321,7 @@ text为合并文字；lines为行级文本/框/置信度，空文字图可返回
 | 接口 | 解析方式 | 行字段 |
 |---|---|---|
 | /ocr、/maas/v1/ocr | 直接读取响应JSON的lines | text、可选confidence/polygon |
-| `/maas/v1/chat/completions` 或 `/gpustack/v1/chat/completions` | 将choices[0].message.content再次JSON解析 | text、score、box |
+| `/maas/v1/chat/completions` | 将choices[0].message.content再次JSON解析 | text、score、box |
 | 异步结果artifact | 下载JSON并读取outputs.lines | text、score、box |
 
 confidence/polygon是兼容同步门面的转换字段，不会改变原Chat及异步结果。当前没有文生图data数组或检测语言字段。

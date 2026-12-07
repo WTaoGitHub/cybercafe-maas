@@ -138,7 +138,7 @@ def main(argv=None):
         )
     assert yaml.safe_load((ROOT / 'docs/api/openapi.yaml').read_text()) == doc
 
-    # 1. Verify documented routes match implemented routes and edge nginx allowlist.
+    # 1. Verify the published customer routes against the API and edge nginx allowlist.
     tree = ast.parse((ROOT / 'maas_platform/api.py').read_text())
     actual = set()
     for node in ast.walk(tree):
@@ -152,7 +152,8 @@ def main(argv=None):
                     and isinstance(d.args[0], ast.Constant)
                 ):
                     path = d.args[0].value
-                    if path != '/healthz':
+                    # The legacy Chat alias still serves existing callers outside the published contract.
+                    if path not in ('/healthz', '/gpustack/v1/chat/completions'):
                         actual.add((path, d.func.attr))
 
     documented = {
@@ -211,12 +212,12 @@ def main(argv=None):
                 headers = {k: resolve(doc, v) for k, v in resp.get('headers', {}).items()}
                 assert 'X-Request-ID' in headers, f'Missing X-Request-ID on {method.upper()} {path} {code}'
 
-    for sync_path in ('/maas/v1/chat/completions', '/gpustack/v1/chat/completions'):
-        sync_op = doc['paths'][sync_path]['post']
-        ok_headers = resolve(doc, sync_op['responses']['200']).get('headers', {})
-        assert 'Cache-Control' in ok_headers, f'Missing Cache-Control on {sync_path} 200'
-        bad_req = resolve(doc, sync_op['responses']['400'])
-        assert 'Idempotency-Key' not in bad_req['description'], f'Unexpected Idempotency-Key mention on {sync_path} 400'
+    sync_path = '/maas/v1/chat/completions'
+    sync_op = doc['paths'][sync_path]['post']
+    ok_headers = resolve(doc, sync_op['responses']['200']).get('headers', {})
+    assert 'Cache-Control' in ok_headers, f'Missing Cache-Control on {sync_path} 200'
+    bad_req = resolve(doc, sync_op['responses']['400'])
+    assert 'Idempotency-Key' not in bad_req['description'], f'Unexpected Idempotency-Key mention on {sync_path} 400'
 
     # 3. Validate all examples (inline responses, components.responses, requestBodies, schemas).
     count = 0

@@ -564,18 +564,15 @@ P['/maas/v1/ocr']['post']['requestBody']['content']['application/json']['example
     'url': {'value': {'model': 'PP-OCRv4', 'image_url': url_example['input']['image']['image_url']}},
 }
 
-# 2. /maas/v1/chat/completions (recommended)
-sync_desc_base = (
-    '同步执行标准单图 OCR 并返回上游 Chat JSON；`choices[0].message.content` 为 `OCRResult` 的 JSON 字符串（需二次解析）。\n\n'
-    '- 仅支持 `stream=false`（不支持 SSE）。\n'
-    '- 不提供持久幂等去重；传输完成状态不明时不可自动重发。'
-)
+# 2. /maas/v1/chat/completions
 add(
     '/maas/v1/chat/completions',
     'post',
     'maasChatOCR',
-    '同步 OCR（Chat 格式，推荐入口）',
-    '推荐使用的标准单图同步 OCR 入口。\n\n' + sync_desc_base,
+    '同步 OCR（Chat 格式）',
+    '同步执行标准单图 OCR 并返回上游 Chat JSON。`choices[0].message.content` 为 `OCRResult` 的 JSON 字符串，需要二次解析。\n\n'
+    '- 仅支持 `stream=false`。\n'
+    '- 传输完成状态不明时请避免自动重发，同步请求的重发会被当作新请求处理。',
     '同步OCR',
     {200: json_response('非流式 Chat 响应。', ref('ChatResponse'), copy.deepcopy(sync_headers))},
     jsonbody('ChatRequest'),
@@ -583,22 +580,7 @@ add(
     overrides={'400': 'BadRequest'},
 )
 
-# 3. /gpustack/v1/chat/completions (compatible alias)
-add(
-    '/gpustack/v1/chat/completions',
-    'post',
-    'chatOCR',
-    '同步 OCR（Chat 格式，兼容别名）',
-    '与 `POST /maas/v1/chat/completions` 行为完全等价的历史兼容入口；新接入请优先使用 `POST /maas/v1/chat/completions`。\n\n'
-    + sync_desc_base,
-    '同步OCR',
-    {200: json_response('非流式 Chat 响应。', ref('ChatResponse'), copy.deepcopy(sync_headers))},
-    jsonbody('ChatRequest'),
-    codes=['400', '404', '429', '502'],
-    overrides={'400': 'BadRequest'},
-)
-
-# 4. /maas/v1/artifacts POST
+# 3. /maas/v1/artifacts POST
 upload_body = {
     'required': True,
     'description': '原始非空字节，不是 JSON 对象、base64 或 multipart。图片等默认 ≤ 10 MiB（10,485,760 字节）；已授权文档模型的 PDF 另有独立上限。允许的非图片 MIME 不代表 OCR 可处理。',
@@ -621,7 +603,7 @@ add(
     overrides={'400': 'BadRequestUploadInterrupted'},
 )
 
-# 5. /maas/v1/artifacts/{ident} GET
+# 4. /maas/v1/artifacts/{ident} GET
 download_200 = json_response(
     '返回原始输入字节或任务结果 JSON。',
     {'anyOf': [ref('TaskResult'), {}], 'description': '结果为 TaskResult；上传的 application/json 输入按原始内容返回，不限于该 schema。'},
@@ -647,7 +629,7 @@ add(
     codes=['404', '410'],
 )
 
-# 6. /maas/v1/tasks POST
+# 5. /maas/v1/tasks POST
 add(
     '/maas/v1/tasks',
     'post',
@@ -721,7 +703,7 @@ P['/maas/v1/tasks']['post']['x-codeSamples'] = [
     {'lang': 'Shell', 'label': 'curl：远程图片 URL', 'source': url_curl},
 ]
 
-# 7. /maas/v1/tasks/{ident} GET
+# 6. /maas/v1/tasks/{ident} GET
 add(
     '/maas/v1/tasks/{ident}',
     'get',
@@ -737,7 +719,7 @@ add(
     overrides={'422': 'UnprocessableEntityUsageType'},
 )
 
-# 8. /maas/v1/tasks/{ident}/cancel POST
+# 7. /maas/v1/tasks/{ident}/cancel POST
 add(
     '/maas/v1/tasks/{ident}/cancel',
     'post',
@@ -750,7 +732,7 @@ add(
     codes=['404'],
 )
 
-# 9. /maas/v1/models GET
+# 8. /maas/v1/models GET
 add(
     '/maas/v1/models',
     'get',
@@ -771,7 +753,7 @@ S['ModelList']['examples'] = [
     {'object': 'list', 'data': [{'id': 'PP-OCRv4', 'object': 'model', 'created': 1700000000, 'owned_by': 'gpustack'}]}
 ]
 
-# 10. /maas/v1/models/{name}/capabilities GET
+# 9. /maas/v1/models/{name}/capabilities GET
 add(
     '/maas/v1/models/{name}/capabilities',
     'get',
@@ -798,7 +780,7 @@ P['/maas/v1/models/{name}/capabilities']['get']['responses']['200']['content']['
     }
 }
 
-# 11. /maas/v1/usage/{ident} GET
+# 10. /maas/v1/usage/{ident} GET
 usage_summary_schemas = [
     obj({'successful_images': {'type': 'integer', 'minimum': 0}}, ['successful_images'], additionalProperties=False),
     obj(
@@ -826,7 +808,7 @@ add(
     overrides={'422': 'UnprocessableEntityUsageType'},
 )
 
-# 12. /maas/v1/tasks/{ident}/usage GET
+# 11. /maas/v1/tasks/{ident}/usage GET
 add(
     '/maas/v1/tasks/{ident}/usage',
     'get',
@@ -864,7 +846,6 @@ if real_file.exists():
 
     captures = [
         ('/maas/v1/chat/completions', 'post', 200, 'chatOCR', 'realChatOCR', '真实 Chat OCR 成功（content 为 JSON 字符串）'),
-        ('/gpustack/v1/chat/completions', 'post', 200, 'chatOCR', 'realChatOCR', '真实 Chat OCR 成功（content 为 JSON 字符串）'),
         ('/maas/v1/artifacts', 'post', 201, 'uploadArtifact', 'realUpload', '真实图片上传响应'),
         ('/maas/v1/artifacts/{ident}', 'get', 200, 'resultArtifact', 'realOCRResult', '真实 OCR 结果文件及计量'),
         ('/maas/v1/tasks', 'post', 202, 'createTaskInline', 'realInlineAccepted', '真实 image_base64 受理'),
@@ -902,8 +883,8 @@ doc = {
         'version': '2026-12-07',
         'description': (
             '## 概览与模型\n'
-            'Cybercafe MaaS 对外提供 12 个已上线客户接口，覆盖三类能力：\n'
-            '- **标准单图 OCR（`PP-OCRv4` / 兼容名 `ocr.default`）**：支持同步 Chat（推荐 `POST /maas/v1/chat/completions`，保留兼容别名 `POST /gpustack/v1/chat/completions`）、异步快捷入口 `POST /maas/v1/ocr`（总期限 120s）与统一任务入口 `POST /maas/v1/tasks`。\n'
+            '本规范覆盖 Cybercafe MaaS 已上线的 11 个客户操作。\n'
+            '- **标准单图 OCR（`PP-OCRv4` / 兼容名 `ocr.default`）**支持同步 Chat `POST /maas/v1/chat/completions`、异步快捷入口 `POST /maas/v1/ocr`（总期限 120 秒）与统一任务入口 `POST /maas/v1/tasks`。\n'
             '- **多模态单图抽取与 OCR（`OvisOCR3` / 兼容名 `ocr.ovisocr3`）**：通过 `POST /maas/v1/tasks` 提交单图与可选 `prompt`，支持 `text`、`json_object` 和 `json_schema` 输出约束。\n'
             '- **多页文档解析（`Unlimited-OCR-2` / 兼容名 `document.unlimited-ocr-2`）**：通过 `POST /maas/v1/tasks` 引用已上传 PDF/单图，输出结构化版面与 Markdown。\n\n'
             '通过 `GET /maas/v1/models` 查询当前凭据可见的对外模型（仅返回新名，兼容别名沿用同一授权）。\n\n'
