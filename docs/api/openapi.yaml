@@ -35,8 +35,13 @@ info:
 
     ## 输入与文档限额
 
-    - 入口请求 JSON 默认上限 20 MiB；异步 `artifact_id` / `image_url` 引用请求上限 64 KiB；普通文件上传（`POST /maas/v1/artifacts`）默认上限 10
-    MiB（上传阶段仅检查字节数与媒体类型，不解码图片也不校验像素）；单图内嵌/URL 受理及图片解码校验上限为解码后 ≤ 10 MiB 且 ≤ 20 MP（20,000,000 像素）。
+    - **JSON 请求体**按整个请求体的字节数计量，包含 Base64 字符串和其他 JSON 字段。同步 Chat、`POST /maas/v1/ocr` 及内嵌 Base64 图片的 `POST /maas/v1/tasks`
+    默认最多 20 MiB。通过 `POST /maas/v1/tasks` 传入 `artifact_id` 或 `image_url` 时，整个 JSON 请求体最多 64 KiB。
+
+    - **文件上传**使用 `POST /maas/v1/artifacts`，请求体为文件原始字节。普通文件（包括图片和 `application/json` 文件）默认最多 10 MiB。对普通图片，上传阶段只检查文件字节数和声明的媒体类型。PDF
+    使用下方的独立上传上限。
+
+    - **异步单图**使用内嵌 Base64 或 URL 时，从 Base64 还原或从 URL 下载的 PNG/JPEG 文件默认最多 10 MiB。解析图片时，宽 × 高最多 20,000,000 像素。
 
     - `Unlimited-OCR-2` 单请求 PDF 契约：1–10 页、≤ 90 MiB（94,371,840 字节），渲染 150/200 DPI（默认 150），单页 ≤ 10,000,000 像素、整份 ≤
     21,770,000 像素，单次尝试 ≤ 600 秒、总期限 ≤ 900 秒（`max_attempts` 默认 2）。
@@ -538,8 +543,9 @@ paths:
 
         - **标准单图 OCR（`PP-OCRv4` / `ocr.default`）**：`input.image` 支持 `artifact_id`、`image_base64`（严格 PNG/JPEG 裸 base64
         或 data URL）或公开 `image_url` 三选一（保留旧 `data_url`/`url` 弃用别名，不可混用）。`image_url` 在返回 `202` 前同步抓取（10 秒超时、限公网 80/443
-        无重定向、并发全局 4 / 每 project 4，满额 `429/IMAGE_FETCH_CAPACITY`），同键抓取中返回 `409/IDEMPOTENCY_IN_PROGRESS`。引用与 URL 请求
-        JSON ≤ 64 KiB；内嵌 JSON ≤ 20 MiB；解码图片 ≤ 10 MiB 且 ≤ 20 MP。`parameters` 支持 `return_boxes`。
+        无重定向、并发全局 4 / 每 project 4，满额 `429/IMAGE_FETCH_CAPACITY`），同键抓取中返回 `409/IDEMPOTENCY_IN_PROGRESS`。引用文件或 URL
+        时，整个 JSON 请求体最多 64 KiB。内嵌 Base64 时，整个 JSON 请求体默认最多 20 MiB。Base64 解码后或从 URL 下载的 PNG/JPEG 文件默认最多 10 MiB，图片宽
+        × 高最多 20,000,000 像素。`parameters` 支持 `return_boxes`。
 
         - **多模态单图抽取/OCR（`OvisOCR3` / `ocr.ovisocr3`）**：`input` 支持上述三类单图及可选 `prompt`（1–8000 字符）；`parameters` 支持 `max_tokens`（1–8192，默认
         4096）、`temperature`（0.0–1.0，默认 0.0）与 `response_format`（`text` / `json_object` / ≤16384B `json_schema`），`enable_thinking`
