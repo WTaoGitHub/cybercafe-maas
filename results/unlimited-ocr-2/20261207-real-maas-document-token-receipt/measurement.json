@@ -1,0 +1,262 @@
+{
+  "maas_commit": "c3f4e0a8a6006809ea4992c0edb1a9aa8f9f563c",
+  "gpu_gateway": "GPUStack v2.2.3 private logical model routes",
+  "rows": [
+    {
+      "case": "single-page",
+      "execution_state": "COMPLETED",
+      "idempotent_submission": true,
+      "image_digest": "sha256:9049aea991cbd24d7b7586f611c4f685ff28f314ed652bf405ce51ba9525b1c1",
+      "ledger": {
+        "attempts": 1,
+        "dispatches": 1,
+        "receipts": 1,
+        "success_events": 1
+      },
+      "pages": 1,
+      "passed": true,
+      "pdf_sha256": "79337cfdf72f0a72d9d4e33b62d6d063dcfd1f0efa62eb55b7da761061549168",
+      "receipt_tokens": {
+        "input_tokens": 909,
+        "output_tokens": 42,
+        "reason": null,
+        "source": "upstream_reported",
+        "status": "available"
+      },
+      "same_receipt_in_api_artifact_and_database": true,
+      "task_error": null,
+      "task_sha256": "7269692d1e45fa43f6169332c84200c51eba69f13f15626a211aeea5d2704beb",
+      "task_status": "SUCCEEDED",
+      "upstream": {
+        "client_posts": 1,
+        "document_tokens": {
+          "input_tokens": 909,
+          "output_tokens": 42
+        },
+        "finish_reason": "stop",
+        "max_tokens": 20000,
+        "ordinary_usage": {
+          "completion_tokens": 42,
+          "prompt_tokens": 909,
+          "total_tokens": 951
+        },
+        "output_sha256": "8b20b3d7f3afc23d85103e42b3f3c7a2785409e587277b70c08a55796b79a236",
+        "request_sha256": "ba98e6787be318b764c3e2c6108d8c3fd9be51632b1c167a97fe30db4d5e82eb",
+        "response_sha256": "17f33e3b49cc50d23c5a128d98ae23190f8f2734bb6f4516bd59dcdadd38f585",
+        "unified_usage_present": true,
+        "upstream_http_status": 200,
+        "windows": 1
+      }
+    },
+    {
+      "case": "four-pages",
+      "execution_state": "COMPLETED",
+      "idempotent_submission": true,
+      "image_digest": "sha256:9049aea991cbd24d7b7586f611c4f685ff28f314ed652bf405ce51ba9525b1c1",
+      "ledger": {
+        "attempts": 1,
+        "dispatches": 1,
+        "receipts": 1,
+        "success_events": 1
+      },
+      "pages": 4,
+      "passed": true,
+      "pdf_sha256": "595b6f373372ad8b65599d70db0f25b2329dcf512808bf84f0edf0001d389910",
+      "receipt_tokens": {
+        "input_tokens": 3621,
+        "output_tokens": 185,
+        "reason": null,
+        "source": "upstream_reported",
+        "status": "available"
+      },
+      "same_receipt_in_api_artifact_and_database": true,
+      "task_error": null,
+      "task_sha256": "97ef5b3f09a070e0f223b60b75ce218aa41fe82142cba5170e4350420781b7a4",
+      "task_status": "SUCCEEDED",
+      "upstream": {
+        "client_posts": 1,
+        "document_tokens": {
+          "input_tokens": 3621,
+          "output_tokens": 185
+        },
+        "finish_reason": "stop",
+        "max_tokens": 80000,
+        "ordinary_usage": {
+          "completion_tokens": 185,
+          "prompt_tokens": 4679,
+          "total_tokens": 4864
+        },
+        "output_sha256": "19451e18d722a34ae508eea411ad366bb613d4b19fb694583b9479fabc276c4c",
+        "request_sha256": "a47ca8aed9132198a5074af3521ce166b5453926a05d93e08a21d9803b6b4307",
+        "response_sha256": "42d9a70138a27f7f096fe0a328e4da230b6c047c6a9df56345203a28930515c3",
+        "unified_usage_present": true,
+        "upstream_http_status": 200,
+        "windows": 2
+      }
+    },
+    {
+      "case": "ten-pages",
+      "execution_state": "COMPLETED",
+      "idempotent_submission": true,
+      "image_digest": "sha256:9049aea991cbd24d7b7586f611c4f685ff28f314ed652bf405ce51ba9525b1c1",
+      "ledger": {
+        "attempts": 1,
+        "dispatches": 1,
+        "receipts": 1,
+        "success_events": 1
+      },
+      "pages": 10,
+      "passed": true,
+      "pdf_sha256": "e65e084e51428725f41a4d82ce384eb2bbe72f993ac6d2097769d9ec1759086d",
+      "receipt_tokens": {
+        "input_tokens": 9045,
+        "output_tokens": 459,
+        "reason": null,
+        "source": "upstream_reported",
+        "status": "available"
+      },
+      "same_receipt_in_api_artifact_and_database": true,
+      "task_error": null,
+      "task_sha256": "5ea7222fdcd9c4fa45a7e95f3533573d38c877ce3c0c96b1b56e023f9a539209",
+      "task_status": "SUCCEEDED",
+      "upstream": {
+        "client_posts": 1,
+        "document_tokens": {
+          "input_tokens": 9045,
+          "output_tokens": 459
+        },
+        "finish_reason": "stop",
+        "max_tokens": 200000,
+        "ordinary_usage": {
+          "completion_tokens": 459,
+          "prompt_tokens": 12198,
+          "total_tokens": 12657
+        },
+        "output_sha256": "b1e0479f4850a658144daec172377443876940697ce28ad81525904cbcf6439c",
+        "request_sha256": "a955c44b1c1478e185f20e259fcd653170506e6f7bbfaf11de0761c2d0250f19",
+        "response_sha256": "f525c1bffe739c32879f1f071066ec79cecf8e619dcd98dccae0efb41952aa68",
+        "unified_usage_present": true,
+        "upstream_http_status": 200,
+        "windows": 4
+      }
+    },
+    {
+      "case": "truncated",
+      "execution_state": "COMPLETED",
+      "image_digest": "sha256:9049aea991cbd24d7b7586f611c4f685ff28f314ed652bf405ce51ba9525b1c1",
+      "ledger": {
+        "attempts": 1,
+        "dispatches": 1,
+        "receipts": 0,
+        "success_events": 0
+      },
+      "pages": 1,
+      "passed": true,
+      "pdf_sha256": "79337cfdf72f0a72d9d4e33b62d6d063dcfd1f0efa62eb55b7da761061549168",
+      "task_error": "OUTPUT_INVALID",
+      "task_sha256": "881f5ee31f15fd26287eb6c0d212f6b86cddc5d5cfe0fc770c7e632ea4bb6545",
+      "task_status": "FAILED",
+      "upstream": {
+        "client_posts": 1,
+        "document_tokens": null,
+        "finish_reason": "length",
+        "max_tokens": 1,
+        "ordinary_usage": {
+          "completion_tokens": 1,
+          "prompt_tokens": 909,
+          "total_tokens": 910
+        },
+        "output_sha256": "4d2772712b45da101f57add2c899495a2c9f4c67580bc47104130616d00b7da0",
+        "request_sha256": "4054b4a2fde032b7e91b21f82880de6055c6ee494182f74fd0cbfdc908d6f978",
+        "response_sha256": "1f09c70654c8b156797583c252c6cd1431ad2b4df6fe0644dccdec36f9afd275",
+        "unified_usage_present": false,
+        "upstream_http_status": 200,
+        "windows": 1
+      }
+    },
+    {
+      "case": "legacy-four-pages",
+      "execution_state": "COMPLETED",
+      "idempotent_submission": true,
+      "image_digest": "sha256:0a4ee2f9351225fe2ff91fe1d7f638b86972b9b2f704ab848325f2d0bc0d2fa6",
+      "ledger": {
+        "attempts": 1,
+        "dispatches": 1,
+        "receipts": 1,
+        "success_events": 1
+      },
+      "pages": 4,
+      "passed": true,
+      "pdf_sha256": "595b6f373372ad8b65599d70db0f25b2329dcf512808bf84f0edf0001d389910",
+      "receipt_tokens": {
+        "input_tokens": null,
+        "output_tokens": null,
+        "reason": "UPSTREAM_USAGE_ABSENT",
+        "source": null,
+        "status": "unavailable"
+      },
+      "same_receipt_in_api_artifact_and_database": true,
+      "task_error": null,
+      "task_sha256": "e0ab450cec7ef8f05f0bb99d46378984125419e89d4ec65de0504e04f98f97ca",
+      "task_status": "SUCCEEDED",
+      "upstream": {
+        "client_posts": 1,
+        "document_tokens": null,
+        "finish_reason": "stop",
+        "max_tokens": 80000,
+        "ordinary_usage": {
+          "completion_tokens": 185,
+          "prompt_tokens": 4679,
+          "total_tokens": 4864
+        },
+        "output_sha256": "ba125dc66cc7e28cba18d7ba3b806e4f3e8a6d37f45cc19806d7e6186f663dd3",
+        "request_sha256": "f8aa2a84697462dd5c1da60687c8fbafa4a7cca3fa1c9ea487212cd1292b30fd",
+        "response_sha256": "ce731d501da24b8c6ebf441bd1ad62a50ac9924fc887ee6e2ac8fc67d99c04ee",
+        "unified_usage_present": false,
+        "upstream_http_status": 200,
+        "windows": 2
+      }
+    }
+  ],
+  "aggregate_test_ledgers": {
+    "unified": {
+      "tasks": 4,
+      "succeeded": 3,
+      "failed": 1,
+      "attempts": 4,
+      "completed_dispatches": 4,
+      "success_events": 3,
+      "receipts": 3
+    },
+    "legacy": {
+      "tasks": 1,
+      "succeeded": 1,
+      "failed": 0,
+      "attempts": 1,
+      "completed_dispatches": 1,
+      "success_events": 1,
+      "receipts": 1
+    }
+  },
+  "cleanup": {
+    "candidate_resources_remaining": 0,
+    "test_usage_rows_remaining": {
+      "model_usages": 0,
+      "model_usage_details": 0,
+      "model_usage_details_archive": 0
+    },
+    "candidate_key_revocation_http_status": 401,
+    "original_replicas": 2,
+    "original_ready": 2,
+    "original_instances_with_native_startup_evidence": 2,
+    "original_route_and_access_verified": true,
+    "replica_regulator_restored_apply": true,
+    "replica_regulator_generation_before": 9,
+    "replica_regulator_generation_after": 11,
+    "tunnel_listener_absent": true,
+    "maas_and_postgresql_test_listeners_absent": true,
+    "candidate_registry_tag_and_digest_http_status": 404,
+    "new_unreferenced_registry_blobs_removed": 4,
+    "candidate_worker_image_cache_independently_verified": false
+  }
+}
