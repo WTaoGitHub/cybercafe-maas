@@ -30,7 +30,6 @@ def merge_document(doc):
         'description': '按 model 校验参数。',
     }
     document_usage = copy.deepcopy(schemas['OCRUsage'])
-    document_usage.pop('examples', None)
     document_usage['required'].remove('successful_images')
     document_usage['required'].append('successful_pages')
     document_usage['properties'].pop('successful_images')
@@ -41,6 +40,24 @@ def merge_document(doc):
         'description': '全部页面完成且成功提交后登记的输入页数（含空白页）；渲染和分窗不重复计量。',
     }
     document_usage['properties']['source_type'] = {'const': 'task'}
+    metering_example = {
+        'id': 'usage_task_task_example_document',
+        'status': 'final',
+        'source_type': 'task',
+        'source_id': 'task_example_document',
+        'model': 'document.unlimited-ocr-2',
+        'revision': 'example-document-r1',
+        'successful_pages': 2,
+        'tokens': {
+            'status': 'available',
+            'input_tokens': 1536,
+            'output_tokens': 128,
+            'source': 'upstream_reported',
+            'reason': None,
+        },
+        'recorded_at': '2026-12-07T00:00:00Z',
+    }
+    document_usage['examples'] = [metering_example]
     schemas['DocumentUsage'] = document_usage
 
     token_fields = schemas['TokenUsage']['properties']
@@ -163,8 +180,51 @@ def merge_document(doc):
         f'\n- 上传 `application/pdf` 须具备文档模型权限，文件须为无加密有效 PDF（1–10 页、≤ {pdf_upload_limit}）；'
         '网关代理超限可返回通用 `413`，应用超限返回 `INPUT_SIZE`。'
     )
-    download = paths['/maas/v1/artifacts/{ident}']['get']
-    download['responses']['200']['content']['application/pdf'] = {'schema': {'type': 'string', 'format': 'binary'}}
+    download_content = paths['/maas/v1/artifacts/{ident}']['get']['responses']['200']['content']
+    download_content['application/pdf'] = {'schema': {'type': 'string', 'format': 'binary'}}
+    page_size = {
+        'width': 625, 'height': 834, 'source_width': 300, 'source_height': 400,
+        'source_unit': 'pdf_point', 'rotation_degrees': 0,
+    }
+    download_content['application/json'].setdefault('examples', {})['documentResult'] = {
+        'summary': 'Unlimited-OCR-2 两页 PDF 结果与用量收据',
+        'description': '示例为一份两页 PDF，第二页为空白页。usage 计 1 个任务，metering 计 2 个成功页。ID、版本和用量均为演示值。',
+        'value': {
+            'outputs': {
+                'schema_version': 'unlimited-ocr-2.document.v1',
+                'provenance': {
+                    'model_revision': 'example-model-revision',
+                    'runtime_image_digest': 'sha256:' + '0' * 64,
+                    'document_profile': 'example-document-profile',
+                    'postprocessor_revision': 'example-postprocessor-revision',
+                    'postprocessor_sha256': '0' * 64,
+                },
+                'parameters': {'dpi': 150},
+                'page_count': 2,
+                'pages': [
+                    {
+                        'number': 1,
+                        **page_size,
+                        'blocks': [{
+                            'label': 'text', 'bbox': [10, 20, 500, 120], 'level': None,
+                            'content': '示例正文', 'merge_prev': False,
+                        }],
+                        'markdown': '示例正文',
+                    },
+                    {'number': 2, **page_size, 'blocks': [], 'markdown': ''},
+                ],
+                'coordinate_space': 'normalized_0_1000_on_rendered_page',
+                'raw_output': '<PAGE><BLOCK>text[10,20,500,120]<FORK>示例正文<PAGE>',
+                'markdown': '示例正文',
+                'image_extraction': False,
+                'window_count': 1,
+            },
+            'model_revision': metering_example['revision'],
+            'attempt': 1,
+            'usage': {'unit': 'task', 'quantity': 1},
+            'metering': metering_example,
+        },
+    }
 
     create = paths['/maas/v1/tasks']['post']
     doc_rule = (

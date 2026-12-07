@@ -412,6 +412,74 @@ paths:
                     usage:
                       quantity: 1
                       unit: task
+                documentResult:
+                  summary: Unlimited-OCR-2 两页 PDF 结果与用量收据
+                  description: 示例为一份两页 PDF，第二页为空白页。usage 计 1 个任务，metering 计 2 个成功页。ID、版本和用量均为演示值。
+                  value:
+                    outputs:
+                      schema_version: unlimited-ocr-2.document.v1
+                      provenance:
+                        model_revision: example-model-revision
+                        runtime_image_digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+                        document_profile: example-document-profile
+                        postprocessor_revision: example-postprocessor-revision
+                        postprocessor_sha256: '0000000000000000000000000000000000000000000000000000000000000000'
+                      parameters:
+                        dpi: 150
+                      page_count: 2
+                      pages:
+                      - number: 1
+                        width: 625
+                        height: 834
+                        source_width: 300
+                        source_height: 400
+                        source_unit: pdf_point
+                        rotation_degrees: 0
+                        blocks:
+                        - label: text
+                          bbox:
+                          - 10
+                          - 20
+                          - 500
+                          - 120
+                          level: null
+                          content: 示例正文
+                          merge_prev: false
+                        markdown: 示例正文
+                      - number: 2
+                        width: 625
+                        height: 834
+                        source_width: 300
+                        source_height: 400
+                        source_unit: pdf_point
+                        rotation_degrees: 0
+                        blocks: []
+                        markdown: ''
+                      coordinate_space: normalized_0_1000_on_rendered_page
+                      raw_output: <PAGE><BLOCK>text[10,20,500,120]<FORK>示例正文<PAGE>
+                      markdown: 示例正文
+                      image_extraction: false
+                      window_count: 1
+                    model_revision: example-document-r1
+                    attempt: 1
+                    usage:
+                      unit: task
+                      quantity: 1
+                    metering:
+                      id: usage_task_task_example_document
+                      status: final
+                      source_type: task
+                      source_id: task_example_document
+                      model: document.unlimited-ocr-2
+                      revision: example-document-r1
+                      successful_pages: 2
+                      tokens:
+                        status: available
+                        input_tokens: 1536
+                        output_tokens: 128
+                        source: upstream_reported
+                        reason: null
+                      recorded_at: '2026-12-07T00:00:00Z'
             image/png:
               schema:
                 type: string
@@ -2690,6 +2758,21 @@ components:
       - tokens
       - recorded_at
       - successful_pages
+      examples:
+      - id: usage_task_task_example_document
+        status: final
+        source_type: task
+        source_id: task_example_document
+        model: document.unlimited-ocr-2
+        revision: example-document-r1
+        successful_pages: 2
+        tokens:
+          status: available
+          input_tokens: 1536
+          output_tokens: 128
+          source: upstream_reported
+          reason: null
+        recorded_at: '2026-12-07T00:00:00Z'
     DocumentLayoutBlock:
       type: object
       additionalProperties: false
