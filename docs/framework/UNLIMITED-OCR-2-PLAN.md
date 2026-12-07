@@ -244,7 +244,7 @@ flowchart LR
 - [ ] **页序、关键字段和续表。** 在两档上使用未参与调参的真实下游文件，以每页独有的标注核对缺页、重页、错序和空白页。按下游确认的字段真值检查金额、编号等，另计跨页行列完整性、应合表合并和无关表误合。自动合表的交付承诺由专项结果确定。[质量实测](../../results/unlimited-ocr-2/20261203-gateway-50-90mb-matrix/REPORT.md#整本-500-页)
   - 2026-12-04 的 [真实中文跨页表格专项](../../results/unlimited-ocr-2/20261204-table-window-acceptance/REPORT.md) 固定 `crop_mode=true` 和 150 DPI。同窗与跨窗均漏合 2/2，独立表误合均为 0/2。主试验的 72 个标注行锚顺序正确，144 个关键数值均匹配。空白页对照另观察到原始输出页位偏移。自动合表验收未通过。
 
-MaaS 为完整成功的任务出具一张用量收据。SGLang 候选已验证整份用量及 GPUStack 透传。MaaS 收据候选以 `usage.document_tokens` 为用量来源，现役仍按成功页交付。 [计量契约](OCR-METERING.md) · [上游候选验收](../../results/unlimited-ocr-2/20261207-document-token-candidate/REPORT.md)
+MaaS 为完整成功的任务出具一张用量收据。SGLang 候选已验证整份用量及 GPUStack 透传。2026-12-07 起正式收据以 `usage.document_tokens` 为 token 来源，默认查询继续按成功页返回。 [计量契约](OCR-METERING.md) · [上游候选验收](../../results/unlimited-ocr-2/20261207-document-token-candidate/REPORT.md)
 
 ## 9. P5：容量、质量与真实下游验收
 

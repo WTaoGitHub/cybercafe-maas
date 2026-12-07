@@ -28,7 +28,7 @@ PDF解析/渲染在独立进程执行：Linux地址空间512 MiB、CPU时间15�
 
 任务、结果 artifact、计量事件和页收据在同一成功事务内提交。`/maas/v1/tasks/{id}/usage` 和 `/maas/v1/usage/{id}` 默认返回完整收据。`usage_type=pages` 返回 `successful_pages`，也是文档任务详情的默认用量。失败、取消、结果未提交或 UNKNOWN 均无成功页收据。
 
-文档 token 收据候选只读取 `usage.document_tokens`。输入和输出均为 0 至 `2^63-1` 的整数时，收据为 `tokens.status=available`，显式 `usage_type=tokens` 返回这两个计数。缺失或无效时，两项为 `null`，显式 token 查询返回 HTTP 422 `USAGE_TYPE_UNSUPPORTED`，仍可查询成功页数与 OCR 结果。现网仍只公布页单位，历史收据中的 `DOCUMENT_WINDOW_USAGE_UNVERIFIED` 保持可读。 [上游候选验收](../../results/unlimited-ocr-2/20261207-document-token-candidate/REPORT.md)
+文档 token 收据只读取 `usage.document_tokens`。输入和输出均为 0 至 `2^63-1` 的整数时，收据为 `tokens.status=available`，显式 `usage_type=tokens` 返回这两个计数。缺失或无效时，两项为 `null`，显式 token 查询返回 HTTP 422 `USAGE_TYPE_UNSUPPORTED`，仍可查询成功页数与 OCR 结果。现网仍只公布页单位，历史收据中的 `DOCUMENT_WINDOW_USAGE_UNVERIFIED` 保持可读。 [正式上线验收](../../results/unlimited-ocr-2/20261207-production-document-token-receipt/REPORT.md)
 
 发布时使用独立任务数据库、artifact目录、绑定文件及执行器，预算固定为单份文档执行。旧OCR使用原入口与原配置；独立库使新模型UNKNOWN隔离不阻断旧模型。新模型不自动加入副本调节器，也不自动放开所有本地Key。GPUStack的All models权限与MaaS本地binding分别校验。
 

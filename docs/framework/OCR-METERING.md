@@ -12,7 +12,7 @@
 
 单图 token 模式使用获批准上游 Chat 响应的 `usage.prompt_tokens` 和 `completion_tokens`。两项必须是有效的非负整数。上游给出 `total_tokens` 时，须等于两项之和。有效时返回 `status=available` 和 `source=upstream_reported`，真实报告的 0 可写入收据。缺失或无效时，两个值均为 `null`，同时说明不可用原因。成功图片数独立记录。当前 PP-OCRv4 未报告 token。
 
-Unlimited-OCR-2 文档收据候选在 OCR 完整性检查通过后读取上游 `usage.document_tokens`，使用该对象内成对的 `input_tokens` 和 `output_tokens`。上游已经完成整份用量核对，MaaS 按原有成功事务写入页数和收据。缺上游用量对象或统一字段返回 `UPSTREAM_USAGE_ABSENT`，对象或成员无效返回 `UPSTREAM_USAGE_INVALID`。两种情况均保留成功页数及 OCR 结果。现网仍交付页数和不可用的 token 状态。字符、base64 及像素均不用于估算 token。 [文档收据](../../deploy/maas/DOCUMENT-OCR.md)
+Unlimited-OCR-2 文档收据在 OCR 完整性检查通过后读取上游 `usage.document_tokens`，使用该对象内成对的 `input_tokens` 和 `output_tokens`。上游已经完成整份用量核对，MaaS 按原有成功事务写入页数和收据。缺上游用量对象或统一字段返回 `UPSTREAM_USAGE_ABSENT`，对象或成员无效返回 `UPSTREAM_USAGE_INVALID`。两种情况均保留成功页数及 OCR 结果。2026-12-07 正式开放统一 token 收据。字符、base64 及像素均不用于估算 token。 [文档收据](../../deploy/maas/DOCUMENT-OCR.md)
 
 同步HTTP重发仍可能成为新推理和新用量，不宣称持久幂等（E4未实现）。任务幂等重用/反复下载不新建用量；失败、取消、UNKNOWN和内部恢复探针不产成功计量。历史成功任务不按新语义追溯补账，无新记录返回404/USAGE_NOT_AVAILABLE，不把未知token或旧事件推算成新账单。
 
