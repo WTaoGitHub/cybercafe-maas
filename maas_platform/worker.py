@@ -128,8 +128,7 @@ class Worker:
             metering = receipt('task', task['id'], task['model'], model['revision'], ctx.metering_tokens, **kwargs)
             output['metering'] = metering
         deadline = ctx.deadline if model['driver'] == 'gpustack.document_ocr' else None
-        return self.service.finish(task, output=output, metering=metering, publication_deadline=deadline,
-                                   metering_shadow=ctx.metering_shadow)
+        return self.service.finish(task, output=output, metering=metering, publication_deadline=deadline)
 
     async def _dispatch(self, client, slots, automatic_limit):
         pending = set()

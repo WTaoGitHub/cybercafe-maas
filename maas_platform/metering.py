@@ -30,40 +30,43 @@ def _valid_token_count(value):
     return type(value) is int and 0 <= value <= 2**63 - 1
 
 
+def _unavailable_tokens(reason):
+    return {'status': 'unavailable', 'input_tokens': None, 'output_tokens': None,
+            'source': None, 'reason': reason}
+
+
+def _reported_tokens(input_tokens, output_tokens):
+    return {'status': 'available', 'input_tokens': input_tokens, 'output_tokens': output_tokens,
+            'source': 'upstream_reported', 'reason': None}
+
+
 def tokens_from_response(envelope):
     value=envelope.get('usage') if isinstance(envelope,dict) else None
     if value is None:
-        return {'status':'unavailable','input_tokens':None,'output_tokens':None,'source':None,'reason':'UPSTREAM_USAGE_ABSENT'}
+        return _unavailable_tokens('UPSTREAM_USAGE_ABSENT')
     if isinstance(value,dict):
         a=value.get('prompt_tokens');b=value.get('completion_tokens');total=value.get('total_tokens')
         valid=all(_valid_token_count(n) for n in (a,b))
         if valid and ('total_tokens' not in value or (type(total) is int and total==a+b)):
-            return {'status':'available','input_tokens':a,'output_tokens':b,'source':'upstream_reported','reason':None}
-    return {'status':'unavailable','input_tokens':None,'output_tokens':None,'source':None,'reason':'UPSTREAM_USAGE_INVALID'}
+            return _reported_tokens(a, b)
+    return _unavailable_tokens('UPSTREAM_USAGE_INVALID')
 
 
-def document_token_shadow(envelope, complete_windows):
-    """Check usage in the same response after the document's windows have been validated."""
-    usage = tokens_from_response(envelope)
-    if usage['status'] != 'available':
-        return {'status': 'unverified', 'reason': usage['reason']}
-
-    totals = {key: usage[key] for key in ('input_tokens', 'output_tokens')}
-    metadata = envelope.get('metadata')
-    field = 'doc_split_batch_completion_tokens'
-    if metadata is not None and not isinstance(metadata, dict):
-        return {'status': 'unverified', 'reason': 'WINDOW_USAGE_INVALID'}
-    if metadata is None or field not in metadata:
-        if complete_windows == 1 and not (metadata and 'doc_split_batches' in metadata):
-            return {'status': 'single_window', **totals}
-        return {'status': 'unverified', 'reason': 'WINDOW_USAGE_ABSENT'}
-
-    counts = metadata[field]
-    if (type(counts) is not list or len(counts) != complete_windows
-            or not all(_valid_token_count(count) for count in counts)
-            or sum(counts) != totals['output_tokens']):
-        return {'status': 'unverified', 'reason': 'WINDOW_USAGE_INVALID'}
-    return {'status': 'verified', **totals, 'window_output_tokens': counts}
+def document_tokens_from_response(envelope):
+    """Read the engine-verified pair for one successfully completed document."""
+    usage = envelope.get('usage') if isinstance(envelope, dict) else None
+    if usage is None:
+        return _unavailable_tokens('UPSTREAM_USAGE_ABSENT')
+    if isinstance(usage, dict):
+        if 'document_tokens' not in usage:
+            return _unavailable_tokens('UPSTREAM_USAGE_ABSENT')
+        counts = usage['document_tokens']
+        if isinstance(counts, dict):
+            input_tokens = counts.get('input_tokens')
+            output_tokens = counts.get('output_tokens')
+            if _valid_token_count(input_tokens) and _valid_token_count(output_tokens):
+                return _reported_tokens(input_tokens, output_tokens)
+    return _unavailable_tokens('UPSTREAM_USAGE_INVALID')
 
 
 def receipt(source_type, source_id, model, revision, tokens=None, *, pages=None):

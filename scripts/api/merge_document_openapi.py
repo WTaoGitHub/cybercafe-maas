@@ -28,8 +28,11 @@ def merge_document(doc):
         'description': '全部页面完成且成功事务提交后登记的输入页数；渲染或窗口不重复计量。'}
     document_usage['properties']['source_type'] = {'const': 'task'}
     schemas['DocumentUsage'] = document_usage
-    schemas['TokenUsage']['properties']['reason']['enum'].insert(-1, 'DOCUMENT_WINDOW_USAGE_UNVERIFIED')
-    schemas['TokenUsage']['properties']['reason']['description'] += ' 文档窗口token汇总语义未验证，返回DOCUMENT_WINDOW_USAGE_UNVERIFIED，不得按0结算。'
+    token_fields = schemas['TokenUsage']['properties']
+    token_fields['input_tokens']['description'] = '单图取上游 prompt_tokens。文档候选取 usage.document_tokens.input_tokens。不可用时为 null。'
+    token_fields['output_tokens']['description'] = '单图取上游 completion_tokens。文档候选取 usage.document_tokens.output_tokens。不可用时为 null。'
+    token_fields['reason']['enum'].insert(-1, 'DOCUMENT_WINDOW_USAGE_UNVERIFIED')
+    token_fields['reason']['description'] = 'available 时为 null。缺少报告为 UPSTREAM_USAGE_ABSENT，报告无效为 UPSTREAM_USAGE_INVALID。DOCUMENT_WINDOW_USAGE_UNVERIFIED 为历史文档收据原因。'
     schemas['DocumentResult'] = {'type': 'object', 'required': ['schema_version', 'provenance', 'parameters',
         'page_count', 'pages', 'coordinate_space', 'raw_output', 'markdown', 'image_extraction', 'window_count'],
         'properties': {

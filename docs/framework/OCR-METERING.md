@@ -10,7 +10,9 @@
 
 首阶段：当前单图OCR成功图片数=1，独立持久计量ID、model/revision、成功时间、任务/同步来源；与成功事件同事务提交。保留异步结果原usage={unit:task,quantity:1}，增量添加metering；同步原body不变，用X-Usage-ID返回查询凭据（仍需Bearer授权）。新GET /maas/v1/usage/{ident}查询已知计量ID；GET /maas/v1/tasks/{ident}/usage按已知任务查询，跨project不可见。不新增公开列表或价格/收费接口。结果文件过期不删除用量记录；首版不自动清理计量账本，生产长期保留策略需后续另定。
 
-token模式仅使用获批准上游Chat响应usage.prompt_tokens/completion_tokens的非负整数真实报告，两项必须完整；可选total_tokens须一致。映射input_tokens/output_tokens、status=available、source=upstream_reported；0仅用于真实上游报告0。缺失、无效时null并说明unavailable及原因，不按字符/base64/像素估算，不影响OCR成功图片数。当前PP-OCRv4代码未报告tokens，因此当前模型不能据此实际按tokens收费；下游需据状态选择图片模式。将来接入原生token模型须再验证其计量定义。
+单图 token 模式使用获批准上游 Chat 响应的 `usage.prompt_tokens` 和 `completion_tokens`。两项必须是有效的非负整数。上游给出 `total_tokens` 时，须等于两项之和。有效时返回 `status=available` 和 `source=upstream_reported`，真实报告的 0 可写入收据。缺失或无效时，两个值均为 `null`，同时说明不可用原因。成功图片数独立记录。当前 PP-OCRv4 未报告 token。
+
+Unlimited-OCR-2 文档收据候选在 OCR 完整性检查通过后读取上游 `usage.document_tokens`，使用该对象内成对的 `input_tokens` 和 `output_tokens`。上游已经完成整份用量核对，MaaS 按原有成功事务写入页数和收据。缺上游用量对象或统一字段返回 `UPSTREAM_USAGE_ABSENT`，对象或成员无效返回 `UPSTREAM_USAGE_INVALID`。两种情况均保留成功页数及 OCR 结果。现网仍交付页数和不可用的 token 状态。字符、base64 及像素均不用于估算 token。 [文档收据](../../deploy/maas/DOCUMENT-OCR.md)
 
 同步HTTP重发仍可能成为新推理和新用量，不宣称持久幂等（E4未实现）。任务幂等重用/反复下载不新建用量；失败、取消、UNKNOWN和内部恢复探针不产成功计量。历史成功任务不按新语义追溯补账，无新记录返回404/USAGE_NOT_AVAILABLE，不把未知token或旧事件推算成新账单。
 

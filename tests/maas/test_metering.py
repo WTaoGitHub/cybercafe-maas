@@ -1,5 +1,5 @@
 import pytest
-from maas_platform.metering import document_token_shadow, tokens_from_response,receipt,single_image_ocr
+from maas_platform.metering import document_tokens_from_response, receipt, single_image_ocr, tokens_from_response
 
 
 @pytest.mark.parametrize('usage',[None,{}, {'prompt_tokens':1}, {'prompt_tokens':True,'completion_tokens':1}, {'prompt_tokens':-1,'completion_tokens':1}, {'prompt_tokens':1.2,'completion_tokens':2}, {'prompt_tokens':1,'completion_tokens':2,'total_tokens':4}])
@@ -17,31 +17,33 @@ def test_actual_usage_and_stable_id(a,b):
     assert r['id']==receipt('task','task_x','ocr.default','r1')['id']
 
 
-def test_document_shadow_checks_same_response_and_distinguishes_single_window():
-    envelope = {'usage': {'prompt_tokens': 10, 'completion_tokens': 20, 'total_tokens': 30}}
-    assert document_token_shadow(envelope, 1) == {
-        'status': 'single_window', 'input_tokens': 10, 'output_tokens': 20,
-    }
-    assert document_token_shadow(envelope, 2) == {
-        'status': 'unverified', 'reason': 'WINDOW_USAGE_ABSENT',
-    }
-    envelope['metadata'] = {'doc_split_batch_completion_tokens': [7, 13]}
-    assert document_token_shadow(envelope, 2) == {
-        'status': 'verified', 'input_tokens': 10, 'output_tokens': 20,
-        'window_output_tokens': [7, 13],
-    }
-    envelope['usage']['total_tokens'] = 31
-    assert document_token_shadow(envelope, 2) == {
-        'status': 'unverified', 'reason': 'UPSTREAM_USAGE_INVALID',
+@pytest.mark.parametrize('inputs,outputs', [(3621, 185), (0, 2**63 - 1)])
+def test_document_reads_only_the_task_token_pair(inputs, outputs):
+    envelope = {'usage': {'prompt_tokens': 10, 'completion_tokens': 20, 'total_tokens': 31,
+                         'logical_prompt_tokens': 9,
+                         'document_tokens': {'input_tokens': inputs, 'output_tokens': outputs}},
+                'metadata': {'doc_split_batch_completion_tokens': [999]}}
+    assert document_tokens_from_response(envelope) == {
+        'status': 'available', 'input_tokens': inputs, 'output_tokens': outputs,
+        'source': 'upstream_reported', 'reason': None,
     }
 
 
-@pytest.mark.parametrize('counts', [None, [20], [7, 12], [0, 7, 13], [True, 19], [-1, 21], [7.0, 13]])
-def test_document_shadow_rejects_invalid_window_token_counts(counts):
-    envelope = {'usage': {'prompt_tokens': 10, 'completion_tokens': 20},
-                'metadata': {'doc_split_batch_completion_tokens': counts}}
-    assert document_token_shadow(envelope, 2) == {
-        'status': 'unverified', 'reason': 'WINDOW_USAGE_INVALID',
+@pytest.mark.parametrize('usage,reason', [
+    (None, 'UPSTREAM_USAGE_ABSENT'),
+    ({'prompt_tokens': 10, 'completion_tokens': 20, 'logical_prompt_tokens': 9}, 'UPSTREAM_USAGE_ABSENT'),
+    ([], 'UPSTREAM_USAGE_INVALID'),
+    *[({'document_tokens': counts}, 'UPSTREAM_USAGE_INVALID') for counts in (
+        None, [1, 2], {'input_tokens': 1}, {'output_tokens': 2},
+        {'input_tokens': True, 'output_tokens': 2}, {'input_tokens': 1, 'output_tokens': -2},
+        {'input_tokens': 1, 'output_tokens': 2.0}, {'input_tokens': '1', 'output_tokens': 2},
+        {'input_tokens': 2**63, 'output_tokens': 2},
+    )],
+])
+def test_document_missing_or_invalid_pair_is_unavailable(usage, reason):
+    assert document_tokens_from_response({'usage': usage}) == {
+        'status': 'unavailable', 'input_tokens': None, 'output_tokens': None,
+        'source': None, 'reason': reason,
     }
 
 

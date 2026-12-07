@@ -1,4 +1,4 @@
-import hashlib, json, logging, time, uuid
+import hashlib, json, time, uuid
 from contextlib import nullcontext
 from datetime import datetime, timezone
 from psycopg.types.json import Jsonb
@@ -14,7 +14,6 @@ from .quarantine import save_scope, blocks, unresolved
 from .task_cutover import existing_submission
 
 ACTIVE = ('QUEUED', 'RETRY_WAIT', 'RUNNING', 'CANCEL_REQUESTED')
-log = logging.getLogger(__name__)
 
 
 def canonical(value):
@@ -487,7 +486,7 @@ class TaskService:
                     or row['deadline'] <= datetime.now(timezone.utc) or row['lease_until'] <= datetime.now(timezone.utc))
 
     @serialized_artifacts
-    def finish(self, task, output=None, error=None, metering=None, *, publication_deadline=None, metering_shadow=None):
+    def finish(self, task, output=None, error=None, metering=None, *, publication_deadline=None):
         result = None
         preserve_result_file = False
         try:
@@ -534,8 +533,6 @@ class TaskService:
                 if state == 'SUCCEEDED' and publication_deadline is not None and time.monotonic() >= publication_deadline:
                     raise ServiceError('RUNTIME_EXCEEDED', 'No execution time remains to publish the document')
                 preserve_result_file = result_id is not None
-            if state == 'SUCCEEDED' and metering_shadow is not None:
-                log.info('document_token_shadow task=%s attempt=%s usage=%s', row['id'], row['attempts'], metering_shadow)
             return True
         finally:
             if result and not preserve_result_file: self.store.remove(result['id'])

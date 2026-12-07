@@ -2,7 +2,6 @@
 import json
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
-import logging
 from pathlib import Path
 import time
 from types import SimpleNamespace
@@ -21,7 +20,8 @@ from test_document_ocr import model, png
 NAME = 'document.unlimited-ocr-2'
 
 
-def setup(env, monkeypatch, *, status=200, incomplete=False, guard=None, received=None):
+def setup(env, monkeypatch, *, status=200, incomplete=False, guard=None, received=None,
+          usage=None, window_completion_tokens=None):
     client, service, settings, auth, revoked = env
     settings.max_running = settings.max_project_running = 1
     catalog = json.loads(settings.catalog_file.read_text());catalog[NAME] = model()
@@ -43,11 +43,15 @@ def setup(env, monkeypatch, *, status=200, incomplete=False, guard=None, receive
         text = ''.join(f'<PAGE><BLOCK>text[0,0,1000,500]<FORK>Reference {i+1}\n' for i in range(count))
         code = status(len(calls)) if callable(status) else status
         windows = (count+2)//3
-        window_tokens = [50] * (windows-1) + [200 - 50 * (windows-1)]
-        return httpx.Response(code, json={'choices': [{'finish_reason': 'length' if incomplete else 'stop',
-            'message': {'content': text}}], 'metadata': {'doc_split_complete': True, 'doc_split_batches': windows,
-                'doc_split_batch_completion_tokens': window_tokens},
-            'usage': {'prompt_tokens': 100, 'completion_tokens': 200}})
+        envelope = {'choices': [{'finish_reason': 'length' if incomplete else 'stop', 'message': {'content': text}}]}
+        if windows > 1 or window_completion_tokens is not None:
+            metadata = {'doc_split_complete': True, 'doc_split_batches': windows}
+            if window_completion_tokens is not None:
+                metadata['doc_split_batch_completion_tokens'] = window_completion_tokens
+            envelope['metadata'] = metadata
+        if usage is not None:
+            envelope['usage'] = usage
+        return httpx.Response(code, json=envelope)
     monkeypatch.setattr('maas_platform.ocr_connector.httpx.AsyncClient',
         lambda **kw: factory(transport=httpx.MockTransport(reply), **kw))
     return client, service, settings, calls
@@ -63,7 +67,7 @@ def submit(client, artifact, *, key='a', idem='document-1', **fields):
         json={'model': NAME, 'input': {'document': {'artifact_id': artifact}}, **fields})
 
 
-def test_document_execution_guard_uses_one_attempt_for_multiple_windows(env, monkeypatch, tmp_path, caplog):
+def test_document_execution_guard_uses_one_attempt_for_multiple_windows(env, monkeypatch, tmp_path):
     from maas_platform.pp_ocr_execution import ATTEMPT_HEADER, PATH as CALLBACK
 
     gpu, key = 'GPU-12345678-1234-1234-1234-123456789abc', 'e' * 64
@@ -86,19 +90,69 @@ def test_document_execution_guard_uses_one_attempt_for_multiple_windows(env, mon
     artifact = upload(client, pdf(4)).json()['id']
     accepted = submit(client, artifact, idem='test_agent_uocr_four_pages')
     assert accepted.status_code == 202
-    with caplog.at_level(logging.INFO, logger='maas_platform.service'):
-        assert Worker(service).run_once()
+    assert Worker(service).run_once()
     detail = client.get(accepted.headers['location'], headers=headers()).json()
     assert detail['status'] == 'SUCCEEDED' and detail['usage'] == {'successful_pages': 4}
     assert len(calls) == len(attempts) == 1
-    shadow, = [record for record in caplog.records if record.msg.startswith('document_token_shadow')]
-    assert shadow.args[2]['window_output_tokens'] == [50, 150]
-    assert shadow.args[2]['output_tokens'] == 200
-    assert client.get(accepted.headers['location']+'/usage', headers=headers()).json()['tokens']['status'] == 'unavailable'
     with service.db.transaction() as conn:
         assert conn.execute('SELECT state, gpu_uuid FROM backend_activity').fetchone() == {
             'state': 'COMPLETED', 'gpu_uuid': gpu}
         assert conn.execute('SELECT count(*) n FROM inference_slots').fetchone()['n'] == 0
+
+
+@pytest.mark.parametrize('pages,usage,window_counts,expected_pair,reason', [
+    pytest.param(1, {'document_tokens': {'input_tokens': 0, 'output_tokens': 0}},
+                 None, (0, 0), None, id='single-window-zero-pair'),
+    pytest.param(4, {'document_tokens': {'input_tokens': 3621, 'output_tokens': 185}},
+                 None, (3621, 185), None, id='multiple-windows-without-window-token-counts'),
+    pytest.param(4, {'document_tokens': {'input_tokens': 510, 'output_tokens': 21},
+                     'prompt_tokens': 800, 'completion_tokens': 42, 'total_tokens': 99,
+                     'logical_prompt_tokens': 730},
+                 [2, 3], (510, 21), None, id='multiple-windows-disagreeing-legacy-counters'),
+    pytest.param(1, None, None, None, 'UPSTREAM_USAGE_ABSENT', id='usage-missing'),
+    pytest.param(4, {'prompt_tokens': 100, 'completion_tokens': 30, 'total_tokens': 130,
+                     'logical_prompt_tokens': 72},
+                 [10, 20], None, 'UPSTREAM_USAGE_ABSENT', id='legacy-counters-only'),
+    pytest.param(4, {'document_tokens': None}, None, None, 'UPSTREAM_USAGE_INVALID', id='null-pair'),
+    pytest.param(1, {'document_tokens': {'input_tokens': 100}}, None, None,
+                 'UPSTREAM_USAGE_INVALID', id='missing-output-count'),
+])
+def test_document_tokens_in_task_result_and_receipt(env, monkeypatch, pages, usage, window_counts,
+                                                    expected_pair, reason):
+    client, service, _, calls = setup(env, monkeypatch, usage=usage, window_completion_tokens=window_counts)
+    artifact = upload(client, pdf(pages))
+    assert artifact.status_code == 201
+    accepted = submit(client, artifact.json()['id'])
+    assert accepted.status_code == 202 and Worker(service).run_once()
+    task_path = accepted.headers['location']
+    task = client.get(task_path, headers=headers()).json()
+    assert task['status'] == 'SUCCEEDED' and task['error'] is None and len(calls) == 1
+    assert task['usage'] == {'successful_pages': pages}
+    assert task['result']['page_count'] == pages
+    assert task['result']['window_count'] == (pages + 2) // 3
+    assert [page['number'] for page in task['result']['pages']] == list(range(1, pages + 1))
+    for number, page in enumerate(task['result']['pages'], start=1):
+        assert f'Reference {number}' in page['markdown']
+
+    snapshot = client.get('/maas/v1/artifacts/'+task['result_artifact_id'], headers=headers()).json()
+    assert snapshot['outputs'] == task['result']
+    receipt = client.get(task_path+'/usage', headers=headers()).json()
+    receipt_path = '/maas/v1/usage/'+receipt['id']
+    assert client.get(receipt_path, headers=headers()).json() == snapshot['metering'] == receipt
+    assert receipt['successful_pages'] == pages and receipt['status'] == 'final'
+
+    counts = dict(zip(('input_tokens', 'output_tokens'), expected_pair or (None, None)))
+    assert receipt['tokens'] == {
+        **counts, 'status': 'available' if expected_pair is not None else 'unavailable',
+        'source': 'upstream_reported' if expected_pair is not None else None, 'reason': reason,
+    }
+    for path in (task_path, task_path+'/usage', receipt_path):
+        response = client.get(path, headers=headers(), params={'usage_type': 'tokens'})
+        if expected_pair is None:
+            assert response.status_code == 422 and response.json()['error']['code'] == 'USAGE_TYPE_UNSUPPORTED'
+        else:
+            assert response.status_code == 200
+            assert (response.json()['usage'] if path == task_path else response.json()) == counts
 
 
 def test_existing_api_pdf_task_pages_idempotency_isolation_and_gc(env, monkeypatch):
@@ -137,7 +191,15 @@ def test_existing_api_pdf_task_pages_idempotency_isolation_and_gc(env, monkeypat
     expired = client.get('/maas/v1/tasks/'+task_id, headers=headers()).json()
     assert expired['usage'] == {'successful_pages': 2} and expired['result'] is None
     assert expired['error']['code'] == 'RESULT_EXPIRED'
-    assert client.get('/maas/v1/usage/'+receipt['id'], headers=headers()).json() == receipt
+    receipt_path = '/maas/v1/usage/'+receipt['id']
+    assert client.get(receipt_path, headers=headers()).json() == receipt
+
+    historical_receipt = {**receipt, 'tokens': {**receipt['tokens'], 'reason': 'DOCUMENT_WINDOW_USAGE_UNVERIFIED'}}
+    with service.db.transaction() as connection:
+        connection.execute('UPDATE ocr_usage_records SET receipt=%s WHERE id=%s',
+                           (Jsonb(historical_receipt), receipt['id']))
+    assert client.get(receipt_path, headers=headers()).json() == historical_receipt
+    assert client.get('/maas/v1/tasks/'+task_id+'/usage', headers=headers()).json() == historical_receipt
 
 
 def test_invalid_mime_encryption_and_document_options_rejected(env, monkeypatch):
@@ -200,7 +262,8 @@ def test_document_image_dpi_does_not_change_native_pixels(env, monkeypatch):
 @pytest.mark.parametrize('status,incomplete,expected', [(503, False, 'UNKNOWN_BACKEND_ACTIVITY'),
     (403, False, 'UPSTREAM_REJECTED'), (200, True, 'OUTPUT_INVALID')])
 def test_no_receipt_or_replay_on_ambiguous_rejected_or_partial_results(env, monkeypatch, status, incomplete, expected):
-    client, service, _, calls = setup(env, monkeypatch, status=status, incomplete=incomplete)
+    client, service, _, calls = setup(env, monkeypatch, status=status, incomplete=incomplete,
+                                     usage={'document_tokens': {'input_tokens': 100, 'output_tokens': 30}})
     artifact = upload(client).json()['id'];task_id = submit(client, artifact).json()['id']
     assert Worker(service).run_once()
     detail = client.get('/maas/v1/tasks/'+task_id, headers=headers()).json()
@@ -297,7 +360,7 @@ def test_full_document_attempt_after_send_failure(env, monkeypatch, tmp_path, fa
     assert final['deadline'] == first['deadline']
 
 
-def test_document_deadlines_include_queue_and_result_commit(env, monkeypatch, caplog):
+def test_document_deadlines_include_queue_and_result_commit(env, monkeypatch):
     import maas_platform.service as service_module
     from maas_platform import metering
 
@@ -333,9 +396,7 @@ def test_document_deadlines_include_queue_and_result_commit(env, monkeypatch, ca
         monkeypatch.setattr(service_module, 'time', SimpleNamespace(monotonic=lambda: time.monotonic() + 601))
 
     monkeypatch.setattr(metering, 'persist', late)
-    with caplog.at_level(logging.INFO, logger='maas_platform.service'):
-        assert worker.run_once() and len(calls) == 1
-    assert not any(record.msg.startswith('document_token_shadow') for record in caplog.records)
+    assert worker.run_once() and len(calls) == 1
     detail = client.get(response.headers['location'], headers=headers()).json()
     assert detail['status'] == 'FAILED' and detail['error']['code'] == 'RUNTIME_EXCEEDED'
     assert detail['result'] is None and detail['usage'] is None

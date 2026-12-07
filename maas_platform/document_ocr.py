@@ -9,7 +9,7 @@ from .document_output import POSTPROCESSOR_REVISION, POSTPROCESSOR_SHA256
 from .documents import DEFAULT_PDF_DPI, MAX_DOCUMENT_IMAGE_BYTES, MAX_PDF_BYTES, PDF_DPI, prepare_document, parse_document
 from .document_render import MAX_PAGES, MAX_PAGE_PIXELS, MAX_TOTAL_PIXELS
 from .errors import ServiceError
-from .metering import document_token_shadow
+from .metering import document_tokens_from_response
 from .ocr_connector import ImageReference, OCRAdapter
 from .schemas import DEFAULT_MAX_ATTEMPTS, MAX_ATTEMPTS
 
@@ -98,7 +98,5 @@ class DocumentOCRAdapter(OCRAdapter):
         output = parse_document(json.dumps({'envelope': envelope, 'pages': pages,
             'provenance': provenance, 'parameters': ctx.task['parameters']}).encode(), ctx.check)
         ctx.metering_pages = output['page_count']
-        ctx.metering_tokens = {'status': 'unavailable', 'input_tokens': None, 'output_tokens': None,
-            'source': None, 'reason': 'DOCUMENT_WINDOW_USAGE_UNVERIFIED'}
-        ctx.metering_shadow = document_token_shadow(envelope, output['window_count'])
+        ctx.metering_tokens = document_tokens_from_response(envelope)
         return output

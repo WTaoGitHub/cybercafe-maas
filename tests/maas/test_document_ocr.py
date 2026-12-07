@@ -97,8 +97,9 @@ def test_real_preprocess_single_send_and_page_count(monkeypatch):
     ctx = context(png())
     output = DocumentOCRAdapter().execute(ctx)
     assert len(calls) == 1 and output['pages'][0]['markdown'] == 'hello'
-    assert ctx.metering_pages == 1 and ctx.metering_tokens['reason'] == 'DOCUMENT_WINDOW_USAGE_UNVERIFIED'
-    assert ctx.metering_shadow == {'status': 'single_window', 'input_tokens': 14, 'output_tokens': 5}
+    assert ctx.metering_pages == 1
+    assert ctx.metering_tokens == {'status': 'unavailable', 'input_tokens': None, 'output_tokens': None,
+                                  'source': None, 'reason': 'UPSTREAM_USAGE_ABSENT'}
     ctx.service.begin_backend.assert_called_once_with(ctx.task, validate_route=ANY)
     ctx.service.complete_backend.assert_called_once_with(ctx.task)
 

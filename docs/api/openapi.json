@@ -5529,7 +5529,7 @@
               "null"
             ],
             "minimum": 0,
-            "description": "上游prompt_tokens，缺失/无效为null。"
+            "description": "单图取上游 prompt_tokens。文档候选取 usage.document_tokens.input_tokens。不可用时为 null。"
           },
           "output_tokens": {
             "type": [
@@ -5537,7 +5537,7 @@
               "null"
             ],
             "minimum": 0,
-            "description": "上游completion_tokens，缺失/无效为null。"
+            "description": "单图取上游 completion_tokens。文档候选取 usage.document_tokens.output_tokens。不可用时为 null。"
           },
           "source": {
             "type": [
@@ -5561,7 +5561,7 @@
               "DOCUMENT_WINDOW_USAGE_UNVERIFIED",
               null
             ],
-            "description": "不可用原因，available时null。 文档窗口token汇总语义未验证，返回DOCUMENT_WINDOW_USAGE_UNVERIFIED，不得按0结算。"
+            "description": "available 时为 null。缺少报告为 UPSTREAM_USAGE_ABSENT，报告无效为 UPSTREAM_USAGE_INVALID。DOCUMENT_WINDOW_USAGE_UNVERIFIED 为历史文档收据原因。"
           }
         },
         "required": [

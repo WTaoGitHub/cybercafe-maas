@@ -35,7 +35,6 @@ sys.path.insert(0, str(ROOT / "tests/maas/fixtures"))
 
 from maas_platform.document_output import PAGES_PER_WINDOW, parse_document_output
 from maas_platform.errors import ServiceError
-from maas_platform.metering import document_token_shadow
 from run_gateway_document_probe import submit
 
 EXPECTED_MARKER = re.compile(r"\bRECORD\s+(?:ALPHA|BRAVO|CHARLIE|DELTA|ECHO)\b", re.I)
@@ -120,12 +119,24 @@ def extract(row, response, case, *, document_tokens=False):
     row["legacy_logical_prompt_tokens_present"] = "logical_prompt_tokens" in usage
     if row["legacy_logical_prompt_tokens_present"]:
         raise ValueError("retired logical_prompt_tokens field is still present")
-    evidence = document_token_shadow(response, result["window_count"])
-    row["output_evidence"] = evidence["status"]
-    if evidence["status"] not in {"single_window", "verified"}:
+    # Check engine diagnostics in this probe. The MaaS receipt consumes only the pair.
+    if any(count > 2**63 - 1 for count in numbers[:2]):
+        raise ValueError("original usage fields exceed the supported range")
+    raw_metadata = response.get("metadata")
+    if raw_metadata is not None and not isinstance(raw_metadata, dict):
         raise ValueError("document output token count lacks completed-window evidence")
-    if evidence["status"] == "verified":
-        row["window_output_tokens"] = evidence["window_output_tokens"]
+    window_field = "doc_split_batch_completion_tokens"
+    windows = metadata.get(window_field)
+    if (result["window_count"] == 1 and "doc_split_batches" not in metadata
+            and window_field not in metadata):
+        row["output_evidence"] = "single_window"
+        return
+    if (type(windows) is not list or len(windows) != result["window_count"]
+            or any(type(count) is not int or not 0 <= count <= 2**63 - 1 for count in windows)
+            or sum(windows) != counts["output_tokens"]):
+        raise ValueError("document output token count lacks completed-window evidence")
+    row["output_evidence"] = "verified"
+    row["window_output_tokens"] = windows
 
 
 def run(model, manifest, reference, output, base, key, timeout, *, document_tokens=False):
