@@ -251,7 +251,7 @@ Idempotency-Key: client-business-request-001
 
 ### GET /maas/v1/tasks/{ident}
 
-任务详情响应设置 `Cache-Control: no-store`。`status` 表示任务状态。`FAILED` 时，`error` 说明任务失败的原因。`RETRY_WAIT` 时，`error` 可能携带上次尝试的错误，任务仍会等待重试。
+任务详情响应设置 `Cache-Control: no-store`。轮询时只用 `status` 判断任务是否结束。`SUCCEEDED`、`FAILED` 和 `CANCELLED` 为终态。`FAILED` 时，`error` 说明任务失败的原因。`RETRY_WAIT` 时，`error` 可能携带上次尝试的错误，任务仍会等待重试。
 
 成功 OCR 的 `result` 是结果文件中的 `outputs`，完整文件可用 `result_artifact_id` 下载。如果结果文件过期或不可读，`status` 保持 `SUCCEEDED`，`result` 为 `null`，`error` 说明读取失败的原因。建议每 1–2 秒轮询一次，并设置总等待时间。当前查询采用 HTTP 轮询。
 
@@ -259,13 +259,15 @@ Idempotency-Key: client-business-request-001
 
 `input_artifact` 和 `result_artifact` 是文件生命周期摘要，包含文件 `id`、`expires_at`、`deleted_at` 和 `status`。没有关联文件时，对应摘要为 `null`。`AVAILABLE` 表示未到期且未登记清理，`EXPIRED` 表示已到期、尚未登记清理，`DELETED` 表示已登记清理。关联元数据无法确认时为 `METADATA_UNAVAILABLE`，摘要中的 ID 和时间都为 `null`。这些状态只根据数据库元数据计算，即使 `include_result=false` 也会返回。文件是否可读、校验是否通过，以实际读取结果为准。
 
+使用 `include_result=false` 轮询时，收到 `SUCCEEDED` 后根据 `result_artifact.status` 决定是否下载。文件在查询与下载之间仍可能过期，下载返回 `410/RESULT_EXPIRED` 时，任务仍然是成功终态。 [Python 轮询与下载示例](../handbooks/USER.md#python-轮询与下载示例)
+
 | status | 含义 | 客户端处理 |
 |---|---|---|
 | QUEUED | 等待派发 | 等待，注意总deadline |
 | RETRY_WAIT | 等待有限重试 | 等待，不另建重复任务 |
 | RUNNING | 执行器已领取 | 继续查询 |
 | CANCEL_REQUESTED | 已请求运行中取消 | 仍可能有后台GPU活动 |
-| SUCCEEDED | 结果/成功事件已提交 | 读取 result 或下载结果文件 |
+| SUCCEEDED | 结果/成功事件已提交 | 停止轮询。使用已返回的 `result`，或检查 `result_artifact.status` 后下载 |
 | FAILED | 失败终态 | 查看 error.code 和 error.message；不能一律重做 |
 | CANCELLED | 取消终态 | 不代表任意历史远端活动均已确认结束 |
 

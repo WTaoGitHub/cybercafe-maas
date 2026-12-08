@@ -79,8 +79,10 @@ with httpx.Client(base_url=BASE_URL, verify=context, headers=headers,
 
 1. `POST /maas/v1/artifacts`，Content-Type为image/png或image/jpeg，body为原始图片字节（不是multipart）。保存返回的 `id`。
 2. `POST /maas/v1/tasks`，发送逻辑模型、artifact引用和参数，附稳定Idempotency-Key。新任务202，同内容重提200。
-3. `GET /maas/v1/tasks/{id}`，轮询直到SUCCEEDED/FAILED/CANCELLED；等待时适当间隔。
-4. SUCCEEDED后取 `result_artifact_id`，`GET /maas/v1/artifacts/{id}`下载完整JSON结果。
+3. `GET /maas/v1/tasks/{id}?include_result=false`。只看 `status`，到 `SUCCEEDED`、`FAILED` 或 `CANCELLED` 就停止轮询。
+4. `SUCCEEDED` 后看 `result_artifact.status`。`AVAILABLE` 时使用摘要里的 `id` 下载，`EXPIRED` 或 `DELETED` 时提示结果已过期或已清理。摘要为 `null` 或状态为 `METADATA_UNAVAILABLE` 时，可稍后用原任务 ID 复查文件状态。
+
+### Python 轮询与下载示例
 
 下面示例把幂等键及**完全相同的请求体**先落盘，提交响应丢失后重跑可找回原任务。它不会因为OCR失败而换键重做。每张新图片使用新的工作目录；同目录重跑表示查同一个请求。
 
@@ -142,21 +144,34 @@ with httpx.Client(base_url=BASE_URL, verify=context, headers=headers,
     response = client.post("/maas/v1/tasks", json=job["body"],
                            headers={"Idempotency-Key": job["idempotency_key"]})
     response.raise_for_status()
-    task = response.json()
-    job["task_id"] = task["id"]
+    task_id = response.json()["id"]
+    job["task_id"] = task_id
     save_private(JOB, json.dumps(job).encode())
-    print("task_id:", task["id"])
+    print("task_id:", task_id)
+
     until = time.monotonic() + 310
-    while task["status"] not in ("SUCCEEDED", "FAILED", "CANCELLED"):
+    while True:
+        detail = client.get(f"/maas/v1/tasks/{task_id}", params={"include_result": "false"})
+        detail.raise_for_status()
+        task = detail.json()
+        if task["status"] in ("SUCCEEDED", "FAILED", "CANCELLED"):
+            break
         if time.monotonic() >= until:
-            raise TimeoutError("本地等待结束；请求已保存，稍后重跑查同一任务")
+            raise TimeoutError("本地等待结束，请保留 task_id 稍后查询同一任务")
         time.sleep(2)
-        response = client.get("/maas/v1/tasks/" + task["id"])
-        response.raise_for_status()
-        task = response.json()
     if task["status"] != "SUCCEEDED":
         raise RuntimeError((task["status"], (task["error"] or {}).get("code")))
-    result = client.get("/maas/v1/artifacts/" + task["result_artifact_id"])
+
+    artifact = task["result_artifact"] or {}
+    file_status = artifact.get("status")
+    if file_status in ("EXPIRED", "DELETED"):
+        raise RuntimeError(f"任务已成功，结果文件已过期或清理（{file_status}）")
+    if file_status != "AVAILABLE":
+        raise RuntimeError(f"任务已成功，结果文件状态暂不可确认，请稍后查询 {task_id}")
+
+    result = client.get(f"/maas/v1/artifacts/{artifact['id']}")
+    if result.status_code == 410:
+        raise RuntimeError("任务已成功，结果文件在下载前已过期或清理")
     result.raise_for_status()
     save_private(WORK / "result.json", result.content)
     print("已保存:", WORK / "result.json")
