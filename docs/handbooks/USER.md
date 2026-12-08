@@ -147,15 +147,15 @@ with httpx.Client(base_url=BASE_URL, verify=context, headers=headers,
     save_private(JOB, json.dumps(job).encode())
     print("task_id:", task["id"])
     until = time.monotonic() + 310
-    while task["state"] not in ("SUCCEEDED", "FAILED", "CANCELLED"):
+    while task["status"] not in ("SUCCEEDED", "FAILED", "CANCELLED"):
         if time.monotonic() >= until:
             raise TimeoutError("本地等待结束；请求已保存，稍后重跑查同一任务")
         time.sleep(2)
         response = client.get("/maas/v1/tasks/" + task["id"])
         response.raise_for_status()
         task = response.json()
-    if task["state"] != "SUCCEEDED":
-        raise RuntimeError((task["state"], task.get("error_code")))
+    if task["status"] != "SUCCEEDED":
+        raise RuntimeError((task["status"], (task["error"] or {}).get("code")))
     result = client.get("/maas/v1/artifacts/" + task["result_artifact_id"])
     result.raise_for_status()
     save_private(WORK / "result.json", result.content)
@@ -178,7 +178,7 @@ with httpx.Client(base_url=BASE_URL, verify=context, headers=headers,
 | RUNNING | 执行器已领取，不代表已完成GPU推理 |
 | CANCEL_REQUESTED | 已请求取消，仍可能有后台工作 |
 | SUCCEEDED | 结果已提交，可在保留期内下载 |
-| FAILED / CANCELLED | 终态；检查error_code，别盲目重做UNKNOWN相关失败 |
+| FAILED / CANCELLED | 终态；有错误时检查 `error.code`，避免重发执行结果无法确认的任务 |
 
 异步结果文件的基础字段如下。OCR 用量收据见结果文件的 `metering` 字段。[完整下载响应示例](../api/openapi.yaml)
 

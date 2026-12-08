@@ -16,7 +16,7 @@ def sync_without_gpu_worker(c):
 def async_without_gpu_worker(c):
     check(c.config['expect_cold_gateway_503'] is True, 'Requires an isolated zero-GPU-worker deployment')
     task, _ = c.submit(c.task_body(c.upload()))
-    check(task['state'] == 'QUEUED', 'New task did not enter the queue')
+    check(task['status'] == 'QUEUED', 'New task did not enter the queue')
     detail = c.wait(task['id'])
     check(detail['status'] == 'FAILED' and detail['attempts'] == 1
           and detail['error']['code'] == 'UNKNOWN_BACKEND_ACTIVITY'
@@ -31,8 +31,8 @@ def async_without_executor(c):
     task, _ = c.submit(c.task_body(c.upload()))
     path = '/maas/v1/tasks/' + task['id']
     detail = c.request('GET', path).expect(200).json()
-    check(task['state'] == 'QUEUED' and detail['status'] == 'QUEUED' and detail['attempts'] == 0,
+    check(task['status'] == 'QUEUED' and detail['status'] == 'QUEUED' and detail['attempts'] == 0,
           'Task must stay queued without an execution attempt')
     cancelled = c.request('POST', path + '/cancel').expect(200).json()
-    check(cancelled['state'] == 'CANCELLED', 'Queued task must be cancellable')
+    check(cancelled['status'] == 'CANCELLED', 'Queued task must be cancellable')
     check(c.wait(task['id'])['status'] == 'CANCELLED', 'Task query did not confirm cancellation')

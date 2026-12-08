@@ -73,6 +73,11 @@ def test_concurrent_idempotency_and_conflict(env):
     with ThreadPoolExecutor(max_workers=8) as pool:responses=list(pool.map(create,range(8)))
     assert sum(r.status_code==202 for r in responses)==1
     assert len({r.json()['id'] for r in responses})==1
+    for response in responses:
+        task = response.json()
+        assert task['status'] == 'QUEUED' and task['error'] is None
+        assert {'state', 'error_code', 'result', 'usage'}.isdisjoint(task)
+        assert response.headers['location'] == '/maas/v1/tasks/' + task['id']
     assert submit(client,input={'text':'different'}).status_code==409
     assert submit(client,key='b').status_code==202
 
@@ -105,9 +110,17 @@ def test_fencing_expired_attempt_and_once_metering(env):
 
 def test_cancellation_queued_and_running(env):
     client,s,*_=env
-    row=submit(client).json();assert client.post('/maas/v1/tasks/'+row['id']+'/cancel',headers=headers()).json()['state']=='CANCELLED'
+    row = submit(client).json()
+    cancel_path = '/maas/v1/tasks/' + row['id'] + '/cancel'
+    for _ in range(2):
+        response = client.post(cancel_path, headers=headers())
+        assert response.status_code == 200
+        cancelled = response.json()
+        assert cancelled['id'] == row['id']
+        assert cancelled['status'] == 'CANCELLED' and cancelled['error'] is None
+        assert {'state', 'error_code', 'result', 'usage'}.isdisjoint(cancelled)
     row=submit(client,idem='two').json();task=s.claim()
-    assert client.post('/maas/v1/tasks/'+row['id']+'/cancel',headers=headers()).json()['state']=='CANCEL_REQUESTED'
+    assert client.post('/maas/v1/tasks/'+row['id']+'/cancel',headers=headers()).json()['status']=='CANCEL_REQUESTED'
     s.finish(task,output={'ignored':True})
     assert s.get(s.auth.authenticate('gpustack_registered_a'),row['id'])['state']=='CANCELLED'
     assert s.metrics()['successful_tasks']==0
@@ -142,10 +155,25 @@ def test_pause_quota_deadline_and_ttl(env):
 
 
 def test_revision_change_rejected_and_output_corruption(env):
-    client,s,settings,*_=env;submit(client)
+    client,s,settings,*_=env
+    original = submit(client)
     model=json.loads(settings.catalog_file.read_text());model['mock.echo']['revision']='2';settings.catalog_file.write_text(json.dumps(model))
     assert Worker(s).run_once()
     with s.db.transaction() as c:assert c.execute('SELECT error_code FROM tasks').fetchone()['error_code']=='MODEL_REVISION_CHANGED'
+    path = original.headers['location']
+    detail = client.get(path, headers=headers()).json()
+    replay = submit(client)
+    assert replay.status_code == 200 and replay.headers['location'] == path
+    cancelled = client.post(path + '/cancel', headers=headers())
+    assert cancelled.status_code == 200
+    for response in (replay, cancelled):
+        failed = response.json()
+        assert failed['id'] == original.json()['id'] and failed['status'] == 'FAILED'
+        assert failed['error'] == detail['error'] == {
+            'code': 'MODEL_REVISION_CHANGED',
+            'message': 'The registered model configuration changed before execution.',
+        }
+        assert {'state', 'error_code', 'result', 'usage'}.isdisjoint(failed)
     task=submit(client,idem='new').json();Worker(s).run_once()
     row=client.get('/maas/v1/tasks/'+task['id'],headers=headers()).json();s.store.path(row['result_artifact_id']).write_bytes(b'bad')
     assert client.get('/maas/v1/artifacts/'+row['result_artifact_id'],headers=headers()).status_code==503

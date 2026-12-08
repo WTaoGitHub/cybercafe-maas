@@ -682,55 +682,55 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/TaskView"
+                  "$ref": "#/components/schemas/TaskResponse"
                 },
                 "examples": {
                   "realInlineAccepted": {
                     "summary": "真实 image_base64 受理",
-                    "description": "脱敏真实验收响应（节点标识已脱敏；ID 与时间为历史测试值，不可直接复用）。",
+                    "description": "脱敏真实验收响应（节点标识已脱敏；ID 与时间为历史测试值，不可直接复用）。 已按当前任务响应字段整理。",
                     "value": {
                       "id": "task_6032a4ff0f57481da1b09d4fb9888e33",
                       "model": "ocr.default",
                       "revision": "ocr-registry-r1",
-                      "state": "QUEUED",
                       "attempts": 0,
                       "result_artifact_id": null,
-                      "error_code": null,
                       "deadline": "2026-11-02T10:00:03.592022+00:00",
                       "created_at": "2026-11-02T09:58:03.592022+00:00",
-                      "updated_at": "2026-11-02T09:58:03.592022+00:00"
+                      "updated_at": "2026-11-02T09:58:03.592022+00:00",
+                      "status": "QUEUED",
+                      "error": null
                     }
                   },
                   "realURLAccepted": {
                     "summary": "真实公网 image_url 下载后受理",
-                    "description": "脱敏真实验收响应（节点标识已脱敏；ID 与时间为历史测试值，不可直接复用）。",
+                    "description": "脱敏真实验收响应（节点标识已脱敏；ID 与时间为历史测试值，不可直接复用）。 已按当前任务响应字段整理。",
                     "value": {
                       "id": "task_de9e8286340548d0a6e24efb5b8b3fb5",
                       "model": "ocr.default",
                       "revision": "ocr-registry-r1",
-                      "state": "QUEUED",
                       "attempts": 0,
                       "result_artifact_id": null,
-                      "error_code": null,
                       "deadline": "2026-11-02T10:00:04.553824+00:00",
                       "created_at": "2026-11-02T09:58:04.553824+00:00",
-                      "updated_at": "2026-11-02T09:58:04.553824+00:00"
+                      "updated_at": "2026-11-02T09:58:04.553824+00:00",
+                      "status": "QUEUED",
+                      "error": null
                     }
                   },
                   "realReferenceAccepted": {
                     "summary": "真实 artifact_id 受理",
-                    "description": "脱敏真实验收响应（节点标识已脱敏；ID 与时间为历史测试值，不可直接复用）。",
+                    "description": "脱敏真实验收响应（节点标识已脱敏；ID 与时间为历史测试值，不可直接复用）。 已按当前任务响应字段整理。",
                     "value": {
                       "id": "task_0a8dd6b4db8f40c3bf562a5f4b8880ce",
                       "model": "ocr.default",
                       "revision": "ocr-registry-r1",
-                      "state": "QUEUED",
                       "attempts": 0,
                       "result_artifact_id": null,
-                      "error_code": null,
                       "deadline": "2026-11-02T10:00:03.701745+00:00",
                       "created_at": "2026-11-02T09:58:03.701745+00:00",
-                      "updated_at": "2026-11-02T09:58:03.701745+00:00"
+                      "updated_at": "2026-11-02T09:58:03.701745+00:00",
+                      "status": "QUEUED",
+                      "error": null
                     }
                   }
                 }
@@ -750,23 +750,23 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/TaskView"
+                  "$ref": "#/components/schemas/TaskResponse"
                 },
                 "examples": {
                   "realIdempotent": {
                     "summary": "真实幂等复用已成功任务",
-                    "description": "脱敏真实验收响应（节点标识已脱敏；ID 与时间为历史测试值，不可直接复用）。",
+                    "description": "脱敏真实验收响应（节点标识已脱敏；ID 与时间为历史测试值，不可直接复用）。 已按当前任务响应字段整理。",
                     "value": {
                       "id": "task_6032a4ff0f57481da1b09d4fb9888e33",
                       "model": "ocr.default",
                       "revision": "ocr-registry-r1",
-                      "state": "SUCCEEDED",
                       "attempts": 1,
                       "result_artifact_id": "art_41ffe768bc514987b413bffe7df9aeaa",
-                      "error_code": null,
                       "deadline": "2026-11-02T10:00:03.592022+00:00",
                       "created_at": "2026-11-02T09:58:03.592022+00:00",
-                      "updated_at": "2026-11-02T09:58:06.049749+00:00"
+                      "updated_at": "2026-11-02T09:58:06.049749+00:00",
+                      "status": "SUCCEEDED",
+                      "error": null
                     }
                   }
                 }
@@ -1277,23 +1277,23 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/TaskView"
+                  "$ref": "#/components/schemas/TaskResponse"
                 },
                 "examples": {
                   "realAlreadySucceeded": {
                     "summary": "真实取消已成功任务（终态保持 SUCCEEDED）",
-                    "description": "脱敏真实验收响应（节点标识已脱敏；ID 与时间为历史测试值，不可直接复用）。",
+                    "description": "脱敏真实验收响应（节点标识已脱敏；ID 与时间为历史测试值，不可直接复用）。 已按当前任务响应字段整理。",
                     "value": {
                       "id": "task_6032a4ff0f57481da1b09d4fb9888e33",
                       "model": "ocr.default",
                       "revision": "ocr-registry-r1",
-                      "state": "SUCCEEDED",
                       "attempts": 1,
                       "result_artifact_id": "art_41ffe768bc514987b413bffe7df9aeaa",
-                      "error_code": null,
                       "deadline": "2026-11-02T10:00:03.592022Z",
                       "created_at": "2026-11-02T09:58:03.592022Z",
-                      "updated_at": "2026-11-02T09:58:06.049749Z"
+                      "updated_at": "2026-11-02T09:58:06.049749Z",
+                      "status": "SUCCEEDED",
+                      "error": null
                     }
                   }
                 }
@@ -2611,6 +2611,122 @@
             "updated_at": "2026-11-02T09:58:03.886218Z"
           }
         ]
+      },
+      "TaskError": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string",
+            "description": "错误代码。"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string",
+            "description": "可读错误说明。"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ],
+        "title": "TaskError",
+        "type": "object",
+        "description": "TaskError（与当前实现一致）"
+      },
+      "TaskResponse": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string",
+            "description": "任务 ID。"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string",
+            "description": "规范逻辑模型名（提交的对外模型名如 PP-OCRv4、OvisOCR3、Unlimited-OCR-2 会归一化为 ocr.default、ocr.ovisocr3、document.unlimited-ocr-2 返回）。"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "string",
+            "description": "提交时绑定的模型版本。"
+          },
+          "attempts": {
+            "minimum": 0,
+            "title": "Attempts",
+            "type": "integer",
+            "description": "领取次数，不一定等于真实 GPU 执行次数。"
+          },
+          "result_artifact_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Result Artifact Id",
+            "description": "成功结果文件 ID，否则为 null；需单独下载或通过任务详情读取。"
+          },
+          "deadline": {
+            "format": "date-time",
+            "title": "Deadline",
+            "type": "string",
+            "description": "任务总期限。"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string",
+            "description": "创建时间。"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string",
+            "description": "最近更新时间。"
+          },
+          "status": {
+            "enum": [
+              "QUEUED",
+              "RUNNING",
+              "RETRY_WAIT",
+              "CANCEL_REQUESTED",
+              "CANCELLED",
+              "SUCCEEDED",
+              "FAILED"
+            ],
+            "title": "Status",
+            "type": "string",
+            "description": "任务状态；HTTP 200 不代表任务成功。"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TaskError"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "任务失败或最近一次尝试的错误；没有任务错误时为 null。"
+          }
+        },
+        "required": [
+          "id",
+          "model",
+          "revision",
+          "attempts",
+          "result_artifact_id",
+          "deadline",
+          "created_at",
+          "updated_at",
+          "status",
+          "error"
+        ],
+        "title": "TaskResponse",
+        "type": "object",
+        "description": "TaskResponse（与当前实现一致）"
       },
       "ApiErrorDetail": {
         "properties": {

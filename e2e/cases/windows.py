@@ -14,9 +14,9 @@ def paused(c):
 def queued_cancel(c):
     check(c.config['expect_maintenance'] is True, 'Requires an operator-confirmed maintenance window')
     task, _ = c.submit(c.task_body(c.upload()))
-    check(task['state'] == 'QUEUED', 'Task was not accepted into paused queue')
+    check(task['status'] == 'QUEUED', 'Task was not accepted into paused queue')
     row = c.request('POST', '/maas/v1/tasks/' + task['id'] + '/cancel').expect(200).json()
-    check(row['state'] == 'CANCELLED', 'Paused queued task was not cancelled')
+    check(row['status'] == 'CANCELLED', 'Paused queued task was not cancelled')
 
 
 @case('QUOTA-001', 'quota', 'Externally saturated inference capacity returns 429',

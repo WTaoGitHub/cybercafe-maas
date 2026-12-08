@@ -56,10 +56,13 @@ class TaskError(BaseModel):
     message: str
 
 
-class TaskDetail(TaskFields):
-    execution_state: Literal['DISPATCHING','UNKNOWN','COMPLETED','RESOLVED'] | None = None
+class TaskResponse(TaskFields):
     status: TaskStatus
     error: TaskError | None
+
+
+class TaskDetail(TaskResponse):
+    execution_state: Literal['DISPATCHING','UNKNOWN','COMPLETED','RESOLVED'] | None = None
     result: dict[str, Any] | None
     usage: dict[str, Any] | None
 

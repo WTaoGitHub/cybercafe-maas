@@ -11,7 +11,7 @@ sys.path.insert(0, str(ROOT))
 
 from maas_platform.consumer_ocr import AsyncConsumerOCRRequest
 from maas_platform.ocr_connector import OCRInput, OCRParameters, OCRResult
-from maas_platform.schemas import DEFAULT_MAX_ATTEMPTS, MAX_ATTEMPTS, ApiError, ModelList, TaskCreate, TaskView
+from maas_platform.schemas import DEFAULT_MAX_ATTEMPTS, MAX_ATTEMPTS, ApiError, ModelList, TaskCreate, TaskResponse, TaskView
 
 
 def obj(properties, required=(), **kw):
@@ -46,7 +46,7 @@ def json_response(description, schema, headers=None):
 
 
 S = {}
-for model in (ModelList, TaskCreate, TaskView, ApiError, AsyncConsumerOCRRequest, OCRInput, OCRParameters, OCRResult):
+for model in (ModelList, TaskCreate, TaskView, TaskResponse, ApiError, AsyncConsumerOCRRequest, OCRInput, OCRParameters, OCRResult):
     schema = model.model_json_schema(ref_template='#/components/schemas/{model}')
     S.update(schema.pop('$defs', {}))
     S[model.__name__] = schema
@@ -130,6 +130,13 @@ notes = {
         'request_id': '服务器生成的关联 ID。',
     },
 }
+
+notes['TaskResponse'] = {
+    **notes['TaskView'],
+    'status': '任务状态；HTTP 200 不代表任务成功。',
+    'error': '任务失败或最近一次尝试的错误；没有任务错误时为 null。',
+}
+notes['TaskError'] = {'code': '错误代码。', 'message': '可读错误说明。'}
 
 for name, schema in S.items():
     schema.setdefault('description', name + '（与当前实现一致）')
@@ -639,8 +646,8 @@ add(
     '- 若 `Accept` 包含 `text/html`，仅表示网关代理在 `413`/`504` 时可能返回 HTML；客户端应先检查 HTTP 状态码与 `Content-Type`。',
     '异步任务',
     {
-        202: json_response('新任务已受理。', ref('TaskView'), copy.deepcopy(task_created_headers)),
-        200: json_response('返回已有幂等任务的当前状态。', ref('TaskView'), copy.deepcopy(task_created_headers)),
+        202: json_response('新任务已受理。', ref('TaskResponse'), copy.deepcopy(task_created_headers)),
+        200: json_response('返回已有幂等任务的当前状态。', ref('TaskResponse'), copy.deepcopy(task_created_headers)),
     },
     jsonbody('TaskCreate'),
     params=[pref('IdempotencyKeyRequired')],
@@ -720,7 +727,7 @@ add(
     '取消或请求取消任务',
     '无需请求体。`QUEUED`/`RETRY_WAIT` 立即转为 `CANCELLED`，`RUNNING` 转为 `CANCEL_REQUESTED`，已终结任务保持原终态；重复调用幂等，不保证立即终止已在执行的 GPU 活动。',
     '异步任务',
-    {200: json_response('更新后或已有的任务状态。', ref('TaskView'), copy.deepcopy(std_headers))},
+    {200: json_response('更新后或已有的任务状态。', ref('TaskResponse'), copy.deepcopy(std_headers))},
     params=[pref('TaskIdent')],
     codes=['404'],
 )
@@ -829,6 +836,12 @@ if real_file.exists():
         description = capture_note
         if key == 'resultArtifact':
             description += ' 已按当前结果文件格式整理。'
+        if method == 'post' and status in (200, 202) and path in ('/maas/v1/tasks', '/maas/v1/tasks/{ident}/cancel'):
+            body['status'] = body.pop('state')
+            code = body.pop('error_code')
+            assert code is None
+            body['error'] = None
+            description += ' 已按当前任务响应字段整理。'
         if path == '/maas/v1/tasks/{ident}' and method == 'get':
             body = {
                 **body,

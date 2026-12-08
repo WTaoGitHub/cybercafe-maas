@@ -24,12 +24,20 @@ def test_v1_ocr_shares_task_submission_and_idempotency(env, monkeypatch, field, 
     key = headers(idem='ocr-alias')
     created = client.post('/maas/v1/ocr', headers=key, json=payload)
     assert created.status_code == 202
-    assert created.json()['model'] == 'ocr.default'
-    assert created.headers['location'] == '/maas/v1/tasks/' + created.json()['id']
+    legacy = created.json()
+    assert legacy['model'] == 'ocr.default'
+    assert created.headers['location'] == '/maas/v1/tasks/' + legacy['id']
+    assert legacy['state'] == 'QUEUED' and legacy['error_code'] is None
+    assert {'status', 'error'}.isdisjoint(legacy)
+    legacy_replay = client.post('/maas/v1/ocr', headers=key, json=payload)
+    assert legacy_replay.status_code == 200 and legacy_replay.json() == legacy
     replay = client.post('/maas/v1/tasks', headers=key, json={
         'model': 'ocr.default', 'input': {'image': {field: value}}, **options,
     })
-    assert replay.status_code == 200 and replay.json() == created.json()
+    assert replay.status_code == 200
+    assert replay.headers['location'] == created.headers['location']
+    assert replay.json() == {**{k: v for k, v in legacy.items() if k not in ('state', 'error_code')},
+                             'status': 'QUEUED', 'error': None}
     with service.db.transaction() as conn:
         assert conn.execute('SELECT max_attempts FROM tasks').fetchall() == [
             {'max_attempts': options.get('max_attempts', 2)}]

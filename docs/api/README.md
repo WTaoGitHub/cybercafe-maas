@@ -218,19 +218,19 @@ Idempotency-Key: client-business-request-001
 }
 ```
 
-解码图片默认不超过10MiB及20MP；内部保存为artifact，任务仍只返回原TaskView。幂等指纹使用原请求，重复提交不重复存图；不要将同次重试的输入来源或字段名换成其他形式。
+解码图片默认不超过10MiB及20MP；内部保存为artifact。幂等指纹使用原请求，重复提交不重复存图；不要将同次重试的输入来源或字段名换成其他形式。
 
-新任务返回202；同project同幂等键且请求语义一致返回原任务200，两者都设置 `Location: /maas/v1/tasks/{id}`。共同响应结构TaskView：
+新任务返回202；同project同幂等键且请求语义一致返回原任务200，两者都设置 `Location: /maas/v1/tasks/{id}`。响应中的 `status` 表示任务状态，`error` 为 `null` 或包含 `code` 和 `message` 的对象。兼容入口 `POST /maas/v1/ocr` 使用 `state` 与 `error_code`。
 
 ```json
 {
   "id": "task_0123456789abcdef0123456789abcdef",
   "model": "ocr.default",
   "revision": "registered-ocr-revision",
-  "state": "QUEUED",
+  "status": "QUEUED",
   "attempts": 0,
   "result_artifact_id": null,
-  "error_code": null,
+  "error": null,
   "deadline": "2026-10-21T11:05:00Z",
   "created_at": "2026-10-21T11:00:00Z",
   "updated_at": "2026-10-21T11:00:00Z"
@@ -269,7 +269,7 @@ UNKNOWN不是任务查询的 status，而是内部远端活动状态；任务可
 
 ### POST /maas/v1/tasks/{ident}/cancel
 
-无需JSON body，200返回TaskView：QUEUED/RETRY_WAIT转CANCELLED，RUNNING转CANCEL_REQUESTED，已有终态保留。重复取消不会新建任务。任务不存在或跨project返回404。
+无需JSON body，200返回与提交接口相同的 `status` 和 `error` 字段。QUEUED/RETRY_WAIT转CANCELLED，RUNNING转CANCEL_REQUESTED，已有终态保留。重复取消不会新建任务。任务不存在或跨project返回404。
 
 取消不保证立即终止GPU；客户端中止请求/停止轮询也不会自动取消任务。没有删除任务或手工重试API。
 

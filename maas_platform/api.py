@@ -13,7 +13,7 @@ from .auth import AuthConnector
 from .config import Settings
 from .documents import MAX_PDF_BYTES
 from .errors import ServiceError
-from .schemas import ModelList, TaskCreate, TaskDetail, TaskView
+from .schemas import ModelList, TaskCreate, TaskDetail, TaskResponse, TaskView
 from .service import TaskService
 from .sync_ingress import SyncIngress
 from .consumer_ocr import AsyncConsumerOCRRequest
@@ -37,6 +37,28 @@ CATALOG_MODEL_IDS = {public: catalog for catalog, public in PUBLIC_MODEL_IDS.ite
 
 def catalog_model_id(name: str) -> str:
     return CATALOG_MODEL_IDS.get(name, name)
+
+
+def task_response(row):
+    task = row.copy()
+    status = task.pop('state')
+    code = task.pop('error_code')
+    error = None
+    if code or status == 'FAILED':
+        code = code or 'TASK_FAILED'
+        message = {
+            'EXECUTION_NOT_STARTED': 'Request closed before GPU execution started.',
+            'UNKNOWN_BACKEND_ACTIVITY': 'The outcome of the backend execution could not be confirmed.',
+            'BACKEND_RESULT_UNAVAILABLE': 'GPU execution ended, but its response could not be delivered.',
+            'DEADLINE_EXCEEDED': 'The task exceeded its deadline.',
+            'MODEL_REVISION_CHANGED': 'The registered model configuration changed before execution.',
+            'RESULT_NOT_COMMITTED': 'Execution completed but the result could not be committed.',
+            'STORAGE_QUOTA': 'The project or service file quota was exceeded.',
+            'DOCUMENT_PIXELS': 'PDF exceeds the render pixel budget. Use fewer pages or 150 DPI.',
+            'DOCUMENT_RENDER_SIZE': 'Rendered document exceeds the byte budget. Use fewer pages or 150 DPI.',
+        }.get(code, 'Task execution reported an error.')
+        error = {'code': code, 'message': message}
+    return {**task, 'status': status, 'error': error}
 
 
 def create_app(settings=None, auth=None):
@@ -140,12 +162,13 @@ def create_app(settings=None, auth=None):
         data,media=service.artifact(who,ident)
         return Response(data,media_type=media,headers={'Cache-Control':'no-store','Content-Disposition':'attachment'})
 
-    def submit_task(body, who, idempotency_key):
+    def submit_task(body, who, idempotency_key, *, legacy_response=False):
         body = body.model_copy(update={'model': catalog_model_id(body.model)})
         row,created=service.submit(who,body,idempotency_key)
-        return JSONResponse(jsonable_encoder(row),status_code=202 if created else 200,headers={'Location':'/maas/v1/tasks/'+row['id']})
+        payload = row if legacy_response else task_response(row)
+        return JSONResponse(jsonable_encoder(payload),status_code=202 if created else 200,headers={'Location':'/maas/v1/tasks/'+row['id']})
 
-    @app.post('/maas/v1/tasks', status_code=202, response_model=TaskView)
+    @app.post('/maas/v1/tasks', status_code=202, response_model=TaskResponse, responses={200: {'model': TaskResponse}})
     def submit(body:TaskCreate, who=Depends(identity), idempotency_key:str=Header(default='')):
         return submit_task(body, who, idempotency_key)
 
@@ -169,33 +192,17 @@ def create_app(settings=None, auth=None):
                 key = 'ocr-' + uuid.uuid4().hex
             elif len(key) > 128:
                 key = 'ocr-sha256-' + sha256(key.encode()).hexdigest()
-        return submit_task(task, who, key)
+        return submit_task(task, who, key, legacy_response=True)
 
     @app.get('/maas/v1/tasks/{ident}', response_model=TaskDetail)
     def get(ident: str, usage_type: UsageType | None = None, who=Depends(identity)):
-        task = service.get(who, ident)
+        task = task_response(service.get(who, ident))
         if task['usage'] is not None:
             selected = usage_type or ('pages' if 'successful_pages' in task['usage'] else 'images')
             task['usage'] = select_usage(task['usage'], selected)
-        status = task.pop('state')
-        code = task.pop('error_code')
-        error = None
+        error = task['error']
         result = None
-        if code or status == 'FAILED':
-            code = code or 'TASK_FAILED'
-            message = {
-                'EXECUTION_NOT_STARTED': 'Request closed before GPU execution started.',
-                'UNKNOWN_BACKEND_ACTIVITY': 'The outcome of the backend execution could not be confirmed.',
-                'BACKEND_RESULT_UNAVAILABLE': 'GPU execution ended, but its response could not be delivered.',
-                'DEADLINE_EXCEEDED': 'The task exceeded its deadline.',
-                'MODEL_REVISION_CHANGED': 'The registered model configuration changed before execution.',
-                'RESULT_NOT_COMMITTED': 'Execution completed but the result could not be committed.',
-                'STORAGE_QUOTA': 'The project or service file quota was exceeded.',
-                'DOCUMENT_PIXELS': 'PDF exceeds the render pixel budget. Use fewer pages or 150 DPI.',
-                'DOCUMENT_RENDER_SIZE': 'Rendered document exceeds the byte budget. Use fewer pages or 150 DPI.',
-            }.get(code, 'Task execution reported an error.')
-            error = {'code': code, 'message': message}
-        if status == 'SUCCEEDED' and task['result_artifact_id'] and task['model'].startswith(('ocr.', 'document.')):
+        if task['status'] == 'SUCCEEDED' and task['result_artifact_id'] and task['model'].startswith(('ocr.', 'document.')):
             try:
                 data, _ = service.artifact(who, task['result_artifact_id'])
                 result = json.loads(data)['outputs']
@@ -203,10 +210,11 @@ def create_app(settings=None, auth=None):
                 error = {'code': exc.code, 'message': exc.message}
             except (ValueError, KeyError, TypeError):
                 error = {'code': 'ARTIFACT_CORRUPT', 'message': 'The OCR result file is invalid.'}
-        return {**task, 'status': status, 'error': error, 'result': result}
+        return {**task, 'error': error, 'result': result}
 
-    @app.post('/maas/v1/tasks/{ident}/cancel', response_model=TaskView)
-    def cancel(ident:str,who=Depends(identity)): return service.cancel(who,ident)
+    @app.post('/maas/v1/tasks/{ident}/cancel', response_model=TaskResponse)
+    def cancel(ident: str, who=Depends(identity)):
+        return task_response(service.cancel(who, ident))
 
     @app.get('/maas/v1/usage/{ident}')
     def usage(ident: str, usage_type: UsageType | None = None, who=Depends(identity)):

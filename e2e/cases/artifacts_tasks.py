@@ -46,7 +46,7 @@ def byte_limit(c):
 def async_roundtrip(c):
     task, _ = c.submit(c.task_body(c.upload()))
     row = c.wait(task['id'])
-    check(row['state'] == 'SUCCEEDED', 'Async OCR did not succeed')
+    check(row['status'] == 'SUCCEEDED', 'Async OCR did not succeed')
     result = c.request('GET', '/maas/v1/artifacts/' + row['result_artifact_id']).expect(200).json()
     check(isinstance(result['outputs']['lines'], list), 'Missing async OCR lines')
     check(result['model_revision'] == row['revision'], 'Async result revision mismatch')
@@ -63,9 +63,9 @@ def idem(c):
     r = c.request('POST', '/maas/v1/tasks', body=body, headers={'Idempotency-Key': key}).expect(200)
     check(r.json()['id'] == task['id'], 'Idempotency returned a different task')
     row = c.wait(task['id'])
-    check(row['state'] == 'SUCCEEDED', 'Original idempotent task did not succeed')
+    check(row['status'] == 'SUCCEEDED', 'Original idempotent task did not succeed')
     r = c.request('POST', '/maas/v1/tasks', body=body, headers={'Idempotency-Key': key}).expect(200)
-    check(r.json()['id'] == task['id'] and r.json()['state'] == 'SUCCEEDED', 'Terminal task not reused')
+    check(r.json()['id'] == task['id'] and r.json()['status'] == 'SUCCEEDED', 'Terminal task not reused')
 
 
 @case('TASK-003', 'tasks', 'Same key and changed request conflicts', ('negative', 'idempotency', 'async'),
@@ -75,7 +75,7 @@ def conflict(c):
     task, key = c.submit(body)
     c.request('POST', '/maas/v1/tasks', body={**body, 'timeout_seconds': 121},
               headers={'Idempotency-Key': key}).expect(409, 'IDEMPOTENCY_CONFLICT')
-    check(c.wait(task['id'])['state'] == 'SUCCEEDED', 'Original task did not succeed')
+    check(c.wait(task['id'])['status'] == 'SUCCEEDED', 'Original task did not succeed')
 
 
 @case('TASK-004', 'tasks', 'Missing idempotency header rejected', ('negative', 'idempotency'), ('write',))
@@ -114,10 +114,10 @@ def absent_task(c):
 def cancel(c):
     task, _ = c.submit(c.task_body(c.upload()))
     r = c.request('POST', '/maas/v1/tasks/' + task['id'] + '/cancel').expect(200).json()
-    check(r['state'] in ('CANCELLED', 'CANCEL_REQUESTED', 'SUCCEEDED', 'FAILED'), 'Invalid cancel state')
+    check(r['status'] in ('CANCELLED', 'CANCEL_REQUESTED', 'SUCCEEDED', 'FAILED'), 'Invalid cancel status')
     row = c.wait(task['id'])
     repeated = c.request('POST', '/maas/v1/tasks/' + task['id'] + '/cancel').expect(200).json()
-    check(repeated['state'] == row['state'], 'Cancel changed a terminal state')
+    check(repeated['status'] == row['status'], 'Cancel changed a terminal status')
     check(repeated['id'] == task['id'], 'Cancel created a different task')
 
 
@@ -141,7 +141,7 @@ def task_isolation(c):
     c.request('GET', path, identity='secondary').expect(404, 'NOT_FOUND')
     c.request('POST', path + '/cancel', identity='secondary').expect(404, 'NOT_FOUND')
     row = c.wait(task['id'])
-    check(row['state'] == 'SUCCEEDED', 'Async task did not succeed')
+    check(row['status'] == 'SUCCEEDED', 'Async task did not succeed')
     c.request('GET', '/maas/v1/artifacts/' + row['result_artifact_id'], identity='secondary').expect(404, 'NOT_FOUND')
 
 
