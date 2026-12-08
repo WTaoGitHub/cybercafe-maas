@@ -85,7 +85,10 @@ def test_concurrent_idempotency_and_conflict(env):
 def test_auth_project_isolation_revocation(env):
     client,s,settings,auth,revoked=env
     task=submit(client).json();ident=task['id']
-    assert client.get('/maas/v1/tasks/'+ident,headers=headers('b')).status_code==404
+    hidden = client.get('/maas/v1/tasks/'+ident, headers=headers('b'))
+    assert hidden.status_code == 404 and hidden.headers['cache-control'] == 'no-store'
+    current = client.get('/maas/v1/tasks/'+ident, headers=headers())
+    assert current.status_code == 200 and current.headers['cache-control'] == 'no-store'
     assert client.get('/maas/v1/tasks/'+ident,headers={'X-Project':'a'}).status_code==401
     artifact=client.post('/maas/v1/artifacts',headers=headers(),content=b'x').json()['id']
     assert client.get('/maas/v1/artifacts/'+artifact,headers=headers('b')).status_code==404
@@ -101,6 +104,9 @@ def test_fencing_expired_attempt_and_once_metering(env):
     with s.db.transaction() as c:c.execute("UPDATE tasks SET lease_until=now()-interval '1 second' WHERE id=%s",(old['id'],))
     assert not s.heartbeat(old)
     assert s.recover()==1
+    waiting = client.get('/maas/v1/tasks/'+old['id'], headers=headers()).json()
+    assert waiting['status'] == 'RETRY_WAIT'
+    assert waiting['error'] == {'code': 'LEASE_EXPIRED', 'message': 'The previous attempt lost its execution lease.'}
     new=s.claim();assert new['attempts']==2
     assert not s.finish(old,output={'old':True})
     assert s.finish(new,output={'new':True})

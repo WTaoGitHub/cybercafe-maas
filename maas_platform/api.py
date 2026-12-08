@@ -47,12 +47,18 @@ def task_response(row):
     if code or status == 'FAILED':
         code = code or 'TASK_FAILED'
         message = {
+            'ATTEMPTS_EXHAUSTED': 'The task has no remaining attempts.',
             'EXECUTION_NOT_STARTED': 'Request closed before GPU execution started.',
             'UNKNOWN_BACKEND_ACTIVITY': 'The outcome of the backend execution could not be confirmed.',
             'BACKEND_RESULT_UNAVAILABLE': 'GPU execution ended, but its response could not be delivered.',
             'DEADLINE_EXCEEDED': 'The task exceeded its deadline.',
+            'LEASE_EXPIRED': 'The previous attempt lost its execution lease.',
             'MODEL_REVISION_CHANGED': 'The registered model configuration changed before execution.',
+            'NO_RESULT': 'The task ended without producing a result.',
+            'OUTPUT_INVALID': 'The backend output did not match the expected result format.',
+            'OUTPUT_SIZE': 'The result exceeds the configured output size limit.',
             'RESULT_NOT_COMMITTED': 'Execution completed but the result could not be committed.',
+            'RUNTIME_EXCEEDED': 'The attempt exceeded its runtime limit.',
             'STORAGE_QUOTA': 'The project or service file quota was exceeded.',
             'DOCUMENT_PIXELS': 'PDF exceeds the render pixel budget. Use fewer pages or 150 DPI.',
             'DOCUMENT_RENDER_SIZE': 'Rendered document exceeds the byte budget. Use fewer pages or 150 DPI.',
@@ -93,6 +99,8 @@ def create_app(settings=None, auth=None):
         request.state.request_id = 'req_'+uuid.uuid4().hex
         response = await call_next(request)
         response.headers['X-Request-ID'] = request.state.request_id
+        if request.scope.get('endpoint') is get_task:
+            response.headers['Cache-Control'] = 'no-store'
         return response
 
     @app.exception_handler(ServiceError)
@@ -195,7 +203,7 @@ def create_app(settings=None, auth=None):
         return submit_task(task, who, key, legacy_response=True)
 
     @app.get('/maas/v1/tasks/{ident}', response_model=TaskDetail)
-    def get(ident: str, usage_type: UsageType | None = None, who=Depends(identity)):
+    def get_task(ident: str, usage_type: UsageType | None = None, who=Depends(identity)):
         task = task_response(service.get(who, ident))
         if task['usage'] is not None:
             selected = usage_type or ('pages' if 'successful_pages' in task['usage'] else 'images')

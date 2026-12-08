@@ -251,7 +251,9 @@ Idempotency-Key: client-business-request-001
 
 ### GET /maas/v1/tasks/{ident}
 
-新版查询响应使用必填 `status` 和可空的 `error`、`result`、`usage`。成功 OCR 的 `result` 是结果文件中的 `outputs`，完整文件仍可用 `result_artifact_id` 下载。文件过期或不可用时，`status` 保留 `SUCCEEDED`，`result` 为 null，`error` 提供原因。建议约1–2秒轮询，客户端须设总等待边界；没有WebSocket、webhook或完成回调。
+任务详情响应设置 `Cache-Control: no-store`。`status` 表示任务状态。`FAILED` 时，`error` 说明任务失败的原因。`RETRY_WAIT` 时，`error` 可能携带上次尝试的错误，任务仍会等待重试。
+
+成功 OCR 的 `result` 是结果文件中的 `outputs`，完整文件可用 `result_artifact_id` 下载。如果结果文件过期或不可读，`status` 保持 `SUCCEEDED`，`result` 为 `null`，`error` 说明读取失败的原因。建议每 1–2 秒轮询一次，并设置总等待时间。当前查询采用 HTTP 轮询。
 
 | status | 含义 | 客户端处理 |
 |---|---|---|

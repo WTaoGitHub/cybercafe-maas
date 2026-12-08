@@ -710,10 +710,12 @@ add(
     'getTask',
     '查询任务',
     '`status` 为任务状态，`execution_state` 为最近一次尝试的后台活动状态。\n\n'
+    '- `error` 随 `status` 解读。`FAILED` 时说明任务失败原因，`RETRY_WAIT` 时可能说明上次尝试的错误，任务仍在等待重试。\n'
     '- 成功且结果文件可读时，`result` 返回结果文件中的 `outputs`；文件过期或不可读时 `result` 为 `null`，`error` 给出对应说明，`status` 保持 `SUCCEEDED`。\n'
     '- 任务已有最终收据时，按 `usage_type` 返回计量摘要（结果文件过期后仍可查询）。',
     '异步任务',
-    {200: json_response('当前任务状态（需检查 status 字段判断任务是否成功）。', ref('TaskDetail'), copy.deepcopy(std_headers))},
+    {200: json_response('当前任务状态（需检查 status 字段判断任务是否成功）。', ref('TaskDetail'),
+                        {**std_headers, 'Cache-Control': href('CacheControlNoStore')})},
     params=[pref('TaskIdent'), pref('UsageTypeDetail')],
     codes=['404', '422'],
     overrides={'422': 'UnprocessableEntityUsageType'},
