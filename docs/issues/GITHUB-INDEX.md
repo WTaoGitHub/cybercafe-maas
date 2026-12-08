@@ -28,8 +28,8 @@ Issue正文包含当前状态、既有优先级/排期、待办、验收条件�
 | E5.NET | [#20 [E5.NET] 母版网络隔离补丁的新快照继承与首启验收](https://github.com/WTaoGitHub/cybercafe-maas/issues/20) | OPEN |
 | E3-GC | [#21 Bound orphan GC scan work and reduce shared artifact lifecycle lock contention](https://github.com/WTaoGitHub/cybercafe-maas/issues/21) | OPEN（修复已上线，新profile容量影响待确认） |
 | E13 | [#22 [E13] 任务查询返回输入与结果文件的生命周期状态](https://github.com/WTaoGitHub/cybercafe-maas/issues/22) | OPEN（已实现，本地 PostgreSQL 验证通过） |
-| 模型能力接口退役 | [#104 移除已弃用的 MaaS 模型能力查询接口](https://github.com/WTaoGitHub/cybercafe-maas/issues/104) | OPEN（现网发布与验收待完成） |
-| E16-USAGES | [#105 [E16] 用量端点收敛为 /maas/v1/usages 并新增时间范围游标分页列表](https://github.com/WTaoGitHub/cybercafe-maas/issues/105) | OPEN（实现与本地验证进行中） |
+| 模型能力接口退役 | [#104 移除已弃用的 MaaS 模型能力查询接口](https://github.com/WTaoGitHub/cybercafe-maas/issues/104) | CLOSED（2026-12-08 随 `usages-6a2f4c4e` 现网发布验收通过） |
+| E16-USAGES | [#105 [E16] 用量端点收敛为 /maas/v1/usages 并新增时间范围游标分页列表](https://github.com/WTaoGitHub/cybercafe-maas/issues/105) | CLOSED（2026-12-08 `usages-6a2f4c4e` 现网发布与客户入口验收通过） |
 
 ## 状态和职责
 
