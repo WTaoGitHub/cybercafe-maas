@@ -45,7 +45,7 @@ def bootstrap(c):
       ('metering', 'gpu', 'async', 'optional'), ('write', 'inference'), ('operator',))
 def task_event(c):
     row, _ = c.submit(c.task_body(c.upload()))
-    check(c.wait(row['id'])['state'] == 'SUCCEEDED', 'Task did not succeed')
+    check(c.wait(row['id'])['status'] == 'SUCCEEDED', 'Task did not succeed')
     value = observe(c, 'task_usage', task_id=row['id'])
     check(value['success_events'] == 1, 'Expected exactly one usage event for this task')
     c.current['observations'] = {'task_id': row['id'], **value}

@@ -137,6 +137,19 @@ class CatalogTests(unittest.TestCase):
         from e2e.__main__ import values
         self.assertEqual(values([['A,B', 'C'], ['D']]), ['A', 'B', 'C', 'D'])
 
+    def test_meter_001_uses_task_status_before_reading_usage(self):
+        from unittest.mock import Mock, patch
+        from e2e.cases.operations import task_event
+
+        context = Mock()
+        context.submit.return_value = ({'id': 'task_test'}, 'idem_test')
+        context.wait.return_value = {'id': 'task_test', 'status': 'SUCCEEDED'}
+        context.current = {}
+        with patch('e2e.cases.operations.observe', return_value={'success_events': 1}) as observe:
+            task_event(context)
+        observe.assert_called_once_with(context, 'task_usage', task_id='task_test')
+        self.assertEqual(context.current['observations'], {'task_id': 'task_test', 'success_events': 1})
+
     def test_observer_uses_fixed_readonly_operation_and_no_shell(self):
         import subprocess
         from unittest.mock import patch
