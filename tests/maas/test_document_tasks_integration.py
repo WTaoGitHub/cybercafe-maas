@@ -104,7 +104,8 @@ def test_document_direct_sources_save_one_input_and_run_async(env, monkeypatch, 
     assert download.content == raw and download.headers['content-type'] == 'application/pdf'
     assert Worker(service).run_once() and len(calls) == 1
     detail = client.get(accepted.headers['location'], headers=headers()).json()
-    assert detail['status'] == 'SUCCEEDED' and detail['usage'] == {'successful_pages': 2}
+    receipt = client.get(accepted.headers['location'] + '/usage', headers=headers()).json()
+    assert detail['status'] == 'SUCCEEDED' and detail['usage'] == receipt and detail['usage']['successful_pages'] == 2
 
 
 @pytest.mark.parametrize('document,status', [
@@ -172,7 +173,8 @@ def test_document_execution_guard_uses_one_attempt_for_multiple_windows(env, mon
     assert accepted.status_code == 202
     assert Worker(service).run_once()
     detail = client.get(accepted.headers['location'], headers=headers()).json()
-    assert detail['status'] == 'SUCCEEDED' and detail['usage'] == {'successful_pages': 4}
+    receipt = client.get(accepted.headers['location'] + '/usage', headers=headers()).json()
+    assert detail['status'] == 'SUCCEEDED' and detail['usage'] == receipt and detail['usage']['successful_pages'] == 4
     assert len(calls) == len(attempts) == 1
     with service.db.transaction() as conn:
         assert conn.execute('SELECT state, gpu_uuid FROM backend_activity').fetchone() == {
@@ -207,7 +209,8 @@ def test_document_tokens_in_task_result_and_receipt(env, monkeypatch, pages, usa
     task_path = accepted.headers['location']
     task = client.get(task_path, headers=headers()).json()
     assert task['status'] == 'SUCCEEDED' and task['error'] is None and len(calls) == 1
-    assert task['usage'] == {'successful_pages': pages}
+    assert task['usage']['successful_pages'] == pages
+    assert client.get(task_path, headers=headers(), params={'usage_type': 'pages'}).json()['usage'] == {'successful_pages': pages}
     assert task['result']['page_count'] == pages
     assert task['result']['window_count'] == (pages + 2) // 3
     assert [page['number'] for page in task['result']['pages']] == list(range(1, pages + 1))
@@ -219,7 +222,7 @@ def test_document_tokens_in_task_result_and_receipt(env, monkeypatch, pages, usa
     assert snapshot['outputs'] == task['result']
     receipt = client.get(task_path+'/usage', headers=headers()).json()
     receipt_path = '/maas/v1/usage/'+receipt['id']
-    assert client.get(receipt_path, headers=headers()).json() == snapshot['metering'] == receipt
+    assert client.get(receipt_path, headers=headers()).json() == snapshot['metering'] == receipt == task['usage']
     assert receipt['successful_pages'] == pages and receipt['status'] == 'final'
 
     counts = dict(zip(('input_tokens', 'output_tokens'), expected_pair or (None, None)))
@@ -250,11 +253,12 @@ def test_existing_api_pdf_task_pages_idempotency_isolation_and_gc(env, monkeypat
         assert connection.execute('SELECT max_attempts FROM tasks WHERE id=%s', (task_id,)).fetchone()['max_attempts'] == 2
     assert Worker(service).run_once()
     detail = client.get('/maas/v1/tasks/'+task_id, headers=headers()).json()
-    assert detail['status'] == 'SUCCEEDED' and detail['usage'] == {'successful_pages': 2}
-    assert detail['result']['page_count'] == 2 and len(calls) == 1
+    assert detail['status'] == 'SUCCEEDED' and detail['result']['page_count'] == 2 and len(calls) == 1
     receipt = client.get('/maas/v1/tasks/'+task_id+'/usage', headers=headers()).json()
+    assert detail['usage'] == receipt
     assert receipt['successful_pages'] == 2 and 'successful_images' not in receipt
     assert receipt['tokens']['status'] == 'unavailable'
+    assert client.get('/maas/v1/tasks/'+task_id, headers=headers(), params={'usage_type': 'pages'}).json()['usage'] == {'successful_pages': 2}
     assert client.get('/maas/v1/usage/'+receipt['id'], headers=headers(), params={'usage_type': 'pages'}).json() == {'successful_pages': 2}
     for kind in ('images', 'tokens'):
         response = client.get('/maas/v1/tasks/'+task_id+'/usage', headers=headers(), params={'usage_type': kind})
@@ -270,7 +274,7 @@ def test_existing_api_pdf_task_pages_idempotency_isolation_and_gc(env, monkeypat
         connection.execute("UPDATE artifacts SET expires_at=now()-interval '1 second'")
     service.cleanup()
     expired = client.get('/maas/v1/tasks/'+task_id, headers=headers()).json()
-    assert expired['usage'] == {'successful_pages': 2} and expired['result'] is None
+    assert expired['usage'] == receipt and expired['result'] is None
     assert expired['error']['code'] == 'RESULT_EXPIRED'
     receipt_path = '/maas/v1/usage/'+receipt['id']
     assert client.get(receipt_path, headers=headers()).json() == receipt
@@ -542,7 +546,10 @@ def test_native_document_unknown_retries_with_single_metering(env, monkeypatch, 
         assert [row['state'] for row in states] == ['UNKNOWN'] * (final['attempts']-successes) + ['COMPLETED'] * successes
         for table,column in (('task_usage_events','task_id'),('ocr_usage_records','source_id')):
             assert c.execute(f'SELECT count(*) AS n FROM {table} WHERE {column}=%s', (task_id,)).fetchone()['n'] == successes
-    assert final['usage'] == ({'successful_pages': 2} if successes else None)
+    if successes:
+        assert final['usage']['successful_pages'] == 2 and final['usage']['status'] == 'final'
+    else:
+        assert final['usage'] is None
 
 
 def test_omitted_attempts_replays_old_single_attempt_document(env, monkeypatch):
@@ -603,7 +610,9 @@ def test_document_queue_shares_one_execution_slot(env, monkeypatch):
     assert client.post('/maas/v1/tasks/'+first+'/cancel', headers=headers()).status_code == 200
     assert service.finish(claimed, error=None)
     assert Worker(service).run_once() and len(calls) == 1
-    assert client.get('/maas/v1/tasks/'+second, headers=headers()).json()['usage'] == {'successful_pages': 2}
+    second_detail = client.get('/maas/v1/tasks/'+second, headers=headers()).json()
+    assert second_detail['usage'] == client.get('/maas/v1/tasks/'+second+'/usage', headers=headers()).json()
+    assert second_detail['usage']['successful_pages'] == 2
 
 
 @pytest.mark.parametrize('status', [200, 503])

@@ -55,8 +55,8 @@ info:
 
     - 网关代理层在 `413`/`504` 等异常时可能返回 `text/html` 错误页，客户端应先校验 HTTP 状态码与 `Content-Type`。
 
-    - 任务详情与用量接口均支持 `usage_type` 筛选（`images` / `pages` / `tokens`），其中 `PP-OCRv4` 不产生 token 计量。部分示例响应取自脱敏历史验收数据，历史
-    ID 不可直接复用。'
+    - 任务详情与用量接口均支持 `usage_type` 筛选（`images` / `pages` / `tokens`），省略时统一返回完整最终收据（任务详情在尚无最终收据时 `usage` 为 `null`），其中
+    `PP-OCRv4` 不产生 token 计量。部分示例响应取自脱敏历史验收数据，历史 ID 不可直接复用。'
 servers:
 - url: http://{host}:{port}
   description: HTTP：本机/授权 SSH 转发或受控容器入口。localhost 仅指当前调用环境；跨容器须替换 host 为运维提供的宿主机地址。
@@ -885,18 +885,19 @@ paths:
 
         - `input_artifact` 和 `result_artifact` 只根据数据库元数据描述文件生命周期，`include_result=false` 时也返回。`AVAILABLE` 表示符合下载期限和清理规则，实际可读性以读取结果为准。
 
-        - 任务已有最终收据时，按 `usage_type` 返回计量摘要（结果文件过期后仍可查询）。
+        - 任务已有最终收据时，省略 `usage_type` 返回完整最终收据（`OCRUsage` / `DocumentUsage`，含去重 `id` 与 `tokens`），传入 `usage_type` 则按指定维度筛选；尚无最终收据时
+        `usage` 为 `null`（结果文件过期后仍可查询）。
 
-        - `Unlimited-OCR-2` 的内联结果类型为 `DocumentResult`，默认 `usage` 为 `successful_pages`；无法确认 PDF 页位时任务失败，`error.code`
-        为 `OUTPUT_INVALID`。
+        - `Unlimited-OCR-2` 的内联结果类型为 `DocumentResult`，省略 `usage_type` 返回完整 `DocumentUsage` 收据（同时包含 `successful_pages`
+        与 `tokens`）；无法确认 PDF 页位时任务失败，`error.code` 为 `OUTPUT_INVALID`。
 
-        - `OvisOCR3` 的内联结果类型为 `OvisOCRResult`；省略 `usage_type` 仍默认返回 `successful_images`，获取真实 token 请传 `usage_type=tokens`
-        或查询 `/usage`。'
+        - `OvisOCR3` 的内联结果类型为 `OvisOCRResult`；省略 `usage_type` 返回完整 `OCRUsage` 收据（同时包含 `successful_images` 与 `tokens`），也可传
+        `usage_type=images` 或 `usage_type=tokens` 仅获取单维度摘要。'
       tags:
       - 异步任务
       parameters:
       - $ref: '#/components/parameters/TaskIdent'
-      - $ref: '#/components/parameters/UsageTypeDetail'
+      - $ref: '#/components/parameters/UsageType'
       - $ref: '#/components/parameters/IncludeResult'
       responses:
         '200':
@@ -906,9 +907,90 @@ paths:
               schema:
                 $ref: '#/components/schemas/TaskDetail'
               examples:
+                defaultReceipt:
+                  summary: 缺省（省略 usage_type，返回完整最终收据）
+                  description: 脱敏真实验收响应（节点标识已脱敏；ID 与时间为历史测试值，不可直接复用）。 文件生命周期元数据为演示值。
+                  value:
+                    id: task_6032a4ff0f57481da1b09d4fb9888e33
+                    model: ocr.default
+                    revision: ocr-registry-r1
+                    attempts: 1
+                    result_artifact_id: art_41ffe768bc514987b413bffe7df9aeaa
+                    deadline: '2026-11-02T10:00:03.592022Z'
+                    created_at: '2026-11-02T09:58:03.592022Z'
+                    updated_at: '2026-11-02T09:58:03.886218Z'
+                    execution_state: COMPLETED
+                    usage:
+                      id: usage_task_task_6032a4ff0f57481da1b09d4fb9888e33
+                      model: ocr.default
+                      status: final
+                      tokens:
+                        reason: UPSTREAM_USAGE_ABSENT
+                        source: null
+                        status: unavailable
+                        input_tokens: null
+                        output_tokens: null
+                      revision: ocr-registry-r1
+                      source_id: task_6032a4ff0f57481da1b09d4fb9888e33
+                      recorded_at: '2026-11-02T09:58:03.884305+00:00'
+                      source_type: task
+                      successful_images: 1
+                    result:
+                      elapsed_ms: 106.03
+                      lines:
+                      - box:
+                        - - 54.0
+                          - 71.0
+                        - - 558.0
+                          - 71.0
+                        - - 558.0
+                          - 122.0
+                        - - 54.0
+                          - 122.0
+                        score: 0.9463106989860535
+                        text: MaaS OCR TEST
+                      - box:
+                        - - 54.0
+                          - 212.0
+                        - - 997.0
+                          - 211.0
+                        - - 997.0
+                          - 261.0
+                        - - 54.0
+                          - 263.0
+                        score: 0.9932732746518892
+                        text: 'Invoice number: TEST-20261102'
+                      - box:
+                        - - 52.0
+                          - 352.0
+                        - - 504.0
+                          - 352.0
+                        - - 504.0
+                          - 401.0
+                        - - 52.0
+                          - 401.0
+                        score: 0.973566757781165
+                        text: 'Amount: 123.45'
+                      node: worker-redacted
+                      text: 'MaaS OCR TEST
+
+                        Invoice number: TEST-20261102
+
+                        Amount: 123.45'
+                    error: null
+                    input_artifact:
+                      id: art_input_example
+                      expires_at: '2026-11-03T09:58:03Z'
+                      deleted_at: null
+                      status: AVAILABLE
+                    result_artifact:
+                      id: art_41ffe768bc514987b413bffe7df9aeaa
+                      expires_at: '2026-11-03T09:58:04Z'
+                      deleted_at: null
+                      status: AVAILABLE
+                    status: SUCCEEDED
                 images:
                   summary: usage_type=images（按图片计量）
-                  description: 脱敏真实验收响应（节点标识已脱敏；ID 与时间为历史测试值，不可直接复用）。 文件生命周期元数据为演示值。
                   value:
                     id: task_6032a4ff0f57481da1b09d4fb9888e33
                     model: ocr.default
@@ -988,6 +1070,19 @@ paths:
                     updated_at: '2026-11-02T09:58:03.886218Z'
                     execution_state: COMPLETED
                     usage:
+                      id: usage_task_task_6032a4ff0f57481da1b09d4fb9888e33
+                      model: ocr.default
+                      status: final
+                      tokens:
+                        reason: UPSTREAM_USAGE_ABSENT
+                        source: null
+                        status: unavailable
+                        input_tokens: null
+                        output_tokens: null
+                      revision: ocr-registry-r1
+                      source_id: task_6032a4ff0f57481da1b09d4fb9888e33
+                      recorded_at: '2026-11-02T09:58:03.884305+00:00'
+                      source_type: task
                       successful_images: 1
                     result: null
                     error: null
@@ -1002,6 +1097,90 @@ paths:
                       deleted_at: null
                       status: EXPIRED
                     status: SUCCEEDED
+                documentReceipt:
+                  summary: Unlimited-OCR-2 缺省（省略 usage_type，返回完整 DocumentUsage 收据）
+                  description: 文档任务成功时，省略 usage_type 同时返回 successful_pages、tokens 与收据 id；ID、版本和用量为演示值。
+                  value:
+                    id: task_example_document
+                    model: document.unlimited-ocr-2
+                    revision: example-document-r1
+                    attempts: 1
+                    result_artifact_id: art_document_result_example
+                    deadline: '2026-12-07T00:15:00Z'
+                    created_at: '2026-12-07T00:00:00Z'
+                    updated_at: '2026-12-07T00:00:12Z'
+                    execution_state: COMPLETED
+                    status: SUCCEEDED
+                    error: null
+                    result:
+                      schema_version: unlimited-ocr-2.document.v1
+                      provenance:
+                        model_revision: example-model-revision
+                        runtime_image_digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+                        document_profile: example-document-profile
+                        postprocessor_revision: example-postprocessor-revision
+                        postprocessor_sha256: '0000000000000000000000000000000000000000000000000000000000000000'
+                      parameters:
+                        dpi: 150
+                      page_count: 2
+                      pages:
+                      - number: 1
+                        width: 625
+                        height: 834
+                        source_width: 300
+                        source_height: 400
+                        source_unit: pdf_point
+                        rotation_degrees: 0
+                        blocks:
+                        - label: text
+                          bbox:
+                          - 10
+                          - 20
+                          - 500
+                          - 120
+                          level: null
+                          content: 示例正文
+                          merge_prev: false
+                        markdown: 示例正文
+                      - number: 2
+                        width: 625
+                        height: 834
+                        source_width: 300
+                        source_height: 400
+                        source_unit: pdf_point
+                        rotation_degrees: 0
+                        blocks: []
+                        markdown: ''
+                      coordinate_space: normalized_0_1000_on_rendered_page
+                      raw_output: <PAGE><BLOCK>text[10,20,500,120]<FORK>示例正文<PAGE>
+                      markdown: 示例正文
+                      image_extraction: false
+                      window_count: 1
+                    usage:
+                      id: usage_task_task_example_document
+                      status: final
+                      source_type: task
+                      source_id: task_example_document
+                      model: document.unlimited-ocr-2
+                      revision: example-document-r1
+                      successful_pages: 2
+                      tokens:
+                        status: available
+                        input_tokens: 1536
+                        output_tokens: 128
+                        source: upstream_reported
+                        reason: null
+                      recorded_at: '2026-12-07T00:00:00Z'
+                    input_artifact:
+                      id: art_document_input_example
+                      expires_at: '2026-12-08T00:00:00Z'
+                      deleted_at: null
+                      status: AVAILABLE
+                    result_artifact:
+                      id: art_document_result_example
+                      expires_at: '2026-12-08T00:00:12Z'
+                      deleted_at: null
+                      status: AVAILABLE
                 ovisTokens:
                   summary: usage_type=tokens（按 token 计量）
                   description: 有可核验的上游 token 用量时，usage 返回 input_tokens 和 output_tokens。
@@ -1238,7 +1417,7 @@ paths:
       - 计量
       parameters:
       - $ref: '#/components/parameters/UsageIdent'
-      - $ref: '#/components/parameters/UsageTypeReceipt'
+      - $ref: '#/components/parameters/UsageType'
       responses:
         '200':
           description: 最终成功用量事实。
@@ -1352,7 +1531,7 @@ paths:
       - 计量
       parameters:
       - $ref: '#/components/parameters/TaskIdent'
-      - $ref: '#/components/parameters/UsageTypeReceipt'
+      - $ref: '#/components/parameters/UsageType'
       responses:
         '200':
           description: 此任务唯一的最终成功用量收据。
@@ -1521,12 +1700,12 @@ components:
       description: 省略 Idempotency-Key 时优先使用此 ID；重试须复用同一 ID。
       schema:
         type: string
-    UsageTypeDetail:
+    UsageType:
       name: usage_type
       in: query
       required: false
-      description: images 返回单图成功图片数；pages 返回文档成功页数；tokens 仅在可核验上游用量可用时返回。单位不匹配返回 422/USAGE_TYPE_UNSUPPORTED。省略时图像模型默认返回
-        images，文档模型默认返回 pages；无最终收据时 usage 为 null。
+      description: 可选计量维度筛选：images 返回单图成功图片数；pages 返回文档成功页数；tokens 仅在可核验上游用量可用时返回。单位不匹配或 token 不可用时返回 422/USAGE_TYPE_UNSUPPORTED。省略时返回完整最终收据（任务详情在尚无最终收据时
+        usage 为 null）。
       schema:
         type: string
         enum:
@@ -1548,24 +1727,6 @@ components:
       schema:
         type: boolean
         default: true
-    UsageTypeReceipt:
-      name: usage_type
-      in: query
-      required: false
-      description: images 返回单图成功图片数；pages 返回文档成功页数；tokens 仅在可核验上游用量可用时返回。单位不匹配返回 422/USAGE_TYPE_UNSUPPORTED。省略时返回完整最终收据。
-      schema:
-        type: string
-        enum:
-        - images
-        - pages
-        - tokens
-      examples:
-        images:
-          value: images
-        pages:
-          value: pages
-        tokens:
-          value: tokens
   responses:
     BadRequest:
       description: 请求无效。
@@ -2848,6 +3009,7 @@ components:
           - type: 'null'
         usage:
           oneOf:
+          - $ref: '#/components/schemas/OCRUsage'
           - type: object
             properties:
               successful_images:
@@ -2868,6 +3030,7 @@ components:
             - input_tokens
             - output_tokens
             additionalProperties: false
+          - $ref: '#/components/schemas/DocumentUsage'
           - type: object
             properties:
               successful_pages:

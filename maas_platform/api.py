@@ -209,8 +209,7 @@ def create_app(settings=None, auth=None):
     def get_task(ident: str, usage_type: UsageType | None = None, include_result: bool = True, who=Depends(identity)):
         task = task_response(service.get(who, ident))
         if task['usage'] is not None:
-            selected = usage_type or ('pages' if 'successful_pages' in task['usage'] else 'images')
-            task['usage'] = select_usage(task['usage'], selected)
+            task['usage'] = select_usage(task['usage'], usage_type)
         error = task['error']
         result = None
         if (include_result and task['status'] == 'SUCCEEDED' and task['result_artifact_id']

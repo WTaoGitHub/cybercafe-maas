@@ -408,14 +408,14 @@ PARAMETERS = {
         'description': '省略 Idempotency-Key 时优先使用此 ID；重试须复用同一 ID。',
         'schema': {'type': 'string'},
     },
-    'UsageTypeDetail': {
+    'UsageType': {
         'name': 'usage_type',
         'in': 'query',
         'required': False,
         'description': (
-            'images 返回单图成功图片数；pages 返回文档成功页数；tokens 仅在可核验上游用量可用时返回。'
-            '单位不匹配返回 422/USAGE_TYPE_UNSUPPORTED。省略时图像模型默认返回 images，文档模型默认返回 pages；'
-            '无最终收据时 usage 为 null。'
+            '可选计量维度筛选：images 返回单图成功图片数；pages 返回文档成功页数；tokens 仅在可核验上游用量可用时返回。'
+            '单位不匹配或 token 不可用时返回 422/USAGE_TYPE_UNSUPPORTED。'
+            '省略时返回完整最终收据（任务详情在尚无最终收据时 usage 为 null）。'
         ),
         'schema': {'type': 'string', 'enum': list(USAGE_TYPES)},
         'examples': {'images': {'value': 'images'}, 'pages': {'value': 'pages'}, 'tokens': {'value': 'tokens'}},
@@ -426,17 +426,6 @@ PARAMETERS = {
         'required': False,
         'description': '默认 true。为 false 时跳过结果文件读取和校验，result 固定为 null；任务状态、用量和结果文件 ID 仍可查询。',
         'schema': {'type': 'boolean', 'default': True},
-    },
-    'UsageTypeReceipt': {
-        'name': 'usage_type',
-        'in': 'query',
-        'required': False,
-        'description': (
-            'images 返回单图成功图片数；pages 返回文档成功页数；tokens 仅在可核验上游用量可用时返回。'
-            '单位不匹配返回 422/USAGE_TYPE_UNSUPPORTED。省略时返回完整最终收据。'
-        ),
-        'schema': {'type': 'string', 'enum': list(USAGE_TYPES)},
-        'examples': {'images': {'value': 'images'}, 'pages': {'value': 'pages'}, 'tokens': {'value': 'tokens'}},
     },
 }
 
@@ -735,11 +724,11 @@ add(
     '- 轮询状态时可传 `include_result=false`。此时不打开结果文件，`result` 为 `null`，查询也不会报告文件读取错误。可用 `result_artifact_id` 单独下载。\n'
     '- `status` 为 `SUCCEEDED` 后，使用 `result_artifact.status` 判断结果文件生命周期。比如 `EXPIRED` 表示任务已成功，结果文件已过期。\n'
     '- `input_artifact` 和 `result_artifact` 只根据数据库元数据描述文件生命周期，`include_result=false` 时也返回。`AVAILABLE` 表示符合下载期限和清理规则，实际可读性以读取结果为准。\n'
-    '- 任务已有最终收据时，按 `usage_type` 返回计量摘要（结果文件过期后仍可查询）。',
+    '- 任务已有最终收据时，省略 `usage_type` 返回完整最终收据（`OCRUsage` / `DocumentUsage`，含去重 `id` 与 `tokens`），传入 `usage_type` 则按指定维度筛选；尚无最终收据时 `usage` 为 `null`（结果文件过期后仍可查询）。',
     '异步任务',
     {200: json_response('当前任务状态（需检查 status 字段判断任务是否成功）。', ref('TaskDetail'),
                         {**std_headers, 'Cache-Control': href('CacheControlNoStore')})},
-    params=[pref('TaskIdent'), pref('UsageTypeDetail'), pref('IncludeResult')],
+    params=[pref('TaskIdent'), pref('UsageType'), pref('IncludeResult')],
     codes=['404', '422'],
     overrides={'422': 'UnprocessableEntityTaskDetail'},
 )
@@ -817,7 +806,7 @@ usage_summary_schemas = [
         additionalProperties=False,
     ),
 ]
-S['TaskDetail']['properties']['usage'] = {'oneOf': [*usage_summary_schemas, {'type': 'null'}]}
+S['TaskDetail']['properties']['usage'] = {'oneOf': [ref('OCRUsage'), *usage_summary_schemas, {'type': 'null'}]}
 
 add(
     '/maas/v1/usage/{ident}',
@@ -828,7 +817,7 @@ add(
     '- `PP-OCRv4` 不上报 token 用量，其 `tokens.status` 为 `unavailable`（`input_tokens` / `output_tokens` 为 `null`）。',
     '计量',
     {200: json_response('最终成功用量事实。', {'oneOf': [ref('OCRUsage'), *usage_summary_schemas]}, copy.deepcopy(usage_headers))},
-    params=[pref('UsageIdent'), pref('UsageTypeReceipt')],
+    params=[pref('UsageIdent'), pref('UsageType')],
     codes=['404', '422'],
     overrides={'422': 'UnprocessableEntityUsageType'},
 )
@@ -842,7 +831,7 @@ add(
     '按任务 ID 直接查询唯一的最终成功用量收据（无需先下载结果文件；文件过期不删除收据）。待执行、失败或已取消任务返回 `404/USAGE_NOT_AVAILABLE`。',
     '计量',
     {200: json_response('此任务唯一的最终成功用量收据。', {'oneOf': [ref('OCRUsage'), *usage_summary_schemas]}, copy.deepcopy(usage_headers))},
-    params=[pref('TaskIdent'), pref('UsageTypeReceipt')],
+    params=[pref('TaskIdent'), pref('UsageType')],
     codes=['404', '422'],
     overrides={'422': 'UnprocessableEntityUsageType'},
 )
@@ -872,7 +861,7 @@ if real_file.exists():
             body = {
                 **body,
                 'execution_state': 'COMPLETED',
-                'usage': {'successful_images': 1},
+                'usage': copy.deepcopy(real['getUsage']['body']),
                 'result': real['resultArtifact']['body']['outputs'],
                 'error': None,
                 'input_artifact': {
@@ -903,7 +892,7 @@ if real_file.exists():
         ('/maas/v1/tasks', 'post', 409, 'idempotencyConflict', 'realConflict', '真实同键不同内容冲突'),
         ('/maas/v1/tasks', 'post', 422, 'sourceConflict', 'realSourceConflict', '真实图片来源互斥错误'),
         ('/maas/v1/tasks', 'post', 422, 'privateURL', 'realBlockedURL', '真实私网图片 URL 拒绝'),
-        ('/maas/v1/tasks/{ident}', 'get', 200, 'getTask', 'images', 'usage_type=images（按图片计量）'),
+        ('/maas/v1/tasks/{ident}', 'get', 200, 'getTask', 'defaultReceipt', '缺省（省略 usage_type，返回完整最终收据）'),
         ('/maas/v1/tasks/{ident}/cancel', 'post', 200, 'cancelCompletedTask', 'realAlreadySucceeded', '真实取消已成功任务（终态保持 SUCCEEDED）'),
         ('/maas/v1/usage/{ident}', 'get', 200, 'getUsage', 'realAsyncUsage', '真实异步用量（PP-OCRv4 tokens 不可用）'),
         ('/maas/v1/usage/{ident}', 'get', 200, 'syncUsage', 'realSyncUsage', '真实同步用量（PP-OCRv4 tokens 不可用）'),
@@ -913,7 +902,11 @@ if real_file.exists():
         add_real(*item)
 
     task_examples = P['/maas/v1/tasks/{ident}']['get']['responses']['200']['content']['application/json']['examples']
-    task_detail = task_examples['images']['value']
+    task_detail = task_examples['defaultReceipt']['value']
+    task_examples['images'] = {
+        'summary': 'usage_type=images（按图片计量）',
+        'value': {**task_detail, 'usage': {'successful_images': 1}},
+    }
     task_examples['expiredResultMetadata'] = {
         'summary': 'include_result=false 查询已过期的结果（示例）',
         'value': {
@@ -967,7 +960,7 @@ doc = {
             '## 幂等、错误处理与计量\n'
             '- 异步任务创建使用 `Idempotency-Key` 保证项目内幂等；完成状态不明的推理不得换键重发。\n'
             '- 网关代理层在 `413`/`504` 等异常时可能返回 `text/html` 错误页，客户端应先校验 HTTP 状态码与 `Content-Type`。\n'
-            '- 任务详情与用量接口均支持 `usage_type` 筛选（`images` / `pages` / `tokens`），其中 `PP-OCRv4` 不产生 token 计量。部分示例响应取自脱敏历史验收数据，历史 ID 不可直接复用。'
+            '- 任务详情与用量接口均支持 `usage_type` 筛选（`images` / `pages` / `tokens`），省略时统一返回完整最终收据（任务详情在尚无最终收据时 `usage` 为 `null`），其中 `PP-OCRv4` 不产生 token 计量。部分示例响应取自脱敏历史验收数据，历史 ID 不可直接复用。'
         ),
     },
     'servers': [

@@ -424,7 +424,7 @@ retryable表示错误类型的建议，不是无限重试许可。同步发送�
   - `response_format`：支持 `{"type":"text"}`、`{"type":"json_object"}` 或 `{"type":"json_schema","json_schema":{"name":"...","schema":{...},"strict":true}}`（其中 `json_schema` 序列化后不超过 16384 字节）。`enable_thinking` 固定关闭，不对外开放。
 - 结果与能力：`GET /maas/v1/models/OvisOCR3/capabilities` 返回 `output_schema_version: "ovisocr3.text.v1"` 及精确的输入/参数 JSON Schema；任务成功后 `result`（及下载文件 `outputs`）为 `{"text": "..."}`。
 - 用量与计费口径：
-  - `GET /maas/v1/tasks/{id}` 省略 `usage_type` 时默认只返回 `{"successful_images": 1}`；若需在轮询时直接取 token 用量，请传 `?usage_type=tokens`（返回 `{"input_tokens": ..., "output_tokens": ...}`），或调用 `GET /maas/v1/tasks/{id}/usage` 获取完整收据并按收据 `id` 去重。
+  - `GET /maas/v1/tasks/{id}` 省略 `usage_type` 时默认返回完整最终收据（`OCRUsage`，同时包含 `successful_images`、真实 `tokens` 以及去重 `id`），与 `GET /maas/v1/tasks/{id}/usage` 一致；若需在轮询时仅取单维度摘要，可传 `?usage_type=images` 或 `?usage_type=tokens`（返回 `{"input_tokens": ..., "output_tokens": ...}`）。
   - `input_tokens` 已包含图片编码后的视觉 token 与 `prompt` token；截断（`finish_reason="length"`）等失败任务不产生收据；收据中的 `model` 字段统一记录规范逻辑名 `ocr.ovisocr3`。
   - 因支持自定义 `prompt` 与最高 `8192` 的 `max_tokens`，单图 token 消耗差异较大，建议下游按 `tokens` 计费（或在下游侧约束用户可用的 `max_tokens`）。
 
@@ -475,7 +475,7 @@ OpenAPI Responses已内嵌本轮真实成功及部分错误响应；源数据见
 省略参数时返回完整收据。模型或推理框架未报告有效 token 用量时，指定 `tokens` 返回 HTTP 422 和 `USAGE_TYPE_UNSUPPORTED`；当前 PP-OCRv4 属于这种情况，而 OvisOCR3 与 Unlimited-OCR-2（2026-12-07 切换后）在上游提供有效统一用量时返回 `{"input_tokens": ..., "output_tokens": ...}`。未知类型返回 HTTP 422 和 `INPUT_INVALID`。没有最终用量记录时仍返回 HTTP 404。
 
 
-任务详情 `GET /maas/v1/tasks/{ident}` 在省略 `usage_type` 时按模型返回默认汇总：单图模型（PP-OCRv4、OvisOCR3）默认 `images`（`{"successful_images":1}`），文档模型（`document.unlimited-ocr-2`）默认 `pages`（`{"successful_pages":2}`）。该参数只筛选嵌套的 `usage` 字段，任务状态和识别结果仍随详情返回。任务没有最终收据时，详情中的 `usage` 为 `null`。
+任务详情 `GET /maas/v1/tasks/{ident}` 与两个用量查询端点行为一致：省略 `usage_type` 时返回完整最终收据（单图模型为 `OCRUsage`，文档模型为 `DocumentUsage`，同时包含成功计数、真实 `tokens` 状态/数值与去重 `id`）；传入 `usage_type` 时只筛选嵌套的 `usage` 字段，任务状态和识别结果仍随详情返回。任务没有最终收据时，详情中的 `usage` 为 `null`。
 
 ```bash
 curl -H "Authorization: Bearer ${MAAS_API_KEY}" "${MAAS_BASE_URL}/maas/v1/tasks/task_example?usage_type=images"

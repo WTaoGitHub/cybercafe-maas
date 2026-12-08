@@ -170,7 +170,8 @@ def merge_document(doc):
         'required': ['successful_pages'],
         'additionalProperties': False,
     }
-    schemas['TaskDetail']['properties']['usage']['oneOf'].insert(-1, page_summary)
+    usage_one_of = schemas['TaskDetail']['properties']['usage']['oneOf']
+    usage_one_of[-1:-1] = [ref('DocumentUsage'), page_summary]
 
     schemas['Capabilities']['properties'].update(
         {
@@ -283,8 +284,42 @@ def merge_document(doc):
             page_summary,
         ]
 
+    paths['/maas/v1/tasks/{ident}']['get']['responses']['200']['content']['application/json'].setdefault('examples', {})[
+        'documentReceipt'
+    ] = {
+        'summary': 'Unlimited-OCR-2 缺省（省略 usage_type，返回完整 DocumentUsage 收据）',
+        'description': '文档任务成功时，省略 usage_type 同时返回 successful_pages、tokens 与收据 id；ID、版本和用量为演示值。',
+        'value': {
+            'id': 'task_example_document',
+            'model': 'document.unlimited-ocr-2',
+            'revision': 'example-document-r1',
+            'attempts': 1,
+            'result_artifact_id': 'art_document_result_example',
+            'deadline': '2026-12-07T00:15:00Z',
+            'created_at': '2026-12-07T00:00:00Z',
+            'updated_at': '2026-12-07T00:00:12Z',
+            'execution_state': 'COMPLETED',
+            'status': 'SUCCEEDED',
+            'error': None,
+            'result': download_content['application/json']['examples']['documentResult']['value']['outputs'],
+            'usage': metering_example,
+            'input_artifact': {
+                'id': 'art_document_input_example',
+                'expires_at': '2026-12-08T00:00:00Z',
+                'deleted_at': None,
+                'status': 'AVAILABLE',
+            },
+            'result_artifact': {
+                'id': 'art_document_result_example',
+                'expires_at': '2026-12-08T00:00:12Z',
+                'deleted_at': None,
+                'status': 'AVAILABLE',
+            },
+        },
+    }
+
     paths['/maas/v1/tasks/{ident}']['get']['description'] += (
-        '\n- `Unlimited-OCR-2` 的内联结果类型为 `DocumentResult`，默认 `usage` 为 `successful_pages`；'
+        '\n- `Unlimited-OCR-2` 的内联结果类型为 `DocumentResult`，省略 `usage_type` 返回完整 `DocumentUsage` 收据（同时包含 `successful_pages` 与 `tokens`）；'
         '无法确认 PDF 页位时任务失败，`error.code` 为 `OUTPUT_INVALID`。'
     )
 

@@ -67,11 +67,11 @@ def history(client, ident):
     path = '/maas/v1/tasks/' + ident
     result = client.get(path, headers=headers()).json()
     assert result['status'] == 'SUCCEEDED' and result['attempts'] == 1
-    assert result['usage'] == {'successful_pages': 2}
     artifact = '/maas/v1/artifacts/' + result['result_artifact_id']
     response = client.get(artifact, headers=headers())
     assert response.status_code == 200 and response.json()['outputs']['page_count'] == 2
     receipt = client.get(path+'/usage', headers=headers()).json()
+    assert result['usage'] == receipt
     assert receipt['successful_pages'] == 2 and response.json()['metering']['id'] == receipt['id']
     for private in (path, artifact, '/maas/v1/usage/'+receipt['id']):
         assert client.get(private, headers=headers('b')).status_code == 404

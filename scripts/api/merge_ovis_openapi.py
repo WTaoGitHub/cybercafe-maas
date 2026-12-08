@@ -201,8 +201,8 @@ def merge_ovis(doc):
     }
 
     paths['/maas/v1/tasks/{ident}']['get']['description'] += (
-        '\n- `OvisOCR3` 的内联结果类型为 `OvisOCRResult`；省略 `usage_type` 仍默认返回 `successful_images`，'
-        '获取真实 token 请传 `usage_type=tokens` 或查询 `/usage`。'
+        '\n- `OvisOCR3` 的内联结果类型为 `OvisOCRResult`；省略 `usage_type` 返回完整 `OCRUsage` 收据（同时包含 `successful_images` 与 `tokens`），'
+        '也可传 `usage_type=images` 或 `usage_type=tokens` 仅获取单维度摘要。'
     )
     paths['/maas/v1/tasks/{ident}/usage']['get']['description'] += (
         '\n- `OvisOCR3` 同时记录 `successful_images` 与真实上游 `tokens`（`input_tokens` 已含图片视觉 token 与 prompt token），'

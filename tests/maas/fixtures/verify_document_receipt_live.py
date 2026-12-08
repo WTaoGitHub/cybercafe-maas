@@ -206,7 +206,7 @@ def run_case(client, service, args, row):
         return
 
     assert upstream['finish_reason'] == 'stop' and task['status'] == 'SUCCEEDED'
-    assert task['usage'] == {'successful_pages': pages}
+    assert checked_json(client.get(task_path, params={'usage_type': 'pages'}), 200)['usage'] == {'successful_pages': pages}
     assert task['result']['page_count'] == pages
     assert task['result']['window_count'] == upstream['windows'] == (pages + 2) // 3
     assert task['result']['provenance']['runtime_image_digest'] == args.image_digest
@@ -219,7 +219,7 @@ def run_case(client, service, args, row):
     receipt_path = '/maas/v1/usage/' + receipt['id']
     assert receipt['source_id'] == task_id and receipt['successful_pages'] == pages
     assert artifact['outputs'] == task['result']
-    assert receipt == stored_receipt == artifact['metering'] == checked_json(client.get(receipt_path), 200)
+    assert task['usage'] == receipt == stored_receipt == artifact['metering'] == checked_json(client.get(receipt_path), 200)
     assert receipt == checked_json(client.get(task_path + '/usage'), 200)
     assert checked_json(client.post('/maas/v1/tasks', json=payload, headers=idem), 200)['id'] == task_id
     row['receipt_tokens'] = receipt['tokens']

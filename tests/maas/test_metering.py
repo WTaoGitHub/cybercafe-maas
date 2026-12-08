@@ -75,6 +75,8 @@ def test_usage_type_api(path, reported, monkeypatch, tmp_path):
     task = {
         'id': 'task_x', 'model': 'ocr.default', 'revision': 'r1', 'attempts': 1,
         'state': 'SUCCEEDED', 'error_code': None, 'result_artifact_id': 'art_x',
+        'input_artifact_id': None, 'input_expires_at': None, 'input_deleted_at': None,
+        'result_expires_at': None, 'result_deleted_at': None,
         **dict.fromkeys(('deadline', 'created_at', 'updated_at'), value['recorded_at']),
         'usage': value, 'execution_state': None,
     }
@@ -82,7 +84,7 @@ def test_usage_type_api(path, reported, monkeypatch, tmp_path):
     monkeypatch.setattr(app.state.service, 'artifact', lambda *_: (b'{"outputs":{"text":"OCR"}}', None))
     client = TestClient(app)
     original = client.get(path).json()
-    assert original == ({**original, 'usage': {'successful_images': 1}} if detail else value)
+    assert original == ({**original, 'usage': value} if detail else value)
 
     def expected(usage):
         return {**original, 'usage': usage} if detail else usage
@@ -112,3 +114,46 @@ def test_usage_type_api(path, reported, monkeypatch, tmp_path):
         pending = client.get(path, params={'usage_type': 'tokens'})
         assert pending.status_code == 200
         assert pending.json()['status'] == 'QUEUED' and pending.json()['usage'] is None
+
+
+def test_document_task_detail_default_returns_full_receipt(monkeypatch, tmp_path):
+    from contextlib import nullcontext
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+    from fastapi.testclient import TestClient
+    from maas_platform.api import create_app
+    from maas_platform.config import Settings
+
+    tokens = document_tokens_from_response({'usage': {'document_tokens': {'input_tokens': 120, 'output_tokens': 34}}})
+    value = receipt('task', 'task_doc', 'document.unlimited-ocr-2', 'r1', tokens, pages=2)
+    auth = Mock()
+    auth.authenticate.return_value = SimpleNamespace(project='project')
+    app = create_app(Settings("unused", tmp_path, "http://localhost", tmp_path, tmp_path, tmp_path), auth)
+    connection = Mock()
+    connection.execute.return_value.fetchone.return_value = {
+        'id': 'task_doc', 'model': 'document.unlimited-ocr-2', 'revision': 'r1', 'attempts': 1,
+        'state': 'SUCCEEDED', 'error_code': None, 'result_artifact_id': 'art_doc',
+        'input_artifact_id': None, 'input_expires_at': None, 'input_deleted_at': None,
+        'result_expires_at': None, 'result_deleted_at': None,
+        **dict.fromkeys(('deadline', 'created_at', 'updated_at'), value['recorded_at']),
+        'usage': value, 'execution_state': None,
+    }
+    monkeypatch.setattr(app.state.service.db, 'transaction', lambda: nullcontext(connection))
+    monkeypatch.setattr(app.state.service, 'artifact', lambda *_: (b'{"outputs":{"page_count":2,"pages":[]}}', None))
+    client = TestClient(app)
+
+    default_resp = client.get('/maas/v1/tasks/task_doc')
+    assert default_resp.status_code == 200
+    assert default_resp.json()['usage'] == value
+    assert default_resp.json()['usage']['successful_pages'] == 2
+    assert default_resp.json()['usage']['tokens']['input_tokens'] == 120
+    assert default_resp.json()['usage']['tokens']['output_tokens'] == 34
+
+    pages_resp = client.get('/maas/v1/tasks/task_doc', params={'usage_type': 'pages'})
+    assert pages_resp.status_code == 200 and pages_resp.json()['usage'] == {'successful_pages': 2}
+
+    tokens_resp = client.get('/maas/v1/tasks/task_doc', params={'usage_type': 'tokens'})
+    assert tokens_resp.status_code == 200 and tokens_resp.json()['usage'] == {'input_tokens': 120, 'output_tokens': 34}
+
+    images_resp = client.get('/maas/v1/tasks/task_doc', params={'usage_type': 'images'})
+    assert images_resp.status_code == 422 and images_resp.json()['error']['code'] == 'USAGE_TYPE_UNSUPPORTED'

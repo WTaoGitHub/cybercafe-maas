@@ -123,6 +123,10 @@ def test_openapi_enum_and_open_string_contracts():
     assert published_lang['anyOf'] == runtime_lang['anyOf']
 
     expected_usage_types = list(get_args(UsageType))
-    assert params['UsageTypeDetail']['schema']['enum'] == expected_usage_types
-    assert params['UsageTypeReceipt']['schema']['enum'] == expected_usage_types
+    assert params['UsageType']['schema']['enum'] == expected_usage_types
+    assert 'UsageTypeDetail' not in params and 'UsageTypeReceipt' not in params
     assert schemas['Capabilities']['properties']['usage_types']['items']['enum'] == expected_usage_types
+    detail_usage_one_of = schemas['TaskDetail']['properties']['usage']['oneOf']
+    assert {'$ref': '#/components/schemas/OCRUsage'} in detail_usage_one_of
+    assert {'$ref': '#/components/schemas/DocumentUsage'} in detail_usage_one_of
+    assert {'type': 'null'} in detail_usage_one_of

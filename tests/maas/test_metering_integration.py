@@ -100,12 +100,14 @@ def test_task_query_through_nginx(env, monkeypatch, tmp_path):
 
                     with httpx.Client(base_url=f'http://127.0.0.1:{edge_port}', headers=headers(), trust_env=False) as proxy:
                         path = '/maas/v1/tasks/' + task_id
+                        full_receipt = proxy.get(f'{path}/usage').json()
                         images = {'successful_images': 1}
                         tokens = {'input_tokens': 11, 'output_tokens': 22}
                         for query, result_included, expected_usage in (
-                            ('', True, images),
-                            ('include_result=true', True, images),
-                            ('include_result=false', False, images),
+                            ('', True, full_receipt),
+                            ('include_result=true', True, full_receipt),
+                            ('include_result=false', False, full_receipt),
+                            ('usage_type=images', True, images),
                             ('usage_type=tokens', True, tokens),
                             ('include_result=false&usage_type=tokens', False, tokens),
                             ('usage_type=tokens&include_result=false', False, tokens),
@@ -146,7 +148,8 @@ def test_async_images_tokens_and_queries_survive_file_expiry(env,monkeypatch,usa
     result=client.get('/maas/v1/artifacts/'+row['result_artifact_id'],headers=headers()).json()
     assert 'usage' not in result
     meter=result['metering'];assert meter['successful_images']==1 and meter['tokens']['status']==('available' if available else 'unavailable')
-    assert row['usage']=={'successful_images':1}
+    assert row['usage']==meter
+    assert client.get('/maas/v1/tasks/'+task['id'],headers=headers(),params={'usage_type':'images'}).json()['usage']=={'successful_images':1}
     assert row['result']==result['outputs'] and row['error'] is None
     assert row['result_artifact']['id'] == row['result_artifact_id']
     assert row['result_artifact']['status'] == 'AVAILABLE'
@@ -162,7 +165,7 @@ def test_async_images_tokens_and_queries_survive_file_expiry(env,monkeypatch,usa
     assert metadata['result_artifact']['status'] == 'EXPIRED' and metadata['result_artifact']['deleted_at'] is None
     s.cleanup()
     expired=client.get('/maas/v1/tasks/'+task['id'],headers=headers()).json()
-    assert expired['usage']=={'successful_images':1} and expired['status']=='SUCCEEDED'
+    assert expired['usage']==meter and expired['status']=='SUCCEEDED'
     assert expired['result'] is None and expired['error']['code']=='RESULT_EXPIRED'
     assert expired['result_artifact']['status'] == 'DELETED' and expired['result_artifact']['deleted_at'] is not None
     assert client.get('/maas/v1/artifacts/'+row['result_artifact_id'],headers=headers()).status_code==410

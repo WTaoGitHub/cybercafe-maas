@@ -3,7 +3,7 @@
   "info": {
     "title": "Cybercafe MaaS OCR 与文档推理 API",
     "version": "2026-12-07",
-    "description": "## 概览与模型\n本规范覆盖 Cybercafe MaaS 已上线的 11 个客户操作。\n- **标准单图 OCR（`PP-OCRv4` / 兼容名 `ocr.default`）**支持同步 Chat `POST /maas/v1/chat/completions`、异步快捷入口 `POST /maas/v1/ocr`（总期限 120 秒）与统一任务入口 `POST /maas/v1/tasks`。\n- **多模态单图抽取与 OCR（`OvisOCR3` / 兼容名 `ocr.ovisocr3`）**：通过 `POST /maas/v1/tasks` 提交单图与可选 `prompt`，支持 `text`、`json_object` 和 `json_schema` 输出约束。\n- **多页文档解析（`Unlimited-OCR-2` / 兼容名 `document.unlimited-ocr-2`）**：通过 `POST /maas/v1/tasks` 提交 PDF、PNG 或 JPEG，支持 `artifact_id`、`document_base64` 和 `document_url` 三种输入方式，输出结构化版面与 Markdown。\n\n通过 `GET /maas/v1/models` 查询当前凭据可见的对外模型（仅返回新名，兼容别名沿用同一授权）。\n\n> **Batch 批处理状态提示**：Batch 批处理尚未实现，仅作参考；其独立草案维护在仓库 `docs/api/batch.openapi.yaml`（[E2 #3](https://github.com/WTaoGitHub/cybercafe-maas/issues/3)），不包含在本正式规范中。\n\n## 认证与隔离\n- 所有接口均使用管理员登记且已授权的 **Bearer 推理 Key**（非管理 Key）。\n- `project` 是 MaaS 的资源隔离与配额归属边界（不是 GPUStack cluster 或最终用户账号），由管理员在服务端绑定至 Bearer Key：一个 Key 唯一绑定一个 `project`，多个 Key 可共用同一 `project` 并共享其任务、文件、幂等空间及配额。\n- 调用方无需也不能在请求中指定或切换 `project`（`X-Project`、`X-User-ID` 等请求头不改变归属）；如需访问其他 `project`，请切换对应的 Bearer Key。跨 `project` 访问资源返回 `404`。\n\n## 输入与文档限额\n- **JSON 请求体**按整个请求体的字节数计量，包含 Base64 字符串和其他 JSON 字段。同步 Chat、`POST /maas/v1/ocr` 及内嵌 Base64 文件的 `POST /maas/v1/tasks` 默认最多 20 MiB。通过 `POST /maas/v1/tasks` 引用 `artifact_id` 或传入文件 URL 时，整个 JSON 请求体最多 64 KiB。\n- **文件上传**使用 `POST /maas/v1/artifacts`，请求体为文件原始字节。普通文件（包括图片和 `application/json` 文件）默认最多 10 MiB。对普通图片，上传阶段只检查文件字节数和声明的媒体类型。PDF 使用下方的独立上传上限。\n- **异步单图**使用内嵌 Base64 或 URL 时，从 Base64 还原或从 URL 下载的 PNG/JPEG 文件默认最多 10 MiB。解析图片时，宽 × 高最多 20,000,000 像素。\n- **异步文档**使用 `document_base64` 或 `document_url` 时，解码或下载得到的 PDF、PNG 或 JPEG 文件默认最多 10 MiB。\n- `Unlimited-OCR-2` 单请求 PDF 契约：1–10 页、≤ 90 MiB（94,371,840 字节），渲染 150/200 DPI（默认 150），单页 ≤ 10,000,000 像素、整份 ≤ 21,770,000 像素。单次尝试最多 600 秒，任务总期限默认 900 秒，可设为 1–3,600 秒。\n\n## 幂等、错误处理与计量\n- 异步任务创建使用 `Idempotency-Key` 保证项目内幂等；完成状态不明的推理不得换键重发。\n- 网关代理层在 `413`/`504` 等异常时可能返回 `text/html` 错误页，客户端应先校验 HTTP 状态码与 `Content-Type`。\n- 任务详情与用量接口均支持 `usage_type` 筛选（`images` / `pages` / `tokens`），其中 `PP-OCRv4` 不产生 token 计量。部分示例响应取自脱敏历史验收数据，历史 ID 不可直接复用。"
+    "description": "## 概览与模型\n本规范覆盖 Cybercafe MaaS 已上线的 11 个客户操作。\n- **标准单图 OCR（`PP-OCRv4` / 兼容名 `ocr.default`）**支持同步 Chat `POST /maas/v1/chat/completions`、异步快捷入口 `POST /maas/v1/ocr`（总期限 120 秒）与统一任务入口 `POST /maas/v1/tasks`。\n- **多模态单图抽取与 OCR（`OvisOCR3` / 兼容名 `ocr.ovisocr3`）**：通过 `POST /maas/v1/tasks` 提交单图与可选 `prompt`，支持 `text`、`json_object` 和 `json_schema` 输出约束。\n- **多页文档解析（`Unlimited-OCR-2` / 兼容名 `document.unlimited-ocr-2`）**：通过 `POST /maas/v1/tasks` 提交 PDF、PNG 或 JPEG，支持 `artifact_id`、`document_base64` 和 `document_url` 三种输入方式，输出结构化版面与 Markdown。\n\n通过 `GET /maas/v1/models` 查询当前凭据可见的对外模型（仅返回新名，兼容别名沿用同一授权）。\n\n> **Batch 批处理状态提示**：Batch 批处理尚未实现，仅作参考；其独立草案维护在仓库 `docs/api/batch.openapi.yaml`（[E2 #3](https://github.com/WTaoGitHub/cybercafe-maas/issues/3)），不包含在本正式规范中。\n\n## 认证与隔离\n- 所有接口均使用管理员登记且已授权的 **Bearer 推理 Key**（非管理 Key）。\n- `project` 是 MaaS 的资源隔离与配额归属边界（不是 GPUStack cluster 或最终用户账号），由管理员在服务端绑定至 Bearer Key：一个 Key 唯一绑定一个 `project`，多个 Key 可共用同一 `project` 并共享其任务、文件、幂等空间及配额。\n- 调用方无需也不能在请求中指定或切换 `project`（`X-Project`、`X-User-ID` 等请求头不改变归属）；如需访问其他 `project`，请切换对应的 Bearer Key。跨 `project` 访问资源返回 `404`。\n\n## 输入与文档限额\n- **JSON 请求体**按整个请求体的字节数计量，包含 Base64 字符串和其他 JSON 字段。同步 Chat、`POST /maas/v1/ocr` 及内嵌 Base64 文件的 `POST /maas/v1/tasks` 默认最多 20 MiB。通过 `POST /maas/v1/tasks` 引用 `artifact_id` 或传入文件 URL 时，整个 JSON 请求体最多 64 KiB。\n- **文件上传**使用 `POST /maas/v1/artifacts`，请求体为文件原始字节。普通文件（包括图片和 `application/json` 文件）默认最多 10 MiB。对普通图片，上传阶段只检查文件字节数和声明的媒体类型。PDF 使用下方的独立上传上限。\n- **异步单图**使用内嵌 Base64 或 URL 时，从 Base64 还原或从 URL 下载的 PNG/JPEG 文件默认最多 10 MiB。解析图片时，宽 × 高最多 20,000,000 像素。\n- **异步文档**使用 `document_base64` 或 `document_url` 时，解码或下载得到的 PDF、PNG 或 JPEG 文件默认最多 10 MiB。\n- `Unlimited-OCR-2` 单请求 PDF 契约：1–10 页、≤ 90 MiB（94,371,840 字节），渲染 150/200 DPI（默认 150），单页 ≤ 10,000,000 像素、整份 ≤ 21,770,000 像素。单次尝试最多 600 秒，任务总期限默认 900 秒，可设为 1–3,600 秒。\n\n## 幂等、错误处理与计量\n- 异步任务创建使用 `Idempotency-Key` 保证项目内幂等；完成状态不明的推理不得换键重发。\n- 网关代理层在 `413`/`504` 等异常时可能返回 `text/html` 错误页，客户端应先校验 HTTP 状态码与 `Content-Type`。\n- 任务详情与用量接口均支持 `usage_type` 筛选（`images` / `pages` / `tokens`），省略时统一返回完整最终收据（任务详情在尚无最终收据时 `usage` 为 `null`），其中 `PP-OCRv4` 不产生 token 计量。部分示例响应取自脱敏历史验收数据，历史 ID 不可直接复用。"
   },
   "servers": [
     {
@@ -1090,7 +1090,7 @@
       "get": {
         "operationId": "getTask",
         "summary": "查询任务",
-        "description": "`status` 为任务状态，`execution_state` 为最近一次尝试的后台活动状态。\n\n- 轮询时只用 `status` 判断任务是否结束。`SUCCEEDED`、`FAILED`、`CANCELLED` 为终态，其余状态继续轮询。\n- `error` 随 `status` 解读。`FAILED` 时说明任务失败原因，`RETRY_WAIT` 时可能说明上次尝试的错误，任务仍在等待重试。\n- 默认读取成功任务的内联结果。文件可读时，`result` 返回 `outputs`。文件过期或不可读时，`result` 为 `null`，`error` 给出原因，`status` 保持 `SUCCEEDED`。\n- 轮询状态时可传 `include_result=false`。此时不打开结果文件，`result` 为 `null`，查询也不会报告文件读取错误。可用 `result_artifact_id` 单独下载。\n- `status` 为 `SUCCEEDED` 后，使用 `result_artifact.status` 判断结果文件生命周期。比如 `EXPIRED` 表示任务已成功，结果文件已过期。\n- `input_artifact` 和 `result_artifact` 只根据数据库元数据描述文件生命周期，`include_result=false` 时也返回。`AVAILABLE` 表示符合下载期限和清理规则，实际可读性以读取结果为准。\n- 任务已有最终收据时，按 `usage_type` 返回计量摘要（结果文件过期后仍可查询）。\n- `Unlimited-OCR-2` 的内联结果类型为 `DocumentResult`，默认 `usage` 为 `successful_pages`；无法确认 PDF 页位时任务失败，`error.code` 为 `OUTPUT_INVALID`。\n- `OvisOCR3` 的内联结果类型为 `OvisOCRResult`；省略 `usage_type` 仍默认返回 `successful_images`，获取真实 token 请传 `usage_type=tokens` 或查询 `/usage`。",
+        "description": "`status` 为任务状态，`execution_state` 为最近一次尝试的后台活动状态。\n\n- 轮询时只用 `status` 判断任务是否结束。`SUCCEEDED`、`FAILED`、`CANCELLED` 为终态，其余状态继续轮询。\n- `error` 随 `status` 解读。`FAILED` 时说明任务失败原因，`RETRY_WAIT` 时可能说明上次尝试的错误，任务仍在等待重试。\n- 默认读取成功任务的内联结果。文件可读时，`result` 返回 `outputs`。文件过期或不可读时，`result` 为 `null`，`error` 给出原因，`status` 保持 `SUCCEEDED`。\n- 轮询状态时可传 `include_result=false`。此时不打开结果文件，`result` 为 `null`，查询也不会报告文件读取错误。可用 `result_artifact_id` 单独下载。\n- `status` 为 `SUCCEEDED` 后，使用 `result_artifact.status` 判断结果文件生命周期。比如 `EXPIRED` 表示任务已成功，结果文件已过期。\n- `input_artifact` 和 `result_artifact` 只根据数据库元数据描述文件生命周期，`include_result=false` 时也返回。`AVAILABLE` 表示符合下载期限和清理规则，实际可读性以读取结果为准。\n- 任务已有最终收据时，省略 `usage_type` 返回完整最终收据（`OCRUsage` / `DocumentUsage`，含去重 `id` 与 `tokens`），传入 `usage_type` 则按指定维度筛选；尚无最终收据时 `usage` 为 `null`（结果文件过期后仍可查询）。\n- `Unlimited-OCR-2` 的内联结果类型为 `DocumentResult`，省略 `usage_type` 返回完整 `DocumentUsage` 收据（同时包含 `successful_pages` 与 `tokens`）；无法确认 PDF 页位时任务失败，`error.code` 为 `OUTPUT_INVALID`。\n- `OvisOCR3` 的内联结果类型为 `OvisOCRResult`；省略 `usage_type` 返回完整 `OCRUsage` 收据（同时包含 `successful_images` 与 `tokens`），也可传 `usage_type=images` 或 `usage_type=tokens` 仅获取单维度摘要。",
         "tags": [
           "异步任务"
         ],
@@ -1099,7 +1099,7 @@
             "$ref": "#/components/parameters/TaskIdent"
           },
           {
-            "$ref": "#/components/parameters/UsageTypeDetail"
+            "$ref": "#/components/parameters/UsageType"
           },
           {
             "$ref": "#/components/parameters/IncludeResult"
@@ -1114,9 +1114,127 @@
                   "$ref": "#/components/schemas/TaskDetail"
                 },
                 "examples": {
+                  "defaultReceipt": {
+                    "summary": "缺省（省略 usage_type，返回完整最终收据）",
+                    "description": "脱敏真实验收响应（节点标识已脱敏；ID 与时间为历史测试值，不可直接复用）。 文件生命周期元数据为演示值。",
+                    "value": {
+                      "id": "task_6032a4ff0f57481da1b09d4fb9888e33",
+                      "model": "ocr.default",
+                      "revision": "ocr-registry-r1",
+                      "attempts": 1,
+                      "result_artifact_id": "art_41ffe768bc514987b413bffe7df9aeaa",
+                      "deadline": "2026-11-02T10:00:03.592022Z",
+                      "created_at": "2026-11-02T09:58:03.592022Z",
+                      "updated_at": "2026-11-02T09:58:03.886218Z",
+                      "execution_state": "COMPLETED",
+                      "usage": {
+                        "id": "usage_task_task_6032a4ff0f57481da1b09d4fb9888e33",
+                        "model": "ocr.default",
+                        "status": "final",
+                        "tokens": {
+                          "reason": "UPSTREAM_USAGE_ABSENT",
+                          "source": null,
+                          "status": "unavailable",
+                          "input_tokens": null,
+                          "output_tokens": null
+                        },
+                        "revision": "ocr-registry-r1",
+                        "source_id": "task_6032a4ff0f57481da1b09d4fb9888e33",
+                        "recorded_at": "2026-11-02T09:58:03.884305+00:00",
+                        "source_type": "task",
+                        "successful_images": 1
+                      },
+                      "result": {
+                        "elapsed_ms": 106.03,
+                        "lines": [
+                          {
+                            "box": [
+                              [
+                                54.0,
+                                71.0
+                              ],
+                              [
+                                558.0,
+                                71.0
+                              ],
+                              [
+                                558.0,
+                                122.0
+                              ],
+                              [
+                                54.0,
+                                122.0
+                              ]
+                            ],
+                            "score": 0.9463106989860535,
+                            "text": "MaaS OCR TEST"
+                          },
+                          {
+                            "box": [
+                              [
+                                54.0,
+                                212.0
+                              ],
+                              [
+                                997.0,
+                                211.0
+                              ],
+                              [
+                                997.0,
+                                261.0
+                              ],
+                              [
+                                54.0,
+                                263.0
+                              ]
+                            ],
+                            "score": 0.9932732746518892,
+                            "text": "Invoice number: TEST-20261102"
+                          },
+                          {
+                            "box": [
+                              [
+                                52.0,
+                                352.0
+                              ],
+                              [
+                                504.0,
+                                352.0
+                              ],
+                              [
+                                504.0,
+                                401.0
+                              ],
+                              [
+                                52.0,
+                                401.0
+                              ]
+                            ],
+                            "score": 0.973566757781165,
+                            "text": "Amount: 123.45"
+                          }
+                        ],
+                        "node": "worker-redacted",
+                        "text": "MaaS OCR TEST\nInvoice number: TEST-20261102\nAmount: 123.45"
+                      },
+                      "error": null,
+                      "input_artifact": {
+                        "id": "art_input_example",
+                        "expires_at": "2026-11-03T09:58:03Z",
+                        "deleted_at": null,
+                        "status": "AVAILABLE"
+                      },
+                      "result_artifact": {
+                        "id": "art_41ffe768bc514987b413bffe7df9aeaa",
+                        "expires_at": "2026-11-03T09:58:04Z",
+                        "deleted_at": null,
+                        "status": "AVAILABLE"
+                      },
+                      "status": "SUCCEEDED"
+                    }
+                  },
                   "images": {
                     "summary": "usage_type=images（按图片计量）",
-                    "description": "脱敏真实验收响应（节点标识已脱敏；ID 与时间为历史测试值，不可直接复用）。 文件生命周期元数据为演示值。",
                     "value": {
                       "id": "task_6032a4ff0f57481da1b09d4fb9888e33",
                       "model": "ocr.default",
@@ -1232,6 +1350,20 @@
                       "updated_at": "2026-11-02T09:58:03.886218Z",
                       "execution_state": "COMPLETED",
                       "usage": {
+                        "id": "usage_task_task_6032a4ff0f57481da1b09d4fb9888e33",
+                        "model": "ocr.default",
+                        "status": "final",
+                        "tokens": {
+                          "reason": "UPSTREAM_USAGE_ABSENT",
+                          "source": null,
+                          "status": "unavailable",
+                          "input_tokens": null,
+                          "output_tokens": null
+                        },
+                        "revision": "ocr-registry-r1",
+                        "source_id": "task_6032a4ff0f57481da1b09d4fb9888e33",
+                        "recorded_at": "2026-11-02T09:58:03.884305+00:00",
+                        "source_type": "task",
                         "successful_images": 1
                       },
                       "result": null,
@@ -1249,6 +1381,108 @@
                         "status": "EXPIRED"
                       },
                       "status": "SUCCEEDED"
+                    }
+                  },
+                  "documentReceipt": {
+                    "summary": "Unlimited-OCR-2 缺省（省略 usage_type，返回完整 DocumentUsage 收据）",
+                    "description": "文档任务成功时，省略 usage_type 同时返回 successful_pages、tokens 与收据 id；ID、版本和用量为演示值。",
+                    "value": {
+                      "id": "task_example_document",
+                      "model": "document.unlimited-ocr-2",
+                      "revision": "example-document-r1",
+                      "attempts": 1,
+                      "result_artifact_id": "art_document_result_example",
+                      "deadline": "2026-12-07T00:15:00Z",
+                      "created_at": "2026-12-07T00:00:00Z",
+                      "updated_at": "2026-12-07T00:00:12Z",
+                      "execution_state": "COMPLETED",
+                      "status": "SUCCEEDED",
+                      "error": null,
+                      "result": {
+                        "schema_version": "unlimited-ocr-2.document.v1",
+                        "provenance": {
+                          "model_revision": "example-model-revision",
+                          "runtime_image_digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+                          "document_profile": "example-document-profile",
+                          "postprocessor_revision": "example-postprocessor-revision",
+                          "postprocessor_sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+                        },
+                        "parameters": {
+                          "dpi": 150
+                        },
+                        "page_count": 2,
+                        "pages": [
+                          {
+                            "number": 1,
+                            "width": 625,
+                            "height": 834,
+                            "source_width": 300,
+                            "source_height": 400,
+                            "source_unit": "pdf_point",
+                            "rotation_degrees": 0,
+                            "blocks": [
+                              {
+                                "label": "text",
+                                "bbox": [
+                                  10,
+                                  20,
+                                  500,
+                                  120
+                                ],
+                                "level": null,
+                                "content": "示例正文",
+                                "merge_prev": false
+                              }
+                            ],
+                            "markdown": "示例正文"
+                          },
+                          {
+                            "number": 2,
+                            "width": 625,
+                            "height": 834,
+                            "source_width": 300,
+                            "source_height": 400,
+                            "source_unit": "pdf_point",
+                            "rotation_degrees": 0,
+                            "blocks": [],
+                            "markdown": ""
+                          }
+                        ],
+                        "coordinate_space": "normalized_0_1000_on_rendered_page",
+                        "raw_output": "<PAGE><BLOCK>text[10,20,500,120]<FORK>示例正文<PAGE>",
+                        "markdown": "示例正文",
+                        "image_extraction": false,
+                        "window_count": 1
+                      },
+                      "usage": {
+                        "id": "usage_task_task_example_document",
+                        "status": "final",
+                        "source_type": "task",
+                        "source_id": "task_example_document",
+                        "model": "document.unlimited-ocr-2",
+                        "revision": "example-document-r1",
+                        "successful_pages": 2,
+                        "tokens": {
+                          "status": "available",
+                          "input_tokens": 1536,
+                          "output_tokens": 128,
+                          "source": "upstream_reported",
+                          "reason": null
+                        },
+                        "recorded_at": "2026-12-07T00:00:00Z"
+                      },
+                      "input_artifact": {
+                        "id": "art_document_input_example",
+                        "expires_at": "2026-12-08T00:00:00Z",
+                        "deleted_at": null,
+                        "status": "AVAILABLE"
+                      },
+                      "result_artifact": {
+                        "id": "art_document_result_example",
+                        "expires_at": "2026-12-08T00:00:12Z",
+                        "deleted_at": null,
+                        "status": "AVAILABLE"
+                      }
                     }
                   },
                   "ovisTokens": {
@@ -1587,7 +1821,7 @@
             "$ref": "#/components/parameters/UsageIdent"
           },
           {
-            "$ref": "#/components/parameters/UsageTypeReceipt"
+            "$ref": "#/components/parameters/UsageType"
           }
         ],
         "responses": {
@@ -1752,7 +1986,7 @@
             "$ref": "#/components/parameters/TaskIdent"
           },
           {
-            "$ref": "#/components/parameters/UsageTypeReceipt"
+            "$ref": "#/components/parameters/UsageType"
           }
         ],
         "responses": {
@@ -1995,11 +2229,11 @@
           "type": "string"
         }
       },
-      "UsageTypeDetail": {
+      "UsageType": {
         "name": "usage_type",
         "in": "query",
         "required": false,
-        "description": "images 返回单图成功图片数；pages 返回文档成功页数；tokens 仅在可核验上游用量可用时返回。单位不匹配返回 422/USAGE_TYPE_UNSUPPORTED。省略时图像模型默认返回 images，文档模型默认返回 pages；无最终收据时 usage 为 null。",
+        "description": "可选计量维度筛选：images 返回单图成功图片数；pages 返回文档成功页数；tokens 仅在可核验上游用量可用时返回。单位不匹配或 token 不可用时返回 422/USAGE_TYPE_UNSUPPORTED。省略时返回完整最终收据（任务详情在尚无最终收据时 usage 为 null）。",
         "schema": {
           "type": "string",
           "enum": [
@@ -2028,31 +2262,6 @@
         "schema": {
           "type": "boolean",
           "default": true
-        }
-      },
-      "UsageTypeReceipt": {
-        "name": "usage_type",
-        "in": "query",
-        "required": false,
-        "description": "images 返回单图成功图片数；pages 返回文档成功页数；tokens 仅在可核验上游用量可用时返回。单位不匹配返回 422/USAGE_TYPE_UNSUPPORTED。省略时返回完整最终收据。",
-        "schema": {
-          "type": "string",
-          "enum": [
-            "images",
-            "pages",
-            "tokens"
-          ]
-        },
-        "examples": {
-          "images": {
-            "value": "images"
-          },
-          "pages": {
-            "value": "pages"
-          },
-          "tokens": {
-            "value": "tokens"
-          }
         }
       }
     },
@@ -3919,6 +4128,9 @@
           "usage": {
             "oneOf": [
               {
+                "$ref": "#/components/schemas/OCRUsage"
+              },
+              {
                 "type": "object",
                 "properties": {
                   "successful_images": {
@@ -3948,6 +4160,9 @@
                   "output_tokens"
                 ],
                 "additionalProperties": false
+              },
+              {
+                "$ref": "#/components/schemas/DocumentUsage"
               },
               {
                 "type": "object",

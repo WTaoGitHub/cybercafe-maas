@@ -210,6 +210,10 @@ def test_ovis_inline_and_url_preserve_prompt_and_parameters(env, monkeypatch, so
     assert sent['messages'][0]['content'][1] == {'type': 'text', 'text': 'Extract report_id as JSON.'}
 
     detail = client.get('/maas/v1/tasks/' + created.json()['id'], headers=headers()).json()
+    receipt = client.get('/maas/v1/tasks/' + created.json()['id'] + '/usage', headers=headers()).json()
     assert detail['status'] == 'SUCCEEDED'
     assert detail['result'] == {'text': '{"report_id":"QSR-2026-0410"}'}
-    assert detail['usage'] == {'successful_images': 1}
+    assert detail['usage'] == receipt
+    assert detail['usage']['successful_images'] == 1
+    assert detail['usage']['tokens']['input_tokens'] == 1200
+    assert detail['usage']['tokens']['output_tokens'] == 15
