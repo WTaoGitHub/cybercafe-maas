@@ -719,9 +719,11 @@ add(
     'getTask',
     '查询任务',
     '`status` 为任务状态，`execution_state` 为最近一次尝试的后台活动状态。\n\n'
+    '- 轮询时只用 `status` 判断任务是否结束。`SUCCEEDED`、`FAILED`、`CANCELLED` 为终态，其余状态继续轮询。\n'
     '- `error` 随 `status` 解读。`FAILED` 时说明任务失败原因，`RETRY_WAIT` 时可能说明上次尝试的错误，任务仍在等待重试。\n'
     '- 默认读取成功任务的内联结果。文件可读时，`result` 返回 `outputs`。文件过期或不可读时，`result` 为 `null`，`error` 给出原因，`status` 保持 `SUCCEEDED`。\n'
     '- 轮询状态时可传 `include_result=false`。此时不打开结果文件，`result` 为 `null`，查询也不会报告文件读取错误。可用 `result_artifact_id` 单独下载。\n'
+    '- `status` 为 `SUCCEEDED` 后，使用 `result_artifact.status` 判断结果文件生命周期。比如 `EXPIRED` 表示任务已成功，结果文件已过期。\n'
     '- `input_artifact` 和 `result_artifact` 只根据数据库元数据描述文件生命周期，`include_result=false` 时也返回。`AVAILABLE` 表示符合下载期限和清理规则，实际可读性以读取结果为准。\n'
     '- 任务已有最终收据时，按 `usage_type` 返回计量摘要（结果文件过期后仍可查询）。',
     '异步任务',
