@@ -2,7 +2,7 @@
 
 ## 控制平面访问
 
-访问 MaaS 控制平面、连接 GPUStack Server 或恢复其网页隧道前，先读取本地私有访问记忆 [.maas/control-plane-access.md](.maas/control-plane-access.md)，按用户最新提供的跳板端口连接。该文件由本地维护；其他 checkout 缺少时向用户获取当前访问方式。
+用户提及“连接／重新连接 GPUStack 网页”时，直接按本地访问记忆检查、复用或重建隧道，验证成功后返回访问链接并保留隧道。访问 MaaS 控制平面或连接 GPUStack Server 前，同样先读取本地私有访问记忆 [.maas/control-plane-access.md](.maas/control-plane-access.md)，按用户最新提供的跳板端口连接。该文件由本地维护；其他 checkout 缺少时向用户获取当前访问方式。
 
 ## 提交与推送
 
