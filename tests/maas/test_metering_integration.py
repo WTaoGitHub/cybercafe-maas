@@ -21,6 +21,26 @@ def ledger(s):
     with s.db.transaction() as c:return c.execute('SELECT count(*) n FROM ocr_usage_records').fetchone()['n']
 
 
+def test_task_query_can_skip_reading_result(env, monkeypatch):
+    client, service, _ = configured(env, monkeypatch)
+    ident = post(client).json()['id']
+    assert Worker(service).run_once()
+    path = '/maas/v1/tasks/' + ident
+    default = client.get(path, headers=headers()).json()
+    assert default['status'] == 'SUCCEEDED' and default['result']['text'] == 'hello'
+    assert client.get(path, headers=headers(), params={'include_result': 'true'}).json() == default
+
+    def unexpected_read(*args):
+        pytest.fail('State-only polling tried to read the result file')
+
+    monkeypatch.setattr(service, 'artifact', unexpected_read)
+    reply = client.get(path, headers=headers(), params={'include_result': 'false'})
+    assert reply.status_code == 200 and reply.headers['cache-control'] == 'no-store'
+    assert reply.json() == {**default, 'result': None}
+    invalid = client.get(path, headers=headers(), params={'include_result': 'invalid'})
+    assert invalid.status_code == 422 and invalid.json()['error']['code'] == 'INPUT_INVALID'
+
+
 @pytest.mark.parametrize('usage,available',[(None,False),({'prompt_tokens':11,'completion_tokens':22,'total_tokens':33},True),({'prompt_tokens':0,'completion_tokens':0},True),({'prompt_tokens':1,'completion_tokens':-1},False)])
 def test_async_images_tokens_and_queries_survive_file_expiry(env,monkeypatch,usage,available):
     client,s,_=configured(env,monkeypatch,usage);task=post(client).json();assert Worker(s).run_once()

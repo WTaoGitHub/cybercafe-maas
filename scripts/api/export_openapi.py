@@ -409,6 +409,13 @@ PARAMETERS = {
         'schema': {'type': 'string', 'enum': ['images', 'pages', 'tokens']},
         'examples': {'images': {'value': 'images'}, 'pages': {'value': 'pages'}, 'tokens': {'value': 'tokens'}},
     },
+    'IncludeResult': {
+        'name': 'include_result',
+        'in': 'query',
+        'required': False,
+        'description': '默认 true。为 false 时跳过结果文件读取和校验，result 固定为 null；任务状态、用量和结果文件 ID 仍可查询。',
+        'schema': {'type': 'boolean', 'default': True},
+    },
     'UsageTypeReceipt': {
         'name': 'usage_type',
         'in': 'query',
@@ -436,6 +443,7 @@ ERROR_RESPONSES = {
     'UnsupportedMediaType': ('415', '不支持的媒体类型。'),
     'UnprocessableEntity': ('422', '请求 schema、图片、模型参数或上游校验不通过。'),
     'UnprocessableEntityUsageType': ('422', '未知 usage_type 返回 INPUT_INVALID；最终收据不支持所请求的计量单位时返回 USAGE_TYPE_UNSUPPORTED。'),
+    'UnprocessableEntityTaskDetail': ('422', '无效的 include_result 或 usage_type 返回 INPUT_INVALID；最终收据不支持所请求的计量单位时返回 USAGE_TYPE_UNSUPPORTED。'),
     'TooManyRequests': ('429', '队列、存储配额或同步并发容量已满。'),
     'BadGateway': ('502', '输出无效/超限、图片获取失败或上游异常。'),
     'ServiceUnavailable': ('503', '服务/鉴权不可用、维护暂停或后台活动隔离。'),
@@ -711,14 +719,15 @@ add(
     '查询任务',
     '`status` 为任务状态，`execution_state` 为最近一次尝试的后台活动状态。\n\n'
     '- `error` 随 `status` 解读。`FAILED` 时说明任务失败原因，`RETRY_WAIT` 时可能说明上次尝试的错误，任务仍在等待重试。\n'
-    '- 成功且结果文件可读时，`result` 返回结果文件中的 `outputs`；文件过期或不可读时 `result` 为 `null`，`error` 给出对应说明，`status` 保持 `SUCCEEDED`。\n'
+    '- 默认读取成功任务的内联结果。文件可读时，`result` 返回 `outputs`。文件过期或不可读时，`result` 为 `null`，`error` 给出原因，`status` 保持 `SUCCEEDED`。\n'
+    '- 轮询状态时可传 `include_result=false`。此时不打开结果文件，`result` 为 `null`，查询也不会报告文件读取错误。可用 `result_artifact_id` 单独下载。\n'
     '- 任务已有最终收据时，按 `usage_type` 返回计量摘要（结果文件过期后仍可查询）。',
     '异步任务',
     {200: json_response('当前任务状态（需检查 status 字段判断任务是否成功）。', ref('TaskDetail'),
                         {**std_headers, 'Cache-Control': href('CacheControlNoStore')})},
-    params=[pref('TaskIdent'), pref('UsageTypeDetail')],
+    params=[pref('TaskIdent'), pref('UsageTypeDetail'), pref('IncludeResult')],
     codes=['404', '422'],
-    overrides={'422': 'UnprocessableEntityUsageType'},
+    overrides={'422': 'UnprocessableEntityTaskDetail'},
 )
 
 # 7. /maas/v1/tasks/{ident}/cancel POST

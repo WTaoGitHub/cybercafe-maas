@@ -255,6 +255,8 @@ Idempotency-Key: client-business-request-001
 
 成功 OCR 的 `result` 是结果文件中的 `outputs`，完整文件可用 `result_artifact_id` 下载。如果结果文件过期或不可读，`status` 保持 `SUCCEEDED`，`result` 为 `null`，`error` 说明读取失败的原因。建议每 1–2 秒轮询一次，并设置总等待时间。当前查询采用 HTTP 轮询。
 
+只查状态时可传 `?include_result=false`。服务端跳过结果文件的读取与校验，`result` 固定为 `null`，同时保留任务状态、任务错误、用量和 `result_artifact_id`。省略参数时默认返回内联结果。
+
 | status | 含义 | 客户端处理 |
 |---|---|---|
 | QUEUED | 等待派发 | 等待，注意总deadline |

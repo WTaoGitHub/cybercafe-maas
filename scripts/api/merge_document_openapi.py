@@ -283,7 +283,7 @@ def merge_document(doc):
         ]
 
     paths['/maas/v1/tasks/{ident}']['get']['description'] += (
-        '\n- `Unlimited-OCR-2` 成功时 `result` 为 `DocumentResult`，默认 `usage` 为 `successful_pages`；'
+        '\n- `Unlimited-OCR-2` 的内联结果类型为 `DocumentResult`，默认 `usage` 为 `successful_pages`；'
         '无法确认 PDF 页位时任务失败，`error.code` 为 `OUTPUT_INVALID`。'
     )
 

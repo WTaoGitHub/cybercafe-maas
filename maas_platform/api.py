@@ -203,14 +203,15 @@ def create_app(settings=None, auth=None):
         return submit_task(task, who, key, legacy_response=True)
 
     @app.get('/maas/v1/tasks/{ident}', response_model=TaskDetail)
-    def get_task(ident: str, usage_type: UsageType | None = None, who=Depends(identity)):
+    def get_task(ident: str, usage_type: UsageType | None = None, include_result: bool = True, who=Depends(identity)):
         task = task_response(service.get(who, ident))
         if task['usage'] is not None:
             selected = usage_type or ('pages' if 'successful_pages' in task['usage'] else 'images')
             task['usage'] = select_usage(task['usage'], selected)
         error = task['error']
         result = None
-        if task['status'] == 'SUCCEEDED' and task['result_artifact_id'] and task['model'].startswith(('ocr.', 'document.')):
+        if (include_result and task['status'] == 'SUCCEEDED' and task['result_artifact_id']
+                and task['model'].startswith(('ocr.', 'document.'))):
             try:
                 data, _ = service.artifact(who, task['result_artifact_id'])
                 result = json.loads(data)['outputs']

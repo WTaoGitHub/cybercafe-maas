@@ -1090,7 +1090,7 @@
       "get": {
         "operationId": "getTask",
         "summary": "查询任务",
-        "description": "`status` 为任务状态，`execution_state` 为最近一次尝试的后台活动状态。\n\n- `error` 随 `status` 解读。`FAILED` 时说明任务失败原因，`RETRY_WAIT` 时可能说明上次尝试的错误，任务仍在等待重试。\n- 成功且结果文件可读时，`result` 返回结果文件中的 `outputs`；文件过期或不可读时 `result` 为 `null`，`error` 给出对应说明，`status` 保持 `SUCCEEDED`。\n- 任务已有最终收据时，按 `usage_type` 返回计量摘要（结果文件过期后仍可查询）。\n- `Unlimited-OCR-2` 成功时 `result` 为 `DocumentResult`，默认 `usage` 为 `successful_pages`；无法确认 PDF 页位时任务失败，`error.code` 为 `OUTPUT_INVALID`。\n- `OvisOCR3` 成功时 `result` 为 `OvisOCRResult`；省略 `usage_type` 仍默认返回 `successful_images`，获取真实 token 请传 `usage_type=tokens` 或查询 `/usage`。",
+        "description": "`status` 为任务状态，`execution_state` 为最近一次尝试的后台活动状态。\n\n- `error` 随 `status` 解读。`FAILED` 时说明任务失败原因，`RETRY_WAIT` 时可能说明上次尝试的错误，任务仍在等待重试。\n- 默认读取成功任务的内联结果。文件可读时，`result` 返回 `outputs`。文件过期或不可读时，`result` 为 `null`，`error` 给出原因，`status` 保持 `SUCCEEDED`。\n- 轮询状态时可传 `include_result=false`。此时不打开结果文件，`result` 为 `null`，查询也不会报告文件读取错误。可用 `result_artifact_id` 单独下载。\n- 任务已有最终收据时，按 `usage_type` 返回计量摘要（结果文件过期后仍可查询）。\n- `Unlimited-OCR-2` 的内联结果类型为 `DocumentResult`，默认 `usage` 为 `successful_pages`；无法确认 PDF 页位时任务失败，`error.code` 为 `OUTPUT_INVALID`。\n- `OvisOCR3` 的内联结果类型为 `OvisOCRResult`；省略 `usage_type` 仍默认返回 `successful_images`，获取真实 token 请传 `usage_type=tokens` 或查询 `/usage`。",
         "tags": [
           "异步任务"
         ],
@@ -1100,6 +1100,9 @@
           },
           {
             "$ref": "#/components/parameters/UsageTypeDetail"
+          },
+          {
+            "$ref": "#/components/parameters/IncludeResult"
           }
         ],
         "responses": {
@@ -1250,7 +1253,7 @@
             "$ref": "#/components/responses/NotFound"
           },
           "422": {
-            "$ref": "#/components/responses/UnprocessableEntityUsageType"
+            "$ref": "#/components/responses/UnprocessableEntityTaskDetail"
           },
           "503": {
             "$ref": "#/components/responses/ServiceUnavailable"
@@ -1961,6 +1964,16 @@
           }
         }
       },
+      "IncludeResult": {
+        "name": "include_result",
+        "in": "query",
+        "required": false,
+        "description": "默认 true。为 false 时跳过结果文件读取和校验，result 固定为 null；任务状态、用量和结果文件 ID 仍可查询。",
+        "schema": {
+          "type": "boolean",
+          "default": true
+        }
+      },
       "UsageTypeReceipt": {
         "name": "usage_type",
         "in": "query",
@@ -2176,6 +2189,21 @@
       },
       "UnprocessableEntityUsageType": {
         "description": "未知 usage_type 返回 INPUT_INVALID；最终收据不支持所请求的计量单位时返回 USAGE_TYPE_UNSUPPORTED。",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ApiError"
+            }
+          }
+        },
+        "headers": {
+          "X-Request-ID": {
+            "$ref": "#/components/headers/XRequestId"
+          }
+        }
+      },
+      "UnprocessableEntityTaskDetail": {
+        "description": "无效的 include_result 或 usage_type 返回 INPUT_INVALID；最终收据不支持所请求的计量单位时返回 USAGE_TYPE_UNSUPPORTED。",
         "content": {
           "application/json": {
             "schema": {
