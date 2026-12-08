@@ -61,10 +61,19 @@ class TaskResponse(TaskFields):
     error: TaskError | None
 
 
+class TaskArtifactSummary(BaseModel):
+    id: str | None
+    expires_at: datetime | None
+    deleted_at: datetime | None
+    status: Literal['AVAILABLE', 'EXPIRED', 'DELETED', 'UNKNOWN']
+
+
 class TaskDetail(TaskResponse):
     execution_state: Literal['DISPATCHING','UNKNOWN','COMPLETED','RESOLVED'] | None = None
     result: dict[str, Any] | None
     usage: dict[str, Any] | None
+    input_artifact: TaskArtifactSummary | None = None
+    result_artifact: TaskArtifactSummary | None = None
 
 
 class ApiErrorDetail(BaseModel):

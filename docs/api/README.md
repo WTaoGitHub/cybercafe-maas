@@ -257,6 +257,8 @@ Idempotency-Key: client-business-request-001
 
 只查状态时可传 `?include_result=false`。服务端跳过结果文件的读取与校验，`result` 固定为 `null`，同时保留任务状态、任务错误、用量和 `result_artifact_id`。省略参数时默认返回内联结果。
 
+`input_artifact` 和 `result_artifact` 是文件生命周期摘要，包含文件 `id`、`expires_at`、`deleted_at` 和 `status`。没有关联文件时，对应摘要为 `null`。`AVAILABLE` 表示未到期且未登记清理，`EXPIRED` 表示已到期、尚未登记清理，`DELETED` 表示已登记清理。关联元数据无法确认时为 `UNKNOWN`，摘要中的 ID 和时间都为 `null`。这些状态只根据数据库元数据计算，即使 `include_result=false` 也会返回。文件是否可读、校验是否通过，以实际读取结果为准。
+
 | status | 含义 | 客户端处理 |
 |---|---|---|
 | QUEUED | 等待派发 | 等待，注意总deadline |

@@ -11,7 +11,9 @@ sys.path.insert(0, str(ROOT))
 
 from maas_platform.consumer_ocr import AsyncConsumerOCRRequest
 from maas_platform.ocr_connector import OCRInput, OCRParameters, OCRResult
-from maas_platform.schemas import DEFAULT_MAX_ATTEMPTS, MAX_ATTEMPTS, ApiError, ModelList, TaskCreate, TaskResponse, TaskView
+from maas_platform.schemas import (
+    DEFAULT_MAX_ATTEMPTS, MAX_ATTEMPTS, ApiError, ModelList, TaskArtifactSummary, TaskCreate, TaskResponse, TaskView,
+)
 
 
 def obj(properties, required=(), **kw):
@@ -46,7 +48,8 @@ def json_response(description, schema, headers=None):
 
 
 S = {}
-for model in (ModelList, TaskCreate, TaskView, TaskResponse, ApiError, AsyncConsumerOCRRequest, OCRInput, OCRParameters, OCRResult):
+for model in (ModelList, TaskCreate, TaskView, TaskResponse, TaskArtifactSummary, ApiError,
+              AsyncConsumerOCRRequest, OCRInput, OCRParameters, OCRResult):
     schema = model.model_json_schema(ref_template='#/components/schemas/{model}')
     S.update(schema.pop('$defs', {}))
     S[model.__name__] = schema
@@ -70,6 +73,13 @@ notes = {
         'object': '类型固定为 model。',
         'created': '上游报告的模型创建时间（Unix 秒）。',
         'owned_by': '上游报告的模型所有者。',
+    },
+    'TaskArtifactSummary': {
+        'id': '文件 ID。关联元数据未知时为 null。',
+        'expires_at': '下载到期时间。关联元数据未知时为 null。',
+        'deleted_at': '数据库记录的清理时间。无清理记录时为 null。',
+        'status': ('AVAILABLE 表示未到期且未登记清理，EXPIRED 表示已到期且未登记清理，'
+                   'DELETED 表示已登记清理，UNKNOWN 表示关联元数据不可确认。'),
     },
     'TaskCreate': {
         'model': '已授权模型名。',
@@ -312,6 +322,10 @@ detail_props.update(
         'error': {'anyOf': [obj({'code': string('错误代码。'), 'message': string('可读错误说明。')}, ['code', 'message']), {'type': 'null'}]},
         'result': {'oneOf': [ref('OCRResult'), {'type': 'null'}]},
         'usage': {'oneOf': [ref('OCRUsage'), {'type': 'null'}]},
+        'input_artifact': {'description': '输入文件生命周期摘要。没有关联输入文件时为 null。',
+                           'anyOf': [ref('TaskArtifactSummary'), {'type': 'null'}]},
+        'result_artifact': {'description': '结果文件生命周期摘要。没有关联结果文件时为 null。',
+                            'anyOf': [ref('TaskArtifactSummary'), {'type': 'null'}]},
     }
 )
 S['TaskDetail']['required'] = [
@@ -721,6 +735,7 @@ add(
     '- `error` 随 `status` 解读。`FAILED` 时说明任务失败原因，`RETRY_WAIT` 时可能说明上次尝试的错误，任务仍在等待重试。\n'
     '- 默认读取成功任务的内联结果。文件可读时，`result` 返回 `outputs`。文件过期或不可读时，`result` 为 `null`，`error` 给出原因，`status` 保持 `SUCCEEDED`。\n'
     '- 轮询状态时可传 `include_result=false`。此时不打开结果文件，`result` 为 `null`，查询也不会报告文件读取错误。可用 `result_artifact_id` 单独下载。\n'
+    '- `input_artifact` 和 `result_artifact` 只根据数据库元数据描述文件生命周期，`include_result=false` 时也返回。`AVAILABLE` 表示符合下载期限和清理规则，实际可读性以读取结果为准。\n'
     '- 任务已有最终收据时，按 `usage_type` 返回计量摘要（结果文件过期后仍可查询）。',
     '异步任务',
     {200: json_response('当前任务状态（需检查 status 字段判断任务是否成功）。', ref('TaskDetail'),
@@ -884,6 +899,23 @@ if real_file.exists():
     ]
     for item in captures:
         add_real(*item)
+
+    task_examples = P['/maas/v1/tasks/{ident}']['get']['responses']['200']['content']['application/json']['examples']
+    task_detail = task_examples['images']['value']
+    task_examples['expiredResultMetadata'] = {
+        'summary': 'include_result=false 查询已过期的结果（示例）',
+        'value': {
+            **task_detail,
+            'result': None,
+            'input_artifact': None,
+            'result_artifact': {
+                'id': task_detail['result_artifact_id'],
+                'expires_at': '2026-11-03T09:58:06Z',
+                'deleted_at': None,
+                'status': 'EXPIRED',
+            },
+        },
+    }
 
     S['OCRUsage']['examples'] = [real['getUsage']['body'], real['syncUsage']['body']]
     S['ArtifactCreated']['examples'] = [real['uploadArtifact']['body']]

@@ -50,6 +50,8 @@ def test_async_images_tokens_and_queries_survive_file_expiry(env,monkeypatch,usa
     meter=result['metering'];assert meter['successful_images']==1 and meter['tokens']['status']==('available' if available else 'unavailable')
     assert row['usage']=={'successful_images':1}
     assert row['result']==result['outputs'] and row['error'] is None
+    assert row['result_artifact']['id'] == row['result_artifact_id']
+    assert row['result_artifact']['status'] == 'AVAILABLE'
     assert 'state' not in row and 'error_code' not in row
     assert meter['tokens']['input_tokens']==(usage['prompt_tokens'] if available else None)
     for path in ['/maas/v1/tasks/'+task['id']+'/usage','/maas/v1/usage/'+meter['id']]:
@@ -57,10 +59,14 @@ def test_async_images_tokens_and_queries_survive_file_expiry(env,monkeypatch,usa
         assert client.get(path,headers=headers('b')).status_code==404
     assert post(client).status_code==200 and ledger(s)==1 and not Worker(s).run_once()
     with s.db.transaction() as c:c.execute("UPDATE artifacts SET expires_at=now()-interval '1 second'")
+    metadata = client.get('/maas/v1/tasks/'+task['id'], headers=headers(), params={'include_result': 'false'}).json()
+    assert metadata['status'] == 'SUCCEEDED' and metadata['result'] is None and metadata['error'] is None
+    assert metadata['result_artifact']['status'] == 'EXPIRED' and metadata['result_artifact']['deleted_at'] is None
     s.cleanup()
     expired=client.get('/maas/v1/tasks/'+task['id'],headers=headers()).json()
     assert expired['usage']=={'successful_images':1} and expired['status']=='SUCCEEDED'
     assert expired['result'] is None and expired['error']['code']=='RESULT_EXPIRED'
+    assert expired['result_artifact']['status'] == 'DELETED' and expired['result_artifact']['deleted_at'] is not None
     assert client.get('/maas/v1/artifacts/'+row['result_artifact_id'],headers=headers()).status_code==410
     assert client.get('/maas/v1/usage/'+meter['id'],headers=headers()).json()==meter
 

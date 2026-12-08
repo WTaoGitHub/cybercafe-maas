@@ -879,6 +879,8 @@ paths:
 
         - 轮询状态时可传 `include_result=false`。此时不打开结果文件，`result` 为 `null`，查询也不会报告文件读取错误。可用 `result_artifact_id` 单独下载。
 
+        - `input_artifact` 和 `result_artifact` 只根据数据库元数据描述文件生命周期，`include_result=false` 时也返回。`AVAILABLE` 表示符合下载期限和清理规则，实际可读性以读取结果为准。
+
         - 任务已有最终收据时，按 `usage_type` 返回计量摘要（结果文件过期后仍可查询）。
 
         - `Unlimited-OCR-2` 的内联结果类型为 `DocumentResult`，默认 `usage` 为 `successful_pages`；无法确认 PDF 页位时任务失败，`error.code`
@@ -959,6 +961,29 @@ paths:
                         Amount: 123.45'
                     error: null
                     status: SUCCEEDED
+                expiredResultMetadata:
+                  summary: include_result=false 查询已过期的结果（示例）
+                  value:
+                    id: task_6032a4ff0f57481da1b09d4fb9888e33
+                    model: ocr.default
+                    revision: ocr-registry-r1
+                    attempts: 1
+                    result_artifact_id: art_41ffe768bc514987b413bffe7df9aeaa
+                    deadline: '2026-11-02T10:00:03.592022Z'
+                    created_at: '2026-11-02T09:58:03.592022Z'
+                    updated_at: '2026-11-02T09:58:03.886218Z'
+                    execution_state: COMPLETED
+                    usage:
+                      successful_images: 1
+                    result: null
+                    error: null
+                    status: SUCCEEDED
+                    input_artifact: null
+                    result_artifact:
+                      id: art_41ffe768bc514987b413bffe7df9aeaa
+                      expires_at: '2026-11-03T09:58:06Z'
+                      deleted_at: null
+                      status: EXPIRED
                 ovisTokens:
                   summary: usage_type=tokens（OvisOCR3 示例）
                   description: OvisOCR3 支持按 usage_type=tokens 查询真实上游 token 用量；PP-OCRv4 不支持该参数。
@@ -2028,6 +2053,45 @@ components:
       title: TaskResponse
       type: object
       description: TaskResponse（与当前实现一致）
+    TaskArtifactSummary:
+      properties:
+        id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Id
+          description: 文件 ID。关联元数据未知时为 null。
+        expires_at:
+          anyOf:
+          - format: date-time
+            type: string
+          - type: 'null'
+          title: Expires At
+          description: 下载到期时间。关联元数据未知时为 null。
+        deleted_at:
+          anyOf:
+          - format: date-time
+            type: string
+          - type: 'null'
+          title: Deleted At
+          description: 数据库记录的清理时间。无清理记录时为 null。
+        status:
+          enum:
+          - AVAILABLE
+          - EXPIRED
+          - DELETED
+          - UNKNOWN
+          title: Status
+          type: string
+          description: AVAILABLE 表示未到期且未登记清理，EXPIRED 表示已到期且未登记清理，DELETED 表示已登记清理，UNKNOWN 表示关联元数据不可确认。
+      required:
+      - id
+      - expires_at
+      - deleted_at
+      - status
+      title: TaskArtifactSummary
+      type: object
+      description: TaskArtifactSummary（与当前实现一致）
     ApiErrorDetail:
       properties:
         code:
@@ -2792,6 +2856,16 @@ components:
             required:
             - successful_pages
             additionalProperties: false
+          - type: 'null'
+        input_artifact:
+          description: 输入文件生命周期摘要。没有关联输入文件时为 null。
+          anyOf:
+          - $ref: '#/components/schemas/TaskArtifactSummary'
+          - type: 'null'
+        result_artifact:
+          description: 结果文件生命周期摘要。没有关联结果文件时为 null。
+          anyOf:
+          - $ref: '#/components/schemas/TaskArtifactSummary'
           - type: 'null'
       required:
       - id

@@ -1115,15 +1115,15 @@ PP-OCRv5 server调整为第二轮备选：真实拍照样本出现明确需求�
 
 跟踪：[GitHub Issue #22](https://github.com/WTaoGitHub/cybercafe-maas/issues/22)。
 
-记录日期：2026-10-30。来源：用户采纳评估建议。状态：已登记、待实现；**优先级中，安排在当前性能验证之后**，不插队改变E3及既有主线。本次仅记录计划，不修改接口、数据库或常驻服务。
+2026-12-08 已实现并通过本地 PostgreSQL 验证。任务详情新增 `input_artifact` 和 `result_artifact`，可随 `include_result=false` 一起查询。两项摘要和任务记录使用同一数据库查询快照。对 5 万条任务、10 万条文件记录的测试库执行 `EXPLAIN ANALYZE`，两处文件关联均按主键各读取一行。 [接口契约](../api/README.md#get-maasv1tasksident)
 
 ### 背景与价值
 
-当前任务成功后保留SUCCEEDED及result_artifact_id；输入/结果文件到期后，下载接口返回HTTP410/RESULT_EXPIRED，但查询任务没有说明文件是否已到期或已清理。下游需尝试下载才得知结果不可用，易把文件过期误认为任务执行失败。本项让下游直接提示“任务执行成功，结果已过期”，不重复建设用户页面或计费功能。
+任务成功后保留 `SUCCEEDED` 和 `result_artifact_id`。输入或结果文件到期后，下载接口返回 `410/RESULT_EXPIRED`。任务详情的文件摘要让调用方直接区分执行成功、文件过期和已登记清理。
 
 ### 首版范围与方案
 
-1. 在任务查询中补充输入、结果文件摘要：文件ID、expires_at、deleted_at、按元数据推导的可用状态。字段名和枚举在实现前冻结；建议AVAILABLE（未到期且未标记删除）、EXPIRED（已到期但尚未记录清理）、DELETED（数据库记录已清理）。deleted_at优先于到期判断。
+1. 输入和结果文件摘要包含 `id`、`expires_at`、`deleted_at` 和 `status`。`AVAILABLE` 表示未到期且未登记清理，`EXPIRED` 表示已到期但尚未登记清理，`DELETED` 表示已登记清理，`UNKNOWN` 表示关联元数据不可确认。`deleted_at` 优先于到期判断。
 2. 明确无上传文件的任务、结果尚未生成或任务失败/取消时的空值语义，不把这些情况误报过期。关联文件记录异常缺失时返回明确的未知状态，不凭缺失推断已删除。
 3. 复用任务的input_artifact_id/result_artifact_id与artifacts既有expires_at/deleted_at；使用同一数据库查询快照、项目隔离和现有主键关联最多两条记录，避免逐文件磁盘探测、额外文件锁或清理动作。预计无需新增字段或业务表，实现前核对实际查询计划。
 4. 可用状态只是数据库层允许下载的判断，不保证磁盘文件、校验或传输正常；DELETED表示数据库已记录清理，不增加物理擦除证明。元数据异常不得泄露其他项目信息。

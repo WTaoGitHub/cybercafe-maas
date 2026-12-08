@@ -184,16 +184,44 @@ class TaskService:
 
     def get(self, identity, ident):
         with self.db.transaction() as c:
-            row = c.execute("""SELECT t.*, u.receipt AS usage, b.state AS execution_state
+            row = c.execute("""SELECT t.*, u.receipt AS usage, b.state AS execution_state,
+                i.expires_at AS input_expires_at, i.deleted_at AS input_deleted_at,
+                r.expires_at AS result_expires_at, r.deleted_at AS result_deleted_at
                 FROM tasks t LEFT JOIN ocr_usage_records u
                   ON u.project=t.project AND u.source_type='task' AND u.source_id=t.id
                   AND t.state='SUCCEEDED'
                 LEFT JOIN task_attempts a ON a.task_id=t.id AND a.attempt=t.attempts
                 LEFT JOIN backend_activity b ON b.token=a.token
+                LEFT JOIN artifacts i ON i.id=t.input_artifact_id AND i.project=t.project AND i.kind='input'
+                LEFT JOIN artifacts r ON r.id=t.result_artifact_id AND r.project=t.project AND r.kind='result'
                 WHERE t.id=%s AND t.project=%s""",
                 (ident, identity.project)).fetchone()
-            if not row: raise ServiceError('NOT_FOUND', 'Task not found', 404)
-            return {**self.public(row), 'usage': row['usage'], 'execution_state': row['execution_state']}
+        if not row:
+            raise ServiceError('NOT_FOUND', 'Task not found', 404)
+        now = datetime.now(timezone.utc)
+        return {
+            **self.public(row),
+            'usage': row['usage'],
+            'execution_state': row['execution_state'],
+            'input_artifact': self._artifact_summary(
+                row['input_artifact_id'], row['input_expires_at'], row['input_deleted_at'], now),
+            'result_artifact': self._artifact_summary(
+                row['result_artifact_id'], row['result_expires_at'], row['result_deleted_at'], now),
+        }
+
+    @staticmethod
+    def _artifact_summary(ident, expires_at, deleted_at, now):
+        if ident is None:
+            return None
+        if expires_at is None:
+            return {'id': None, 'expires_at': None, 'deleted_at': None, 'status': 'UNKNOWN'}
+        if deleted_at is not None:
+            status = 'DELETED'
+        elif expires_at <= now:
+            status = 'EXPIRED'
+        else:
+            status = 'AVAILABLE'
+        return {'id': ident, 'expires_at': expires_at, 'deleted_at': deleted_at, 'status': status}
 
     @staticmethod
     def public(row):

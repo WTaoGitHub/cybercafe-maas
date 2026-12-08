@@ -201,13 +201,46 @@ def test_upload_and_parameters_limits(env):
 
 
 def test_active_input_pinned_after_expiry(env):
-    client,s,*_=env
-    art=client.post('/maas/v1/artifacts',headers=headers(),content=b'pin me').json()['id']
-    row=submit(client,input={'artifact_id':art}).json()
-    with s.db.transaction() as c:c.execute("UPDATE artifacts SET expires_at=now()-interval '1 second' WHERE id=%s",(art,))
-    assert s.cleanup()==0
-    assert Worker(s).run_once()
-    assert client.get('/maas/v1/tasks/'+row['id'],headers=headers()).json()['status']=='SUCCEEDED'
+    client, service, *_ = env
+    art = client.post('/maas/v1/artifacts', headers=headers(), content=b'pin me').json()['id']
+    first = submit(client, input={'artifact_id': art}).json()
+    second = submit(client, idem='second', input={'artifact_id': art}).json()
+    path = '/maas/v1/tasks/' + first['id']
+    assert {'input_artifact', 'result_artifact'}.isdisjoint(first)
+    queued = client.get(path, headers=headers()).json()
+    assert queued['result_artifact'] is None
+    assert queued['input_artifact']['id'] == art and queued['input_artifact']['status'] == 'AVAILABLE'
+
+    with service.db.transaction() as connection:
+        connection.execute("UPDATE artifacts SET expires_at=now()-interval '1 second' WHERE id=%s", (art,))
+    expired = client.get(path, headers=headers()).json()['input_artifact']
+    assert expired['status'] == 'EXPIRED' and expired['deleted_at'] is None
+    assert client.get('/maas/v1/artifacts/'+art, headers=headers()).status_code == 410
+    assert service.cleanup() == 0 and Worker(service).run_once()
+    complete = client.get(path, headers=headers()).json()
+    assert complete['status'] == 'SUCCEEDED' and complete['result_artifact']['status'] == 'AVAILABLE'
+    assert service.cleanup() == 0  # The other task still pins the shared input.
+
+    cancelled = client.post('/maas/v1/tasks/'+second['id']+'/cancel', headers=headers()).json()
+    assert {'input_artifact', 'result_artifact'}.isdisjoint(cancelled)
+    assert service.cleanup() == 1
+    deleted = client.get(path, headers=headers()).json()['input_artifact']
+    assert deleted['status'] == 'DELETED' and deleted['deleted_at'] is not None
+    cancelled_detail = client.get('/maas/v1/tasks/'+second['id'], headers=headers()).json()
+    assert cancelled_detail['input_artifact'] == deleted and cancelled_detail['result_artifact'] is None
+
+
+def test_task_artifact_summary_hides_foreign_metadata(env):
+    client, service, *_ = env
+    foreign = client.post('/maas/v1/artifacts', headers=headers('b'), content=b'foreign').json()['id']
+    ident = submit(client).json()['id']
+    path = '/maas/v1/tasks/' + ident
+    assert client.get(path, headers=headers()).json()['input_artifact'] is None
+    with service.db.transaction() as connection:
+        connection.execute('UPDATE tasks SET input_artifact_id=%s WHERE id=%s', (foreign, ident))
+    detail = client.get(path, headers=headers()).json()
+    assert detail['input_artifact'] == {'id': None, 'expires_at': None, 'deleted_at': None, 'status': 'UNKNOWN'}
+    assert client.get(path, headers=headers('b')).status_code == 404
 
 
 def test_chunked_json_limit_and_local_disable(env):
