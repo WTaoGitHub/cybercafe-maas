@@ -1,5 +1,6 @@
 """Consumer-compatible OCR facade, sharing SyncIngress admission and metering."""
 import asyncio,base64,binascii,io,json,math,warnings
+from typing import Literal
 from pydantic import BaseModel,ConfigDict,Field,model_validator
 from PIL import Image,UnidentifiedImageError
 from .errors import ServiceError
@@ -13,14 +14,13 @@ class ConsumerOCRRequest(BaseModel):
     model:str=Field(min_length=1,max_length=128)
     image_url:str|None=Field(default=None,min_length=1,max_length=4096)
     image_base64:str|None=Field(default=None,min_length=1)
-    language:str|None=None
+    language:Literal['auto','zh','en']|None=None
     return_boxes:bool=True
     request_id:str|None=Field(default=None,min_length=1,max_length=200)
 
     @model_validator(mode='after')
     def validate_options(self):
         if (self.image_url is None)==(self.image_base64 is None):raise ValueError('Choose exactly one image source')
-        if self.language not in (None,'auto','zh','en'):raise ValueError('Supported language hints: auto, zh, en')
         if self.request_id and any(ord(c)<32 or ord(c)==127 for c in self.request_id):raise ValueError('Invalid request id')
         return self
 

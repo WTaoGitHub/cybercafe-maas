@@ -1,7 +1,10 @@
 import copy,importlib.util
 import json
 from pathlib import Path
+from typing import get_args
 import pytest
+from maas_platform.consumer_ocr import AsyncConsumerOCRRequest
+from maas_platform.metering import UsageType
 from maas_platform.schemas import TaskDetail
 spec=importlib.util.spec_from_file_location('schema_examples',Path(__file__).resolve().parents[2]/'scripts/api/schema_examples.py')
 module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
@@ -90,3 +93,36 @@ def test_schema_keyword_check_allows_property_names_and_examples_named_ge():
     invalid_doc={'components':{'schemas':{'Bad':{'type':'object','properties':{'x':{'type':'number','ge':0}}}}},'paths':{}}
     with pytest.raises(AssertionError):
         validator.check_schema_keywords(invalid_doc)
+
+
+def test_openapi_enum_and_open_string_contracts():
+    spec_path = Path(__file__).resolve().parents[2] / 'docs/api/openapi.json'
+    components = json.loads(spec_path.read_text())['components']
+    schemas = components['schemas']
+    params = components['parameters']
+
+    version = schemas['Capabilities']['properties']['output_schema_version']
+    assert version['type'] == 'string' and 'example' in version
+    assert 'enum' not in version and 'const' not in version
+
+    reason = schemas['TokenUsage']['properties']['reason']
+    assert 'enum' not in reason and 'const' not in reason and 'example' in reason
+
+    for schema_name, field in (
+        ('ApiErrorDetail', 'code'),
+        ('TaskError', 'code'),
+        ('TaskView', 'error_code'),
+        ('DocumentLayoutBlock', 'label'),
+    ):
+        prop = schemas[schema_name]['properties'][field]
+        assert 'enum' not in prop and 'example' in prop
+
+    published_lang = schemas['AsyncOCRRequest']['properties']['language']
+    runtime_lang = AsyncConsumerOCRRequest.model_json_schema()['properties']['language']
+    assert 'enum' not in published_lang
+    assert published_lang['anyOf'] == runtime_lang['anyOf']
+
+    expected_usage_types = list(get_args(UsageType))
+    assert params['UsageTypeDetail']['schema']['enum'] == expected_usage_types
+    assert params['UsageTypeReceipt']['schema']['enum'] == expected_usage_types
+    assert schemas['Capabilities']['properties']['usage_types']['items']['enum'] == expected_usage_types

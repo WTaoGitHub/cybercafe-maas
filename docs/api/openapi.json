@@ -2666,7 +2666,8 @@
               }
             ],
             "title": "Error Code",
-            "description": "失败原因代码，否则可为 null。"
+            "description": "失败原因代码（如 DEADLINE_EXCEEDED、UNKNOWN_BACKEND_ACTIVITY），无错误时为 null。错误码可能随新模型或策略扩展，调用方应对未列出的值按任务 state 做兜底处理。",
+            "example": "DEADLINE_EXCEEDED"
           }
         },
         "required": [
@@ -2704,7 +2705,8 @@
           "code": {
             "title": "Code",
             "type": "string",
-            "description": "错误代码。"
+            "description": "任务或结果读取错误代码（如 INPUT_INVALID、DEADLINE_EXCEEDED、RESULT_EXPIRED、UNKNOWN_BACKEND_ACTIVITY、OUTPUT_INVALID）。错误码可能扩展，调用方应对未列出的错误码按任务 status 做兜底处理。",
+            "example": "DEADLINE_EXCEEDED"
           },
           "message": {
             "title": "Message",
@@ -2882,7 +2884,8 @@
           "code": {
             "title": "Code",
             "type": "string",
-            "description": "机器可读错误码。"
+            "description": "机器可读错误码（如 INPUT_INVALID、AUTH_DENIED、QUEUE_FULL、RESULT_EXPIRED、UNKNOWN_BACKEND_ACTIVITY）。错误码可能随新模型或策略扩展，调用方应对未列出的错误码按 HTTP 状态码与 retryable 做兜底处理。",
+            "example": "INPUT_INVALID"
           },
           "message": {
             "title": "Message",
@@ -3205,6 +3208,11 @@
           "language": {
             "anyOf": [
               {
+                "enum": [
+                  "auto",
+                  "zh",
+                  "en"
+                ],
                 "type": "string"
               },
               {
@@ -3213,13 +3221,7 @@
             ],
             "default": null,
             "title": "Language",
-            "description": "可选语言提示，仅支持 null、auto、zh、en（提示语义，不强制过滤输出或切换模型）。",
-            "enum": [
-              null,
-              "auto",
-              "zh",
-              "en"
-            ]
+            "description": "可选语言提示，仅支持 null、auto、zh、en（提示语义，不强制过滤输出或切换模型）。"
           },
           "return_boxes": {
             "default": true,
@@ -3516,11 +3518,8 @@
           },
           "output_schema_version": {
             "type": "string",
-            "enum": [
-              "unlimited-ocr-2.document.v1",
-              "ovisocr3.text.v1"
-            ],
-            "description": "部分模型返回输出契约版本号（如 ovisocr3.text.v1 或 unlimited-ocr-2.document.v1）。"
+            "example": "unlimited-ocr-2.document.v1",
+            "description": "部分模型返回输出契约版本号（当前包括 unlimited-ocr-2.document.v1、ovisocr3.text.v1）。版本号会随新模型接入扩展，调用方应按字符串兼容，对未识别版本做兜底处理。"
           },
           "usage_types": {
             "type": "array",
@@ -3586,13 +3585,8 @@
               "string",
               "null"
             ],
-            "enum": [
-              "UPSTREAM_USAGE_ABSENT",
-              "UPSTREAM_USAGE_INVALID",
-              "DOCUMENT_WINDOW_USAGE_UNVERIFIED",
-              null
-            ],
-            "description": "available 时为 null；缺失为 UPSTREAM_USAGE_ABSENT，无效为 UPSTREAM_USAGE_INVALID，历史未核验文档窗口用量为 DOCUMENT_WINDOW_USAGE_UNVERIFIED。"
+            "example": "UPSTREAM_USAGE_ABSENT",
+            "description": "available 时为 null；已知不可用原因包括 UPSTREAM_USAGE_ABSENT（上游未返回）、UPSTREAM_USAGE_INVALID（上游返回无效）和 DOCUMENT_WINDOW_USAGE_UNVERIFIED（历史未核验文档窗口用量）。原因码可能扩展，调用方应以 status == \"unavailable\" 为准，对未列出的原因码做默认兜底。"
           }
         },
         "required": [
@@ -4178,7 +4172,8 @@
         "properties": {
           "label": {
             "type": "string",
-            "description": "版面块类别（如 title、text、table、image、header、footer、equation、cross_*、append_*、__raw__）。"
+            "example": "text",
+            "description": "版面块类别（常见如 title、text、table、image、header、footer、equation、cross_*、append_*、__raw__）。模型升级可能输出新标签，调用方应对未列出的标签做默认兜底处理。"
           },
           "bbox": {
             "anyOf": [

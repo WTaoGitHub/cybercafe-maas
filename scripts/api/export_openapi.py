@@ -3,6 +3,7 @@ import copy
 import json
 import sys
 from pathlib import Path
+from typing import get_args
 
 from schema_examples import inline_local_schema_refs
 
@@ -10,11 +11,14 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
 from maas_platform.consumer_ocr import AsyncConsumerOCRRequest
+from maas_platform.metering import UsageType
 from maas_platform.ocr_connector import OCRInput, OCRParameters, OCRResult
 from maas_platform.schemas import (
     DEFAULT_MAX_ATTEMPTS, MAX_ATTEMPTS, ApiError, ModelList, TaskArtifactSummary,
     TaskCreate, TaskDetail, TaskResponse, TaskView,
 )
+
+USAGE_TYPES = list(get_args(UsageType))
 
 
 def obj(properties, required=(), **kw):
@@ -96,7 +100,7 @@ notes = {
         'state': '任务状态；HTTP 200 不代表任务成功。UNKNOWN 为内部活动状态，不是任务 state。',
         'attempts': '领取次数，不一定等于真实 GPU 执行次数。',
         'result_artifact_id': '成功结果文件 ID，否则为 null；需单独下载或通过任务详情读取。',
-        'error_code': '失败原因代码，否则可为 null。',
+        'error_code': '失败原因代码（如 DEADLINE_EXCEEDED、UNKNOWN_BACKEND_ACTIVITY），无错误时为 null。错误码可能随新模型或策略扩展，调用方应对未列出的值按任务 state 做兜底处理。',
         'deadline': '任务总期限。',
         'created_at': '创建时间。',
         'updated_at': '最近更新时间。',
@@ -135,7 +139,7 @@ notes = {
     },
     'ApiError': {'error': '结构化错误。'},
     'ApiErrorDetail': {
-        'code': '机器可读错误码。',
+        'code': '机器可读错误码（如 INPUT_INVALID、AUTH_DENIED、QUEUE_FULL、RESULT_EXPIRED、UNKNOWN_BACKEND_ACTIVITY）。错误码可能随新模型或策略扩展，调用方应对未列出的错误码按 HTTP 状态码与 retryable 做兜底处理。',
         'message': '错误说明，不作为程序分支依据。',
         'retryable': '错误的可重试提示；完成状态不明的推理不得直接换键重放。',
         'request_id': '服务器生成的关联 ID。',
@@ -154,18 +158,24 @@ notes['TaskDetail'] = {
     'input_artifact': '输入文件生命周期摘要。没有关联输入文件时为 null。',
     'result_artifact': '结果文件生命周期摘要。没有关联结果文件时为 null。',
 }
-notes['TaskError'] = {'code': '错误代码。', 'message': '可读错误说明。'}
+notes['TaskError'] = {
+    'code': '任务或结果读取错误代码（如 INPUT_INVALID、DEADLINE_EXCEEDED、RESULT_EXPIRED、UNKNOWN_BACKEND_ACTIVITY、OUTPUT_INVALID）。错误码可能扩展，调用方应对未列出的错误码按任务 status 做兜底处理。',
+    'message': '可读错误说明。',
+}
 
 for name, schema in S.items():
     schema.setdefault('description', name + '（与当前实现一致）')
     for prop, prop_schema in schema.get('properties', {}).items():
         prop_schema['description'] = notes.get(name, {}).get(prop, prop + ' 字段，约束见 schema。')
 
+S['ApiErrorDetail']['properties']['code']['example'] = 'INPUT_INVALID'
+S['TaskError']['properties']['code']['example'] = 'DEADLINE_EXCEEDED'
+S['TaskView']['properties']['error_code']['example'] = 'DEADLINE_EXCEEDED'
+
 S['AsyncConsumerOCRRequest']['oneOf'] = [
     {'required': ['image_url'], 'properties': {'image_url': {'type': 'string'}, 'image_base64': {'type': 'null'}}},
     {'required': ['image_base64'], 'properties': {'image_base64': {'type': 'string'}, 'image_url': {'type': 'null'}}},
 ]
-S['AsyncConsumerOCRRequest']['properties']['language']['enum'] = [None, 'auto', 'zh', 'en']
 S['AsyncOCRRequest'] = S.pop('AsyncConsumerOCRRequest')
 S['AsyncOCRRequest']['title'] = 'AsyncOCRRequest'
 S['AsyncOCRRequest']['description'] = 'AsyncOCRRequest（与当前实现一致）'
@@ -233,8 +243,8 @@ S['TokenUsage'] = obj(
         },
         'reason': {
             'type': ['string', 'null'],
-            'enum': ['UPSTREAM_USAGE_ABSENT', 'UPSTREAM_USAGE_INVALID', None],
-            'description': 'available 时为 null；否则说明不可用原因。',
+            'example': 'UPSTREAM_USAGE_ABSENT',
+            'description': 'available 时为 null；已知不可用原因包括 UPSTREAM_USAGE_ABSENT、UPSTREAM_USAGE_INVALID。原因码可能扩展，调用方应以 status == "unavailable" 为准，对未列出的原因码做默认兜底。',
         },
     },
     ['status', 'input_tokens', 'output_tokens', 'source', 'reason'],
@@ -407,7 +417,7 @@ PARAMETERS = {
             '单位不匹配返回 422/USAGE_TYPE_UNSUPPORTED。省略时图像模型默认返回 images，文档模型默认返回 pages；'
             '无最终收据时 usage 为 null。'
         ),
-        'schema': {'type': 'string', 'enum': ['images', 'pages', 'tokens']},
+        'schema': {'type': 'string', 'enum': list(USAGE_TYPES)},
         'examples': {'images': {'value': 'images'}, 'pages': {'value': 'pages'}, 'tokens': {'value': 'tokens'}},
     },
     'IncludeResult': {
@@ -425,7 +435,7 @@ PARAMETERS = {
             'images 返回单图成功图片数；pages 返回文档成功页数；tokens 仅在可核验上游用量可用时返回。'
             '单位不匹配返回 422/USAGE_TYPE_UNSUPPORTED。省略时返回完整最终收据。'
         ),
-        'schema': {'type': 'string', 'enum': ['images', 'pages', 'tokens']},
+        'schema': {'type': 'string', 'enum': list(USAGE_TYPES)},
         'examples': {'images': {'value': 'images'}, 'pages': {'value': 'pages'}, 'tokens': {'value': 'tokens'}},
     },
 }

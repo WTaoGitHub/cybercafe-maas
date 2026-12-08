@@ -73,10 +73,10 @@ def merge_document(doc):
     token_fields = schemas['TokenUsage']['properties']
     token_fields['input_tokens']['description'] = '单图取上游 prompt_tokens，文档取 usage.document_tokens.input_tokens；不可用时为 null。'
     token_fields['output_tokens']['description'] = '单图取上游 completion_tokens，文档取 usage.document_tokens.output_tokens；不可用时为 null。'
-    token_fields['reason']['enum'].insert(-1, 'DOCUMENT_WINDOW_USAGE_UNVERIFIED')
     token_fields['reason']['description'] = (
-        'available 时为 null；缺失为 UPSTREAM_USAGE_ABSENT，无效为 UPSTREAM_USAGE_INVALID，'
-        '历史未核验文档窗口用量为 DOCUMENT_WINDOW_USAGE_UNVERIFIED。'
+        'available 时为 null；已知不可用原因包括 UPSTREAM_USAGE_ABSENT（上游未返回）、'
+        'UPSTREAM_USAGE_INVALID（上游返回无效）和 DOCUMENT_WINDOW_USAGE_UNVERIFIED（历史未核验文档窗口用量）。'
+        '原因码可能扩展，调用方应以 status == "unavailable" 为准，对未列出的原因码做默认兜底。'
     )
 
     schemas['DocumentLayoutBlock'] = {
@@ -87,7 +87,8 @@ def merge_document(doc):
         'properties': {
             'label': {
                 'type': 'string',
-                'description': '版面块类别（如 title、text、table、image、header、footer、equation、cross_*、append_*、__raw__）。',
+                'example': 'text',
+                'description': '版面块类别（常见如 title、text、table、image、header、footer、equation、cross_*、append_*、__raw__）。模型升级可能输出新标签，调用方应对未列出的标签做默认兜底处理。',
             },
             'bbox': {
                 'anyOf': [
@@ -178,7 +179,7 @@ def merge_document(doc):
                 'description': '仅文档模型返回资源预算。',
                 'examples': [DocumentOCRAdapter.input_limits],
             },
-            'output_schema_version': {'const': 'unlimited-ocr-2.document.v1'},
+            'output_schema_version': {'type': 'string', 'example': 'unlimited-ocr-2.document.v1'},
             'usage_types': {'type': 'array', 'items': {'type': 'string', 'enum': ['pages', 'tokens']}},
         }
     )
