@@ -745,6 +745,24 @@ add(
     params=[pref('TaskIdent')],
     codes=['404'],
 )
+P['/maas/v1/tasks/{ident}/cancel']['post']['responses']['200']['content']['application/json']['examples'] = {
+    'queuedCancelled': {
+        'summary': '取消尚未开始执行的排队任务',
+        'description': '示例任务尚未被领取，收到取消请求后从 QUEUED 变为终态 CANCELLED。',
+        'value': {
+            'id': 'task_00000000000040008000000000000001',
+            'model': 'ocr.default',
+            'revision': 'ocr-registry-r1',
+            'attempts': 0,
+            'result_artifact_id': None,
+            'deadline': '2026-11-02T10:00:00Z',
+            'created_at': '2026-11-02T09:58:00Z',
+            'updated_at': '2026-11-02T09:58:01Z',
+            'status': 'CANCELLED',
+            'error': None,
+        },
+    },
+}
 
 # 8. /maas/v1/models GET
 add(

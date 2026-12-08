@@ -1246,6 +1246,20 @@ paths:
               schema:
                 $ref: '#/components/schemas/TaskResponse'
               examples:
+                queuedCancelled:
+                  summary: 取消尚未开始执行的排队任务
+                  description: 示例任务尚未被领取，收到取消请求后从 QUEUED 变为终态 CANCELLED。
+                  value:
+                    id: task_00000000000040008000000000000001
+                    model: ocr.default
+                    revision: ocr-registry-r1
+                    attempts: 0
+                    result_artifact_id: null
+                    deadline: '2026-11-02T10:00:00Z'
+                    created_at: '2026-11-02T09:58:00Z'
+                    updated_at: '2026-11-02T09:58:01Z'
+                    status: CANCELLED
+                    error: null
                 realAlreadySucceeded:
                   summary: 真实取消已成功任务（终态保持 SUCCEEDED）
                   description: 脱敏真实验收响应（节点标识已脱敏；ID 与时间为历史测试值，不可直接复用）。 已按当前任务响应字段整理。
