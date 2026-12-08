@@ -1,4 +1,8 @@
 """Final successful OCR facts; pricing and token estimation are out of scope."""
+import base64
+import binascii
+import hashlib
+import json
 from datetime import datetime, timezone
 from typing import Literal
 from .errors import ServiceError
@@ -6,6 +10,46 @@ from psycopg.types.json import Jsonb
 
 
 UsageType = Literal['images', 'pages', 'tokens']
+
+
+def usage_filter_fingerprint(start_time: datetime | None, end_time: datetime | None, source_type: str | None, model: str | None) -> str:
+    payload = [
+        start_time.astimezone(timezone.utc).isoformat() if start_time is not None else None,
+        end_time.astimezone(timezone.utc).isoformat() if end_time is not None else None,
+        source_type,
+        model,
+    ]
+    raw = json.dumps(payload, separators=(',', ':'), ensure_ascii=False, allow_nan=False).encode()
+    return hashlib.sha256(raw).hexdigest()[:16]
+
+
+def encode_usage_cursor(created_at: datetime, ident: str, filter_fp: str) -> str:
+    payload = {'c': created_at.astimezone(timezone.utc).isoformat(), 'i': ident, 'f': filter_fp}
+    raw = json.dumps(payload, separators=(',', ':'), ensure_ascii=False, allow_nan=False).encode()
+    return base64.urlsafe_b64encode(raw).decode('ascii').rstrip('=')
+
+
+def decode_usage_cursor(token: str, filter_fp: str) -> tuple[datetime, str]:
+    if not isinstance(token, str) or not 1 <= len(token) <= 512:
+        raise ServiceError('INPUT_INVALID', 'Invalid usage pagination cursor', 422)
+    try:
+        padded = token + '=' * (-len(token) % 4)
+        raw = base64.b64decode(padded.encode('ascii'), altchars=b'-_', validate=True)
+        payload = json.loads(raw.decode('utf-8'))
+    except (ValueError, UnicodeDecodeError, binascii.Error):
+        raise ServiceError('INPUT_INVALID', 'Invalid usage pagination cursor', 422) from None
+    if not isinstance(payload, dict) or set(payload) != {'c', 'i', 'f'}:
+        raise ServiceError('INPUT_INVALID', 'Invalid usage pagination cursor', 422)
+    created_raw, ident, token_fp = payload['c'], payload['i'], payload['f']
+    if token_fp != filter_fp or not isinstance(ident, str) or not ident or not isinstance(created_raw, str):
+        raise ServiceError('INPUT_INVALID', 'Invalid usage pagination cursor', 422)
+    try:
+        created_at = datetime.fromisoformat(created_raw)
+    except ValueError:
+        raise ServiceError('INPUT_INVALID', 'Invalid usage pagination cursor', 422) from None
+    if created_at.tzinfo is None:
+        raise ServiceError('INPUT_INVALID', 'Invalid usage pagination cursor', 422)
+    return created_at.astimezone(timezone.utc), ident
 
 
 def select_usage(value, usage_type: UsageType | None):

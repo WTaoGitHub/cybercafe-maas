@@ -266,11 +266,26 @@ def merge_document(doc):
         'value': {**example, 'input': {'document': {'document_url': 'https://example.org/replace-with-document.pdf'}}},
     }
 
-    for path in ('/maas/v1/usage/{ident}', '/maas/v1/tasks/{ident}/usage'):
-        paths[path]['get']['responses']['200']['content']['application/json']['schema']['oneOf'] += [
-            ref('DocumentUsage'),
-            page_summary,
-        ]
+    schemas['UsageList']['properties']['items']['items']['oneOf'].append(ref('DocumentUsage'))
+    paths['/maas/v1/usages']['get']['responses']['200']['content']['application/json'].setdefault('examples', {})[
+        'documentUsagePage'
+    ] = {
+        'summary': '分页查询包含文档任务收据',
+        'description': '示例包含 Unlimited-OCR-2 的 DocumentUsage 收据及分页游标字段。',
+        'value': {
+            'items': [metering_example],
+            'next_cursor': None,
+            'has_more': False,
+        },
+    }
+
+    for path in ('/maas/v1/usages/{ident}', '/maas/v1/tasks/{ident}/usage'):
+        media = paths[path]['get']['responses']['200']['content']['application/json']
+        media['schema']['oneOf'].append(ref('DocumentUsage'))
+        media.setdefault('examples', {})['documentUsage'] = {
+            'summary': 'Unlimited-OCR-2 文档任务完整收据',
+            'value': metering_example,
+        }
 
     paths['/maas/v1/tasks/{ident}']['get']['responses']['200']['content']['application/json'].setdefault('examples', {})[
         'documentReceipt'

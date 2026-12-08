@@ -9,7 +9,8 @@ from .documents import DOCUMENT_MEDIA_TYPES, MAX_DIRECT_DOCUMENT_BYTES, validate
 from .errors import ServiceError
 from .adapters import adapter_for
 from .artifact_gc import ArtifactGC
-from .metering import UsageType, select_usage
+from .metering import decode_usage_cursor, encode_usage_cursor, usage_filter_fingerprint
+from .model_ids import catalog_model_id
 from .capacity_admission import Admission, configuration, queue_counts, read_budget, unavailable
 from .quarantine import save_scope, blocks, unresolved
 from .task_cutover import existing_submission
@@ -171,7 +172,7 @@ class TaskService:
         if full or counts['total'] >= self.settings.max_queued or counts['own'] >= self.settings.max_project_queued:
             raise ServiceError('QUEUE_FULL', 'Task queue capacity reached', 429, True)
 
-    def usage(self, identity, ident, *, task=False, usage_type: UsageType | None = None):
+    def usage(self, identity, ident, *, task=False):
         with self.db.transaction() as c:
             if task:
                 found=c.execute('SELECT id FROM tasks WHERE id=%s AND project=%s',(ident,identity.project)).fetchone()
@@ -180,7 +181,79 @@ class TaskService:
             else:
                 row=c.execute('SELECT receipt FROM ocr_usage_records WHERE id=%s AND project=%s',(ident,identity.project)).fetchone()
             if not row:raise ServiceError('USAGE_NOT_AVAILABLE','No final OCR usage record is available',404)
-            return select_usage(row['receipt'], usage_type)
+            return row['receipt']
+
+    def list_usages(
+        self,
+        identity,
+        *,
+        start_time=None,
+        end_time=None,
+        source_type=None,
+        model=None,
+        limit=100,
+        cursor=None,
+    ):
+        if start_time is not None:
+            if start_time.tzinfo is None:
+                raise ServiceError('INPUT_INVALID', 'Timestamps must include a timezone offset', 422)
+            start_time = start_time.astimezone(timezone.utc)
+        if end_time is not None:
+            if end_time.tzinfo is None:
+                raise ServiceError('INPUT_INVALID', 'Timestamps must include a timezone offset', 422)
+            end_time = end_time.astimezone(timezone.utc)
+        if start_time is not None and end_time is not None and start_time >= end_time:
+            raise ServiceError('INPUT_INVALID', 'end_time must be after start_time', 422)
+        if source_type is not None and source_type not in ('task', 'sync'):
+            raise ServiceError('INPUT_INVALID', 'Invalid source_type', 422)
+        normalized_model = None
+        if model is not None:
+            if not isinstance(model, str) or not model.strip() or len(model) > 128:
+                raise ServiceError('INPUT_INVALID', 'Invalid model filter', 422)
+            normalized_model = catalog_model_id(model)
+        if type(limit) is not int or not 1 <= limit <= 500:
+            raise ServiceError('INPUT_INVALID', 'limit must be an integer between 1 and 500', 422)
+
+        filter_fp = usage_filter_fingerprint(start_time, end_time, source_type, normalized_model)
+        cursor_at = cursor_id = None
+        if cursor is not None:
+            cursor_at, cursor_id = decode_usage_cursor(cursor, filter_fp)
+
+        conditions = ['project=%s']
+        params = [identity.project]
+        if start_time is not None:
+            conditions.append('created_at>=%s')
+            params.append(start_time)
+        if end_time is not None:
+            conditions.append('created_at<%s')
+            params.append(end_time)
+        if source_type is not None:
+            conditions.append('source_type=%s')
+            params.append(source_type)
+        if normalized_model is not None:
+            conditions.append("receipt->>'model'=%s")
+            params.append(normalized_model)
+        if cursor_at is not None:
+            conditions.append('(created_at, id) > (%s, %s)')
+            params.extend((cursor_at, cursor_id))
+        params.append(limit + 1)
+
+        sql = (
+            'SELECT id, created_at, receipt FROM ocr_usage_records '
+            f"WHERE {' AND '.join(conditions)} "
+            'ORDER BY created_at ASC, id ASC LIMIT %s'
+        )
+        with self.db.transaction() as c:
+            rows = c.execute(sql, tuple(params)).fetchall()
+
+        has_more = len(rows) > limit
+        page = rows[:limit]
+        next_cursor = encode_usage_cursor(page[-1]['created_at'], page[-1]['id'], filter_fp) if has_more else None
+        return {
+            'items': [row['receipt'] for row in page],
+            'next_cursor': next_cursor,
+            'has_more': has_more,
+        }
 
     def get(self, identity, ident):
         with self.db.transaction() as c:

@@ -216,7 +216,7 @@ def run_case(client, service, args, row):
     assert counts['receipts'] == counts['success_events'] == 1
     artifact = checked_json(client.get('/maas/v1/artifacts/' + task['result_artifact_id']), 200)
     receipt = checked_json(client.get(task_path + '/usage'), 200)
-    receipt_path = '/maas/v1/usage/' + receipt['id']
+    receipt_path = '/maas/v1/usages/' + receipt['id']
     assert receipt['source_id'] == task_id and receipt['successful_pages'] == pages
     assert artifact['outputs'] == task['result']
     assert task['usage'] == receipt == stored_receipt == artifact['metering'] == checked_json(client.get(receipt_path), 200)
@@ -228,14 +228,14 @@ def run_case(client, service, args, row):
         assert not upstream['unified_usage_present']
         assert receipt['tokens'] == {'input_tokens': None, 'output_tokens': None, 'status': 'unavailable',
                                      'source': None, 'reason': 'UPSTREAM_USAGE_ABSENT'}
-        assert checked_json(client.get(receipt_path, params=params), 422)['error']['code'] == 'USAGE_TYPE_UNSUPPORTED'
+        assert checked_json(client.get(task_path, params=params), 422)['error']['code'] == 'USAGE_TYPE_UNSUPPORTED'
     else:
         pair = upstream['document_tokens']
         assert upstream['unified_usage_present'] and set(pair) == {'input_tokens', 'output_tokens'}
         assert pair['input_tokens'] == 5 + 904 * pages  # Independent reference for these fixed pages.
         assert pair['output_tokens'] == upstream['ordinary_usage']['completion_tokens']
         assert receipt['tokens'] == {**pair, 'status': 'available', 'source': 'upstream_reported', 'reason': None}
-        assert checked_json(client.get(receipt_path, params=params), 200) == pair
+        assert checked_json(client.get(task_path, params=params), 200)['usage'] == pair
     row['same_receipt_in_api_artifact_and_database'] = True
     row['idempotent_submission'] = True
 

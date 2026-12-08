@@ -88,8 +88,14 @@ def test_private_consumer_edge_streams_artifact_uploads_with_exact_byte_limit():
     ('tasks/task_example?usage_type=images&usage_type=tokens', False),
     ('tasks/task_example?include_result=false&other=value', False),
     ('tasks/task_example?include_result=false;usage_type=tokens', False),
-    ('tasks/task_example/usage?usage_type=tokens', True),
-    ('usage/usage_example?usage_type=tokens', True),
+    ('tasks/task_example/usage?usage_type=tokens', False),
+    ('usages/usage_example?usage_type=tokens', False),
+    ('usages/usage_example?', True),
+    ('tasks/task_example/usage?', True),
+    ('usages?', True),
+    ('usages?start_time=2026-12-08T00:00:00Z&end_time=2026-12-09T00:00:00Z&source_type=sync&model=PP-OCRv4&limit=50&cursor=eyJjIjoiIn0', True),
+    ('usages?usage_type=tokens', False),
+    ('usages?limit=10;source_type=sync', False),
     ('tasks/task_example/usage?include_result=false', False),
     ('tasks/task_example/cancel?include_result=false', False),
     ('artifacts/art_example?include_result=false', False),
@@ -99,6 +105,19 @@ def test_task_query_allowlist(suffix, allowed):
     query_map = template.split('map "$uri?$args" $maas_query_allowed {', 1)[1].split('}', 1)[0]
     regexes = re.findall(r'^\s*(?:"~([^"]+)"|~(\S+))\s+1;', query_map, re.M)
     assert any(re.search(quoted or bare, '/maas/v1/' + suffix) for quoted, bare in regexes) is allowed
+
+
+@pytest.mark.parametrize('path,allowed', [
+    ('/maas/v1/usages', True),
+    ('/maas/v1/usages/usage_example', True),
+    ('/maas/v1/tasks/task_example/usage', True),
+    ('/maas/v1/usage/usage_example', False),
+])
+def test_usage_path_allowlist(path, allowed):
+    template = (Path(__file__).resolve().parents[2] / 'deploy/maas/edge.nginx.conf').read_text()
+    path_map = template.split('map $uri $maas_path {', 1)[1].split('}', 1)[0]
+    rules = re.findall(r'^\s*(\S+) 1;', path_map, re.M)
+    assert any((re.search(rule[1:], path) if rule.startswith('~') else rule == path) for rule in rules) is allowed
 
 
 @pytest.mark.parametrize('name',['edge.nginx.conf','edge.nginx.conf.example'])

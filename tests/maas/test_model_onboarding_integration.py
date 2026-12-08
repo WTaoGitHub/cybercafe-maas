@@ -108,8 +108,10 @@ def submit_document(client):
 def check_task(client, ident, name, unit, value):
     task = client.get('/maas/v1/tasks/' + ident, headers=headers()).json()
     assert task['model'] == name and task['status'] == 'SUCCEEDED' and task['attempts'] == 1
-    receipt = client.get(f'/maas/v1/tasks/{ident}/usage', headers=headers(), params={'usage_type': unit})
-    assert receipt.json() == {'successful_' + unit: value}
+    receipt = client.get(f'/maas/v1/tasks/{ident}/usage', headers=headers())
+    assert receipt.status_code == 200 and receipt.json()['successful_' + unit] == value
+    assert client.get(f'/maas/v1/tasks/{ident}', headers=headers(), params={'usage_type': unit}).json()['usage'] == {
+        'successful_' + unit: value}
     result = client.get('/maas/v1/artifacts/' + task['result_artifact_id'], headers=headers())
     assert result.status_code == 200
     return result.json()['outputs']
@@ -122,8 +124,8 @@ def test_two_ocr_protocols_and_config_only_third_model(unified):
     response = sync_ocr(client)
     assert response.status_code == 200
     assert json.loads(response.json()['choices'][0]['message']['content'])['text'] == IMAGE_ROUTE
-    assert client.get('/maas/v1/usage/' + response.headers['X-Usage-ID'], headers=headers(),
-                      params={'usage_type': 'images'}).json() == {'successful_images': 1}
+    sync_receipt = client.get('/maas/v1/usages/' + response.headers['X-Usage-ID'], headers=headers())
+    assert sync_receipt.status_code == 200 and sync_receipt.json()['successful_images'] == 1
     assert worker.run_once() and worker.run_once() and not worker.run_once()
     assert check_task(client, image, IMAGE, 'images', 1)['text'] == IMAGE_ROUTE
     assert check_task(client, document, DOCUMENT, 'pages', 2)['page_count'] == 2

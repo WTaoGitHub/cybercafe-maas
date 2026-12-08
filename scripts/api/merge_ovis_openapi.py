@@ -189,7 +189,3 @@ def merge_ovis(doc):
         '\n- `OvisOCR3` 的内联结果类型为 `OvisOCRResult`；省略 `usage_type` 返回完整 `OCRUsage` 收据（同时包含 `successful_images` 与 `tokens`），'
         '也可传 `usage_type=images` 或 `usage_type=tokens` 仅获取单维度摘要。'
     )
-    paths['/maas/v1/tasks/{ident}/usage']['get']['description'] += (
-        '\n- `OvisOCR3` 同时记录 `successful_images` 与真实上游 `tokens`（`input_tokens` 已含图片视觉 token 与 prompt token），'
-        '收据 `model` 统一为 `ocr.ovisocr3`；截断或失败任务不计费。'
-    )

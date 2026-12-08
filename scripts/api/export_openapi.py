@@ -326,7 +326,7 @@ HEADERS = {
         'schema': {'const': 'attachment'},
     },
     'XUsageId': {
-        'description': '已确认的单图 OCR 成功时返回，可用于 GET /maas/v1/usage/{ident} 查询；内部探针或非单图旧透传不返回该头。同步调用无持久去重，重复调用可能产生新用量。',
+        'description': '已确认的单图 OCR 成功时返回，可用于 GET /maas/v1/usages/{ident} 查询；内部探针或非单图旧透传不返回该头。同步调用无持久去重，重复调用可能产生新用量。',
         'schema': {'type': 'string'},
     },
 }
@@ -385,12 +385,58 @@ PARAMETERS = {
         'in': 'query',
         'required': False,
         'description': (
-            '可选计量维度筛选：images 返回单图成功图片数；pages 返回文档成功页数；tokens 仅在可核验上游用量可用时返回。'
+            '仅用于任务详情 GET /maas/v1/tasks/{ident} 的可选计量维度筛选：images 返回单图成功图片数；'
+            'pages 返回文档成功页数；tokens 仅在可核验上游用量可用时返回。'
             '单位不匹配或 token 不可用时返回 422/USAGE_TYPE_UNSUPPORTED。'
-            '省略时返回完整最终收据（任务详情在尚无最终收据时 usage 为 null）。'
+            '省略时返回完整最终收据（尚无最终收据时 usage 为 null）。'
         ),
         'schema': {'type': 'string', 'enum': list(USAGE_TYPES)},
         'examples': {'images': {'value': 'images'}, 'pages': {'value': 'pages'}, 'tokens': {'value': 'tokens'}},
+    },
+    'UsageStartTime': {
+        'name': 'start_time',
+        'in': 'query',
+        'required': False,
+        'description': '入账时间（created_at）下界（含，created_at >= start_time），须为带时区偏移的 ISO-8601 时间（如 2026-12-08T00:00:00Z）。',
+        'schema': {'type': 'string', 'format': 'date-time'},
+        'example': '2026-11-02T00:00:00Z',
+    },
+    'UsageEndTime': {
+        'name': 'end_time',
+        'in': 'query',
+        'required': False,
+        'description': '入账时间（created_at）上界（不含，created_at < end_time），须为带时区偏移的 ISO-8601 时间；若同时提供 start_time，须满足 start_time < end_time。',
+        'schema': {'type': 'string', 'format': 'date-time'},
+        'example': '2026-11-03T00:00:00Z',
+    },
+    'UsageSourceType': {
+        'name': 'source_type',
+        'in': 'query',
+        'required': False,
+        'description': '按计量来源筛选：task（异步任务）或 sync（同步调用）。',
+        'schema': {'type': 'string', 'enum': ['task', 'sync']},
+    },
+    'UsageModel': {
+        'name': 'model',
+        'in': 'query',
+        'required': False,
+        'description': '按模型筛选；同时支持对外模型名（如 PP-OCRv4、OvisOCR3、Unlimited-OCR-2）与规范逻辑名（如 ocr.default、ocr.ovisocr3、document.unlimited-ocr-2）。',
+        'schema': {'type': 'string', 'minLength': 1, 'maxLength': 128},
+        'example': 'PP-OCRv4',
+    },
+    'UsageLimit': {
+        'name': 'limit',
+        'in': 'query',
+        'required': False,
+        'description': '每页返回记录数，范围 1–500，默认 100。',
+        'schema': {'type': 'integer', 'minimum': 1, 'maximum': 500, 'default': 100},
+    },
+    'UsageCursor': {
+        'name': 'cursor',
+        'in': 'query',
+        'required': False,
+        'description': '上一页响应返回的不透明游标；翻页时须保持原过滤条件不变并原样回传。',
+        'schema': {'type': 'string', 'minLength': 1, 'maxLength': 512},
     },
     'IncludeResult': {
         'name': 'include_result',
@@ -408,13 +454,15 @@ ERROR_RESPONSES = {
     'Unauthorized': ('401', '缺少或未登记的 Bearer 凭据。'),
     'Forbidden': ('403', '凭据已撤销、模型无权限或上游拒绝。'),
     'NotFound': ('404', '资源不存在、跨 project 不可见，或模型未登记。'),
+    'NotFoundUsage': ('404', 'USAGE_NOT_AVAILABLE：当前 project 下不存在该计量 ID 对应的最终收据，或跨 project 不可见。'),
+    'NotFoundTaskUsage': ('404', 'NOT_FOUND：任务不存在或跨 project 不可见；USAGE_NOT_AVAILABLE：任务存在但尚无最终收据（排队中、执行中、失败、已取消或历史旧任务）。'),
     'RequestTimeout': ('408', '图片下载或输入准备超时。'),
     'ConflictIdempotency': ('409', 'IDEMPOTENCY_CONFLICT：同键不同内容；或 IDEMPOTENCY_IN_PROGRESS：同键正在下载准备，请稍后使用原键及原请求体重试。'),
     'Gone': ('410', '文件已过期或被清理（RESULT_EXPIRED）。'),
     'PayloadTooLarge': ('413', '请求体、文件或像素超限；代理层可能返回 HTML。'),
     'UnsupportedMediaType': ('415', '不支持的媒体类型。'),
     'UnprocessableEntity': ('422', '请求 schema、图片、模型参数或上游校验不通过。'),
-    'UnprocessableEntityUsageType': ('422', '未知 usage_type 返回 INPUT_INVALID；最终收据不支持所请求的计量单位时返回 USAGE_TYPE_UNSUPPORTED。'),
+    'UnprocessableEntityUsageList': ('422', '时间格式无效或缺少时区、start_time >= end_time、source_type/model/limit 非法、cursor 无效或与当前过滤条件不匹配，或包含未知/重复查询参数时返回 INPUT_INVALID。'),
     'UnprocessableEntityTaskDetail': ('422', '无效的 include_result 或 usage_type 返回 INPUT_INVALID；最终收据不支持所请求的计量单位时返回 USAGE_TYPE_UNSUPPORTED。'),
     'TooManyRequests': ('429', '队列、存储配额或同步并发容量已满。'),
     'BadGateway': ('502', '输出无效/超限、图片获取失败或上游异常。'),
@@ -768,7 +816,7 @@ P['/maas/v1/models']['get']['responses']['200']['content']['application/json']['
     },
 }
 
-# 9. /maas/v1/usage/{ident} GET
+# 9. /maas/v1/usages GET
 usage_summary_schemas = [
     obj({'successful_images': {'type': 'integer', 'minimum': 0}}, ['successful_images'], additionalProperties=False),
     obj(
@@ -781,33 +829,81 @@ usage_summary_schemas = [
     ),
 ]
 S['TaskDetail']['properties']['usage'] = {'oneOf': [ref('OCRUsage'), *usage_summary_schemas, {'type': 'null'}]}
-
-add(
-    '/maas/v1/usage/{ident}',
-    'get',
-    'getOCRUsage',
-    '查询最终用量收据',
-    '使用同步响应头 `X-Usage-ID` 或异步结果中的 `metering.id` 查询同 project 的最终成功用量收据（独立于结果文件 TTL 长期保存）。收据不可用时返回 `404/USAGE_NOT_AVAILABLE`。\n\n'
-    '- `PP-OCRv4` 不上报 token 用量，其 `tokens.status` 为 `unavailable`（`input_tokens` / `output_tokens` 为 `null`）。',
-    '计量',
-    {200: json_response('最终成功用量事实。', {'oneOf': [ref('OCRUsage'), *usage_summary_schemas]}, copy.deepcopy(usage_headers))},
-    params=[pref('UsageIdent'), pref('UsageType')],
-    codes=['404', '422'],
-    overrides={'422': 'UnprocessableEntityUsageType'},
+S['UsageList'] = obj(
+    {
+        'items': {
+            'type': 'array',
+            'items': {'oneOf': [ref('OCRUsage')]},
+            'description': '按入账时间与计量 ID 升序（created_at ASC, id ASC）返回的最终收据列表。',
+        },
+        'next_cursor': {
+            'anyOf': [{'type': 'string'}, {'type': 'null'}],
+            'description': '下一页不透明游标；已到末尾时为 null。翻页须保持原过滤条件不变并原样回传。',
+        },
+        'has_more': {
+            'type': 'boolean',
+            'description': '是否仍有更多未返回记录。',
+        },
+    },
+    ['items', 'next_cursor', 'has_more'],
+    description='按时间范围与游标分页返回的最终用量收据列表。',
+    additionalProperties=False,
 )
 
-# 10. /maas/v1/tasks/{ident}/usage GET
+add(
+    '/maas/v1/usages',
+    'get',
+    'listUsages',
+    '分页查询最终用量收据',
+    '按入账时间与计量 ID 升序（`created_at ASC, id ASC`）分页返回当前 `project` 下的最终成功用量收据（同时包含异步任务与同步调用）。\n\n'
+    '- 时间窗口采用半开区间 `[start_time, end_time)`，适合定时增量对账，也可补齐同步调用因网络超时/断连丢失响应头 `X-Usage-ID` 后的账目核对。\n'
+    '- `source_type` 可筛选 `task` / `sync`，`model` 支持对外模型名与规范逻辑名。\n'
+    '- 建议使用分工：业务轮询状态/结果请读 `GET /maas/v1/tasks/{ident}`；已知 `task_id` 单独拉收据请查 `GET /maas/v1/tasks/{ident}/usage`；已知收据 `id`（含同步 `X-Usage-ID`）点查请用 `GET /maas/v1/usages/{ident}`；定时全量对账或补齐同步断连遗漏请用本接口。',
+    '计量',
+    {200: json_response('分页最终用量收据列表。', ref('UsageList'), copy.deepcopy(usage_headers))},
+    params=[
+        pref('UsageStartTime'),
+        pref('UsageEndTime'),
+        pref('UsageSourceType'),
+        pref('UsageModel'),
+        pref('UsageLimit'),
+        pref('UsageCursor'),
+    ],
+    overrides={'422': 'UnprocessableEntityUsageList'},
+)
+
+# 10. /maas/v1/usages/{ident} GET
+add(
+    '/maas/v1/usages/{ident}',
+    'get',
+    'getUsage',
+    '查询最终用量收据',
+    '使用同步响应头 `X-Usage-ID` 或异步结果中的 `metering.id` 查询同 `project` 的唯一最终成功用量收据（独立于结果文件 TTL 长期保存）。\n\n'
+    '- 本接口始终返回完整最终收据（单图模型为 `OCRUsage`，文档模型为 `DocumentUsage`），其中 `tokens.status` 明确区分上游已上报与不可用/未上报原因；不支持 `usage_type` 或其他查询参数。\n'
+    '- 不存在或跨 `project` 不可见时返回 `404/USAGE_NOT_AVAILABLE`。\n'
+    '- 建议使用分工：已知收据 ID（特别是同步调用拿到的 `X-Usage-ID`）用本接口；已知任务 ID 直接取收据用 `GET /maas/v1/tasks/{ident}/usage`；轮询任务状态或需要 `usage_type` 单维度摘要时用 `GET /maas/v1/tasks/{ident}`；按时间窗口对账用 `GET /maas/v1/usages`。',
+    '计量',
+    {200: json_response('最终成功用量事实。', {'oneOf': [ref('OCRUsage')]}, copy.deepcopy(usage_headers))},
+    params=[pref('UsageIdent')],
+    codes=['404'],
+    overrides={'404': 'NotFoundUsage'},
+)
+
+# 11. /maas/v1/tasks/{ident}/usage GET
 add(
     '/maas/v1/tasks/{ident}/usage',
     'get',
-    'getTaskOCRUsage',
+    'getTaskUsage',
     '按任务查询最终用量',
-    '按任务 ID 直接查询唯一的最终成功用量收据（无需先下载结果文件；文件过期不删除收据）。待执行、失败或已取消任务返回 `404/USAGE_NOT_AVAILABLE`。',
+    '按任务 ID 直接查询唯一的最终成功用量收据（无需先下载结果文件；文件过期不删除收据）。\n\n'
+    '- 本接口始终返回完整最终收据（单图模型为 `OCRUsage`，文档模型为 `DocumentUsage`），不支持 `usage_type` 或其他查询参数。\n'
+    '- 任务不存在或跨 `project` 不可见时返回 `404/NOT_FOUND`；任务存在但尚无最终收据（排队中、执行中、失败、已取消或历史旧任务）时返回 `404/USAGE_NOT_AVAILABLE`。\n'
+    '- 建议使用分工：轮询任务状态/结果（含 `?usage_type=` 筛选）请用 `GET /maas/v1/tasks/{ident}`；独立计费服务已知 `task_id` 单独拉取最终收据请用本接口；已知 `X-Usage-ID` 或收据 `id` 请用 `GET /maas/v1/usages/{ident}`。',
     '计量',
-    {200: json_response('此任务唯一的最终成功用量收据。', {'oneOf': [ref('OCRUsage'), *usage_summary_schemas]}, copy.deepcopy(usage_headers))},
-    params=[pref('TaskIdent'), pref('UsageType')],
-    codes=['404', '422'],
-    overrides={'422': 'UnprocessableEntityUsageType'},
+    {200: json_response('此任务唯一的最终成功用量收据。', {'oneOf': [ref('OCRUsage')]}, copy.deepcopy(usage_headers))},
+    params=[pref('TaskIdent')],
+    codes=['404'],
+    overrides={'404': 'NotFoundTaskUsage'},
 )
 
 # Attach sanitized real response captures where they accurately reflect current contract.
@@ -868,8 +964,8 @@ if real_file.exists():
         ('/maas/v1/tasks', 'post', 422, 'privateURL', 'realBlockedURL', '真实私网图片 URL 拒绝'),
         ('/maas/v1/tasks/{ident}', 'get', 200, 'getTask', 'defaultReceipt', '缺省（省略 usage_type，返回完整最终收据）'),
         ('/maas/v1/tasks/{ident}/cancel', 'post', 200, 'cancelCompletedTask', 'realAlreadySucceeded', '真实取消已成功任务（终态保持 SUCCEEDED）'),
-        ('/maas/v1/usage/{ident}', 'get', 200, 'getUsage', 'realAsyncUsage', '真实异步用量（PP-OCRv4 tokens 不可用）'),
-        ('/maas/v1/usage/{ident}', 'get', 200, 'syncUsage', 'realSyncUsage', '真实同步用量（PP-OCRv4 tokens 不可用）'),
+        ('/maas/v1/usages/{ident}', 'get', 200, 'getUsage', 'realAsyncUsage', '真实异步用量（PP-OCRv4 tokens 不可用）'),
+        ('/maas/v1/usages/{ident}', 'get', 200, 'syncUsage', 'realSyncUsage', '真实同步用量（PP-OCRv4 tokens 不可用）'),
         ('/maas/v1/tasks/{ident}/usage', 'get', 200, 'taskUsage', 'realTaskUsage', '真实按任务查询用量'),
     ]
     for item in captures:
@@ -898,10 +994,17 @@ if real_file.exists():
     S['TaskView']['examples'] = [real['getTask']['body']]
     S['TokenUsage']['examples'] = [real['getUsage']['body']['tokens']]
 
-for usage_path in ('/maas/v1/usage/{ident}', '/maas/v1/tasks/{ident}/usage'):
-    ex = P[usage_path]['get']['responses']['200']['content']['application/json'].setdefault('examples', {})
-    ex['images'] = {'summary': 'usage_type=images 响应片段', 'value': {'successful_images': 1}}
-    ex['tokens'] = {'summary': 'usage_type=tokens 响应片段（OvisOCR3 / Unlimited-OCR-2）', 'value': {'input_tokens': 512, 'output_tokens': 64}}
+    P['/maas/v1/usages']['get']['responses']['200']['content']['application/json']['examples'] = {
+        'usagePage': {
+            'summary': '分页查询异步与同步收据列表',
+            'description': '按 (created_at ASC, id ASC) 返回本页收据；示例值为脱敏历史数据。',
+            'value': {
+                'items': [real['getUsage']['body'], real['syncUsage']['body']],
+                'next_cursor': None,
+                'has_more': False,
+            },
+        }
+    }
 
 doc = {
     'openapi': '3.1.0',
@@ -910,7 +1013,7 @@ doc = {
         'version': '2026-12-08',
         'description': (
             '## 概览与模型\n'
-            '本规范定义 Cybercafe MaaS 的 10 个客户操作。\n'
+            '本规范定义 Cybercafe MaaS 的 11 个客户操作。\n'
             '- **标准单图 OCR（`PP-OCRv4` / 兼容名 `ocr.default`）**支持同步 Chat `POST /maas/v1/chat/completions`、异步快捷入口 `POST /maas/v1/ocr`（总期限 120 秒）与统一任务入口 `POST /maas/v1/tasks`。\n'
             '- **多模态单图抽取与 OCR（`OvisOCR3` / 兼容名 `ocr.ovisocr3`）**：通过 `POST /maas/v1/tasks` 提交单图与可选 `prompt`，支持 `text`、`json_object` 和 `json_schema` 输出约束。\n'
             '- **多页文档解析（`Unlimited-OCR-2` / 兼容名 `document.unlimited-ocr-2`）**：通过 `POST /maas/v1/tasks` 提交 PDF、PNG 或 JPEG，支持 `artifact_id`、`document_base64` 和 `document_url` 三种输入方式，输出结构化版面与 Markdown。\n\n'
@@ -934,7 +1037,7 @@ doc = {
             '## 幂等、错误处理与计量\n'
             '- 异步任务创建使用 `Idempotency-Key` 保证项目内幂等；完成状态不明的推理不得换键重发。\n'
             '- 网关代理层在 `413`/`504` 等异常时可能返回 `text/html` 错误页，客户端应先校验 HTTP 状态码与 `Content-Type`。\n'
-            '- 任务详情与用量接口均支持 `usage_type` 筛选（`images` / `pages` / `tokens`），省略时统一返回完整最终收据（任务详情在尚无最终收据时 `usage` 为 `null`），其中 `PP-OCRv4` 不产生 token 计量。部分示例响应取自脱敏历史验收数据，历史 ID 不可直接复用。'
+            '- 仅任务详情 `GET /maas/v1/tasks/{ident}` 支持 `usage_type` 筛选（`images` / `pages` / `tokens`），省略时返回完整最终收据（尚无最终收据时 `usage` 为 `null`）；三个专用用量接口 `/maas/v1/usages`、`/maas/v1/usages/{ident}` 与 `/maas/v1/tasks/{ident}/usage` 始终返回完整最终收据。部分示例响应取自脱敏历史验收数据，历史 ID 不可直接复用。'
         ),
     },
     'servers': [

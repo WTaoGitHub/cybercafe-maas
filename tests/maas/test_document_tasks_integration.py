@@ -221,7 +221,7 @@ def test_document_tokens_in_task_result_and_receipt(env, monkeypatch, pages, usa
     assert 'usage' not in snapshot
     assert snapshot['outputs'] == task['result']
     receipt = client.get(task_path+'/usage', headers=headers()).json()
-    receipt_path = '/maas/v1/usage/'+receipt['id']
+    receipt_path = '/maas/v1/usages/'+receipt['id']
     assert client.get(receipt_path, headers=headers()).json() == snapshot['metering'] == receipt == task['usage']
     assert receipt['successful_pages'] == pages and receipt['status'] == 'final'
 
@@ -230,13 +230,15 @@ def test_document_tokens_in_task_result_and_receipt(env, monkeypatch, pages, usa
         **counts, 'status': 'available' if expected_pair is not None else 'unavailable',
         'source': 'upstream_reported' if expected_pair is not None else None, 'reason': reason,
     }
-    for path in (task_path, task_path+'/usage', receipt_path):
-        response = client.get(path, headers=headers(), params={'usage_type': 'tokens'})
-        if expected_pair is None:
-            assert response.status_code == 422 and response.json()['error']['code'] == 'USAGE_TYPE_UNSUPPORTED'
-        else:
-            assert response.status_code == 200
-            assert (response.json()['usage'] if path == task_path else response.json()) == counts
+    response = client.get(task_path, headers=headers(), params={'usage_type': 'tokens'})
+    if expected_pair is None:
+        assert response.status_code == 422 and response.json()['error']['code'] == 'USAGE_TYPE_UNSUPPORTED'
+    else:
+        assert response.status_code == 200
+        assert response.json()['usage'] == counts
+    for path in (task_path+'/usage', receipt_path):
+        rejected = client.get(path, headers=headers(), params={'usage_type': 'tokens'})
+        assert rejected.status_code == 422 and rejected.json()['error']['code'] == 'INPUT_INVALID'
 
 
 def test_existing_api_pdf_task_pages_idempotency_isolation_and_gc(env, monkeypatch):
@@ -255,13 +257,17 @@ def test_existing_api_pdf_task_pages_idempotency_isolation_and_gc(env, monkeypat
     assert receipt['successful_pages'] == 2 and 'successful_images' not in receipt
     assert receipt['tokens']['status'] == 'unavailable'
     assert client.get('/maas/v1/tasks/'+task_id, headers=headers(), params={'usage_type': 'pages'}).json()['usage'] == {'successful_pages': 2}
-    assert client.get('/maas/v1/usage/'+receipt['id'], headers=headers(), params={'usage_type': 'pages'}).json() == {'successful_pages': 2}
     for kind in ('images', 'tokens'):
-        response = client.get('/maas/v1/tasks/'+task_id+'/usage', headers=headers(), params={'usage_type': kind})
+        response = client.get('/maas/v1/tasks/'+task_id, headers=headers(), params={'usage_type': kind})
         assert response.status_code == 422 and response.json()['error']['code'] == 'USAGE_TYPE_UNSUPPORTED'
+    for path in ('/maas/v1/tasks/'+task_id+'/usage', '/maas/v1/usages/'+receipt['id']):
+        rejected = client.get(path, headers=headers(), params={'usage_type': 'pages'})
+        assert rejected.status_code == 422 and rejected.json()['error']['code'] == 'INPUT_INVALID'
+    listed = client.get('/maas/v1/usages', headers=headers(), params={'model': 'Unlimited-OCR-2'}).json()
+    assert [item['id'] for item in listed['items']] == [receipt['id']]
     assert submit(client, artifact, max_attempts=2, timeout_seconds=900).status_code == 200
     assert len(calls) == 1 and not Worker(service).run_once()
-    for path in ('/maas/v1/tasks/'+task_id, '/maas/v1/artifacts/'+detail['result_artifact_id'], '/maas/v1/usage/'+receipt['id']):
+    for path in ('/maas/v1/tasks/'+task_id, '/maas/v1/artifacts/'+detail['result_artifact_id'], '/maas/v1/usages/'+receipt['id']):
         assert client.get(path, headers=headers('b')).status_code == 404
     assert submit(client, artifact, key='b', idem='foreign').status_code == 404
     with service.db.transaction() as connection:
@@ -272,7 +278,7 @@ def test_existing_api_pdf_task_pages_idempotency_isolation_and_gc(env, monkeypat
     expired = client.get('/maas/v1/tasks/'+task_id, headers=headers()).json()
     assert expired['usage'] == receipt and expired['result'] is None
     assert expired['error']['code'] == 'RESULT_EXPIRED'
-    receipt_path = '/maas/v1/usage/'+receipt['id']
+    receipt_path = '/maas/v1/usages/'+receipt['id']
     assert client.get(receipt_path, headers=headers()).json() == receipt
 
     historical_receipt = {**receipt, 'tokens': {**receipt['tokens'], 'reason': 'DOCUMENT_WINDOW_USAGE_UNVERIFIED'}}

@@ -1,5 +1,15 @@
+from datetime import datetime, timezone
 import pytest
-from maas_platform.metering import document_tokens_from_response, receipt, single_image_ocr, tokens_from_response
+from maas_platform.errors import ServiceError
+from maas_platform.metering import (
+    decode_usage_cursor,
+    document_tokens_from_response,
+    encode_usage_cursor,
+    receipt,
+    single_image_ocr,
+    tokens_from_response,
+    usage_filter_fingerprint,
+)
 
 
 @pytest.mark.parametrize('usage',[None,{}, {'prompt_tokens':1}, {'prompt_tokens':True,'completion_tokens':1}, {'prompt_tokens':-1,'completion_tokens':1}, {'prompt_tokens':1.2,'completion_tokens':2}, {'prompt_tokens':1,'completion_tokens':2,'total_tokens':4}])
@@ -53,7 +63,7 @@ def test_unverified_chat_is_not_a_successful_image():
 
 
 @pytest.mark.parametrize('path', [
-    '/maas/v1/usage/usage_task_task_x', '/maas/v1/tasks/task_x/usage', '/maas/v1/tasks/task_x',
+    '/maas/v1/usages/usage_task_task_x', '/maas/v1/tasks/task_x/usage', '/maas/v1/tasks/task_x',
 ])
 @pytest.mark.parametrize('reported', [None, {'prompt_tokens': 0, 'completion_tokens': 22}])
 def test_usage_type_api(path, reported, monkeypatch, tmp_path):
@@ -83,37 +93,41 @@ def test_usage_type_api(path, reported, monkeypatch, tmp_path):
     connection.execute.return_value.fetchone.return_value.update(task)
     monkeypatch.setattr(app.state.service, 'artifact', lambda *_: (b'{"outputs":{"text":"OCR"}}', None))
     client = TestClient(app)
-    original = client.get(path).json()
+    resp = client.get(path)
+    assert resp.status_code == 200
+    original = resp.json()
     assert original == ({**original, 'usage': value} if detail else value)
+    if not detail:
+        assert resp.headers['cache-control'] == 'no-store'
 
-    def expected(usage):
-        return {**original, 'usage': usage} if detail else usage
-
-    images = client.get(path, params={'usage_type': 'images'})
-    assert images.status_code == 200 and images.json() == expected({'successful_images': 1})
     if detail:
+        images = client.get(path, params={'usage_type': 'images'})
+        assert images.status_code == 200 and images.json() == {**original, 'usage': {'successful_images': 1}}
         assert images.json()['status'] == 'SUCCEEDED'
         assert images.json()['result'] == {'text': 'OCR'}
-    else:
-        assert images.headers['cache-control'] == 'no-store'
 
-    tokens = client.get(path, params={'usage_type': 'tokens'})
-    if reported is None:
-        assert tokens.status_code == 422
-        assert tokens.json()['error']['code'] == 'USAGE_TYPE_UNSUPPORTED'
-    else:
-        assert tokens.status_code == 200
-        assert tokens.json() == expected({'input_tokens': 0, 'output_tokens': 22})
+        tokens = client.get(path, params={'usage_type': 'tokens'})
+        if reported is None:
+            assert tokens.status_code == 422
+            assert tokens.json()['error']['code'] == 'USAGE_TYPE_UNSUPPORTED'
+        else:
+            assert tokens.status_code == 200
+            assert tokens.json() == {**original, 'usage': {'input_tokens': 0, 'output_tokens': 22}}
 
-    invalid = client.get(path, params={'usage_type': 'other'})
-    assert invalid.status_code == 422
-    assert invalid.json()['error']['code'] == 'INPUT_INVALID'
+        invalid = client.get(path, params={'usage_type': 'other'})
+        assert invalid.status_code == 422
+        assert invalid.json()['error']['code'] == 'INPUT_INVALID'
 
-    if detail:
         connection.execute.return_value.fetchone.return_value.update(state='QUEUED', usage=None)
         pending = client.get(path, params={'usage_type': 'tokens'})
         assert pending.status_code == 200
         assert pending.json()['status'] == 'QUEUED' and pending.json()['usage'] is None
+    else:
+        for param in ('images', 'tokens', 'other'):
+            rejected = client.get(path, params={'usage_type': param})
+            assert rejected.status_code == 422
+            assert rejected.json()['error']['code'] == 'INPUT_INVALID'
+        assert client.get('/maas/v1/usage/usage_task_task_x').status_code == 404
 
 
 def test_document_task_detail_default_returns_full_receipt(monkeypatch, tmp_path):
@@ -157,3 +171,19 @@ def test_document_task_detail_default_returns_full_receipt(monkeypatch, tmp_path
 
     images_resp = client.get('/maas/v1/tasks/task_doc', params={'usage_type': 'images'})
     assert images_resp.status_code == 422 and images_resp.json()['error']['code'] == 'USAGE_TYPE_UNSUPPORTED'
+
+
+def test_usage_cursor_round_trip_and_validation():
+    ts = datetime(2026, 12, 8, 7, 15, 30, 123456, tzinfo=timezone.utc)
+    fp = usage_filter_fingerprint(ts, None, 'sync', 'ocr.default')
+    cursor = encode_usage_cursor(ts, 'usage_sync_1', fp)
+    assert decode_usage_cursor(cursor, fp) == (ts, 'usage_sync_1')
+
+    wrong_fp = usage_filter_fingerprint(ts, None, 'task', 'ocr.default')
+    for bad in ('', 'not-base64!!!', 'abc'):
+        with pytest.raises(ServiceError) as exc:
+            decode_usage_cursor(bad, fp)
+        assert exc.value.code == 'INPUT_INVALID' and exc.value.status == 422
+    with pytest.raises(ServiceError) as exc:
+        decode_usage_cursor(cursor, wrong_fp)
+    assert exc.value.code == 'INPUT_INVALID' and exc.value.status == 422

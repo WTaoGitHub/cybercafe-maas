@@ -1,7 +1,9 @@
 import asyncio, json, logging, uuid
+from datetime import datetime
 from hashlib import sha256
 from contextlib import asynccontextmanager
-from fastapi import Depends, FastAPI, Header, Request
+from typing import Literal
+from fastapi import Depends, FastAPI, Header, Query, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse, Response
 from fastapi.exceptions import RequestValidationError
@@ -214,13 +216,48 @@ def create_app(settings=None, auth=None):
     def cancel(ident: str, who=Depends(identity)):
         return task_response(service.cancel(who, ident))
 
-    @app.get('/maas/v1/usage/{ident}')
-    def usage(ident: str, usage_type: UsageType | None = None, who=Depends(identity)):
-        return JSONResponse(service.usage(who, ident, usage_type=usage_type), headers={'Cache-Control': 'no-store'})
+    ALLOWED_USAGE_LIST_PARAMS = frozenset({'start_time', 'end_time', 'source_type', 'model', 'limit', 'cursor'})
+
+    @app.get('/maas/v1/usages')
+    def list_usages(
+        request: Request,
+        start_time: datetime | None = None,
+        end_time: datetime | None = None,
+        source_type: Literal['task', 'sync'] | None = None,
+        model: str | None = None,
+        limit: int = Query(default=100, ge=1, le=500),
+        cursor: str | None = None,
+        who=Depends(identity),
+    ):
+        seen = set()
+        for key, _ in request.query_params.multi_items():
+            if key not in ALLOWED_USAGE_LIST_PARAMS or key in seen:
+                raise ServiceError('INPUT_INVALID', 'Unsupported or duplicate query parameter', 422)
+            seen.add(key)
+        return JSONResponse(
+            service.list_usages(
+                who,
+                start_time=start_time,
+                end_time=end_time,
+                source_type=source_type,
+                model=model,
+                limit=limit,
+                cursor=cursor,
+            ),
+            headers={'Cache-Control': 'no-store'},
+        )
+
+    @app.get('/maas/v1/usages/{ident}')
+    def usage(ident: str, request: Request, who=Depends(identity)):
+        if request.query_params:
+            raise ServiceError('INPUT_INVALID', 'Query parameters are not supported on this endpoint', 422)
+        return JSONResponse(service.usage(who, ident), headers={'Cache-Control': 'no-store'})
 
     @app.get('/maas/v1/tasks/{ident}/usage')
-    def task_usage(ident: str, usage_type: UsageType | None = None, who=Depends(identity)):
-        return JSONResponse(service.usage(who, ident, task=True, usage_type=usage_type), headers={'Cache-Control': 'no-store'})
+    def task_usage(ident: str, request: Request, who=Depends(identity)):
+        if request.query_params:
+            raise ServiceError('INPUT_INVALID', 'Query parameters are not supported on this endpoint', 422)
+        return JSONResponse(service.usage(who, ident, task=True), headers={'Cache-Control': 'no-store'})
 
     @app.get('/maas/v1/models', response_model=ModelList)
     def list_models(response: Response, key=Depends(bearer_key)):

@@ -35,7 +35,7 @@ request "$MAAS_BASE_URL/maas/v1/tasks/$TASK_ID"
 RESULT_ID=art_REPLACE_WITH_RESULT_ID
 request "$MAAS_BASE_URL/maas/v1/artifacts/$RESULT_ID" > document-result.json
 request "$MAAS_BASE_URL/maas/v1/tasks/$TASK_ID/usage"
-request "$MAAS_BASE_URL/maas/v1/tasks/$TASK_ID/usage?usage_type=pages"
+request "$MAAS_BASE_URL/maas/v1/tasks/$TASK_ID?usage_type=pages"
 ```
 
 结果的 `outputs.page_count`、`outputs.pages` 数量和收据的 `successful_pages` 应一致；只有完整成功且已提交的任务才有最终页收据。文档token用量当前明确不可用。

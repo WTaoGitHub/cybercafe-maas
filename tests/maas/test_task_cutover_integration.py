@@ -73,7 +73,7 @@ def history(client, ident):
     receipt = client.get(path+'/usage', headers=headers()).json()
     assert result['usage'] == receipt
     assert receipt['successful_pages'] == 2 and response.json()['metering']['id'] == receipt['id']
-    for private in (path, artifact, '/maas/v1/usage/'+receipt['id']):
+    for private in (path, artifact, '/maas/v1/usages/'+receipt['id']):
         assert client.get(private, headers=headers('b')).status_code == 404
     return hashlib.sha256(response.content).hexdigest(), receipt
 
@@ -125,11 +125,10 @@ def test_history_keys_and_receipts_survive_cutover_and_rollback(stores, tmp_path
     assert failed_response['status'] == 'FAILED' and failed_response['usage'] is None
     assert old.get('/maas/v1/tasks/'+failed+'/usage', headers=headers()).status_code == 404
     assert old.get('/maas/v1/artifacts/'+expired_file, headers=headers()).status_code == 410
-    assert old.get('/maas/v1/tasks/'+expired+'/usage?usage_type=pages', headers=headers()).json() == {'successful_pages': 2}
+    assert old.get('/maas/v1/tasks/'+expired+'/usage', headers=headers()).json()['successful_pages'] == 2
     other_project = submit_image(new, idem='legacy-page', key='b')
     assert Worker(service(new)).run_once()
-    assert new.get('/maas/v1/tasks/'+other_project+'/usage?usage_type=images', headers=headers('b')).json() == {
-        'successful_images': 1}
+    assert new.get('/maas/v1/tasks/'+other_project+'/usage', headers=headers('b')).json()['successful_images'] == 1
 
     accepted = document(new, new_art, 'unified-page')['id']
     reverse = tmp_path/'reverse.json'
@@ -152,7 +151,7 @@ def test_history_keys_and_receipts_survive_cutover_and_rollback(stores, tmp_path
     assert not Worker(service(old)).run_once() and not Worker(service(new)).run_once()
     assert history(old, back)
     for ident in (pp, again):
-        assert new.get('/maas/v1/tasks/'+ident+'/usage?usage_type=images', headers=headers()).json() == {'successful_images': 1}
+        assert new.get('/maas/v1/tasks/'+ident+'/usage', headers=headers()).json()['successful_images'] == 1
     assert len(calls) == 7  # Four documents + three images. Neither cross-store retry dispatched.
 
 

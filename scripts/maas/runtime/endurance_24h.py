@@ -169,7 +169,7 @@ class Consumer:
     def verify_result(self, response_data):
         model, request_id, begin, finished, usage, payload, reference = response_data
         if usage:
-            receipt = self.call('GET', '/maas/v1/usage/' + usage).json()
+            receipt = self.call('GET', '/maas/v1/usages/' + usage).json()
             content = json.loads(payload.json()['choices'][0]['message']['content'])
             text = ' '.join(line['text'] for line in content['lines'])
             require(receipt['id'] == usage and receipt['successful_images'] == 1 and

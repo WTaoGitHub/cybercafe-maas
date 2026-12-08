@@ -53,7 +53,7 @@ key须由管理员登记到MaaS credential/project/逻辑模型，并在GPUStack
 ### 1.3 通用约定
 
 - JSON请求使用 `Content-Type: application/json`；文件上传是原始字节而非JSON/multipart。
-- 当前私有Nginx只放行GET/POST及本文业务路径；仅任务详情和两个用量查询端点支持 `usage_type` 查询参数。路径和模型名大小写须按示例。
+- 当前私有Nginx只放行GET/POST及本文业务路径；仅任务详情支持 `usage_type` 与 `include_result` 查询参数，用量列表 `/maas/v1/usages` 支持时间范围/来源/模型/分页参数，两个单条用量查询端点不接受查询参数。路径和模型名大小写须按示例。
 - 通常返回 `X-Request-ID: req_<随机值>`，由本系统生成；不会把客户端的同名头当作幂等键。请在支持请求中保留此ID。
 - 时间字段为ISO8601带时区字符串；示例时间、识别文字、revision、耗时与节点都是格式示意。
 - Nginx/TLS等入口错误可能不是本文JSON结构，客户端须先检查HTTP状态和Content-Type。
@@ -72,6 +72,9 @@ key须由管理员登记到MaaS credential/project/逻辑模型，并在GPUStack
 | GET | `/maas/v1/tasks/{ident}` | 200 | 查询已知任务 |
 | POST | `/maas/v1/tasks/{ident}/cancel` | 200 | 取消或请求取消 |
 | GET | `/maas/v1/models` | 200 | OpenAI 兼容的已授权模型列表 |
+| GET | `/maas/v1/usages` | 200 | 按时间范围与游标分页查询最终用量收据 |
+| GET | `/maas/v1/usages/{ident}` | 200 | 按计量 ID 查询单条最终用量收据 |
+| GET | `/maas/v1/tasks/{ident}/usage` | 200 | 按任务 ID 查询单条最终用量收据 |
 
 OpenAI 客户端可将 `base_url` 设为 `<MaaS 入口>/maas/v1`，使用现有 Bearer 凭据调用 `client.models.list()`。返回的 `data[].id` 是对外模型名，可直接用于该模型支持的推理接口。列表按 ID 排序，无匹配模型时返回 `{"object":"list","data":[]}`。每项的 `object` 为 `model`，`created` 为 GPUStack 提供的 Unix 秒时间戳，`owned_by` 为上游报告的所有者。
 
@@ -438,30 +441,37 @@ retryable表示错误类型的建议，不是无限重试许可。同步发送�
 ## 计量查询（E16已上线）
 
 - 新生成的异步 OCR 结果通过 `metering` 提供用量收据。历史文件可能仍含固定任务计数 `usage`。也可直接调用 `GET /maas/v1/tasks/{ident}/usage` 查询收据。
-- 同步成功且符合单图OCR契约时响应头X-Usage-ID可用于GET /maas/v1/usage/{计量ID}；原OCR/Chat响应体不变。
-- successful_images为当前成功处理图片数1，tokens只反映真实上游报告。PP-OCRv4实际没有报告，因此input_tokens/output_tokens为null，status=unavailable，不代表0或免费。
-- 结果文件过期不清理收据；新表当前无自动TTL。历史旧任务不补账，没有最终收据时404/USAGE_NOT_AVAILABLE。跨project不可见。
-- 同步没有持久幂等；重复成功推理会有新收据。尚无计量列表/账单导出；调用方须保存ID，响应丢失后的完整对账仍待E16/E4完善。
+- 同步成功且符合单图OCR契约时响应头 `X-Usage-ID` 可用于 `GET /maas/v1/usages/{计量ID}` 查询；原 OCR/Chat 响应体不变。
+- `successful_images`（单图）与 `successful_pages`（文档）为成功数量，`tokens` 只反映真实上游报告；未上报或无效时 `input_tokens` / `output_tokens` 为 `null` 且 `tokens.status=unavailable`，不代表 0 或免费。
+- 结果文件过期不清理收据；账本表当前无自动 TTL。历史旧任务不补账，没有最终收据时返回 `404/USAGE_NOT_AVAILABLE`（`/tasks/{ident}/usage` 任务本身不存在时返回 `404/NOT_FOUND`）。跨 project 不可见。
+- 同步没有持久幂等；重复成功推理会有新收据。如需对账或补齐同步请求响应丢失后的账目，请调用 `GET /maas/v1/usages` 按时间范围和游标分页拉取全部最终收据；`GET /maas/v1/usages/{ident}` 与 `GET /maas/v1/tasks/{ident}/usage` 始终返回完整收据，不再支持 `usage_type` 参数。
 
-### 真实响应示例
+### 用量列表分页与对账
 
-OpenAPI Responses已内嵌本轮真实成功及部分错误响应；源数据见[真实响应集合](examples/real-responses-20261102.json)。使用自建文字图片，不是默认白图请求的对应输出；节点标识脱敏。ID与时间是历史测试值，不能直接复用artifact ID或幂等键。发送下游时仅需分发openapi.yaml或JSON，示例已内嵌，不依赖额外文件。
+`GET /maas/v1/usages` 按入账时间与计量 ID 升序（`created_at ASC, id ASC`）返回当前 project 的最终收据，适合定时增量对账以及在同步调用断连丢失 `X-Usage-ID` 后补查：
 
+- `start_time` / `end_time`：带时区偏移的 ISO-8601 时间（半开区间 `[start_time, end_time)`，`created_at >= start_time` 且 `created_at < end_time`）。
+- `source_type`：可选 `task` 或 `sync`。
+- `model`：可选模型过滤，支持对外模型名（如 `PP-OCRv4`、`OvisOCR3`、`Unlimited-OCR-2`）和规范逻辑名。
+- `limit`：每页条数 `1..500`，默认 `100`。
+- `cursor`：上一页返回的 `next_cursor`（与原过滤条件绑定，翻页须保持原过滤参数不变）。
 
-### 按计量类型查询
+```bash
+curl -H "Authorization: Bearer ${MAAS_API_KEY}" \
+  "${MAAS_BASE_URL}/maas/v1/usages?start_time=2026-12-08T00:00:00Z&end_time=2026-12-09T00:00:00Z&limit=100"
+```
 
-`GET /maas/v1/usage/{ident}` 和 `GET /maas/v1/tasks/{ident}/usage` 均支持以下可选参数。
+### 按计量类型查询（仅任务详情）
 
-| 查询参数 | HTTP 200 响应示例 |
+仅任务详情 `GET /maas/v1/tasks/{ident}` 支持 `usage_type` 可选参数（`images` / `pages` / `tokens`）；三个专用用量接口 `/maas/v1/usages`、`/maas/v1/usages/{ident}` 与 `/maas/v1/tasks/{ident}/usage` 始终返回完整收据（传入查询参数将拒绝）。
+
+| 查询参数 | HTTP 200 `usage` 示例 |
 | --- | --- |
 | `usage_type=images` | `{"successful_images":1}` |
 | `usage_type=pages` | `{"successful_pages":2}` |
 | `usage_type=tokens` | `{"input_tokens":11,"output_tokens":22}` |
 
-省略参数时返回完整收据。模型或推理框架未报告有效 token 用量时，指定 `tokens` 返回 HTTP 422 和 `USAGE_TYPE_UNSUPPORTED`；当前 PP-OCRv4 属于这种情况，而 OvisOCR3 与 Unlimited-OCR-2（2026-12-07 切换后）在上游提供有效统一用量时返回 `{"input_tokens": ..., "output_tokens": ...}`。未知类型返回 HTTP 422 和 `INPUT_INVALID`。没有最终用量记录时仍返回 HTTP 404。
-
-
-任务详情 `GET /maas/v1/tasks/{ident}` 与两个用量查询端点行为一致：省略 `usage_type` 时返回完整最终收据（单图模型为 `OCRUsage`，文档模型为 `DocumentUsage`，同时包含成功计数、真实 `tokens` 状态/数值与去重 `id`）；传入 `usage_type` 时只筛选嵌套的 `usage` 字段，任务状态和识别结果仍随详情返回。任务没有最终收据时，详情中的 `usage` 为 `null`。
+任务详情 `GET /maas/v1/tasks/{ident}` 省略 `usage_type` 时同样返回完整最终收据（单图模型为 `OCRUsage`，文档模型为 `DocumentUsage`，同时包含成功计数、真实 `tokens` 状态/数值与去重 `id`）；传入 `usage_type` 时只筛选嵌套的 `usage` 字段，任务状态和识别结果仍随详情返回。任务没有最终收据时，详情中的 `usage` 为 `null`。模型未报告有效 token 时指定 `usage_type=tokens` 返回 HTTP 422 和 `USAGE_TYPE_UNSUPPORTED`。
 
 ```bash
 curl -H "Authorization: Bearer ${MAAS_API_KEY}" "${MAAS_BASE_URL}/maas/v1/tasks/task_example?usage_type=images"

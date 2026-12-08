@@ -28,10 +28,13 @@ def test_removed_capabilities_route_is_absent_from_specs_and_returns_404(tmp_pat
     settings = Settings('unused', tmp_path, 'http://localhost', tmp_path, tmp_path, tmp_path)
     client = TestClient(create_app(settings, auth=Mock()))
     removed = '/maas/v1/models/{name}/capabilities'
+    removed_usage = '/maas/v1/usage/{ident}'
     for spec in (json.loads(spec_path.read_text()), client.get('/openapi.json').json()):
         assert removed not in spec['paths']
+        assert removed_usage not in spec['paths']
         assert '/maas/v1/models' in spec['paths']
     assert client.get(removed.format(name='PP-OCRv4')).status_code == 404
+    assert client.get('/maas/v1/usage/usage_example').status_code == 404
 
 
 def test_schema_keyword_check_allows_property_names_and_examples_named_ge():
@@ -88,9 +91,11 @@ def test_schema_keyword_check_allows_property_names_and_examples_named_ge():
 
 def test_openapi_enum_and_open_string_contracts():
     spec_path = Path(__file__).resolve().parents[2] / 'docs/api/openapi.json'
-    components = json.loads(spec_path.read_text())['components']
+    spec = json.loads(spec_path.read_text())
+    components = spec['components']
     schemas = components['schemas']
     params = components['parameters']
+    paths = spec['paths']
 
     reason = schemas['TokenUsage']['properties']['reason']
     assert 'enum' not in reason and 'const' not in reason and 'example' in reason
@@ -116,6 +121,25 @@ def test_openapi_enum_and_open_string_contracts():
     assert {'$ref': '#/components/schemas/OCRUsage'} in detail_usage_one_of
     assert {'$ref': '#/components/schemas/DocumentUsage'} in detail_usage_one_of
     assert {'type': 'null'} in detail_usage_one_of
+
+    assert {'/maas/v1/usages', '/maas/v1/usages/{ident}', '/maas/v1/tasks/{ident}/usage'} <= paths.keys()
+    assert {'$ref': '#/components/parameters/UsageType'} in paths['/maas/v1/tasks/{ident}']['get']['parameters']
+    for receipt_path, not_found_ref in (
+        ('/maas/v1/usages/{ident}', '#/components/responses/NotFoundUsage'),
+        ('/maas/v1/tasks/{ident}/usage', '#/components/responses/NotFoundTaskUsage'),
+    ):
+        op = paths[receipt_path]['get']
+        assert {'$ref': '#/components/parameters/UsageType'} not in op['parameters']
+        assert op['responses']['200']['content']['application/json']['schema'] == {
+            'oneOf': [{'$ref': '#/components/schemas/OCRUsage'}, {'$ref': '#/components/schemas/DocumentUsage'}]
+        }
+        assert op['responses']['404']['$ref'] == not_found_ref
+
+    list_op = paths['/maas/v1/usages']['get']
+    assert [params[p['$ref'].split('/')[-1]]['name'] for p in list_op['parameters']] == [
+        'start_time', 'end_time', 'source_type', 'model', 'limit', 'cursor',
+    ]
+    assert list_op['responses']['200']['content']['application/json']['schema'] == {'$ref': '#/components/schemas/UsageList'}
 
     assert 'image_base64' in schemas['InlineImage']['properties']
     assert 'prompt' in schemas['OvisOCRInput']['properties']

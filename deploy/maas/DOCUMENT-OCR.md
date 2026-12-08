@@ -36,7 +36,7 @@ PDF解析/渲染在独立进程执行：Linux地址空间512 MiB、CPU时间15�
 
 2026-12-07，空白页修复随 `document_profile=pdfium5.15.2-pages10-pixels21770000-rgb8-json-v3` 受控上线。MaaS 结合渲染确认的纯白页与引擎的窗口裁剪计数，恢复被裁掉的空白位置。无法确认页位时，任务返回 `OUTPUT_INVALID`。逐页使用 `outputs.pages`，整份阅读使用 `outputs.markdown`。`outputs.raw_output` 原样保留引擎响应，其中的页标记仍可能偏移。自动合表暂不作为交付承诺。 [现网上线验收](../../results/unlimited-ocr-2/20261207-production-blank-page-alignment/REPORT.md)
 
-任务、结果 artifact、计量事件和页收据在同一成功事务内提交。`/maas/v1/tasks/{id}`（任务详情在有最终收据时）、`/maas/v1/tasks/{id}/usage` 和 `/maas/v1/usage/{id}` 默认均返回完整收据（含 `successful_pages` 与 `tokens`）；`usage_type=pages` 返回 `successful_pages`。失败、取消、结果未提交或 UNKNOWN 均无成功页收据。
+任务、结果 artifact、计量事件和页收据在同一成功事务内提交。`/maas/v1/tasks/{id}`（任务详情在有最终收据时）、`/maas/v1/tasks/{id}/usage`、`/maas/v1/usages/{id}` 和 `/maas/v1/usages` 均返回完整收据（含 `successful_pages` 与 `tokens`）；仅 `/maas/v1/tasks/{id}` 支持 `?usage_type=pages|tokens` 单维度筛选。失败、取消、结果未提交或 UNKNOWN 均无成功页收据。
 
 文档 token 收据只读取 `usage.document_tokens`。输入和输出均为 0 至 `2^63-1` 的整数时，收据为 `tokens.status=available`，显式 `usage_type=tokens` 返回这两个计数。缺失或无效时，两项为 `null`，显式 token 查询返回 HTTP 422 `USAGE_TYPE_UNSUPPORTED`，仍可查询成功页数与 OCR 结果。能力接口公布 `pages` 与 `tokens`（需随新版 MaaS 发布到现网生效），历史收据中的 `DOCUMENT_WINDOW_USAGE_UNVERIFIED` 保持可读。 [正式上线验收](../../results/unlimited-ocr-2/20261207-production-document-token-receipt/REPORT.md)
 

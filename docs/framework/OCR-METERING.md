@@ -1,5 +1,7 @@
 # E16：OCR成功图片与token用量交付
 
+> **2026-12-08 用量接口收敛**。原 `GET /maas/v1/usage/{ident}` 重命名为 `GET /maas/v1/usages/{ident}`，新增时间范围与游标分页列表 `GET /maas/v1/usages`（支持 `start_time`、`end_time`、`source_type`、`model`、`limit`、`cursor`），补齐同步响应丢失 `X-Usage-ID` 后的对账能力；同时移除 `GET /maas/v1/usages/{ident}` 与 `GET /maas/v1/tasks/{ident}/usage` 上的 `usage_type` 筛选，保留在 `GET /maas/v1/tasks/{ident}`。[Issue #105](https://github.com/WTaoGitHub/cybercafe-maas/issues/105)
+
 > **2026-12-07 结果格式更新**。新生成的异步结果文件移除固定任务计数 `usage`，OCR 用量通过 `metering` 收据交付。历史结果文件按原始内容下载。任务详情的用量和独立收据接口沿用现有契约。下文记录首阶段行为。[Issue #101](https://github.com/WTaoGitHub/cybercafe-maas/issues/101)
 
 > **2026-11-02当前已发布ocr-metering-r2**：规范字段image_base64/image_url、旧别名兼容、异步远程URL及E16两个计量查询均已完成真实验收。4异步+3同步成功，7条唯一收据；当前tokens实际null/unavailable，不能按tokens实际收费。generation488、监控健康、UNKNOWN=0，8副本profile保持，无VM/worker/Docker引擎重启。OpenAPI已内嵌真实脱敏响应；以下待部署状态为历史。[发布报告](../../results/maas-ocr-release-20261102/REPORT.md)。
