@@ -1,4 +1,5 @@
 from pathlib import Path
+import re
 import pytest
 from maas_platform.container_ingress import (
     container_http_clients, render_nginx, render_private_consumer_nginx,
@@ -73,6 +74,31 @@ def test_private_consumer_edge_streams_artifact_uploads_with_exact_byte_limit():
     assert 'proxy_next_upstream off;' in location
     assert 'proxy_set_header Authorization $http_authorization;' in location
     assert 'client_max_body_size 20m;' in output
+
+
+@pytest.mark.parametrize('suffix,allowed', [
+    ('tasks/task_example?', True),
+    ('tasks/task_example?usage_type=tokens', True),
+    ('tasks/task_example?include_result=false', True),
+    ('tasks/task_example?include_result=true', True),
+    ('tasks/task_example?usage_type=tokens&include_result=false', True),
+    ('tasks/task_example?include_result=false&usage_type=tokens', True),
+    ('tasks/task_example?include_result=invalid', True),
+    ('tasks/task_example?include_result=false&include_result=true', False),
+    ('tasks/task_example?usage_type=images&usage_type=tokens', False),
+    ('tasks/task_example?include_result=false&other=value', False),
+    ('tasks/task_example?include_result=false;usage_type=tokens', False),
+    ('tasks/task_example/usage?usage_type=tokens', True),
+    ('usage/usage_example?usage_type=tokens', True),
+    ('tasks/task_example/usage?include_result=false', False),
+    ('tasks/task_example/cancel?include_result=false', False),
+    ('artifacts/art_example?include_result=false', False),
+])
+def test_task_query_allowlist(suffix, allowed):
+    template = (Path(__file__).resolve().parents[2] / 'deploy/maas/edge.nginx.conf').read_text()
+    query_map = template.split('map "$uri?$args" $maas_query_allowed {', 1)[1].split('}', 1)[0]
+    regexes = re.findall(r'^\s*(?:"~([^"]+)"|~(\S+))\s+1;', query_map, re.M)
+    assert any(re.search(quoted or bare, '/maas/v1/' + suffix) for quoted, bare in regexes) is allowed
 
 
 @pytest.mark.parametrize('name',['edge.nginx.conf','edge.nginx.conf.example'])
