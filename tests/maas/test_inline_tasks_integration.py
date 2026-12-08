@@ -38,7 +38,7 @@ def test_inline_atomic_idempotency_execution_result_and_original_reference(env,m
     assert Worker(s).run_once()
     task=client.get('/maas/v1/tasks/'+r[0].json()['id'],headers=headers()).json();assert task['status']=='SUCCEEDED'
     assert client.get('/maas/v1/artifacts/'+task['result_artifact_id'],headers=headers()).json()['outputs']['text']=='hello'
-    assert post(client).json()['state']=='SUCCEEDED' and counts(s)==[1,2]
+    assert post(client).json()['status']=='SUCCEEDED' and counts(s)==[1,2]
     old=post(client,'reference',input={'image':{'artifact_id':ident}});assert old.status_code==202
     assert Worker(s).run_once() and s.metrics()['successful_tasks']==2
     assert client.get('/maas/v1/tasks/'+task['id'],headers=headers('b')).status_code==404
@@ -113,8 +113,8 @@ def test_real_image_over_64k_capability_and_cancel(env,monkeypatch):
     who=s.auth.authenticate('gpustack_registered_a')
     with s.db.transaction() as c:ident=c.execute('SELECT input_artifact_id FROM tasks').fetchone()['input_artifact_id']
     assert s.artifact(who,ident)==(raw,'image/png')
-    assert client.post('/maas/v1/tasks/'+response.json()['id']+'/cancel',headers=headers()).json()['state']=='CANCELLED'
-    assert post(client,input={'image':{'image_base64':source}}).json()['state']=='CANCELLED'
+    assert client.post('/maas/v1/tasks/'+response.json()['id']+'/cancel',headers=headers()).json()['status']=='CANCELLED'
+    assert post(client,input={'image':{'image_base64':source}}).json()['status']=='CANCELLED'
     schema=client.get('/maas/v1/models/ocr.default/capabilities',headers=headers()).json()['input_schema']
     assert 'image_base64' in schema['$defs']['InlineImage']['properties']
 
