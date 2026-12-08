@@ -4,7 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import httpx, pytest
 from fastapi.testclient import TestClient
-from maas_platform.api import create_app
+from maas_platform.api import create_app, task_response
 from maas_platform.auth import AuthConnector
 from maas_platform.config import Settings
 from maas_platform.errors import ServiceError
@@ -51,6 +51,16 @@ def headers(key='a',idem=None):
 def submit(client,idem='one',key='a',**kw):
     body={'model':'mock.echo','input':{'text':'hello'},**kw}
     return client.post('/maas/v1/tasks',headers=headers(key,idem),json=body)
+
+
+@pytest.mark.parametrize('code,message', [
+    ('MEDIA_TYPE', 'The input file type is unsupported by the selected model.'),
+    ('OUTPUT_ENCODING', 'The inference backend sent an unsupported response encoding.'),
+    ('UPSTREAM_REJECTED', 'The inference backend rejected the request.'),
+])
+def test_task_response_explains_model_errors(code, message):
+    response = task_response({'state': 'FAILED', 'error_code': code})
+    assert response == {'status': 'FAILED', 'error': {'code': code, 'message': message}}
 
 
 def test_end_to_end_artifact_and_restarted_api(env):
