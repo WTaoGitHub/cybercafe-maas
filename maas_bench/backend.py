@@ -6,6 +6,7 @@ import time
 
 import psycopg
 from psycopg.rows import dict_row
+from maas_platform.model_ids import PUBLIC_MODEL_IDS
 
 
 class DatabaseObserver:
@@ -115,10 +116,11 @@ class TaskBackend:
 
     def prepare(self):
         self.observer.fresh()
-        project,prefix,model,revision=self.observer.scope
-        response=self.client.get('/maas/v1/models/'+model+'/capabilities')
-        if response.status_code!=200 or response.json().get('revision')!=revision:
-            raise RuntimeError('Capability/revision preflight failed')
+        model = self.observer.scope[2]
+        public_id = PUBLIC_MODEL_IDS.get(model, model)
+        response = self.client.get('/maas/v1/models')
+        if response.status_code != 200 or public_id not in {row['id'] for row in response.json()['data']}:
+            raise RuntimeError('Benchmark model is not visible to the customer key')
         for fixture in self.fixtures:
             payload=fixture['input']
             ident=payload.get('artifact_id') or (payload.get('image') or {}).get('artifact_id')

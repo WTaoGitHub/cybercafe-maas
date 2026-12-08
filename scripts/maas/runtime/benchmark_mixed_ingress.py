@@ -7,7 +7,7 @@ This is a fixed-count validation, not a continuously supplied capacity result.
 """
 import argparse,hashlib,json,re,ssl,sys,threading,time,urllib.error,urllib.request
 from pathlib import Path
-from benchmark_executors import LIVE,FIXTURES,atomic,bounded_map,check_activity,command,sql
+from benchmark_executors import LIVE,FIXTURES,atomic,bounded_map,check_activity,command,deployed_revision,sql
 from maas_bench.contracts import integer,parallel_arg
 from maas_bench.sync_load import sync_ocr_body
 
@@ -47,6 +47,7 @@ def main():
     args=parser.parse_args()
     if not re.fullmatch(r'[a-z0-9-]{1,60}',args.run_id):parser.error('Bounded run ID required')
     if args.sync_clients>15 or not 1<=args.async_count<=200 or not 1<=args.sync_per_client<=200:parser.error('Bounded clients/counts required')
+    revision = deployed_revision('ocr.default')
     root=Path('/root/wtaobj/maas-framework')
     pool=json.loads(command(['python3',str(root/'scripts/maas/runtime/executor_pool.py'),'status']))
     executors,global_limit,project_limit=mixed_parameters(pool['containers'],args.sync_clients)
@@ -82,9 +83,10 @@ def main():
                 result=json.load(exc)
                 if result.get('error',{}).get('code')=='SYNC_CAPACITY':return 429,result,exc.headers.get('X-Request-ID')
             raise
+    code, listing, _ = request('/maas/v1/models')
+    assert code == 200 and 'PP-OCRv4' in {row['id'] for row in listing['data']}
     code,artifact,_=request('/maas/v1/artifacts',raw,fixture['media_type']);assert code==201
-    code,capability,_=request('/maas/v1/models/ocr.default/capabilities');assert code==200
-    revision=capability['revision'];summary['model_revision']=revision
+    summary['model_revision']=revision
     def remember(kind,index):
         if stop.is_set():raise RuntimeError('Mixed run stopped; no new submission')
         record={'kind':kind,'index':index,'state':'SENDING','started_at':time.time()}
@@ -111,6 +113,7 @@ def main():
                     code,row,rid=request('/maas/v1/tasks',{'model':'ocr.default','input':{'image':{'artifact_id':artifact['id']}},'timeout_seconds':120,'max_attempts':1},idem='e3-'+args.run_id+'-'+str(i))
                     assert code==202
                     with lock:record.update(task=row['id'],request_id=rid);checkpoint()
+                    assert row['revision']==revision
                     pending.append(record)
                 for record in pending:observe(record)
             else:

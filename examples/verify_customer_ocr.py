@@ -89,20 +89,26 @@ def main(default_base_url='https://127.0.0.1:18832', allow_local_http=False,
     inference_started = False
     try:
         print('Checking customer key and ocr.default permission (no OCR execution)...')
-        capability = call('/maas/v1/models/ocr.default/capabilities')
-        if capability.get('model') != 'ocr.default':
-            raise ValueError('Unexpected capability response')
-        print('Permission check passed. Revision:', capability.get('revision'))
+        listing = call('/maas/v1/models')
+        if 'PP-OCRv4' not in {row['id'] for row in listing.get('data', [])}:
+            raise ValueError('PP-OCRv4 is not visible to the customer key')
+        print('Permission check passed for PP-OCRv4.')
         if raw is None:
             print('No image supplied; no OCR request or successful-inference metering performed.')
             return 0
         print('Sending ONE OCR request; success creates one usage event...')
         inference_started = True
-        result = call('/ocr', {
-            'model': 'ocr.default',
-            'image_base64': base64.b64encode(raw).decode('ascii'),
-            'return_boxes': True,
+        image_url = 'data:image/png;base64,' if raw.startswith(b'\x89PNG') else 'data:image/jpeg;base64,'
+        image_url += base64.b64encode(raw).decode('ascii')
+        response = call('/maas/v1/chat/completions', {
+            'model': 'PP-OCRv4',
+            'stream': False,
+            'messages': [{'role': 'user', 'content': [{'type': 'image_url', 'image_url': {'url': image_url}}]}],
         })
+        choices = response.get('choices', [])
+        if not choices:
+            raise ValueError('Unexpected OCR response: missing choices')
+        result = json.loads(choices[0]['message']['content'])
         if not isinstance(result.get('lines'), list):
             raise ValueError('Unexpected OCR response: missing lines array')
         print(json.dumps(result, ensure_ascii=False, indent=2))

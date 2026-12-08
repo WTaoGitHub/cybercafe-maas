@@ -53,7 +53,7 @@ python3 -m e2e run --config .maas/e2e-config.json \
 
 # 按模块运行
 python3 -m e2e run --config .maas/e2e-config.json \
-  --module auth capabilities edge
+  --module auth models edge
 
 # 按label运行；GPU用例需启用推理
 python3 -m e2e run --config .maas/e2e-config.json \
@@ -94,7 +94,7 @@ python3 -m e2e run --all --config .maas/e2e-config.json \
 | jpeg_file | JPEG正向样本，与image_file分开配置 |
 | expected_text_contains | 非空字符串数组；配合image_file验证已知中英文片段；不是CER/WER基准 |
 | public_image_url | 可公开直接下载、无需认证、无重定向的PNG/JPEG；受外站/DNS可用性影响 |
-| expected_revision | 断言当前capabilities revision；切换正式模型版本时更新 |
+| expected_revision | `TASK-001` 核对任务实际 revision，切换正式模型版本时更新 |
 | secondary_key_file + distinct_projects=true | 已开通、属于不同project的第二key；不会自动创建用户/凭据 |
 | restricted_key_file | GPUStack可认证但不得访问当前OCR的专用测试key；不自动创建或撤销key |
 | expired_artifact_id | 主key项目中的已过期/已清理artifact元数据ID，验证410；不能用不存在的ID代替 |

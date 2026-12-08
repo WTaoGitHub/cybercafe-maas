@@ -145,6 +145,6 @@ score映射confidence（有限数值0–1），box映射polygon（四点有限�
 
 ## 当前接入状态（2026-10-27复核）
 
-001运行API镜像consumer-ocr-r1；MaaS HTTPS仍仅127.0.0.1/[::1]:18832，原HTTP仍有回环18831；另已为当前下游Docker桥网络增加http://172.18.0.1:18831受限HTTP入口，未提供可直接配置的公网业务URL。公网IP或443端口的单次连通测试不能证明该地址映射到MaaS；须以管理员交付并验证的业务地址为准。当前正式逻辑模型为ocr.default，revision为ocr-registry-r1，任务capabilities接口描述异步schema，不列本同步门面。
+001运行API镜像consumer-ocr-r1；MaaS HTTPS仍仅127.0.0.1/[::1]:18832，原HTTP仍有回环18831；另已为当前下游Docker桥网络增加http://172.18.0.1:18831受限HTTP入口，未提供可直接配置的公网业务URL。公网IP或443端口的单次连通测试不能证明该地址映射到MaaS；须以管理员交付并验证的业务地址为准。当前正式逻辑模型为ocr.default，revision为ocr-registry-r1。
 
 现有验收覆盖base64、data URL、公网图片下载、空白图、拒绝分支和成功计量，以及原Chat/异步/下载回归。尚未完成实际下游部署环境的渠道联调；不承诺同步持久幂等、批处理、文生图或音视频能力。

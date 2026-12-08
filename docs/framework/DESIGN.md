@@ -95,7 +95,7 @@ v2.2.3没有main的部署revision API。使用Git能力清单+固定镜像digest
 | `GET /maas/v1/tasks/{id}` | 状态、revision、错误、outputs、结果有效期 |
 | `POST /maas/v1/tasks/{id}/cancel` | best-effort取消；不保证模型中断 |
 | `GET /maas/v1/artifacts/{id}` | project鉴权下载；结果到期410 |
-| `GET /maas/v1/models/{id}/capabilities` | 补充schema，引用GPUStack模型目录，不重复实现目录 |
+| `GET /maas/v1/models` | 查询当前凭据可见的模型，复用 GPUStack 模型目录 |
 | `POST /maas/admin/maintenance`、`resume` | 私有管理入口，全局受控维护流程 |
 
 提交示例：

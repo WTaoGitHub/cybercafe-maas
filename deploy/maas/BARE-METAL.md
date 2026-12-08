@@ -254,9 +254,9 @@ docker run -d --name maas-lab-edge --restart unless-stopped \
 
 ```bash
 MAAS_URL=http://127.0.0.1:18831
-CAPABILITIES="$MAAS_URL/maas/v1/models/ocr.default/capabilities"
-test "$(curl -sS --noproxy '*' -o /dev/null -w '%{http_code}' "$CAPABILITIES")" = 401
-inference_curl -f "$CAPABILITIES" | jq -e 'type == "object"'
+MODELS="$MAAS_URL/maas/v1/models"
+test "$(curl -sS --noproxy '*' -o /dev/null -w '%{http_code}' "$MODELS")" = 401
+inference_curl -f "$MODELS" | jq -e '.object == "list" and any(.data[]; .id == "PP-OCRv4")'
 test "$(curl -sS --noproxy '*' -o /dev/null -w '%{http_code}' "$MAAS_URL/healthz")" = 404
 
 make_chat_request ocr.default > "$LAB_ROOT/maas-chat.json"

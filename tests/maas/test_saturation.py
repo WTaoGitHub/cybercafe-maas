@@ -124,7 +124,7 @@ def test_http_adapter_preserves_intent_namespace_without_retries_or_polling():
     requests=[]
     def upstream(request):
         requests.append(request)
-        if request.method=='GET':return httpx.Response(200,json={'revision':'1'})
+        if request.method=='GET':return httpx.Response(200,json={'data':[{'id':'mock.echo'}]})
         return httpx.Response(202,json={'id':'task_1','model':'mock.echo','revision':'1'})
     with httpx.Client(base_url='http://test',transport=httpx.MockTransport(upstream)) as client:
         backend=TaskBackend(client,Observer(),[{'input':{'text':'x'}}]);backend.prepare()
@@ -149,11 +149,11 @@ def test_ocr_nested_artifact_is_checked_before_measurement():
     seen=[]
     def upstream(request):
         seen.append(request.url.path)
-        return httpx.Response(200,content=b'image-bytes') if request.url.path.endswith('/art_example') else httpx.Response(200,json={'revision':'1'})
+        return httpx.Response(200,content=b'image-bytes') if request.url.path.endswith('/art_example') else httpx.Response(200,json={'data':[{'id':'PP-OCRv4'}]})
     fixture={'input':{'image':{'artifact_id':'art_example'}},'sha256':hashlib.sha256(b'image-bytes').hexdigest()}
     with httpx.Client(base_url='http://test',transport=httpx.MockTransport(upstream)) as client:
         backend=TaskBackend(client,Observer(),[fixture]);backend.prepare()
-        assert seen==['/maas/v1/models/ocr.default/capabilities','/maas/v1/artifacts/art_example']
+        assert seen==['/maas/v1/models','/maas/v1/artifacts/art_example']
         fixture['sha256']='bad'
         with pytest.raises(RuntimeError,match='checksum'):backend.prepare()
 

@@ -1,8 +1,6 @@
-"""Describe the OvisOCR3 multimodal model on the existing task, artifact, capabilities and usage routes."""
+"""Describe the OvisOCR3 multimodal model on the existing task, artifact and usage routes."""
 import json
-from typing import get_args
 
-from maas_platform.metering import UsageType
 from maas_platform.ovis_ocr import OvisOCRInput, OvisOCRParameters
 
 
@@ -74,19 +72,6 @@ def merge_ovis(doc):
     detail_result = schemas['TaskDetail']['properties']['result']['oneOf']
     if ref('OvisOCRResult') not in detail_result:
         detail_result.insert(-1, ref('OvisOCRResult'))
-
-    schemas['Capabilities']['properties']['output_schema_version'] = {
-        'type': 'string',
-        'example': 'unlimited-ocr-2.document.v1',
-        'description': (
-            '部分模型返回输出契约版本号（当前包括 unlimited-ocr-2.document.v1、ovisocr3.text.v1）。'
-            '版本号会随新模型接入扩展，调用方应按字符串兼容，对未识别版本做兜底处理。'
-        ),
-    }
-    schemas['Capabilities']['properties']['usage_types'] = {
-        'type': 'array',
-        'items': {'type': 'string', 'enum': list(get_args(UsageType))},
-    }
 
     ovis_json_object_example = {
         'model': 'OvisOCR3',

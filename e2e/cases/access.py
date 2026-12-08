@@ -1,49 +1,60 @@
 from ..core import case, check
 
 
+MODEL_LIST = '/maas/v1/models'
+PUBLIC_IDS = {
+    'ocr.default': 'PP-OCRv4',
+    'document.unlimited-ocr-2': 'Unlimited-OCR-2',
+    'ocr.ovisocr3': 'OvisOCR3',
+}
+
+
 @case('AUTH-001', 'auth', 'Missing Bearer is rejected', ('smoke', 'negative', 'auth'))
 def missing(c):
-    c.request('GET', '/maas/v1/models/' + c.model + '/capabilities', identity=None).expect(401, 'UNAUTHENTICATED')
+    c.request('GET', MODEL_LIST, identity=None).expect(401, 'UNAUTHENTICATED')
 
 
 @case('AUTH-002', 'auth', 'Unregistered key is rejected', ('smoke', 'negative', 'auth'))
 def invalid(c):
-    c.request('GET', '/maas/v1/models/' + c.model + '/capabilities', identity='invalid').expect(401, 'UNAUTHENTICATED')
+    c.request('GET', MODEL_LIST, identity='invalid').expect(401, 'UNAUTHENTICATED')
 
 
 @case('AUTH-003', 'auth', 'Registered customer key and model authorization', ('smoke', 'positive', 'auth'))
 def valid(c):
-    r = c.request('GET', '/maas/v1/models/' + c.model + '/capabilities').expect(200)
-    check(r.json()['model'] == c.model, 'Wrong logical model')
+    listing = c.request('GET', MODEL_LIST).expect(200).json()
+    check(PUBLIC_IDS.get(c.model, c.model) in {row['id'] for row in listing['data']}, 'Expected model is not visible')
 
 
 @case('AUTH-004', 'auth', 'Identity headers cannot bypass authentication', ('negative', 'auth', 'isolation'))
 def spoof(c):
-    c.request('GET', '/maas/v1/models/' + c.model + '/capabilities', identity=None,
+    c.request('GET', MODEL_LIST, identity=None,
               headers={'X-Project': 'pilot-ocr', 'X-User-ID': 'admin'}).expect(401, 'UNAUTHENTICATED')
 
 
 @case('AUTH-005', 'auth', 'Restricted credential cannot access OCR', ('negative', 'auth', 'optional'),
       requires=('restricted_key_file',))
 def restricted(c):
-    c.request('GET', '/maas/v1/models/' + c.model + '/capabilities', identity='restricted').expect(403)
+    listing = c.request('GET', MODEL_LIST, identity='restricted').expect(200).json()
+    check(PUBLIC_IDS.get(c.model, c.model) not in {row['id'] for row in listing['data']}, 'Restricted model is visible')
 
 
-@case('CAP-001', 'capabilities', 'Published async input and budget schema', ('smoke', 'contract'))
+@case('CAP-001', 'models', 'OpenAI-compatible model list contract', ('smoke', 'contract'))
 def schema(c):
-    value = c.request('GET', '/maas/v1/models/' + c.model + '/capabilities').expect(200).json()
-    check(value['model'] == c.model and bool(value['revision']), 'Missing model/revision')
-    check(value['execution_modes'] == ['async'], 'Current capabilities describe async adapter only')
-    check(0 < value['max_runtime_s'] <= 3600, 'Invalid runtime budget')
-    check(value['input_schema']['type'] == 'object' and value['parameters_schema']['type'] == 'object',
-          'Invalid input/parameter schema')
-    if c.config.get('expected_revision'):
-        check(value['revision'] == c.config['expected_revision'], 'Unexpected deployed model revision')
+    response = c.request('GET', MODEL_LIST).expect(200)
+    listing = response.json()
+    check(listing.get('object') == 'list' and isinstance(listing.get('data'), list), 'Invalid model list envelope')
+    rows = listing['data']
+    check(all(row.get('object') == 'model' and isinstance(row.get('id'), str)
+              and type(row.get('created')) is int and isinstance(row.get('owned_by'), str)
+              for row in rows), 'Invalid model record')
+    ids = [row['id'] for row in rows]
+    check(ids == sorted(set(ids)) and response.headers.get('cache-control') == 'no-store',
+          'Unexpected model order, duplicate IDs or cache policy')
 
 
-@case('CAP-002', 'capabilities', 'Unknown model is not implicitly aliased', ('negative', 'contract'))
-def unknown(c):
-    c.request('GET', '/maas/v1/models/e2e-absent-model/capabilities').expect(404, 'MODEL_NOT_FOUND')
+@case('CAP-002', 'models', 'Removed capabilities route returns 404', ('negative', 'contract'))
+def removed(c):
+    c.request('GET', MODEL_LIST + '/' + c.model + '/capabilities').expect(404)
 
 
 @case('EDGE-001', 'edge', 'API health and OpenAPI are not customer routes', ('smoke', 'boundary'))
@@ -60,7 +71,7 @@ def unsupported(c):
 
 @case('EDGE-003', 'edge', 'Query parameters rejected at business ingress', ('boundary', 'negative'))
 def query(c):
-    c.request('GET', '/maas/v1/models/' + c.model + '/capabilities?unexpected=1').expect(400)
+    c.request('GET', MODEL_LIST + '?unexpected=1').expect(400)
 
 
 @case('EDGE-004', 'edge', 'Generated request ID and safe JSON error envelope', ('smoke', 'contract'))
@@ -74,7 +85,7 @@ def error_contract(c):
 
 @case('EDGE-005', 'edge', 'Client request ID is not trusted as server ID', ('contract', 'negative'))
 def client_id(c):
-    r = c.request('GET', '/maas/v1/models/' + c.model + '/capabilities',
+    r = c.request('GET', MODEL_LIST,
                   headers={'X-Request-ID': 'e2e-client-controlled'}).expect(200)
     check(r.headers.get('x-request-id', '').startswith('req_'), 'Missing generated request ID')
     check(r.headers['x-request-id'] != 'e2e-client-controlled', 'Client controlled server request ID')

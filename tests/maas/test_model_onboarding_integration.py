@@ -128,13 +128,12 @@ def test_two_ocr_protocols_and_config_only_third_model(unified):
     assert check_task(client, image, IMAGE, 'images', 1)['text'] == IMAGE_ROUTE
     assert check_task(client, document, DOCUMENT, 'pages', 2)['page_count'] == 2
 
-    path = '/maas/v1/models/' + ADDED + '/capabilities'
-    assert client.get(path, headers=headers()).status_code == 404
+    assert sync_ocr(client, ADDED).status_code == 404
     add_compatible_model(settings)
-    assert client.get(path, headers=headers()).json()['revision'] == 'pp-second-fixture-v1'
-    assert client.get(path, headers=headers('b')).status_code == 403
+    assert sync_ocr(client, ADDED, key='b').status_code == 403
     assert sync_ocr(client, ADDED).status_code == 200
     new = submit_image(client, ADDED, 'additional-image')
+    assert client.get('/maas/v1/tasks/' + new, headers=headers()).json()['revision'] == 'pp-second-fixture-v1'
     assert worker.run_once() and not worker.run_once()
     assert check_task(client, new, ADDED, 'images', 1)['text'] == ADDED_ROUTE
     assert calls == [IMAGE_ROUTE, IMAGE_ROUTE, 'unlimited-ocr-2', ADDED_ROUTE, ADDED_ROUTE]

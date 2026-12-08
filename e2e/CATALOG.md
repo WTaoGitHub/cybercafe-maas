@@ -9,8 +9,8 @@
 | AUTH-003 | auth | smoke, positive, auth | read | — | Registered customer key and model authorization |
 | AUTH-004 | auth | negative, auth, isolation | read | — | Identity headers cannot bypass authentication |
 | AUTH-005 | auth | negative, auth, optional | read | restricted_key_file | Restricted credential cannot access OCR |
-| CAP-001 | capabilities | smoke, contract | read | — | Published async input and budget schema |
-| CAP-002 | capabilities | negative, contract | read | — | Unknown model is not implicitly aliased |
+| CAP-001 | models | smoke, contract | read | — | OpenAI-compatible model list contract |
+| CAP-002 | models | negative, contract | read | — | Removed capabilities route returns 404 |
 | EDGE-001 | edge | smoke, boundary | read | — | API health and OpenAPI are not customer routes |
 | EDGE-002 | edge | boundary, negative | read | — | Unsupported generation and batch routes are closed |
 | EDGE-003 | edge | boundary, negative | read | — | Query parameters rejected at business ingress |

@@ -8,7 +8,7 @@
 
 > **2026-11-02已部署并完成真实OCR验收**：异步input.image支持artifact_id、image_base64、image_url三选一，兼容旧data_url/url别名。成功图片计量、两个用量查询、同步X-Usage-ID及异步metering已上线；当前PP-OCRv4的tokens实际为null/unavailable，不可据此按token收费。[发布记录](../../results/maas-ocr-release-20261102/REPORT.md)。
 
-> **OpenAPI / Swagger文档（2026-11-02）**：[openapi.yaml](openapi.yaml) / [openapi.json](openapi.json) · [使用与校验说明](OPENAPI.md)。覆盖当前已实现的11个客户操作，包含单张图片内嵌建任务；不包含尚未开放的`/v1/models`。
+> **OpenAPI / Swagger 文档**覆盖 10 个客户操作，包括模型列表 `GET /maas/v1/models`。 [YAML](openapi.yaml) · [JSON](openapi.json) · [使用与校验说明](OPENAPI.md)
 
 > 当前基线：API/执行器/Observer ocr-metering-r2、GPUStack v2.2.3。自建collector和动态preflight门禁已退役；推理复用GPUStack的服务管理能力，保留鉴权、配额、维护、UNKNOWN及成功计量。
 
@@ -72,7 +72,6 @@ key须由管理员登记到MaaS credential/project/逻辑模型，并在GPUStack
 | GET | `/maas/v1/tasks/{ident}` | 200 | 查询已知任务 |
 | POST | `/maas/v1/tasks/{ident}/cancel` | 200 | 取消或请求取消 |
 | GET | `/maas/v1/models` | 200 | OpenAI 兼容的已授权模型列表 |
-| GET | `/maas/v1/models/{name}/capabilities` | 200 | 已弃用，供现有调用方查询模型的 schema 与预算 |
 
 OpenAI 客户端可将 `base_url` 设为 `<MaaS 入口>/maas/v1`，使用现有 Bearer 凭据调用 `client.models.list()`。返回的 `data[].id` 是对外模型名，可直接用于该模型支持的推理接口。列表按 ID 排序，无匹配模型时返回 `{"object":"list","data":[]}`。每项的 `object` 为 `model`，`created` 为 GPUStack 提供的 Unix 秒时间戳，`owned_by` 为上游报告的所有者。
 
@@ -281,24 +280,9 @@ UNKNOWN不是任务查询的 status，而是内部远端活动状态；任务可
 
 取消不保证立即终止GPU；客户端中止请求/停止轮询也不会自动取消任务。没有删除任务或手工重试API。
 
-## 7. 模型能力查询
+## 7. 模型列表与请求格式
 
-### GET /maas/v1/models/ocr.default/capabilities
-
-此接口已弃用，供现有调用方兼容使用。新接入通过 `GET /maas/v1/models` 查询可见模型，异步任务的输入与参数按 `POST /maas/v1/tasks` 的请求体 schema 构造。 [OpenAPI 规范](openapi.yaml)
-
-200响应字段：
-
-| 字段 | 含义 |
-|---|---|
-| model | 逻辑名ocr.default |
-| revision | 当前登记的版本字符串 |
-| execution_modes | 当前实现返回["async"] |
-| max_runtime_s | 目录中的单次运行预算，当前正式OCR为25秒 |
-| input_schema | JSON Schema，OCR为image.artifact_id引用结构 |
-| parameters_schema | JSON Schema，新版 OCR 支持布尔型 return_boxes，additionalProperties=false |
-
-**兼容性说明：当前execution_modes只列async，但系统另有第3节同步入口。** 本文忠实记录这一实现差异，不擅自将字段改成sync/async。查询不是实时GPU健康探针，也不是全模型列表。未知模型404/MODEL_NOT_FOUND，无模型权限403。
+通过 `GET /maas/v1/models` 获取当前凭据可见的模型。用返回的模型 ID 选择模型，异步输入和参数见 `POST /maas/v1/tasks` 的请求体 schema。 [OpenAPI 规范](openapi.yaml)
 
 ## 8. OCR结果字段
 
@@ -413,7 +397,7 @@ retryable表示错误类型的建议，不是无限重试许可。同步发送�
 
 更完整的可执行Python调用示例见 [普通用户手册](../handbooks/USER.md)；密钥开通见 [管理员手册](../handbooks/ADMIN.md)。
 
-说明：capabilities查询描述异步TaskAdapter的input/parameters及execution_modes，不是消费者同步门面的schema；同步字段以[消费者OCR契约](CONSUMER-OCR.md)为准。
+消费者 OCR 的同步请求字段见独立契约。 [消费者 OCR 契约](CONSUMER-OCR.md)
 
 ### OvisOCR3 异步任务补充说明
 
@@ -424,7 +408,7 @@ retryable表示错误类型的建议，不是无限重试许可。同步发送�
   - `max_tokens`：整数 `1..8192`，默认 `4096`（转发上游时映射为 `max_completion_tokens`）。
   - `temperature`：数值 `0.0..1.0`，默认 `0.0`。
   - `response_format`：支持 `{"type":"text"}`、`{"type":"json_object"}` 或 `{"type":"json_schema","json_schema":{"name":"...","schema":{...},"strict":true}}`（其中 `json_schema` 序列化后不超过 16384 字节）。`enable_thinking` 固定关闭，不对外开放。
-- 任务成功后，`result`（及下载文件 `outputs`）为 `{"text": "..."}`。已有调用方仍可通过已弃用的 `GET /maas/v1/models/OvisOCR3/capabilities` 读取 `output_schema_version: "ovisocr3.text.v1"` 和输入、参数 JSON Schema。
+- 任务成功后，`result` 和下载文件中的 `outputs` 为 `{"text": "..."}`。
 - 用量与计费口径：
   - `GET /maas/v1/tasks/{id}` 省略 `usage_type` 时默认返回完整最终收据（`OCRUsage`，同时包含 `successful_images`、真实 `tokens` 以及去重 `id`），与 `GET /maas/v1/tasks/{id}/usage` 一致；若需在轮询时仅取单维度摘要，可传 `?usage_type=images` 或 `?usage_type=tokens`（返回 `{"input_tokens": ..., "output_tokens": ...}`）。
   - `input_tokens` 已包含图片编码后的视觉 token 与 `prompt` token；截断（`finish_reason="length"`）等失败任务不产生收据；收据中的 `model` 字段统一记录规范逻辑名 `ocr.ovisocr3`。

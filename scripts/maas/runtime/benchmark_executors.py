@@ -6,11 +6,22 @@ import argparse,concurrent.futures,hashlib,json,math,os,re,ssl,subprocess,sys,th
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[3]))
 from maas_bench.contracts import integer,parallel_arg
+from maas_platform.model_ids import PUBLIC_MODEL_IDS
 LIVE=Path('/root/wtaobj/maas-live');FIXTURES=Path('/root/wtaobj/maas-endurance-fixtures')
 
 
 def command(args):return subprocess.check_output(args,text=True,stderr=subprocess.PIPE,timeout=20)
 def sql(query):return json.loads(command(['docker','exec','maas-tasks-db-1','psql','-h','127.0.0.1','-p','18835','-U','maas','-d','maas','-tAc',query]))
+
+
+def deployed_revision(logical_model):
+    from executor_pool import COMPOSE
+
+    read_revision = ('import sys; from maas_platform.config import Settings; '
+                     'print(Settings.from_env().catalog()[sys.argv[1]]["revision"])')
+    return command(COMPOSE + ['exec', '-T', 'api', 'python', '-B', '-c', read_revision, logical_model]).strip()
+
+
 def percentile(values,q):
     a=sorted(values);return a[min(len(a)-1,int((len(a)-1)*q))] if a else None
 
@@ -75,6 +86,7 @@ def main():
     a.clients=a.clients or a.executors
     if a.model_id<=0 or not re.fullmatch(r'[A-Za-z0-9_.-]{1,128}',a.logical_model):p.error('Valid model identity required')
     if not re.fullmatch(r'[a-z0-9-]{1,60}',a.run_id) or not 4<=a.count<=1000:raise ValueError('Bounded run ID/count required')
+    revision = deployed_revision(a.logical_model)
     root=LIVE/'e3';root.mkdir(mode=0o700,exist_ok=True);folder=root/a.run_id;folder.mkdir(mode=0o700,exist_ok=False)
     pool=json.loads(command(['python3','/root/wtaobj/maas-framework/scripts/maas/runtime/executor_pool.py','status']))
     assert sum(r['service']=='executor' for r in pool['containers'])==a.executors
@@ -94,9 +106,9 @@ def main():
         if idem:headers['Idempotency-Key']=idem
         raw=json.dumps(body).encode() if isinstance(body,dict) else body
         with urllib.request.urlopen(urllib.request.Request('https://127.0.0.1:18832'+path,data=raw,headers=headers),context=ctx,timeout=35) as r:return r.status,json.load(r)
+    code, listing = request('/maas/v1/models')
+    assert code == 200 and PUBLIC_MODEL_IDS.get(a.logical_model, a.logical_model) in {row['id'] for row in listing['data']}
     manifest=json.loads((FIXTURES/'manifest.json').read_text());inputs=[]
-    code,capability=request('/maas/v1/models/'+a.logical_model+'/capabilities');assert code==200
-    revision=capability['revision']
     for item in manifest:
         raw=(FIXTURES/item['file']).read_bytes();assert hashlib.sha256(raw).hexdigest()==item['sha256']
         code,art=request('/maas/v1/artifacts',raw,item['media_type']);assert code==201
@@ -117,13 +129,14 @@ def main():
             code,row=request('/maas/v1/tasks',{'model':a.logical_model,'input':{'image':{'artifact_id':item['artifact']}},'timeout_seconds':120,'max_attempts':1},idem=idem)
             assert code==202
             with lock:record['task']=row['id'];checkpoint()
+            assert row['revision']==revision
             deadline=time.monotonic()+145
             while True:
                 code,row=request('/maas/v1/tasks/'+record['task']);assert code==200
-                if row['state'] in ('SUCCEEDED','FAILED','CANCELLED'):break
+                if row['status'] in ('SUCCEEDED','FAILED','CANCELLED'):break
                 if time.monotonic()>deadline:raise RuntimeError('Task deadline')
                 time.sleep(.05)
-            assert row['state']=='SUCCEEDED' and row['attempts']==1
+            assert row['status']=='SUCCEEDED' and row['attempts']==1
             code,result=request('/maas/v1/artifacts/'+row['result_artifact_id']);assert code==200
             assert result['model_revision']==revision and isinstance(result['outputs']['lines'],list)
             with lock:record.update(state='SUCCEEDED',attempts=1,lines=len(result['outputs']['lines']),e2e_seconds=time.monotonic()-start,finished_at=time.time());checkpoint()

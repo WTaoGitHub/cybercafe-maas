@@ -5,8 +5,6 @@ import sys
 from pathlib import Path
 from typing import get_args
 
-from schema_examples import inline_local_schema_refs
-
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
@@ -208,25 +206,6 @@ S['TaskResult'] = obj(
     ['outputs', 'model_revision', 'attempt'],
 )
 
-S['Capabilities'] = obj(
-    {
-        'model': string('查询时传入的模型名。'),
-        'revision': string('当前登记版本。'),
-        'execution_modes': {
-            'type': 'array',
-            'items': {'const': 'async'},
-            'description': '当前仅列出 async；标准单图 OCR 另有独立同步 Chat 接口可用。',
-        },
-        'max_runtime_s': {
-            'type': 'integer',
-            'description': '模型目录单次执行预算（秒），以运行配置为准。',
-        },
-        'input_schema': {'type': 'object', 'additionalProperties': True, 'description': '当前模型输入 JSON Schema。'},
-        'parameters_schema': {'type': 'object', 'additionalProperties': True, 'description': '模型参数 JSON Schema。'},
-    },
-    ['model', 'revision', 'execution_modes', 'max_runtime_s', 'input_schema', 'parameters_schema'],
-)
-
 S['TokenUsage'] = obj(
     {
         'status': {
@@ -373,13 +352,6 @@ PARAMETERS = {
         'required': True,
         'description': 'usage_ 开头的计量 ID（不是 artifact ID）。',
         'schema': {'type': 'string'},
-    },
-    'ModelName': {
-        'name': 'name',
-        'in': 'path',
-        'required': True,
-        'description': '已授权模型名（对外 ID 或兼容逻辑名均可），如 PP-OCRv4、OvisOCR3 或 Unlimited-OCR-2。',
-        'schema': {'type': 'string', 'example': 'PP-OCRv4'},
     },
     'IdempotencyKeyRequired': {
         'name': 'Idempotency-Key',
@@ -796,36 +768,7 @@ P['/maas/v1/models']['get']['responses']['200']['content']['application/json']['
     },
 }
 
-# 9. /maas/v1/models/{name}/capabilities GET
-add(
-    '/maas/v1/models/{name}/capabilities',
-    'get',
-    'modelCapabilities',
-    '查询已授权模型能力',
-    '此接口已弃用，供现有调用方兼容使用。新接入通过 `GET /maas/v1/models` 查询可见模型，并参考 `POST /maas/v1/tasks` 的请求体 schema 构造异步任务。\n\n'
-    '查询已登记模型的版本、执行预算及输入/参数 JSON Schema（不是实时 GPU 健康检查）。未知模型返回 `404`，无权限返回 `403`。',
-    '模型能力',
-    {200: json_response('当前登记的模型版本、预算及输入/参数 schema。', ref('Capabilities'), copy.deepcopy(std_headers))},
-    params=[pref('ModelName')],
-    codes=['404'],
-)
-P['/maas/v1/models/{name}/capabilities']['get']['deprecated'] = True
-P['/maas/v1/models/{name}/capabilities']['get']['responses']['200']['content']['application/json']['examples'] = {
-    'ppOcrCapabilities': {
-        'summary': 'PP-OCRv4 能力及输入/参数 schema',
-        'description': '由当前 OCRInput / OCRParameters 模型生成（局部 $defs 已内联，便于通用 OpenAPI 预览器展示）。',
-        'value': {
-            'model': 'PP-OCRv4',
-            'revision': 'ocr-registry-r1',
-            'execution_modes': ['async'],
-            'max_runtime_s': 25,
-            'input_schema': inline_local_schema_refs(OCRInput.model_json_schema()),
-            'parameters_schema': inline_local_schema_refs(OCRParameters.model_json_schema()),
-        },
-    }
-}
-
-# 10. /maas/v1/usage/{ident} GET
+# 9. /maas/v1/usage/{ident} GET
 usage_summary_schemas = [
     obj({'successful_images': {'type': 'integer', 'minimum': 0}}, ['successful_images'], additionalProperties=False),
     obj(
@@ -853,7 +796,7 @@ add(
     overrides={'422': 'UnprocessableEntityUsageType'},
 )
 
-# 11. /maas/v1/tasks/{ident}/usage GET
+# 10. /maas/v1/tasks/{ident}/usage GET
 add(
     '/maas/v1/tasks/{ident}/usage',
     'get',
@@ -964,10 +907,10 @@ doc = {
     'openapi': '3.1.0',
     'info': {
         'title': 'Cybercafe MaaS OCR 与文档推理 API',
-        'version': '2026-12-07',
+        'version': '2026-12-08',
         'description': (
             '## 概览与模型\n'
-            '本规范覆盖 Cybercafe MaaS 已上线的 11 个客户操作。\n'
+            '本规范定义 Cybercafe MaaS 的 10 个客户操作。\n'
             '- **标准单图 OCR（`PP-OCRv4` / 兼容名 `ocr.default`）**支持同步 Chat `POST /maas/v1/chat/completions`、异步快捷入口 `POST /maas/v1/ocr`（总期限 120 秒）与统一任务入口 `POST /maas/v1/tasks`。\n'
             '- **多模态单图抽取与 OCR（`OvisOCR3` / 兼容名 `ocr.ovisocr3`）**：通过 `POST /maas/v1/tasks` 提交单图与可选 `prompt`，支持 `text`、`json_object` 和 `json_schema` 输出约束。\n'
             '- **多页文档解析（`Unlimited-OCR-2` / 兼容名 `document.unlimited-ocr-2`）**：通过 `POST /maas/v1/tasks` 提交 PDF、PNG 或 JPEG，支持 `artifact_id`、`document_base64` 和 `document_url` 三种输入方式，输出结构化版面与 Markdown。\n\n'

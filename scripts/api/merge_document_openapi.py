@@ -1,7 +1,7 @@
-"""Describe the document model on the existing task, artifact, capabilities and usage routes."""
+"""Describe the document model on the existing task, artifact and usage routes."""
 import copy
 
-from maas_platform.document_ocr import DocumentInput, DocumentOCRAdapter, DocumentParameters
+from maas_platform.document_ocr import DocumentInput, DocumentParameters
 from maas_platform.documents import MAX_PDF_BYTES
 
 
@@ -172,18 +172,6 @@ def merge_document(doc):
     }
     usage_one_of = schemas['TaskDetail']['properties']['usage']['oneOf']
     usage_one_of[-1:-1] = [ref('DocumentUsage'), page_summary]
-
-    schemas['Capabilities']['properties'].update(
-        {
-            'input_limits': {
-                'type': 'object',
-                'description': '仅文档模型返回资源预算。',
-                'examples': [DocumentOCRAdapter.input_limits],
-            },
-            'output_schema_version': {'type': 'string', 'example': 'unlimited-ocr-2.document.v1'},
-            'usage_types': {'type': 'array', 'items': {'type': 'string', 'enum': ['pages', 'tokens']}},
-        }
-    )
 
     upload = paths['/maas/v1/artifacts']['post']
     upload['requestBody']['content']['application/pdf'] = {'schema': {'type': 'string', 'format': 'binary'}}

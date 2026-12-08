@@ -6,9 +6,9 @@
 
 > 新图片字段、远程 URL、OvisOCR3、Unlimited-OCR-2 与计量查询已完成现网验收。PP-OCRv4 的 token 用量为 `unavailable`。Responses 中的脱敏历史示例 ID 不可直接复用。
 
-2026-12-07 更新。两种格式均为 OpenAPI **3.1.0**，可导入支持 3.1 的 Swagger Editor 或 Swagger UI。 [openapi.yaml](openapi.yaml) · [openapi.json](openapi.json)
+2026-12-08 更新。两种格式均为 OpenAPI **3.1.0**，可导入支持 3.1 的 Swagger Editor 或 Swagger UI。 [openapi.yaml](openapi.yaml) · [openapi.json](openapi.json)
 
-规范覆盖 11 个客户操作，包括 `POST /maas/v1/ocr`、`POST /maas/v1/chat/completions`、上传与下载 artifact、创建与查询及取消任务、模型列表 `GET /maas/v1/models`、已弃用的模型 capabilities 和两个计量查询。每个操作均通过 `components` 复用标准错误响应、请求头与路径或查询参数。所有操作共用 Bearer 鉴权，项目身份由管理员绑定决定。
+规范覆盖 10 个客户操作，包括 `POST /maas/v1/ocr`、`POST /maas/v1/chat/completions`、上传与下载 artifact、创建与查询及取消任务、模型列表 `GET /maas/v1/models` 和两个计量查询。每个操作均通过 `components` 复用标准错误响应、请求头与路径或查询参数。所有操作共用 Bearer 鉴权，项目身份由管理员绑定决定。
 
 ## 阅读与使用
 
@@ -21,7 +21,7 @@ OpenAPI 文件供离线导入。客户模型列表使用 `GET /maas/v1/models`�
 
 **E2 Batch 批处理尚未实现，仅作参考。** 批处理草案与运维接口各有独立的 OpenAPI 文件。 [批处理草案](batch.openapi.yaml) · [E2 #3](https://github.com/WTaoGitHub/cybercafe-maas/issues/3) · [派发上限](dispatch-limits.openapi.yaml) · [调节器](replica-regulator.openapi.yaml)
 
-capabilities当前实际返回`execution_modes: ["async"]`，独立同步接口另有提供；此差异如实记录。能力查询不是真实GPU健康检查。错误可能来自代理并返回HTML，调用方需检查HTTP状态和Content-Type；模型输出及运行预算的可配置值以实际环境为准。在单槽双模式模型上，同步请求会在执行预算之外先等待下一个空位（默认最多3秒）再决定是否返回可重试的 `429 SYNC_CAPACITY`；错误码和响应格式保持不变。
+模型列表用于发现当前凭据可见的模型。GPU 推理可用性通过实际请求验证。错误可能来自代理并返回HTML，调用方需检查HTTP状态和Content-Type；模型输出及运行预算的可配置值以实际环境为准。在单槽双模式模型上，同步请求会在执行预算之外先等待下一个空位（默认最多3秒）再决定是否返回可重试的 `429 SYNC_CAPACITY`；错误码和响应格式保持不变。
 
 ## 生成和校验
 
@@ -47,7 +47,7 @@ Responses真实示例数据取自[本轮验收](examples/real-responses-20261102
 
 本机OpenAPI Preview 2.3.2使用json-schema-ref-parser的bundle处理文档。capabilities的真实响应示例含独立JSON Schema的`$defs`及`#/$defs/...`；插件把实例数据中的引用也按OpenAPI根解析，报`MissingPointerError: Token "$defs" does not exist`，未把spec发送到渲染面板。此前标准OpenAPI校验通过，并不能排除此预览兼容性问题。
 
-现在仅对OpenAPI中的capabilities显示示例，把嵌入schema的局部引用等价内联，保留约束；服务器实际响应及examples/real-responses-20261102.json原始脱敏集合不变。其他OpenAPI组件引用保持规范格式。不改服务、不降级OpenAPI版本、不需要更换插件。
+当时对 capabilities 显示示例内联了嵌入 schema 的局部引用。接口退役后，公开规范随之移除了该示例。 [原始脱敏记录](examples/real-responses-20261102.json)
 
 生成后除标准校验外，可用插件自带解析器复验：
 

@@ -181,9 +181,9 @@ with httpx.Client(base_url=BASE_URL, verify=context, headers=headers,
 
 示例假定同一工作目录只由一个客户端进程操作。不要同时运行两份脚本争用request.json；不要用同目录处理新图片或更换project。业务系统应把幂等记录纳入自身持久存储。
 
-## 5. 能力查询、取消与结果结构
+## 5. 模型查询、取消与结果结构
 
-使用同一客户端和鉴权凭据请求 `GET /maas/v1/models`，查询当前凭据可见的模型。异步任务的输入和参数见 `POST /maas/v1/tasks` 的请求体定义。旧的模型能力查询接口已弃用，供现有调用方兼容使用。请保存提交任务时返回的任务 ID，以便后续查询。 [OpenAPI 规范](../api/openapi.yaml)
+使用同一客户端和鉴权凭据请求 `GET /maas/v1/models`，查询当前凭据可见的模型。异步任务的输入和参数见 `POST /maas/v1/tasks` 的请求体定义。请保存提交任务时返回的任务 ID，以便后续查询。 [OpenAPI 规范](../api/openapi.yaml)
 
 取消请求：`POST /maas/v1/tasks/{task_id}/cancel`，无需JSON body。QUEUED/RETRY_WAIT可转CANCELLED；RUNNING先转CANCEL_REQUESTED，不能保证立即中断GPU。客户端关闭轮询也不会自动取消任务。
 

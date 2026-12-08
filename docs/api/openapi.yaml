@@ -1,10 +1,10 @@
 openapi: 3.1.0
 info:
   title: Cybercafe MaaS OCR 与文档推理 API
-  version: '2026-12-07'
+  version: '2026-12-08'
   description: '## 概览与模型
 
-    本规范覆盖 Cybercafe MaaS 已上线的 11 个客户操作。
+    本规范定义 Cybercafe MaaS 的 10 个客户操作。
 
     - **标准单图 OCR（`PP-OCRv4` / 兼容名 `ocr.default`）**支持同步 Chat `POST /maas/v1/chat/completions`、异步快捷入口 `POST /maas/v1/ocr`（总期限
     120 秒）与统一任务入口 `POST /maas/v1/tasks`。
@@ -1341,106 +1341,6 @@ paths:
           $ref: '#/components/responses/ServiceUnavailable'
         '504':
           $ref: '#/components/responses/GatewayTimeout'
-  /maas/v1/models/{name}/capabilities:
-    get:
-      operationId: modelCapabilities
-      summary: 查询已授权模型能力
-      description: '此接口已弃用，供现有调用方兼容使用。新接入通过 `GET /maas/v1/models` 查询可见模型，并参考 `POST /maas/v1/tasks` 的请求体 schema 构造异步任务。
-
-
-        查询已登记模型的版本、执行预算及输入/参数 JSON Schema（不是实时 GPU 健康检查）。未知模型返回 `404`，无权限返回 `403`。'
-      tags:
-      - 模型能力
-      parameters:
-      - $ref: '#/components/parameters/ModelName'
-      responses:
-        '200':
-          description: 当前登记的模型版本、预算及输入/参数 schema。
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Capabilities'
-              examples:
-                ppOcrCapabilities:
-                  summary: PP-OCRv4 能力及输入/参数 schema
-                  description: 由当前 OCRInput / OCRParameters 模型生成（局部 $defs 已内联，便于通用 OpenAPI 预览器展示）。
-                  value:
-                    model: PP-OCRv4
-                    revision: ocr-registry-r1
-                    execution_modes:
-                    - async
-                    max_runtime_s: 25
-                    input_schema:
-                      additionalProperties: false
-                      properties:
-                        image:
-                          anyOf:
-                          - additionalProperties: false
-                            properties:
-                              artifact_id:
-                                maxLength: 80
-                                minLength: 1
-                                title: Artifact Id
-                                type: string
-                            required:
-                            - artifact_id
-                            title: ImageReference
-                            type: object
-                          - additionalProperties: false
-                            properties:
-                              image_base64:
-                                description: PNG/JPEG strict raw base64 or data URL; exclusive with artifact_id/image_url.
-                                  Legacy data_url is deprecated.
-                                minLength: 1
-                                title: Image Base64
-                                type: string
-                            required:
-                            - image_base64
-                            title: InlineImage
-                            type: object
-                          - additionalProperties: false
-                            properties:
-                              image_url:
-                                description: Public HTTP(S) PNG/JPEG; downloaded before task acceptance. Legacy
-                                  url is deprecated.
-                                maxLength: 4096
-                                minLength: 1
-                                title: Image Url
-                                type: string
-                            required:
-                            - image_url
-                            title: URLImage
-                            type: object
-                          title: Image
-                      required:
-                      - image
-                      title: OCRInput
-                      type: object
-                    parameters_schema:
-                      additionalProperties: false
-                      properties:
-                        return_boxes:
-                          default: true
-                          title: Return Boxes
-                          type: boolean
-                      title: OCRParameters
-                      type: object
-          headers:
-            X-Request-ID:
-              $ref: '#/components/headers/XRequestId'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '422':
-          $ref: '#/components/responses/UnprocessableEntity'
-        '503':
-          $ref: '#/components/responses/ServiceUnavailable'
-        '504':
-          $ref: '#/components/responses/GatewayTimeout'
-      deprecated: true
   /maas/v1/usage/{ident}:
     get:
       operationId: getOCRUsage
@@ -1702,14 +1602,6 @@ components:
       description: usage_ 开头的计量 ID（不是 artifact ID）。
       schema:
         type: string
-    ModelName:
-      name: name
-      in: path
-      required: true
-      description: 已授权模型名（对外 ID 或兼容逻辑名均可），如 PP-OCRv4、OvisOCR3 或 Unlimited-OCR-2。
-      schema:
-        type: string
-        example: PP-OCRv4
     IdempotencyKeyRequired:
       name: Idempotency-Key
       in: header
@@ -2701,71 +2593,6 @@ components:
             Invoice number: TEST-20261102
 
             Amount: 123.45'
-    Capabilities:
-      type: object
-      properties:
-        model:
-          type: string
-          description: 查询时传入的模型名。
-        revision:
-          type: string
-          description: 当前登记版本。
-        execution_modes:
-          type: array
-          items:
-            const: async
-          description: 当前仅列出 async；标准单图 OCR 另有独立同步 Chat 接口可用。
-        max_runtime_s:
-          type: integer
-          description: 模型目录单次执行预算（秒），以运行配置为准。
-        input_schema:
-          type: object
-          additionalProperties: true
-          description: 当前模型输入 JSON Schema。
-        parameters_schema:
-          type: object
-          additionalProperties: true
-          description: 模型参数 JSON Schema。
-        input_limits:
-          type: object
-          description: 仅文档模型返回资源预算。
-          examples:
-          - max_bytes: 94371840
-            max_image_bytes: 10485760
-            max_direct_input_bytes: 10485760
-            max_pdf_pages: 10
-            pdf_dpi:
-            - 150
-            - 200
-            default_dpi: 150
-            max_dpi: 200
-            max_pdf_page_pixels: 10000000
-            max_total_pixels: 21770000
-            max_image_pixels: 20000000
-            max_upstream_request_bytes: 100663296
-            default_timeout_seconds: 900
-            default_max_attempts: 2
-            max_attempts: 3
-            max_running_documents: 1
-        output_schema_version:
-          type: string
-          example: unlimited-ocr-2.document.v1
-          description: 部分模型返回输出契约版本号（当前包括 unlimited-ocr-2.document.v1、ovisocr3.text.v1）。版本号会随新模型接入扩展，调用方应按字符串兼容，对未识别版本做兜底处理。
-        usage_types:
-          type: array
-          items:
-            type: string
-            enum:
-            - images
-            - pages
-            - tokens
-      required:
-      - model
-      - revision
-      - execution_modes
-      - max_runtime_s
-      - input_schema
-      - parameters_schema
     TokenUsage:
       type: object
       properties:

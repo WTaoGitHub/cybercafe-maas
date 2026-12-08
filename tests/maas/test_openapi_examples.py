@@ -1,14 +1,15 @@
-import copy,importlib.util
+import importlib.util
 import json
 from pathlib import Path
 from typing import get_args
+from unittest.mock import Mock
 import pytest
+from fastapi.testclient import TestClient
+from maas_platform.api import create_app
+from maas_platform.config import Settings
 from maas_platform.consumer_ocr import AsyncConsumerOCRRequest
 from maas_platform.metering import UsageType
 from maas_platform.schemas import TaskDetail
-spec=importlib.util.spec_from_file_location('schema_examples',Path(__file__).resolve().parents[2]/'scripts/api/schema_examples.py')
-module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
-inline=module.inline_local_schema_refs
 
 
 def test_task_detail_schema_matches_runtime_envelope():
@@ -22,25 +23,15 @@ def test_task_detail_schema_matches_runtime_envelope():
         assert published['properties'][field][schema_key] == schemas['TaskResponse']['properties'][field][schema_key]
 
 
-def test_example_refs_inlined_without_changing_original_or_constraints():
-    source={'$defs':{'X':{'type':'string','minLength':1}},'type':'object','properties':{'image':{'$ref':'#/$defs/X','description':'original annotation'}}}
-    old=copy.deepcopy(source);value=inline(source)
-    assert source==old and '$defs' not in value
-    assert value['properties']['image']=={'allOf':[{'type':'string','minLength':1}],'description':'original annotation'}
-
-
-def test_json_pointer_escaping_and_arrays():
-    assert inline({'$defs':{'a/b':{'type':'integer'}},'anyOf':[{'$ref':'#/$defs/a~1b'}]})=={'anyOf':[{'type':'integer'}]}
-
-
-@pytest.mark.parametrize('schema',[{'$ref':'https://example.org/schema'}, {'$defs':{'X':{'$ref':'#/$defs/X'}},'$ref':'#/$defs/X'}])
-def test_unsupported_external_or_recursive_examples_fail_explicitly(schema):
-    with pytest.raises(ValueError):inline(schema)
-
-
-def test_allof_siblings_do_not_overwrite_reference_constraints():
-    schema={'$defs':{'X':{'type':'string'}},'$ref':'#/$defs/X','allOf':[{'minLength':2}]}
-    assert inline(schema)=={'allOf':[{'type':'string'},{'allOf':[{'minLength':2}]}]}
+def test_removed_capabilities_route_is_absent_from_specs_and_returns_404(tmp_path):
+    spec_path = Path(__file__).resolve().parents[2] / 'docs/api/openapi.json'
+    settings = Settings('unused', tmp_path, 'http://localhost', tmp_path, tmp_path, tmp_path)
+    client = TestClient(create_app(settings, auth=Mock()))
+    removed = '/maas/v1/models/{name}/capabilities'
+    for spec in (json.loads(spec_path.read_text()), client.get('/openapi.json').json()):
+        assert removed not in spec['paths']
+        assert '/maas/v1/models' in spec['paths']
+    assert client.get(removed.format(name='PP-OCRv4')).status_code == 404
 
 
 def test_schema_keyword_check_allows_property_names_and_examples_named_ge():
@@ -101,10 +92,6 @@ def test_openapi_enum_and_open_string_contracts():
     schemas = components['schemas']
     params = components['parameters']
 
-    version = schemas['Capabilities']['properties']['output_schema_version']
-    assert version['type'] == 'string' and 'example' in version
-    assert 'enum' not in version and 'const' not in version
-
     reason = schemas['TokenUsage']['properties']['reason']
     assert 'enum' not in reason and 'const' not in reason and 'example' in reason
 
@@ -125,8 +112,12 @@ def test_openapi_enum_and_open_string_contracts():
     expected_usage_types = list(get_args(UsageType))
     assert params['UsageType']['schema']['enum'] == expected_usage_types
     assert 'UsageTypeDetail' not in params and 'UsageTypeReceipt' not in params
-    assert schemas['Capabilities']['properties']['usage_types']['items']['enum'] == expected_usage_types
     detail_usage_one_of = schemas['TaskDetail']['properties']['usage']['oneOf']
     assert {'$ref': '#/components/schemas/OCRUsage'} in detail_usage_one_of
     assert {'$ref': '#/components/schemas/DocumentUsage'} in detail_usage_one_of
     assert {'type': 'null'} in detail_usage_one_of
+
+    assert 'image_base64' in schemas['InlineImage']['properties']
+    assert 'prompt' in schemas['OvisOCRInput']['properties']
+    assert {'max_tokens', 'temperature', 'response_format'} <= schemas['OvisOCRParameters']['properties'].keys()
+    assert 'schema' in schemas['JsonSchemaSpec']['properties'] and 'schema_' not in schemas['JsonSchemaSpec']['properties']

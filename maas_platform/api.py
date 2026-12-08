@@ -8,7 +8,6 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.encoders import jsonable_encoder
 from starlette.requests import ClientDisconnect
 from .limits import JsonBodyLimit
-from .adapters import adapter_for
 from .auth import AuthConnector
 from .config import Settings
 from .documents import MAX_PDF_BYTES
@@ -18,25 +17,13 @@ from .service import TaskService
 from .sync_ingress import SyncIngress
 from .consumer_ocr import AsyncConsumerOCRRequest
 from .metering import UsageType, select_usage
+from .model_ids import CATALOG_MODEL_IDS, PUBLIC_MODEL_IDS, catalog_model_id
 from .gpu_time_web import router as gpu_time_router
 from .gpu_daily import router as gpu_daily_router
 from .replica_control_web import router as replica_control_router
 from .dispatch_limits import router as dispatch_limits_router
 from .shutdown_events import router as shutdown_router, periodic_cleanup as shutdown_cleanup
 from .pp_ocr_execution import router as pp_ocr_execution_router
-
-
-# The keys remain the IDs used by credential bindings, capacity pools and stored tasks.
-PUBLIC_MODEL_IDS = {
-    'ocr.default': 'PP-OCRv4',
-    'document.unlimited-ocr-2': 'Unlimited-OCR-2',
-    'ocr.ovisocr3': 'OvisOCR3',
-}
-CATALOG_MODEL_IDS = {public: catalog for catalog, public in PUBLIC_MODEL_IDS.items()}
-
-
-def catalog_model_id(name: str) -> str:
-    return CATALOG_MODEL_IDS.get(name, name)
 
 
 def task_response(row):
@@ -261,18 +248,5 @@ def create_app(settings=None, auth=None):
         visible.sort(key=lambda model: model.id)
         response.headers['Cache-Control'] = 'no-store'
         return ModelList(object='list', data=visible)
-
-    @app.get('/maas/v1/models/{name}/capabilities', deprecated=True)
-    def capability(name:str,who=Depends(identity)):
-        catalog_name = catalog_model_id(name)
-        model = service.model(catalog_name)
-        service.auth.authorize(who, catalog_name, model)
-        adapter = adapter_for(model['driver'])
-        result = {'model':name,'revision':model['revision'],'execution_modes':['async'],'max_runtime_s':model['max_runtime_s'],'input_schema':adapter.input_schema.model_json_schema(),'parameters_schema':adapter.parameter_schema.model_json_schema()}
-        if model['driver'] == 'gpustack.document_ocr':
-            result.update(input_limits=adapter.input_limits, output_schema_version='unlimited-ocr-2.document.v1', usage_types=['pages', 'tokens'])
-        elif model['driver'] == 'gpustack.ovisocr3':
-            result.update(output_schema_version='ovisocr3.text.v1', usage_types=['images', 'tokens'])
-        return result
 
     return app

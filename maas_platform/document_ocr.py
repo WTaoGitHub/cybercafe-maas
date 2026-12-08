@@ -6,15 +6,10 @@ import json
 from pathlib import Path
 from pydantic import BaseModel, ConfigDict, Field
 from .document_output import POSTPROCESSOR_REVISION, POSTPROCESSOR_SHA256
-from .documents import (
-    DEFAULT_PDF_DPI, MAX_DIRECT_DOCUMENT_BYTES, MAX_DOCUMENT_IMAGE_BYTES, MAX_PDF_BYTES, PDF_DPI,
-    prepare_document, parse_document,
-)
-from .document_render import MAX_PAGES, MAX_PAGE_PIXELS, MAX_TOTAL_PIXELS
+from .documents import DEFAULT_PDF_DPI, prepare_document, parse_document
 from .errors import ServiceError
 from .metering import document_tokens_from_response
 from .ocr_connector import ImageReference, OCRAdapter
-from .schemas import DEFAULT_MAX_ATTEMPTS, MAX_ATTEMPTS
 
 MODEL_REVISION = '0480966938291445591f69f08a13b041c073a96a'
 RUNTIME_DIGEST = 'sha256:0a4ee2f9351225fe2ff91fe1d7f638b86972b9b2f704ab848325f2d0bc0d2fa6'
@@ -50,14 +45,6 @@ class DocumentOCRAdapter(OCRAdapter):
     input_schema = DocumentInput
     parameter_schema = DocumentParameters
     max_request_bytes = MAX_RENDERED_REQUEST_BYTES
-    input_limits = {'max_bytes': MAX_PDF_BYTES, 'max_image_bytes': MAX_DOCUMENT_IMAGE_BYTES,
-        'max_direct_input_bytes': MAX_DIRECT_DOCUMENT_BYTES,
-        'max_pdf_pages': MAX_PAGES, 'pdf_dpi': list(PDF_DPI), 'default_dpi': DEFAULT_PDF_DPI,
-        'max_dpi': max(PDF_DPI), 'max_pdf_page_pixels': MAX_PAGE_PIXELS,
-        'max_total_pixels': MAX_TOTAL_PIXELS, 'max_image_pixels': 20_000_000,
-        'max_upstream_request_bytes': MAX_RENDERED_REQUEST_BYTES,
-        'default_timeout_seconds': 900, 'default_max_attempts': DEFAULT_MAX_ATTEMPTS,
-        'max_attempts': MAX_ATTEMPTS, 'max_running_documents': 1}
 
     def validate(self, payload, parameters):
         inp = self.input_schema.model_validate(payload).model_dump()

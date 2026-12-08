@@ -241,10 +241,6 @@ def test_document_tokens_in_task_result_and_receipt(env, monkeypatch, pages, usa
 
 def test_existing_api_pdf_task_pages_idempotency_isolation_and_gc(env, monkeypatch):
     client, service, settings, calls = setup(env, monkeypatch)
-    capability = client.get('/maas/v1/models/'+NAME+'/capabilities', headers=headers()).json()
-    assert capability['usage_types'] == ['pages', 'tokens'] and capability['input_limits']['max_pdf_pages'] == 10
-    assert capability['input_limits']['max_bytes'] == 94_371_840
-    assert capability['input_limits']['max_image_bytes'] == 10_485_760
     artifact = upload(client).json()['id']
     accepted = submit(client, artifact, model='Unlimited-OCR-2');assert accepted.status_code == 202
     assert accepted.json()['model'] == NAME

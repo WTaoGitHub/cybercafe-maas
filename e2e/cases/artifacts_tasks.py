@@ -47,6 +47,8 @@ def async_roundtrip(c):
     task, _ = c.submit(c.task_body(c.upload()))
     row = c.wait(task['id'])
     check(row['status'] == 'SUCCEEDED', 'Async OCR did not succeed')
+    if c.config.get('expected_revision'):
+        check(row['revision'] == c.config['expected_revision'], 'Unexpected deployed model revision')
     result = c.request('GET', '/maas/v1/artifacts/' + row['result_artifact_id']).expect(200).json()
     check(isinstance(result['outputs']['lines'], list), 'Missing async OCR lines')
     check(result['model_revision'] == row['revision'], 'Async result revision mismatch')

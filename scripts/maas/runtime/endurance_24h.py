@@ -17,6 +17,8 @@ import time
 
 import httpx
 
+from maas_platform.model_ids import PUBLIC_MODEL_IDS
+
 
 PP = 'ocr.default'
 OVIS = 'ocr.ovisocr3'
@@ -292,9 +294,9 @@ def run(config, output, samples):
 
     try:
         require(baseline['fresh'] and not baseline['paused'] and baseline['used'] == 0, 'BASELINE_BUSY_OR_PAUSED')
-        for model in MODELS:
-            require(client.call('GET', '/maas/v1/models/' + model + '/capabilities').json()['model'] == model,
-                    'CAPABILITY_MODEL')
+        listing = client.call('GET', '/maas/v1/models').json()
+        require({PUBLIC_MODEL_IDS[model] for model in MODELS} <= {row['id'] for row in listing['data']},
+                'MODELS_NOT_VISIBLE')
         client.refresh()
         for model, sync in ((PP, True), (PP, False), (OVIS, False), (DOCUMENT, False)):
             client.verify_result(client.request(model, sync, pressure=False))

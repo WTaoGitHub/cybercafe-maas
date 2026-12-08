@@ -103,7 +103,7 @@ def test_commit_ack_loss_recovers_same_task_without_second_input(env,monkeypatch
     assert Worker(s).run_once() and s.metrics()['successful_tasks']==1
 
 
-def test_real_image_over_64k_capability_and_cancel(env,monkeypatch):
+def test_real_image_over_64k_and_cancel(env,monkeypatch):
     import os,io,base64
     from PIL import Image
     client,s,_=setup(env,monkeypatch);out=io.BytesIO();Image.frombytes('RGB',(256,256),os.urandom(256*256*3)).save(out,format='PNG')
@@ -115,8 +115,6 @@ def test_real_image_over_64k_capability_and_cancel(env,monkeypatch):
     assert s.artifact(who,ident)==(raw,'image/png')
     assert client.post('/maas/v1/tasks/'+response.json()['id']+'/cancel',headers=headers()).json()['status']=='CANCELLED'
     assert post(client,input={'image':{'image_base64':source}}).json()['status']=='CANCELLED'
-    schema=client.get('/maas/v1/models/ocr.default/capabilities',headers=headers()).json()['input_schema']
-    assert 'image_base64' in schema['$defs']['InlineImage']['properties']
 
 
 def test_bare_base64_and_deployed_legacy_key_remain_compatible(env,monkeypatch):

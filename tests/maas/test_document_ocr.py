@@ -202,23 +202,3 @@ def test_guarded_catalog_accepts_guarded_image_and_legacy_mount(digest):
         adapter.validate_model(derived)
     adapter.validate_model({**derived, 'execution_guard': True})
     adapter.validate_model({**model(), 'runtime_image_digest': RUNTIME_DIGEST, 'execution_guard': True})
-
-
-def test_document_capabilities_advertise_pages_and_tokens(tmp_path):
-    from fastapi.testclient import TestClient
-    from maas_platform.api import create_app
-    from maas_platform.config import Settings
-
-    catalog = tmp_path / 'catalog.json'
-    catalog.write_text(json.dumps({'document.unlimited-ocr-2': model()}))
-    auth = Mock()
-    auth.authenticate.return_value = SimpleNamespace(project='p', models={'document.unlimited-ocr-2'})
-    auth.authorize.return_value = None
-    app = create_app(Settings('unused', tmp_path, 'http://localhost', tmp_path, catalog, tmp_path), auth)
-
-    response = TestClient(app).get('/maas/v1/models/document.unlimited-ocr-2/capabilities')
-    assert response.status_code == 200
-    body = response.json()
-    assert body['usage_types'] == ['pages', 'tokens']
-    assert body['output_schema_version'] == 'unlimited-ocr-2.document.v1'
-    assert body['input_limits']['max_pdf_pages'] == 10

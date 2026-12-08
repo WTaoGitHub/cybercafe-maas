@@ -23,7 +23,7 @@ def _enable_ovis(settings):
     return catalog
 
 
-def test_ovis_rejects_invalid_inline_base64_and_allows_prompt_capabilities(env):
+def test_ovis_rejects_invalid_inline_base64(env):
     client, service, settings, _, _ = env
     _enable_ovis(settings)
 
@@ -32,16 +32,6 @@ def test_ovis_rejects_invalid_inline_base64_and_allows_prompt_capabilities(env):
     assert bad.status_code == 422 and bad.json()['error']['code'] == 'IMAGE_INVALID'
     with service.db.transaction() as conn:
         assert conn.execute('SELECT count(*) AS n FROM tasks').fetchone()['n'] == 0
-
-    caps = client.get('/maas/v1/models/OvisOCR3/capabilities', headers=headers())
-    assert caps.status_code == 200
-    body = caps.json()
-    assert body['output_schema_version'] == 'ovisocr3.text.v1'
-    assert 'prompt' in body['input_schema']['properties']
-    param_props = body['parameters_schema']['properties']
-    assert {'max_tokens', 'temperature', 'response_format'} <= set(param_props)
-    json_schema_spec = body['parameters_schema']['$defs']['JsonSchemaSpec']['properties']
-    assert 'schema' in json_schema_spec and 'schema_' not in json_schema_spec
 
 
 def test_ovis_rejected_by_v1_ocr_shortcut(env):

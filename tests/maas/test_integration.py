@@ -327,13 +327,6 @@ def test_model_list_uses_public_ids_and_credential_visibility(env, monkeypatch):
     assert response.status_code == 200 and response.headers['cache-control'] == 'no-store'
     assert response.json() == {'object': 'list', 'data': [
         dict(metadata, id='OvisOCR3'), dict(metadata, id='PP-OCRv4'), dict(metadata, id='Unlimited-OCR-2')]}
-    for public, internal in [('OvisOCR3', 'ocr.ovisocr3'), ('PP-OCRv4', 'ocr.default'),
-                             ('Unlimited-OCR-2', 'document.unlimited-ocr-2')]:
-        for name in (public, internal):
-            url = f'{path}/{name}/capabilities'
-            assert client.get(url, headers=headers()).json()['model'] == name
-            assert client.get(url, headers=headers('b')).status_code == 403
-    assert client.get(path+'/pp-ocrv4/capabilities', headers=headers()).status_code == 404
     rows[:] = [r for r in rows if r['id'] != 'native-ovis']
     assert [m['id'] for m in client.get(path, headers=headers()).json()['data']] == ['PP-OCRv4', 'Unlimited-OCR-2']
     assert client.get(path, headers=headers('b')).json() == {'object': 'list', 'data': []}
@@ -348,7 +341,7 @@ def test_model_list_reports_upstream_failure(env, monkeypatch, status, payload):
     assert response.status_code == 503 and response.json()['error']['retryable']
 
 
-def test_second_adapter_has_independent_payload_and_capabilities(env):
+def test_second_adapter_has_independent_payload(env):
     import hashlib
     client,s,settings,auth,_=env
     catalog=json.loads(settings.catalog_file.read_text())
@@ -357,9 +350,6 @@ def test_second_adapter_has_independent_payload_and_capabilities(env):
     bindings=json.loads(settings.bindings_file.read_text())
     bindings['credentials'][0]['models'].append('digest')
     settings.bindings_file.write_text(json.dumps(bindings))
-    cap=client.get('/maas/v1/models/digest/capabilities',headers=headers()).json()
-    assert 'source_artifact' in cap['input_schema']['required']
-    assert 'text' not in cap['input_schema']['properties']
     assert submit(client,'wrong',model='digest').status_code==422
     uploaded=client.post('/maas/v1/artifacts',headers={**headers(),'Content-Type':'text/plain'},content=b'digest me').json()
     task=submit(client,'digest',model='digest',input={'source_artifact':uploaded['id']})
