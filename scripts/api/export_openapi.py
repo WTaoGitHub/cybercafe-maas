@@ -781,9 +781,20 @@ add(
         )
     },
 )
-S['ModelList']['examples'] = [
-    {'object': 'list', 'data': [{'id': 'PP-OCRv4', 'object': 'model', 'created': 1700000000, 'owned_by': 'gpustack'}]}
-]
+P['/maas/v1/models']['get']['responses']['200']['content']['application/json']['examples'] = {
+    'productionModelList': {
+        'summary': '现网返回的模型列表',
+        'description': '2026-12-08 查询现网 MaaS API 的响应。列表取决于调用凭据的授权范围和上游当时可见的模型。',
+        'value': {
+            'object': 'list',
+            'data': [
+                {'id': 'OvisOCR3', 'object': 'model', 'created': 1796356588, 'owned_by': 'gpustack'},
+                {'id': 'PP-OCRv4', 'object': 'model', 'created': 1796356587, 'owned_by': 'gpustack'},
+                {'id': 'Unlimited-OCR-2', 'object': 'model', 'created': 1796356588, 'owned_by': 'gpustack'},
+            ],
+        },
+    },
+}
 
 # 9. /maas/v1/models/{name}/capabilities GET
 add(
