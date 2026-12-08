@@ -262,7 +262,7 @@ def create_app(settings=None, auth=None):
         response.headers['Cache-Control'] = 'no-store'
         return ModelList(object='list', data=visible)
 
-    @app.get('/maas/v1/models/{name}/capabilities')
+    @app.get('/maas/v1/models/{name}/capabilities', deprecated=True)
     def capability(name:str,who=Depends(identity)):
         catalog_name = catalog_model_id(name)
         model = service.model(catalog_name)

@@ -8,7 +8,7 @@
 
 2026-12-07 更新。两种格式均为 OpenAPI **3.1.0**，可导入支持 3.1 的 Swagger Editor 或 Swagger UI。 [openapi.yaml](openapi.yaml) · [openapi.json](openapi.json)
 
-规范覆盖 11 个客户操作，包括 `POST /maas/v1/ocr`、`POST /maas/v1/chat/completions`、上传与下载 artifact、创建与查询及取消任务、模型列表 `GET /maas/v1/models`、模型 capabilities 和两个计量查询。每个操作均通过 `components` 复用标准错误响应、请求头与路径或查询参数。所有操作共用 Bearer 鉴权，项目身份由管理员绑定决定。
+规范覆盖 11 个客户操作，包括 `POST /maas/v1/ocr`、`POST /maas/v1/chat/completions`、上传与下载 artifact、创建与查询及取消任务、模型列表 `GET /maas/v1/models`、已弃用的模型 capabilities 和两个计量查询。每个操作均通过 `components` 复用标准错误响应、请求头与路径或查询参数。所有操作共用 Bearer 鉴权，项目身份由管理员绑定决定。
 
 ## 阅读与使用
 

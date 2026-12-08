@@ -100,7 +100,8 @@ set +a
 | `POST /maas/v1/tasks` | 必须Idempotency-Key；新任务202，相同内容复用200，不同内容409 |
 | `GET /maas/v1/tasks/{ident}` | 查询已知任务ID；没有公开任务列表接口 |
 | `POST /maas/v1/tasks/{ident}/cancel` | 排队直接取消；运行中只标记取消请求 |
-| `GET /maas/v1/models/{name}/capabilities` | 输入/参数schema、revision与预算；当前返回execution_modes仅async，不能据此否定另有受控同步接口 |
+| `GET /maas/v1/models` | 查询当前凭据可见的模型 |
+| `GET /maas/v1/models/{name}/capabilities` | 已弃用，供现有调用方查询输入和参数 schema、模型版本与运行预算 |
 | `POST /v1/chat/completions` | 当前仅OCR逻辑模型、stream=false，图片用base64 data URL |
 | `GET /healthz` | 应用/DB轻量健康检查；不等于GPU/collector健康 |
 

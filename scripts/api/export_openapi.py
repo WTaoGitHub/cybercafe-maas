@@ -802,12 +802,14 @@ add(
     'get',
     'modelCapabilities',
     '查询已授权模型能力',
+    '此接口已弃用，供现有调用方兼容使用。新接入通过 `GET /maas/v1/models` 查询可见模型，并参考 `POST /maas/v1/tasks` 的请求体 schema 构造异步任务。\n\n'
     '查询已登记模型的版本、执行预算及输入/参数 JSON Schema（不是实时 GPU 健康检查）。未知模型返回 `404`，无权限返回 `403`。',
     '模型能力',
     {200: json_response('当前登记的模型版本、预算及输入/参数 schema。', ref('Capabilities'), copy.deepcopy(std_headers))},
     params=[pref('ModelName')],
     codes=['404'],
 )
+P['/maas/v1/models/{name}/capabilities']['get']['deprecated'] = True
 P['/maas/v1/models/{name}/capabilities']['get']['responses']['200']['content']['application/json']['examples'] = {
     'ppOcrCapabilities': {
         'summary': 'PP-OCRv4 能力及输入/参数 schema',

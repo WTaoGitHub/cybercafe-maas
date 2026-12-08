@@ -14,13 +14,13 @@
 
 文档更新：2026-11-02；已发布ocr-metering-r2，保留8执行器及8/8执行额度，新增计量查询路径，原监听/网络规则保持。消费者兼容契约见[OCR对接](CONSUMER-OCR.md)，容量验证见[E3试点报告](../../results/maas-e3-completion-20261029/REPORT.md)。
 
-**当前提供：消费者兼容同步OCR、原Chat同步OCR、异步OCR任务、输入/结果文件上传下载、任务查询/取消、模型能力查询。** 不包含E1候选接口；无文生图、音频、视频、批次或ZIP接口。
+**当前提供：消费者兼容同步OCR、原Chat同步OCR、异步OCR任务、输入/结果文件上传下载、任务查询/取消、模型列表。** 不包含E1候选接口；无文生图、音频、视频、批次或ZIP接口。
 
 ## 1. 接入信息
 
 ### 1.1 Base URL
 
-**新 PC 同机 Docker 接入（方案 C）**使用 `http://maas-service:18831`。下游可保留自己的 Compose bridge 网络，使用新控制端登记的 Bearer 凭据。模型能力查询可用 `GET /maas/v1/models/ocr.default/capabilities` 验证，无凭据预期 `401`，授权凭据预期 `200`。根路径和健康检查路径返回 `404`。自定义 bridge 已验证可以解析此名称，Docker 自带的默认 `bridge` 若无法解析，可使用管理员提供的方案 C 私网 IP。详见[新 PC 接入说明](../../deploy/maas/NEW-PC-ROLLOUT.md#方案-c-固定-http-消费者入口)。
+**新 PC 同机 Docker 接入（方案 C）**使用 `http://maas-service:18831`。下游可保留自己的 Compose bridge 网络，使用新控制端登记的 Bearer 凭据。可用 `GET /maas/v1/models` 验证接入，无凭据预期 `401`，有效凭据预期 `200`。根路径和健康检查路径返回 `404`。自定义 bridge 已验证可以解析此名称，Docker 自带的默认 `bridge` 若无法解析，可使用管理员提供的方案 C 私网 IP。详见[新 PC 接入说明](../../deploy/maas/NEW-PC-ROLLOUT.md#方案-c-固定-http-消费者入口)。
 
 ```text
 https://<管理员提供的私有访问地址>:<端口>
@@ -72,9 +72,9 @@ key须由管理员登记到MaaS credential/project/逻辑模型，并在GPUStack
 | GET | `/maas/v1/tasks/{ident}` | 200 | 查询已知任务 |
 | POST | `/maas/v1/tasks/{ident}/cancel` | 200 | 取消或请求取消 |
 | GET | `/maas/v1/models` | 200 | OpenAI 兼容的已授权模型列表 |
-| GET | `/maas/v1/models/{name}/capabilities` | 200 | 查询已授权模型的schema与预算 |
+| GET | `/maas/v1/models/{name}/capabilities` | 200 | 已弃用，供现有调用方查询模型的 schema 与预算 |
 
-OpenAI 客户端可将 `base_url` 设为 `<MaaS 入口>/maas/v1`，使用现有 Bearer 凭据调用 `client.models.list()`。返回的 `data[].id` 是对外模型名，可直接用于能力查询和该模型支持的推理接口。列表按 ID 排序，无匹配模型时返回 `{"object":"list","data":[]}`。每项的 `object` 为 `model`，`created` 为 GPUStack 提供的 Unix 秒时间戳，`owned_by` 为上游报告的所有者。
+OpenAI 客户端可将 `base_url` 设为 `<MaaS 入口>/maas/v1`，使用现有 Bearer 凭据调用 `client.models.list()`。返回的 `data[].id` 是对外模型名，可直接用于该模型支持的推理接口。列表按 ID 排序，无匹配模型时返回 `{"object":"list","data":[]}`。每项的 `object` 为 `model`，`created` 为 GPUStack 提供的 Unix 秒时间戳，`owned_by` 为上游报告的所有者。
 
 | 列表展示的模型 ID | 兼容的旧 ID |
 |---|---|
@@ -285,6 +285,8 @@ UNKNOWN不是任务查询的 status，而是内部远端活动状态；任务可
 
 ### GET /maas/v1/models/ocr.default/capabilities
 
+此接口已弃用，供现有调用方兼容使用。新接入通过 `GET /maas/v1/models` 查询可见模型，异步任务的输入与参数按 `POST /maas/v1/tasks` 的请求体 schema 构造。 [OpenAPI 规范](openapi.yaml)
+
 200响应字段：
 
 | 字段 | 含义 |
@@ -422,7 +424,7 @@ retryable表示错误类型的建议，不是无限重试许可。同步发送�
   - `max_tokens`：整数 `1..8192`，默认 `4096`（转发上游时映射为 `max_completion_tokens`）。
   - `temperature`：数值 `0.0..1.0`，默认 `0.0`。
   - `response_format`：支持 `{"type":"text"}`、`{"type":"json_object"}` 或 `{"type":"json_schema","json_schema":{"name":"...","schema":{...},"strict":true}}`（其中 `json_schema` 序列化后不超过 16384 字节）。`enable_thinking` 固定关闭，不对外开放。
-- 结果与能力：`GET /maas/v1/models/OvisOCR3/capabilities` 返回 `output_schema_version: "ovisocr3.text.v1"` 及精确的输入/参数 JSON Schema；任务成功后 `result`（及下载文件 `outputs`）为 `{"text": "..."}`。
+- 任务成功后，`result`（及下载文件 `outputs`）为 `{"text": "..."}`。已有调用方仍可通过已弃用的 `GET /maas/v1/models/OvisOCR3/capabilities` 读取 `output_schema_version: "ovisocr3.text.v1"` 和输入、参数 JSON Schema。
 - 用量与计费口径：
   - `GET /maas/v1/tasks/{id}` 省略 `usage_type` 时默认返回完整最终收据（`OCRUsage`，同时包含 `successful_images`、真实 `tokens` 以及去重 `id`），与 `GET /maas/v1/tasks/{id}/usage` 一致；若需在轮询时仅取单维度摘要，可传 `?usage_type=images` 或 `?usage_type=tokens`（返回 `{"input_tokens": ..., "output_tokens": ...}`）。
   - `input_tokens` 已包含图片编码后的视觉 token 与 `prompt` token；截断（`finish_reason="length"`）等失败任务不产生收据；收据中的 `model` 字段统一记录规范逻辑名 `ocr.ovisocr3`。

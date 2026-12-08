@@ -1345,7 +1345,10 @@ paths:
     get:
       operationId: modelCapabilities
       summary: 查询已授权模型能力
-      description: 查询已登记模型的版本、执行预算及输入/参数 JSON Schema（不是实时 GPU 健康检查）。未知模型返回 `404`，无权限返回 `403`。
+      description: '此接口已弃用，供现有调用方兼容使用。新接入通过 `GET /maas/v1/models` 查询可见模型，并参考 `POST /maas/v1/tasks` 的请求体 schema 构造异步任务。
+
+
+        查询已登记模型的版本、执行预算及输入/参数 JSON Schema（不是实时 GPU 健康检查）。未知模型返回 `404`，无权限返回 `403`。'
       tags:
       - 模型能力
       parameters:
@@ -1437,6 +1440,7 @@ paths:
           $ref: '#/components/responses/ServiceUnavailable'
         '504':
           $ref: '#/components/responses/GatewayTimeout'
+      deprecated: true
   /maas/v1/usage/{ident}:
     get:
       operationId: getOCRUsage
