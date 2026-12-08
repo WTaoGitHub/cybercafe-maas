@@ -904,7 +904,7 @@ paths:
               examples:
                 images:
                   summary: usage_type=images（PP-OCRv4 示例）
-                  description: 脱敏真实验收响应（节点标识已脱敏；ID 与时间为历史测试值，不可直接复用）。
+                  description: 脱敏真实验收响应（节点标识已脱敏；ID 与时间为历史测试值，不可直接复用）。 文件生命周期元数据为演示值。
                   value:
                     id: task_6032a4ff0f57481da1b09d4fb9888e33
                     model: ocr.default
@@ -960,6 +960,16 @@ paths:
 
                         Amount: 123.45'
                     error: null
+                    input_artifact:
+                      id: art_input_example
+                      expires_at: '2026-11-03T09:58:03Z'
+                      deleted_at: null
+                      status: AVAILABLE
+                    result_artifact:
+                      id: art_41ffe768bc514987b413bffe7df9aeaa
+                      expires_at: '2026-11-03T09:58:04Z'
+                      deleted_at: null
+                      status: AVAILABLE
                     status: SUCCEEDED
                 expiredResultMetadata:
                   summary: include_result=false 查询已过期的结果（示例）
@@ -977,13 +987,17 @@ paths:
                       successful_images: 1
                     result: null
                     error: null
-                    status: SUCCEEDED
-                    input_artifact: null
-                    result_artifact:
-                      id: art_41ffe768bc514987b413bffe7df9aeaa
-                      expires_at: '2026-11-03T09:58:06Z'
+                    input_artifact:
+                      id: art_input_example
+                      expires_at: '2026-11-03T09:58:03Z'
                       deleted_at: null
                       status: EXPIRED
+                    result_artifact:
+                      id: art_41ffe768bc514987b413bffe7df9aeaa
+                      expires_at: '2026-11-03T09:58:04Z'
+                      deleted_at: null
+                      status: EXPIRED
+                    status: SUCCEEDED
                 ovisTokens:
                   summary: usage_type=tokens（OvisOCR3 示例）
                   description: OvisOCR3 支持按 usage_type=tokens 查询真实上游 token 用量；PP-OCRv4 不支持该参数。
@@ -1004,6 +1018,16 @@ paths:
                     usage:
                       input_tokens: 512
                       output_tokens: 64
+                    input_artifact:
+                      id: art_ovis_input_example
+                      expires_at: '2026-11-03T09:58:03Z'
+                      deleted_at: null
+                      status: AVAILABLE
+                    result_artifact:
+                      id: art_ovis_result_example
+                      expires_at: '2026-11-03T09:58:05Z'
+                      deleted_at: null
+                      status: AVAILABLE
           headers:
             X-Request-ID:
               $ref: '#/components/headers/XRequestId'
@@ -2783,16 +2807,6 @@ components:
           title: Updated At
           type: string
           description: 最近更新时间。
-        execution_state:
-          description: 最近一次领取的后台活动状态；尚无派发记录时为 null，可随迟到回执更新。
-          anyOf:
-          - type: string
-            enum:
-            - DISPATCHING
-            - UNKNOWN
-            - COMPLETED
-            - RESOLVED
-          - type: 'null'
         status:
           enum:
           - QUEUED
@@ -2802,23 +2816,26 @@ components:
           - CANCELLED
           - SUCCEEDED
           - FAILED
-          title: State
+          title: Status
           type: string
-          description: 任务状态；HTTP 200 不代表任务成功。UNKNOWN 为内部活动状态，不是任务 state。
+          description: 任务状态；HTTP 200 不代表任务成功。
         error:
           anyOf:
-          - type: object
-            properties:
-              code:
-                type: string
-                description: 错误代码。
-              message:
-                type: string
-                description: 可读错误说明。
-            required:
-            - code
-            - message
+          - $ref: '#/components/schemas/TaskError'
           - type: 'null'
+          description: 任务失败、最近一次尝试或读取结果文件的错误。无对应错误时为 null。
+        execution_state:
+          anyOf:
+          - enum:
+            - DISPATCHING
+            - UNKNOWN
+            - COMPLETED
+            - RESOLVED
+            type: string
+          - type: 'null'
+          default: null
+          title: Execution State
+          description: 最近一次领取的后台活动状态；尚无派发记录时为 null，可随迟到回执更新。
         result:
           oneOf:
           - $ref: '#/components/schemas/OCRResult'
@@ -2858,15 +2875,15 @@ components:
             additionalProperties: false
           - type: 'null'
         input_artifact:
+          anyOf:
+          - $ref: '#/components/schemas/TaskArtifactSummary'
+          - type: 'null'
           description: 输入文件生命周期摘要。没有关联输入文件时为 null。
-          anyOf:
-          - $ref: '#/components/schemas/TaskArtifactSummary'
-          - type: 'null'
         result_artifact:
-          description: 结果文件生命周期摘要。没有关联结果文件时为 null。
           anyOf:
           - $ref: '#/components/schemas/TaskArtifactSummary'
           - type: 'null'
+          description: 结果文件生命周期摘要。没有关联结果文件时为 null。
       required:
       - id
       - model
@@ -2880,6 +2897,8 @@ components:
       - error
       - result
       - usage
+      - input_artifact
+      - result_artifact
       title: TaskDetail
       type: object
       description: 任务详情（与当前实现一致）

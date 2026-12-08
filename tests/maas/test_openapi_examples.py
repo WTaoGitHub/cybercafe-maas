@@ -1,9 +1,22 @@
 import copy,importlib.util
+import json
 from pathlib import Path
 import pytest
+from maas_platform.schemas import TaskDetail
 spec=importlib.util.spec_from_file_location('schema_examples',Path(__file__).resolve().parents[2]/'scripts/api/schema_examples.py')
 module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
 inline=module.inline_local_schema_refs
+
+
+def test_task_detail_schema_matches_runtime_envelope():
+    spec_path = Path(__file__).resolve().parents[2] / 'docs/api/openapi.json'
+    schemas = json.loads(spec_path.read_text())['components']['schemas']
+    published = schemas['TaskDetail']
+    runtime = TaskDetail.model_json_schema(ref_template='#/components/schemas/{model}')
+    assert published['required'] == runtime['required']
+    assert {'input_artifact', 'result_artifact'} <= set(published['required'])
+    for field, schema_key in (('status', 'title'), ('error', 'anyOf')):
+        assert published['properties'][field][schema_key] == schemas['TaskResponse']['properties'][field][schema_key]
 
 
 def test_example_refs_inlined_without_changing_original_or_constraints():

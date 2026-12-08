@@ -180,6 +180,18 @@ def merge_ovis(doc):
             'error': None,
             'result': {'text': '{"report_id":"QSR-2026-0410","ticket_count":128}'},
             'usage': {'input_tokens': 512, 'output_tokens': 64},
+            'input_artifact': {
+                'id': 'art_ovis_input_example',
+                'expires_at': '2026-11-03T09:58:03Z',
+                'deleted_at': None,
+                'status': 'AVAILABLE',
+            },
+            'result_artifact': {
+                'id': 'art_ovis_result_example',
+                'expires_at': '2026-11-03T09:58:05Z',
+                'deleted_at': None,
+                'status': 'AVAILABLE',
+            },
         },
     }
 

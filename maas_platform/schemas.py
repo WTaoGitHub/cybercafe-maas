@@ -72,8 +72,8 @@ class TaskDetail(TaskResponse):
     execution_state: Literal['DISPATCHING','UNKNOWN','COMPLETED','RESOLVED'] | None = None
     result: dict[str, Any] | None
     usage: dict[str, Any] | None
-    input_artifact: TaskArtifactSummary | None = None
-    result_artifact: TaskArtifactSummary | None = None
+    input_artifact: TaskArtifactSummary | None
+    result_artifact: TaskArtifactSummary | None
 
 
 class ApiErrorDetail(BaseModel):

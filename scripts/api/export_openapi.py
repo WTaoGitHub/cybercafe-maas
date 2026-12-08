@@ -12,7 +12,8 @@ sys.path.insert(0, str(ROOT))
 from maas_platform.consumer_ocr import AsyncConsumerOCRRequest
 from maas_platform.ocr_connector import OCRInput, OCRParameters, OCRResult
 from maas_platform.schemas import (
-    DEFAULT_MAX_ATTEMPTS, MAX_ATTEMPTS, ApiError, ModelList, TaskArtifactSummary, TaskCreate, TaskResponse, TaskView,
+    DEFAULT_MAX_ATTEMPTS, MAX_ATTEMPTS, ApiError, ModelList, TaskArtifactSummary,
+    TaskCreate, TaskDetail, TaskResponse, TaskView,
 )
 
 
@@ -48,7 +49,7 @@ def json_response(description, schema, headers=None):
 
 
 S = {}
-for model in (ModelList, TaskCreate, TaskView, TaskResponse, TaskArtifactSummary, ApiError,
+for model in (ModelList, TaskCreate, TaskView, TaskResponse, TaskDetail, TaskArtifactSummary, ApiError,
               AsyncConsumerOCRRequest, OCRInput, OCRParameters, OCRResult):
     schema = model.model_json_schema(ref_template='#/components/schemas/{model}')
     S.update(schema.pop('$defs', {}))
@@ -145,6 +146,13 @@ notes['TaskResponse'] = {
     **notes['TaskView'],
     'status': '任务状态；HTTP 200 不代表任务成功。',
     'error': '任务失败或最近一次尝试的错误；没有任务错误时为 null。',
+}
+notes['TaskDetail'] = {
+    **notes['TaskResponse'],
+    'execution_state': '最近一次领取的后台活动状态；尚无派发记录时为 null，可随迟到回执更新。',
+    'error': '任务失败、最近一次尝试或读取结果文件的错误。无对应错误时为 null。',
+    'input_artifact': '输入文件生命周期摘要。没有关联输入文件时为 null。',
+    'result_artifact': '结果文件生命周期摘要。没有关联结果文件时为 null。',
 }
 notes['TaskError'] = {'code': '错误代码。', 'message': '可读错误说明。'}
 
@@ -307,30 +315,9 @@ S['ChatResponse'] = obj(
     additionalProperties=True,
 )
 
-S['TaskDetail'] = copy.deepcopy(S['TaskView'])
-S['TaskDetail']['title'] = 'TaskDetail'
+# Keep the component in its existing position in the published files.
+S['TaskDetail'] = S.pop('TaskDetail')
 S['TaskDetail']['description'] = '任务详情（与当前实现一致）'
-detail_props = S['TaskDetail']['properties']
-detail_props['execution_state'] = {
-    'description': '最近一次领取的后台活动状态；尚无派发记录时为 null，可随迟到回执更新。',
-    'anyOf': [{'type': 'string', 'enum': ['DISPATCHING', 'UNKNOWN', 'COMPLETED', 'RESOLVED']}, {'type': 'null'}],
-}
-detail_props['status'] = detail_props.pop('state')
-del detail_props['error_code']
-detail_props.update(
-    {
-        'error': {'anyOf': [obj({'code': string('错误代码。'), 'message': string('可读错误说明。')}, ['code', 'message']), {'type': 'null'}]},
-        'result': {'oneOf': [ref('OCRResult'), {'type': 'null'}]},
-        'usage': {'oneOf': [ref('OCRUsage'), {'type': 'null'}]},
-        'input_artifact': {'description': '输入文件生命周期摘要。没有关联输入文件时为 null。',
-                           'anyOf': [ref('TaskArtifactSummary'), {'type': 'null'}]},
-        'result_artifact': {'description': '结果文件生命周期摘要。没有关联结果文件时为 null。',
-                            'anyOf': [ref('TaskArtifactSummary'), {'type': 'null'}]},
-    }
-)
-S['TaskDetail']['required'] = [
-    ('status' if name == 'state' else name) for name in S['TaskDetail']['required'] if name != 'error_code'
-] + ['error', 'result', 'usage']
 
 HEADERS = {
     'XRequestId': {
@@ -869,12 +856,25 @@ if real_file.exists():
             body['error'] = None
             description += ' 已按当前任务响应字段整理。'
         if path == '/maas/v1/tasks/{ident}' and method == 'get':
+            description += ' 文件生命周期元数据为演示值。'
             body = {
                 **body,
                 'execution_state': 'COMPLETED',
                 'usage': {'successful_images': 1},
                 'result': real['resultArtifact']['body']['outputs'],
                 'error': None,
+                'input_artifact': {
+                    'id': 'art_input_example',
+                    'expires_at': '2026-11-03T09:58:03Z',
+                    'deleted_at': None,
+                    'status': 'AVAILABLE',
+                },
+                'result_artifact': {
+                    'id': body['result_artifact_id'],
+                    'expires_at': '2026-11-03T09:58:04Z',
+                    'deleted_at': None,
+                    'status': 'AVAILABLE',
+                },
             }
             body['status'] = body.pop('state')
             del body['error_code']
@@ -907,13 +907,8 @@ if real_file.exists():
         'value': {
             **task_detail,
             'result': None,
-            'input_artifact': None,
-            'result_artifact': {
-                'id': task_detail['result_artifact_id'],
-                'expires_at': '2026-11-03T09:58:06Z',
-                'deleted_at': None,
-                'status': 'EXPIRED',
-            },
+            'input_artifact': {**task_detail['input_artifact'], 'status': 'EXPIRED'},
+            'result_artifact': {**task_detail['result_artifact'], 'status': 'EXPIRED'},
         },
     }
 
