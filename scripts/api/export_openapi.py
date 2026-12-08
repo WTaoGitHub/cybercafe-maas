@@ -76,11 +76,11 @@ notes = {
         'owned_by': '上游报告的模型所有者。',
     },
     'TaskArtifactSummary': {
-        'id': '文件 ID。关联元数据未知时为 null。',
-        'expires_at': '下载到期时间。关联元数据未知时为 null。',
+        'id': '文件 ID。关联元数据不可用时为 null。',
+        'expires_at': '下载到期时间。关联元数据不可用时为 null。',
         'deleted_at': '数据库记录的清理时间。无清理记录时为 null。',
         'status': ('AVAILABLE 表示未到期且未登记清理，EXPIRED 表示已到期且未登记清理，'
-                   'DELETED 表示已登记清理，UNKNOWN 表示关联元数据不可确认。'),
+                   'DELETED 表示已登记清理，METADATA_UNAVAILABLE 表示关联元数据不可确认。'),
     },
     'TaskCreate': {
         'model': '已授权模型名。',

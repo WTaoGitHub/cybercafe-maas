@@ -249,7 +249,7 @@ def test_task_artifact_summary_hides_foreign_metadata(env):
     with service.db.transaction() as connection:
         connection.execute('UPDATE tasks SET input_artifact_id=%s WHERE id=%s', (foreign, ident))
     detail = client.get(path, headers=headers()).json()
-    assert detail['input_artifact'] == {'id': None, 'expires_at': None, 'deleted_at': None, 'status': 'UNKNOWN'}
+    assert detail['input_artifact'] == {'id': None, 'expires_at': None, 'deleted_at': None, 'status': 'METADATA_UNAVAILABLE'}
     assert client.get(path, headers=headers('b')).status_code == 404
 
 

@@ -214,7 +214,7 @@ class TaskService:
         if ident is None:
             return None
         if expires_at is None:
-            return {'id': None, 'expires_at': None, 'deleted_at': None, 'status': 'UNKNOWN'}
+            return {'id': None, 'expires_at': None, 'deleted_at': None, 'status': 'METADATA_UNAVAILABLE'}
         if deleted_at is not None:
             status = 'DELETED'
         elif expires_at <= now:

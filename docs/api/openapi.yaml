@@ -2084,14 +2084,14 @@ components:
           - type: string
           - type: 'null'
           title: Id
-          description: 文件 ID。关联元数据未知时为 null。
+          description: 文件 ID。关联元数据不可用时为 null。
         expires_at:
           anyOf:
           - format: date-time
             type: string
           - type: 'null'
           title: Expires At
-          description: 下载到期时间。关联元数据未知时为 null。
+          description: 下载到期时间。关联元数据不可用时为 null。
         deleted_at:
           anyOf:
           - format: date-time
@@ -2104,10 +2104,10 @@ components:
           - AVAILABLE
           - EXPIRED
           - DELETED
-          - UNKNOWN
+          - METADATA_UNAVAILABLE
           title: Status
           type: string
-          description: AVAILABLE 表示未到期且未登记清理，EXPIRED 表示已到期且未登记清理，DELETED 表示已登记清理，UNKNOWN 表示关联元数据不可确认。
+          description: AVAILABLE 表示未到期且未登记清理，EXPIRED 表示已到期且未登记清理，DELETED 表示已登记清理，METADATA_UNAVAILABLE 表示关联元数据不可确认。
       required:
       - id
       - expires_at
