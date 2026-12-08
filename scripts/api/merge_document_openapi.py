@@ -267,13 +267,18 @@ def merge_document(doc):
     }
 
     schemas['UsageList']['properties']['items']['items']['oneOf'].append(ref('DocumentUsage'))
-    paths['/maas/v1/usages']['get']['responses']['200']['content']['application/json'].setdefault('examples', {})[
-        'documentUsagePage'
-    ] = {
-        'summary': '分页查询包含文档任务收据',
-        'description': '示例包含 Unlimited-OCR-2 的 DocumentUsage 收据及分页游标字段。',
+    usage_list_examples = paths['/maas/v1/usages']['get']['responses']['200']['content']['application/json'].setdefault(
+        'examples', {}
+    )
+    existing_items = usage_list_examples.get('usagePage', {}).get('value', {}).get('items', [])
+    usage_list_examples['usagePage'] = {
+        'summary': '分页查询收据列表（异步单图 / 同步单图 / 文档任务）',
+        'description': (
+            '按 (created_at ASC, id ASC) 返回本页收据，同一列表可同时包含 OCRUsage 与 DocumentUsage。'
+            '前两条单图收据取自脱敏历史样本，第三条文档收据为演示值。'
+        ),
         'value': {
-            'items': [metering_example],
+            'items': [*existing_items, metering_example],
             'next_cursor': None,
             'has_more': False,
         },
