@@ -164,8 +164,8 @@ def merge_ovis(doc):
         'examples', {}
     )
     task_detail_examples['ovisTokens'] = {
-        'summary': 'usage_type=tokens（OvisOCR3 示例）',
-        'description': 'OvisOCR3 支持按 usage_type=tokens 查询真实上游 token 用量；PP-OCRv4 不支持该参数。',
+        'summary': 'usage_type=tokens（按 token 计量）',
+        'description': '有可核验的上游 token 用量时，usage 返回 input_tokens 和 output_tokens。',
         'value': {
             'id': 'task_ovis_example',
             'model': 'ocr.ovisocr3',

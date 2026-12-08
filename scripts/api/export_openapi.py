@@ -893,7 +893,7 @@ if real_file.exists():
         ('/maas/v1/tasks', 'post', 409, 'idempotencyConflict', 'realConflict', '真实同键不同内容冲突'),
         ('/maas/v1/tasks', 'post', 422, 'sourceConflict', 'realSourceConflict', '真实图片来源互斥错误'),
         ('/maas/v1/tasks', 'post', 422, 'privateURL', 'realBlockedURL', '真实私网图片 URL 拒绝'),
-        ('/maas/v1/tasks/{ident}', 'get', 200, 'getTask', 'images', 'usage_type=images（PP-OCRv4 示例）'),
+        ('/maas/v1/tasks/{ident}', 'get', 200, 'getTask', 'images', 'usage_type=images（按图片计量）'),
         ('/maas/v1/tasks/{ident}/cancel', 'post', 200, 'cancelCompletedTask', 'realAlreadySucceeded', '真实取消已成功任务（终态保持 SUCCEEDED）'),
         ('/maas/v1/usage/{ident}', 'get', 200, 'getUsage', 'realAsyncUsage', '真实异步用量（PP-OCRv4 tokens 不可用）'),
         ('/maas/v1/usage/{ident}', 'get', 200, 'syncUsage', 'realSyncUsage', '真实同步用量（PP-OCRv4 tokens 不可用）'),

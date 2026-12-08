@@ -907,7 +907,7 @@ paths:
                 $ref: '#/components/schemas/TaskDetail'
               examples:
                 images:
-                  summary: usage_type=images（PP-OCRv4 示例）
+                  summary: usage_type=images（按图片计量）
                   description: 脱敏真实验收响应（节点标识已脱敏；ID 与时间为历史测试值，不可直接复用）。 文件生命周期元数据为演示值。
                   value:
                     id: task_6032a4ff0f57481da1b09d4fb9888e33
@@ -1003,8 +1003,8 @@ paths:
                       status: EXPIRED
                     status: SUCCEEDED
                 ovisTokens:
-                  summary: usage_type=tokens（OvisOCR3 示例）
-                  description: OvisOCR3 支持按 usage_type=tokens 查询真实上游 token 用量；PP-OCRv4 不支持该参数。
+                  summary: usage_type=tokens（按 token 计量）
+                  description: 有可核验的上游 token 用量时，usage 返回 input_tokens 和 output_tokens。
                   value:
                     id: task_ovis_example
                     model: ocr.ovisocr3
