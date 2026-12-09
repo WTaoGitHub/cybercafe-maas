@@ -37,6 +37,8 @@ PP、Ovis、Unlimited 以及后续 GPU 模型共用执行守卫和宿主机见�
 
 对于 `qwen3.5-9b-fp8`，以同名目录条目绑定 GPUStack 逻辑路由，登记实际发布的模型版本和执行期限。CPU/GPU 容量仍由 `gpustack_ready` 策略按实际就绪副本计额。纯文本池的全部额度用于同步请求，异步额度为零。原生路由授权和 MaaS 模型绑定均通过后才会派发。 [适配跟踪 #109](https://github.com/WTaoGitHub/cybercafe-maas/issues/109)
 
+维护恢复使用当前生效的容量快照。模型的期望副本和就绪副本均为 0 时跳过该模型的恢复探针。期望副本大于 0 的部署仍需通过探针，包括正在启动的部署。 [恢复跟踪 #110](https://github.com/WTaoGitHub/cybercafe-maas/issues/110)
+
 1. 在 GPUStack 验证固定部署版本、健康副本、有效路由名称及调用凭据的上游权限。用最小真实样本验证输入、返回格式和结果边界。MaaS 通过同一个配置的 GPUStack 网关访问这些路由。
 2. 在 `MAAS_CATALOG_FILE` 的 JSON 对象中，以唯一逻辑模型名为键，登记 `driver`、`upstream_model`、`revision`、`max_runtime_s`。图片和文档可分别复用 [图片目录示例](catalog.ocr.example.json) 与 [文档目录示例](catalog.document.example.json)。共库时合并两份对象的条目并核对逻辑名称没有重复。文档条目还需要模型、运行镜像摘要、后处理器和渲染 profile 四项固定值，API 与执行器均需安装对应 PDFium 依赖。若使用已验收的 NFS 副本，先核对它仍运行这些固定版本，再将候选条目的 `upstream_model` 指向 `unlimited-ocr-2-nfs`。
 3. 在 `MAAS_BINDINGS_FILE` 的对应 credential `models` 清单中显式授权逻辑名，保留 `credential_id` 对应的项目归属。核对 MaaS 本地授权与 GPUStack 路由权限。API 与执行器读取相同版本的目录及绑定，发布前用候选进程检查文件权限、JSON、版本和依赖。目录条目全量校验，文档依赖缺失也会影响读取其他模型配置。同一逻辑名的配置变更先排空依赖旧定义的任务，再发布新 `revision`。需要并行过渡时使用不同逻辑名。执行器会核对提交时保存的模型指纹，不能通过覆盖条目将排队任务改发给新路由。OvisOCR3 使用[目录示例](catalog.ovisocr3.example.json)，统一通过 `/maas/v1/tasks` 提交（支持 `artifact_id`、`image_base64`、`image_url` 及可选 `prompt` / `max_tokens` / `temperature` / `response_format`），原 `POST /maas/v1/ocr` 快捷入口和 `gpustack.ocr` 保持 PP-OCRv4 专属契约。

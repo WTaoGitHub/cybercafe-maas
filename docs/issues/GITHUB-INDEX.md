@@ -31,6 +31,7 @@ Issue正文包含当前状态、既有优先级/排期、待办、验收条件�
 | 模型能力接口退役 | [#104 移除已弃用的 MaaS 模型能力查询接口](https://github.com/WTaoGitHub/cybercafe-maas/issues/104) | CLOSED（2026-12-08 随 `usages-6a2f4c4e` 现网发布验收通过） |
 | E16-USAGES | [#105 [E16] 用量端点收敛为 /maas/v1/usages 并新增时间范围游标分页列表](https://github.com/WTaoGitHub/cybercafe-maas/issues/105) | CLOSED（2026-12-08 `usages-6a2f4c4e` 现网发布与客户入口验收通过） |
 | 同步文本 Chat | [#109 将 Qwen3.5-9B FP8 接入 MaaS 同步 Chat 接口](https://github.com/WTaoGitHub/cybercafe-maas/issues/109) | OPEN（2026-12-09 本地与隔离实机验收通过，待现役发布） |
+| 维护恢复探针 | [#110 维护恢复时跳过 GPUStack 明确停用的模型](https://github.com/WTaoGitHub/cybercafe-maas/issues/110) | OPEN |
 
 ## 状态和职责
 

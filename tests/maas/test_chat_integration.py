@@ -11,6 +11,7 @@ import pytest
 from maas_platform.capacity import global_pool_limits, limits, ready_replica_budget
 from maas_platform.capacity_admission import configuration
 from maas_platform.capacity_observe import publish
+from maas_platform.maintenance import Maintenance
 from maas_platform.recovery import probe_registered_models
 from test_integration import env, headers
 
@@ -47,10 +48,17 @@ def chat_env(env, tmp_path):
     settings.capacity_policy_file.write_text(json.dumps({'replica_source': 'gpustack_ready', 'pools': {
         MODEL: {'cluster_id': 2, 'model_id': 11, 'owner_principal_id': 1, 'routes': {MODEL: 12}, 'queue_limit': 1},
     }}))
-    policy, _, revision = configuration(settings)
-    budget = ready_replica_budget(policy, {11: {'cluster_id': 2, 'owner_principal_id': 1, 'ready_replicas': 1}})
+    budget = apply_ready_capacity(service, {11: {'cluster_id': 2, 'owner_principal_id': 1, 'ready_replicas': 1}})
     assert {k: budget['pools'][MODEL][k] for k in ('total', 'sync_reserved', 'async_limit')} == {
         'total': 1, 'sync_reserved': 1, 'async_limit': 0}
+    service.pause(False)
+    return client, service
+
+
+def apply_ready_capacity(service, deployments):
+    settings = service.settings
+    policy, _, revision = configuration(settings)
+    budget = ready_replica_budget(policy, deployments)
 
     async def seed():
         async with await psycopg.AsyncConnection.connect(settings.database_url, row_factory=dict_row) as db:
@@ -60,8 +68,7 @@ def chat_env(env, tmp_path):
     service.pause(True)
     asyncio.run(seed())
     service.set_capacity_mode(True)
-    service.pause(False)
-    return client, service
+    return budget
 
 
 def mock_upstream(client, upstream):
@@ -147,3 +154,33 @@ def test_chat_recovery_probe_has_no_usage(chat_env, monkeypatch):
     assert probe_registered_models(service, 'a', None) == [{'model': MODEL, 'revision': 'test-r1', 'text_chars': 2}]
     with service.db.transaction() as db:
         assert db.execute('SELECT count(*) AS n FROM ocr_usage_records').fetchone()['n'] == 0
+
+
+@pytest.mark.parametrize('desired', [0, 1, None])
+def test_resume_with_chat_and_zero_ready_ocr(chat_env, monkeypatch, desired):
+    client, service = chat_env
+    settings = service.settings
+    catalog = json.loads(settings.catalog_file.read_text())
+    catalog['ocr.default'] = {'driver': 'gpustack.ocr', 'upstream_model': 'test-ocr', 'revision': 'r1', 'max_runtime_s': 10}
+    settings.catalog_file.write_text(json.dumps(catalog))
+    policy = json.loads(settings.capacity_policy_file.read_text())
+    policy['pools']['ocr.default'] = {'cluster_id': 2, 'model_id': 1, 'owner_principal_id': 1,
+                                    'routes': {'ocr.default': 1}, 'queue_limit': 1}
+    settings.capacity_policy_file.write_text(json.dumps(policy))
+    apply_ready_capacity(service, {
+        1: {'cluster_id': 2, 'owner_principal_id': 1, 'ready_replicas': 0, 'replicas': desired},
+        11: {'cluster_id': 2, 'owner_principal_id': 1, 'ready_replicas': 1, 'replicas': 1},
+    })
+    mock_upstream(client, lambda _: completion())
+    monkeypatch.setattr('maas_platform.recovery.SyncIngress', lambda _: client.app.state.sync_ingress)
+
+    def probe():
+        assert probe_registered_models(service, 'a', None) == [{'model': MODEL, 'revision': 'test-r1', 'text_chars': 2}]
+
+    maintenance = Maintenance(service)
+    if desired == 0:
+        assert maintenance.resume(probe)['paused'] is False
+    else:
+        with pytest.raises(ValueError, match='probe-image'):
+            maintenance.resume(probe)
+        assert maintenance.status()['paused'] is True

@@ -184,6 +184,8 @@ def ready_replica_budget(policy, models):
             reason = 'ready' if count else 'no_ready_replica'
         pools[key] = dict(limits(count, pool.sync_percent, single_slot_priority=True), ready_replicas=count, reason=reason,
                           model_id=pool.model_id, aliases=sorted(pool.routes), queue_limit=pool.queue_limit)
+        if reason == 'no_ready_replica' and type(model.get('replicas')) is int and model['replicas'] == 0:
+            pools[key]['explicitly_stopped'] = True
     return {'source': 'gpustack_ready', 'pools': pools,
             'global': global_pool_limits(pools.values())}
 

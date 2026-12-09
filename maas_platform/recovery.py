@@ -5,6 +5,7 @@ from pathlib import Path
 import threading
 import time
 from types import SimpleNamespace
+from .capacity_admission import configuration, read_budget
 from .chat_connector import CHAT_DRIVER
 from .errors import ServiceError
 from .ocr_connector import OCRResult
@@ -42,8 +43,25 @@ def probe_async_ocr(service, ingress, who, name, model, data, media):
             ingress.finish(state['token'], state['confirmed'], successful)
 
 
+def probe_models(service):
+    settings = service.settings
+    models = {name: model for name, model in settings.catalog().items() if model.get('upstream_model')}
+    if not models or not settings.capacity_policy_file:
+        return models
+    policy, aliases, revision = configuration(settings)
+    if not policy.uses_ready_replicas:
+        return models
+    with service.db.transaction() as c:
+        active = c.execute('SELECT capacity_policy_hash FROM maintenance WHERE id=1').fetchone()
+        budget = read_budget(c, revision) if active['capacity_policy_hash'] == revision else None
+    if not budget or budget.get('source') != 'gpustack_ready':
+        return models
+    stopped = {key for key, pool in budget['pools'].items() if pool.get('explicitly_stopped') is True}
+    return {name: model for name, model in models.items() if aliases.get(name) not in stopped}
+
+
 def probe_registered_models(service,credential_id,image_path):
-    models={name:model for name,model in service.settings.catalog().items() if model.get('upstream_model')}
+    models = probe_models(service)
     if not models:return []
     image_probe = any(model['driver'] != CHAT_DRIVER for model in models.values())
     if not credential_id or (image_probe and not image_path):
