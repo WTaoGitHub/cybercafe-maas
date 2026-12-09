@@ -65,7 +65,7 @@ key须由管理员登记到MaaS credential/project/逻辑模型，并在GPUStack
 | 方法 | 路径 | 成功状态 | 用途 |
 |---|---|---:|---|
 | POST | `/maas/v1/ocr` | 202/200 | 异步 OCR 任务提交；详见[契约](CONSUMER-OCR.md) |
-| POST | `/maas/v1/chat/completions` | 200 | 同步文本 Chat 或单图 OCR，`stream=false` |
+| POST | `/maas/v1/chat/completions` | 200 | 同步文本 Chat 或单图 OCR。文本 Chat 支持 SSE。 |
 | POST | `/maas/v1/artifacts` | 201 | 上传输入文件 |
 | GET | `/maas/v1/artifacts/{ident}` | 200 | 下载同project的未过期输入或结果 |
 | POST | `/maas/v1/tasks` | 202 / 200 | 新建异步任务 / 幂等复用 |
@@ -154,6 +154,12 @@ JPEG使用 `data:image/jpeg;base64,...`。`image_url.url`此处不支持远程HT
 - `max_tokens` 或 `max_completion_tokens` 二选一，范围 1–2048，默认 512。支持 `temperature`、`top_p` 和 `chat_template_kwargs.enable_thinking`，思考模式默认关闭。当前模型的输入与输出合计受上游 8,192 token 上下文限制。
 - 从 `choices[0].message.content` 读取回复。`usage` 返回上游原始 token 用量，`X-Usage-ID` 对应 MaaS 的最终收据，可通过 `/maas/v1/usages/{ident}` 获取。收据的 `tokens.status` 表示用量是否有有效上游报告。
 - 当前单副本同一时刻只受理一笔推理，额度满时返回 `429 SYNC_CAPACITY`。发送后结果不明时返回 `503 UNKNOWN_BACKEND_ACTIVITY`，同步端点没有请求去重。
+
+#### 流式响应
+
+给纯文本请求设置 `"stream": true`。响应类型是 `text/event-stream`。客户端按 SSE 记录读取 `choices[0].delta.content`，并以 `data: [DONE]` 确认正常结束。传 `"stream_options":{"include_usage":true}` 时，完成标记前会返回一条 `choices: []` 的上游 token 用量分片。
+
+MaaS 在收到上游结束标记后写入一笔最终用量收据，然后发送 `[DONE]`。流式响应头发出时收据尚未生成，用量核对可用 `GET /maas/v1/usages?source_type=sync&model=qwen3.5-9b-fp8` 配合时间范围。若结束标记前连接断开，MaaS 将未确认的尝试记录为 `UNKNOWN`。若连接仍可用，流中会返回 `error` 记录。出现断流后再次发送属于新请求。
 
 ## 4. 文件上传与下载
 

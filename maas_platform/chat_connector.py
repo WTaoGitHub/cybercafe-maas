@@ -35,10 +35,15 @@ class TemplateOptions(ChatModel):
     enable_thinking: bool = False
 
 
+class StreamOptions(ChatModel):
+    include_usage: bool = False
+
+
 class ChatRequest(ChatModel):
     model: str
     messages: Annotated[list[Message], Field(min_length=1)]
-    stream: Literal[False] = False
+    stream: bool = False
+    stream_options: StreamOptions | None = None
     max_tokens: OutputTokens | None = None
     max_completion_tokens: OutputTokens | None = None
     temperature: Annotated[float, Field(ge=0, le=2)] | None = None
@@ -51,6 +56,8 @@ class ChatRequest(ChatModel):
             raise ValueError('Specify one output token limit')
         if not any(message.role == 'user' for message in self.messages):
             raise ValueError('A user message is required')
+        if self.stream_options is not None and not self.stream:
+            raise ValueError('Stream options require stream=true')
         return self
 
 

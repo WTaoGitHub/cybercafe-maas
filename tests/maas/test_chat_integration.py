@@ -110,7 +110,8 @@ def test_text_chat_rejects_unsupported_calls_before_forwarding(chat_env):
     mock_upstream(client, upstream)
     assert client.post(CHAT, headers=headers('b'), json=BODY).status_code == 403
     assert client.post(CHAT, headers=headers(), json={**BODY, 'model': ROUTE}).status_code == 404
-    for extra in [{'stream': True}, {'max_tokens': 2049}, {'max_tokens': 4, 'max_completion_tokens': 4},
+    for extra in [{'stream': 'true'}, {'stream_options': {'include_usage': True}},
+                  {'max_tokens': 2049}, {'max_tokens': 4, 'max_completion_tokens': 4},
                   {'messages': [{'role': 'user', 'content': [{'type': 'image_url', 'image_url': {}}]}]}]:
         assert client.post(CHAT, headers=headers(), json={**BODY, **extra}).status_code == 422
     assert client.post('/gpustack/v1/chat/completions', headers=headers(), json=BODY).status_code == 422

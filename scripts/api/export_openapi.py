@@ -338,7 +338,7 @@ HEADERS = {
         'schema': {'const': 'attachment'},
     },
     'XUsageId': {
-        'description': '成功的文本 Chat 或单图 OCR 用量 ID，通过 GET /maas/v1/usages/{ident} 查询。同步调用无持久去重，重复调用可能产生新用量。',
+        'description': '非流式文本 Chat 或单图 OCR 成功时返回的用量 ID，可通过 GET /maas/v1/usages/{ident} 查询。流式用量通过列表按模型、时间与 source_type=sync 查询。',
         'schema': {'type': 'string'},
     },
 }
@@ -611,20 +611,31 @@ add(
     'maasChatOCR',
     '同步文本或单图 OCR（Chat 格式）',
     '按模型执行同步推理。`qwen3.5-9b-fp8` 接收纯文本消息，返回文本和上游 token 用量。PP-OCRv4 接收单图，`choices[0].message.content` 为需要二次解析的 OCR JSON 字符串。\n\n'
-    '- 仅支持 `stream=false`。\n'
+    '- 纯文本 Chat 支持 `stream=true`，响应为 `text/event-stream`。单图 OCR 使用 `stream=false`。\n'
+    '- `stream_options.include_usage=true` 时，`[DONE]` 前可收到最终上游用量分片。MaaS 先确认上游结束并写入成功用量，再发送 `[DONE]`。\n'
     '- 文本请求通过 `max_tokens` 或 `max_completion_tokens` 指定输出上限，二选一，默认 512，最大 2048。\n'
     '- 传输完成状态不明时请避免自动重发，同步请求的重发会被当作新请求处理。',
     '同步OCR',
-    {200: json_response('非流式 Chat 响应。', ref('ChatResponse'), copy.deepcopy(sync_headers))},
+    {200: json_response('非流式 Chat JSON 或流式 SSE。', ref('ChatResponse'), copy.deepcopy(sync_headers))},
     {'required': True, 'content': {'application/json': {
         'schema': {'oneOf': [ref('ChatRequest'), ref('TextChatRequest')]},
         'examples': {'textChat': {'value': {'model': 'qwen3.5-9b-fp8',
                                           'messages': [{'role': 'user', 'content': '用一句话解释什么是显存。'}],
-                                          'max_tokens': 64, 'stream': False}}},
+                                          'max_tokens': 64, 'stream': False}},
+                     'textChatStream': {'value': {'model': 'qwen3.5-9b-fp8',
+                                                'messages': [{'role': 'user', 'content': '中国的首都是哪里？'}],
+                                                'max_tokens': 64, 'stream': True,
+                                                'stream_options': {'include_usage': True}}}},
     }}},
     codes=['400', '404', '429', '502'],
     overrides={'400': 'BadRequest'},
 )
+P['/maas/v1/chat/completions']['post']['responses']['200']['content']['text/event-stream'] = {
+    'schema': {'type': 'string', 'description': '每条记录以 data: 开头，以空行分隔。普通分片遵循 OpenAI Chat Completions chunk 格式。正常结束时最后一条为 data: [DONE]。'},
+    'example': 'data: {"id":"chatcmpl-demo","object":"chat.completion.chunk","created":1,"model":"qwen3.5-9b-fp8","choices":[{"index":0,"delta":{"content":"北京"},"finish_reason":null}]}\n\n'
+               'data: {"id":"chatcmpl-demo","object":"chat.completion.chunk","created":1,"model":"qwen3.5-9b-fp8","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}\n\n'
+               'data: [DONE]\n\n',
+}
 
 # 3. /maas/v1/artifacts POST
 upload_body = {
