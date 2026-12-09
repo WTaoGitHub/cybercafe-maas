@@ -3,6 +3,9 @@ source: local_path
 local_path: /srv/maas/models/phai-m1-22b-distilled-int8-a3e5edc/SHA256SUMS
 backend: phai-m1-comfy-custom
 backend_version: comfy-v0.47.0
+backend_parameters:
+  - --fast-disk
+  - --cache-none
 categories: [unknown]
 replicas: 1
 gpu_selector:
