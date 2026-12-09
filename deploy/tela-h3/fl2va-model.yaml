@@ -1,0 +1,44 @@
+name: minimax-h3-fl2va-int4
+source: local_path
+local_path: /srv/maas/model-cache/tela-v0.5.18-fl2va/SHA256SUMS
+backend: tela-h3-w4a8-custom
+backend_version: v0.5.18-cu128
+backend_parameters:
+  - --models
+  - /srv/maas/model-cache/tela-v0.5.18-fl2va/models
+  - --checkpoint
+  - minimax-h3-fl2va-int4.safetensors
+  - --quant
+  - dit=w4a8
+  - --quant
+  - text=w4a8
+  - --quant
+  - vae-video-dec=int8
+  - --lora
+  - minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors:1.0:branch
+  - --sampler
+  - euler
+  - --shift
+  - '6/3'
+  - --knots
+  - '1.0,0.976744,0.947368,0.909091,0.857143,0.782609,0.666667,0.461538,0.0'
+  - --cfg
+  - '1.0'
+  - --audio
+  - generate
+  - --spark
+  - 'on'
+  - --vram-budget
+  - 14gb
+  - --ram-budget
+  - 20gb
+categories: [unknown]
+replicas: 0
+distributed_inference_across_workers: false
+restart_on_error: false
+access_policy: allowed_principals
+generic_proxy: true
+env:
+  GPUSTACK_MODEL_VRAM_CLAIM: '16106127360'
+  GPUSTACK_MODEL_RUNTIME_UID: '10001'
+  GPUSTACK_MODEL_RUNTIME_GID: '10001'
