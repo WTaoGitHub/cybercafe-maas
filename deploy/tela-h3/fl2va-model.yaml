@@ -15,13 +15,13 @@ backend_parameters:
   - --quant
   - vae-video-dec=int8
   - --lora
-  - minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors:1.0:branch
+  - anyflow2_h3_t2va_33b_4step_bf16.safetensors:1.0:branch
   - --sampler
   - euler
   - --shift
-  - '6/3'
-  - --knots
-  - '1.0,0.976744,0.947368,0.909091,0.857143,0.782609,0.666667,0.461538,0.0'
+  - '12/3'
+  - --steps
+  - '4'
   - --cfg
   - '1.0'
   - --audio

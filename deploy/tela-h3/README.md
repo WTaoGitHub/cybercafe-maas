@@ -1,13 +1,13 @@
 # MiniMax H3 FL2VA on GPUStack
 
-The pilot uses Tela v0.5.18 with CUDA 12.8 and the FL2VA W4A8 checkpoint. It runs a single replica on a CUDA worker with the verified Tela cache. The custom backend can be reused for another model deployment with its own checkpoint, adapter and route.
+The pilot uses Tela v0.5.18 with CUDA 12.8, the FL2VA W4A8 checkpoint and the AnyFlow 2.0 T2VA four-step adapter. It runs a single replica with a 14 GiB Tela VRAM budget on a CUDA worker with the verified Tela cache.
 
 ## Build and deploy
 
 1. Obtain the pinned [Tela Linux CUDA 12.8 archive](https://github.com/sfumato-ai/tela/releases/tag/v0.5.18). Extract the pinned FFmpeg build from the verified cache's `SOURCES` provenance with `xz -dc ffmpeg.tar.xz > ffmpeg.tar`. Place `tela.tar.gz`, `ffmpeg.tar` and the [Dockerfile](Dockerfile) in the build context. The build verifies both input digests.
 2. Publish the Linux AMD64 image to the private worker registry. Set `version_configs.v0.5.18-cu128.image_name` in [backend.yaml](backend.yaml) to the registry manifest digest.
-3. Present the FL2VA checkpoint, Qwen3-VL text encoder, audio and video VAEs, and FL2VA turbo adapter under `/srv/maas/model-cache/tela-v0.5.18-fl2va/models` on the selected worker. Preserve their Tela subdirectories and the verified `SHA256SUMS` marker. Files on the same filesystem as the existing Tela cache can be hard-linked. Verify the worker and model container can read the bundle as UID 10001.
-4. Create the [FL2VA deployment](fl2va-model.yaml) at zero replicas. Set the cluster ID and select the exact GPU on the worker that has the local bundle. Create an authorized-principals generic proxy route with the model's checkpoint stem as its name. Grant the pilot operator before enabling one replica. GPUStack V2.2.3 can rewrite the request's `model` field from this route name.
+3. Present the FL2VA checkpoint, Qwen3-VL text encoder, and audio and video VAEs under `/srv/maas/model-cache/tela-v0.5.18-fl2va/models` on the selected worker. Preserve the existing Tela subdirectories and verified `SHA256SUMS` marker. Put the pinned [AnyFlow T2VA adapter](https://huggingface.co/sfumato-ai/AnyFlow2-H3-safetensors/blob/307aed09492004934638de633180ac1b718b82fb/anyflow2_h3_t2va_33b_4step_bf16.safetensors) in `models/loras/` and check its SHA-256 `22234786c8abab54e06c4dabfc848ab0815b4b06f298be05184a053f563d5f9e`. Hard-link files from the Tela cache when both paths share a filesystem. Verify that UID 10001 can read the model bundle.
+4. Apply the [FL2VA deployment](fl2va-model.yaml) at zero replicas. Set the cluster ID and select the exact GPU on the worker that has the local bundle. For an existing deployment, wait for the previous instance to exit before updating the backend parameters. Use an authorized-principals generic proxy route named after the checkpoint stem and grant the pilot operator before enabling one replica. GPUStack V2.2.3 can rewrite the request's `model` field from this route name.
 
 ## Acceptance and cleanup
 
@@ -15,8 +15,14 @@ Use the GPUStack route prefix `/model/proxy/<route_id>`. Verify that `/readyz` d
 
 The pilot writes media to the model container's dedicated temporary work directory. Save the downloaded file under the operator's local `/tmp`. `DELETE /v1/videos/<id>` removes the artifact after the local copy is verified. The server also has a 30-minute job TTL and a completed-artifact storage cap. Confirm `/content` returns 404 after deletion. To disable the pilot, stop submissions, finish or clear the active job, and set replicas to zero through GPUStack. The verified weights can be reused.
 
+To roll back to the eight-step profile, scale the deployment to zero and wait for the instance to exit. Apply the [original backend parameters](https://github.com/WTaoGitHub/cybercafe-maas/blob/a9589a34/deploy/tela-h3/fl2va-model.yaml) with the cached FL2VA turbo adapter, then bring up one replica.
+
 ## Test deployment
 
-The 2026-12-09 pilot used registry manifest `sha256:aaf2a011de644dba18cdeab6af8b1819f10b523884a91052b179b48eda62e702`. GPUStack v2.2.3 brought one replica to Ready on a dedicated RTX 4080 SUPER. Through the operator-only proxy, an anonymous readiness request returned 401, and an authenticated readiness request returned 200. Submission returned 202 and produced a decodable 864×480 MP4 with 73 frames at 24 fps and a 32 kHz stereo track. Time from acceptance to download was 90.85 seconds. Deletion returned success, the subsequent content request returned 404, and the job directory contained no video files.
+The initial eight-step pilot on 2026-12-09 used registry manifest `sha256:aaf2a011de644dba18cdeab6af8b1819f10b523884a91052b179b48eda62e702`. GPUStack v2.2.3 brought one replica to Ready on a dedicated RTX 4080 SUPER. Through the operator-only proxy, an anonymous readiness request returned 401, and an authenticated readiness request returned 200. Submission returned 202 and produced a decodable 864×480 MP4 with 73 frames at 24 fps and a 32 kHz stereo track. Time from acceptance to download was 90.85 seconds. Deletion returned success, the subsequent content request returned 404, and the job directory contained no video files.
+
+For the 15-second comparison at 768p, the original 14 GiB, eight-step profile took 509.18 seconds from acceptance to download. AnyFlow at 14 GiB took 328.34 seconds. The prompt and seed were identical and both exports had 360 frames at 24 fps with stereo audio. The AnyFlow clip showed the washer opening later than requested, so check shot timing when choosing the faster profile.
+
+The AnyFlow deployment reused the model and restricted route. Its 73-frame acceptance render took 124.84 seconds from acceptance to download. Tela reported four denoising steps. Local decode succeeded for 864×480 video at 24 fps and 32 kHz stereo audio. After deletion, the content endpoint returned 404.
 
 The current GPUStack custom runtime marked the container privileged. The Tela process ran as UID/GID 10001 with no effective capabilities, and that user could read the weight files with write access denied. The deployed route uses the operator-only grant. [Pilot issue #112](https://github.com/WTaoGitHub/cybercafe-maas/issues/112)

@@ -33,7 +33,7 @@ Issue正文包含当前状态、既有优先级/排期、待办、验收条件�
 | 同步文本 Chat | [#109 将 Qwen3.5-9B FP8 接入 MaaS 同步 Chat 接口](https://github.com/WTaoGitHub/cybercafe-maas/issues/109) | CLOSED（2026-12-09 现役纯文本推理和 token 用量验收通过，仅向运维试点开放） |
 | 维护恢复探针 | [#110 维护恢复时跳过 GPUStack 明确停用的模型](https://github.com/WTaoGitHub/cybercafe-maas/issues/110) | CLOSED（2026-12-09 在三个 OCR 停用、Qwen 就绪的状态下通过现役恢复验收） |
 | 流式文本 Chat | [#111 为 MaaS Qwen3.5-9B FP8 Chat 增加流式响应](https://github.com/WTaoGitHub/cybercafe-maas/issues/111) | CLOSED（2026-12-09 现役客户代理逐段转发、结束标记及 token 用量验收通过） |
-| Tela FL2VA | [#112 在 GPUStack 测试环境部署 Tela MiniMax H3 FL2VA W4A8](https://github.com/WTaoGitHub/cybercafe-maas/issues/112) | CLOSED（2026-12-09 单卡副本就绪，限权代理带声短片与删除验收通过） |
+| Tela FL2VA | [#112 在 GPUStack 测试环境部署 Tela MiniMax H3 FL2VA W4A8](https://github.com/WTaoGitHub/cybercafe-maas/issues/112) | CLOSED（2026-12-09 AnyFlow 2.0 四步单卡副本就绪，限权代理带声短片与删除验收通过） |
 
 ## 状态和职责
 
