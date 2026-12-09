@@ -151,7 +151,7 @@ JPEG使用 `data:image/jpeg;base64,...`。`image_url.url`此处不支持远程HT
 ```
 
 - `messages` 支持 `system`、`user`、`assistant` 角色，至少有一条 `user` 消息。内容可用字符串或 `{"type":"text","text":"..."}` 组成的数组。
-- `max_tokens` 或 `max_completion_tokens` 二选一，范围 1–2048，默认 512。支持 `temperature`、`top_p` 和 `chat_template_kwargs.enable_thinking`，思考模式默认关闭。当前模型的输入与输出合计受上游 8,192 token 上下文限制。
+- `max_tokens` 或 `max_completion_tokens` 二选一，范围 1–2048，默认 512。支持 `temperature`、`top_p` 和 `chat_template_kwargs.enable_thinking`，思考模式默认关闭。当前 Qwen 部署的总上下文为 2,048 token，计算输出预算时需扣除展开聊天模板后的输入 token。
 - 从 `choices[0].message.content` 读取回复。`usage` 返回上游原始 token 用量，`X-Usage-ID` 对应 MaaS 的最终收据，可通过 `/maas/v1/usages/{ident}` 获取。收据的 `tokens.status` 表示用量是否有有效上游报告。
 - 当前单副本同一时刻只受理一笔推理，额度满时返回 `429 SYNC_CAPACITY`。发送后结果不明时返回 `503 UNKNOWN_BACKEND_ACTIVITY`，同步端点没有请求去重。
 
