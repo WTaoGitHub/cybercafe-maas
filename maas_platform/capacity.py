@@ -30,6 +30,7 @@ class Pool(BaseModel):
     routes: dict[Name, PositiveInt] = Field(min_length=1)
     gpu_names: list[Annotated[str, StringConstraints(min_length=1)]] = Field(default_factory=list)
     slots_per_replica: PositiveInt = 1
+    ready_slots_per_replica: PositiveInt = 1
     hard_limit: PositiveInt | None = None
     queue_limit: PositiveInt
     sync_percent: Percent = 0
@@ -75,6 +76,8 @@ class Policy(BaseModel):
             raise ValueError('Verified topology requires a global sync_percent')
         aliases, routes, models, pinned_names = set(), set(), set(), set()
         for pool in self.pools.values():
+            if not self.uses_ready_replicas and pool.ready_slots_per_replica > 1:
+                raise ValueError('ready_slots_per_replica above 1 requires GPUStack ready capacity')
             if not self.uses_ready_replicas and not pool.gpu_names:
                 raise ValueError('Verified topology requires GPU names')
             deployments = {pool.model_id, *(pin.model_id for pin in pool.replica_routes.values())}
@@ -122,11 +125,16 @@ def policy_hash(policy, names, source):
         fields = {'cluster_id', 'model_id', 'owner_principal_id', 'routes', 'queue_limit', 'sync_percent'}
         encoded = {'replica_source': 'gpustack_ready', 'sync_reservation': 'per_pool_capped_single_slot_priority',
                    'pools': {key: pool.model_dump(include=fields) for key, pool in policy.pools.items()}}
+        # Keep the existing revision for pools that retain one slot per ready replica.
+        for key, pool in policy.pools.items():
+            if pool.ready_slots_per_replica > 1:
+                encoded['pools'][key]['ready_slots_per_replica'] = pool.ready_slots_per_replica
     else:
         encoded = policy.model_dump(exclude={'replica_source'})
         if not encoded['shared_gpu_vram_budgets']:
             del encoded['shared_gpu_vram_budgets']
         for pool in encoded['pools'].values():
+            del pool['ready_slots_per_replica']
             if pool['guard_backend_version'] is None:
                 del pool['guard_backend_version']
             if not pool['replica_routes']:
@@ -171,7 +179,7 @@ def global_pool_limits(pools, cap=None):
 
 
 def ready_replica_budget(policy, models):
-    """One upstream call per reported ready replica, shared by all aliases of a deployment."""
+    """Budget verified slots per reported ready replica, shared by deployment aliases."""
     pools = {}
     for key, pool in policy.pools.items():
         model = models.get(pool.model_id, {})
@@ -182,8 +190,11 @@ def ready_replica_budget(policy, models):
             count, reason = 0, 'readiness_unavailable'
         else:
             reason = 'ready' if count else 'no_ready_replica'
-        pools[key] = dict(limits(count, pool.sync_percent, single_slot_priority=True), ready_replicas=count, reason=reason,
-                          model_id=pool.model_id, aliases=sorted(pool.routes), queue_limit=pool.queue_limit)
+        raw_total = count * pool.ready_slots_per_replica
+        pools[key] = dict(limits(raw_total, pool.sync_percent, single_slot_priority=True),
+                          ready_replicas=count, ready_slots_per_replica=pool.ready_slots_per_replica,
+                          raw_total=raw_total, reason=reason, model_id=pool.model_id,
+                          aliases=sorted(pool.routes), queue_limit=pool.queue_limit)
         if reason == 'no_ready_replica' and type(model.get('replicas')) is int and model['replicas'] == 0:
             pools[key]['explicitly_stopped'] = True
     return {'source': 'gpustack_ready', 'pools': pools,

@@ -29,6 +29,8 @@ dispatch_limits --json '{"limit":6}'
 | 解除池上限 | `{"pool":"ocr.default","limit":null}` | 该池 `operator_limit` 为 null |
 | 解除全站上限 | `{"limit":null}` | 全站 `operator_limit` 为 null，并核对各池设置 |
 
+每个池的 `ready_slots_per_replica` 是快照中的单副本额度，`raw_total` 等于就绪副本数乘以单副本额度。旧快照缺少这两个字段或没有可用的新鲜快照时，对应字段返回 `null`。维护暂停时，`effective_limit` 为 0，新鲜快照仍可显示原始额度。
+
 `effective_limit` 是该层的额度。同步预留、其他层的额度和当前占用仍影响实际准入。全站和池各自解除。已失联且记录为 `UNKNOWN` 的尝试可追溯，远端是否结束仍未知；它们已退出 `in_flight`。未获发送授权的异步任务继续排队，符合条件的重试也需重新申请额度。队列配额和截止时间继续生效。
 
 ## 测试环境验收 · 2026-11-30

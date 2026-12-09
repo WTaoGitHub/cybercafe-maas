@@ -1,11 +1,12 @@
 import asyncio
+from concurrent.futures import ThreadPoolExecutor
 import json
-from threading import BoundedSemaphore
+from threading import BoundedSemaphore, Event
 
 import httpx
 import pytest
 
-from test_chat_integration import BODY, CHAT, MODEL, ROUTE, chat_env, mock_upstream
+from test_chat_integration import BODY, CHAT, MODEL, ROUTE, apply_ready_capacity, chat_env, completion, mock_upstream
 from test_integration import env, headers
 
 
@@ -147,3 +148,111 @@ def test_stream_disconnect_releases_controller_and_gpu_slot(chat_env):
     with service.db.transaction() as db:
         assert db.execute('SELECT state FROM sync_activity').fetchone()['state'] == 'UNKNOWN'
     assert client.get('/maas/v1/usages', headers=headers()).json()['items'] == []
+
+
+@pytest.mark.parametrize('stream_modes', [(False, False), (True, True), (False, True)])
+def test_two_sync_slots_are_shared_between_chat_modes(chat_env, stream_modes):
+    client, service = chat_env
+    policy_file = service.settings.capacity_policy_file
+    policy = json.loads(policy_file.read_text())
+    policy['pools'][MODEL]['ready_slots_per_replica'] = 2
+    policy_file.write_text(json.dumps(policy))
+    budget = apply_ready_capacity(service, {11: {'cluster_id': 2, 'owner_principal_id': 1, 'ready_replicas': 1}})
+    assert budget['global'] == {'total': 2, 'sync_reserved': 2, 'async_limit': 0}
+    service.pause(False)
+    entered = {name: Event() for name in ('first', 'second')}
+    release = {name: Event() for name in entered}
+    forwarded = []
+
+    class HeldStream(Upstream):
+        def __init__(self, name):
+            super().__init__()
+            self.name = name
+
+        async def __aiter__(self):
+            yield WORD
+            entered[self.name].set()
+            assert await asyncio.to_thread(release[self.name].wait, 8)
+            yield TERMINAL + USAGE + DONE
+
+    async def upstream(request):
+        body = json.loads(request.content)
+        name = body['messages'][0]['content']
+        forwarded.append(name)
+        if name == 'replacement':
+            return completion()
+        if body['stream']:
+            return response(HeldStream(name))
+        entered[name].set()
+        assert await asyncio.to_thread(release[name].wait, 8)
+        return completion()
+
+    def send(name, stream=False):
+        body = {**BODY, 'messages': [{'role': 'user', 'content': name}], 'stream': stream}
+        return client.post(CHAT, headers=headers(), json=body)
+
+    mock_upstream(client, upstream)
+    with ThreadPoolExecutor(2) as requests:
+        first = requests.submit(send, 'first', stream_modes[0])
+        second = requests.submit(send, 'second', stream_modes[1])
+        try:
+            for started in entered.values():
+                assert started.wait(5)
+            denied = send('denied')
+            assert denied.status_code == 429 and denied.json()['error']['code'] == 'SYNC_CAPACITY'
+            assert sorted(forwarded) == ['first', 'second']
+            release['first'].set()
+            assert first.result(timeout=5).status_code == 200
+            assert send('replacement').status_code == 200
+        finally:
+            for done in release.values():
+                done.set()
+        assert second.result(timeout=5).status_code == 200
+    assert len(client.get('/maas/v1/usages', headers=headers()).json()['items']) == 3
+
+
+@pytest.mark.parametrize('streaming', [False, True])
+@pytest.mark.parametrize('finishes', [False, True])
+def test_chat_generation_limit_and_sync_deadline(chat_env, streaming, finishes):
+    client, service = chat_env
+    catalog_file = service.settings.catalog_file
+    catalog = json.loads(catalog_file.read_text())
+    catalog[MODEL]['max_runtime_s'] = 180 if finishes else 0.5
+    catalog_file.write_text(json.dumps(catalog))
+    body = {**BODY, 'max_tokens': 2048, 'chat_template_kwargs': {'enable_thinking': True}, 'stream': streaming}
+
+    async def upstream(request):
+        sent = json.loads(request.content)
+        assert sent == {**body, 'model': ROUTE, **({'stream_options': {'include_usage': True}} if streaming else {})}
+        assert request.extensions['timeout']['read'] == (120 if finishes else 0.5)
+        if streaming:
+            if finishes:
+                return response(Upstream(WORD, TERMINAL, USAGE, DONE))
+            stream = Upstream(WORD)
+            stream.release = asyncio.Event()
+            return response(stream)
+        if not finishes:
+            await asyncio.Event().wait()
+        return completion()
+
+    mock_upstream(client, upstream)
+    reply = client.post(CHAT, headers=headers(), json=body)
+    receipts = client.get('/maas/v1/usages', headers=headers()).json()['items']
+    if finishes:
+        assert reply.status_code == 200
+        assert len(receipts) == 1
+        if streaming:
+            assert '[DONE]' in reply.text
+        return
+    assert receipts == []
+    if streaming:
+        assert reply.status_code == 200 and '[DONE]' not in reply.text
+        error = records(reply)[-1]['error']
+    else:
+        assert reply.status_code == 503
+        error = reply.json()['error']
+    assert error['code'] == 'UNKNOWN_BACKEND_ACTIVITY'
+    with service.db.transaction() as db:
+        assert db.execute('SELECT state FROM sync_activity').fetchone()['state'] == 'UNKNOWN'
+    mock_upstream(client, lambda _: completion())
+    assert client.post(CHAT, headers=headers(), json=BODY).status_code == 200

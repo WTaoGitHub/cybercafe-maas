@@ -73,7 +73,7 @@ components:
     NullableCount: { type: [integer, 'null'], minimum: 0 }
     PoolStatus:
       type: object
-      required: [operator_limit, ready_replicas, effective_limit, in_flight]
+      required: [operator_limit, ready_replicas, ready_slots_per_replica, raw_total, effective_limit, in_flight]
       properties:
         operator_limit:
           $ref: '#/components/schemas/NullableCount'
@@ -81,6 +81,13 @@ components:
         ready_replicas:
           $ref: '#/components/schemas/NullableCount'
           description: 新鲜快照中的就绪数；缺少可用快照时为 null。
+        ready_slots_per_replica:
+          type: [integer, 'null']
+          minimum: 1
+          description: 新鲜快照中的每就绪副本额度。旧快照缺少该字段或无可用快照时为 null。
+        raw_total:
+          $ref: '#/components/schemas/NullableCount'
+          description: 应用人工限额和维护暂停前的池额度，等于就绪数乘以每副本额度。旧快照缺少该字段或无可用快照时为 null。
         effective_limit:
           type: integer
           minimum: 0

@@ -176,11 +176,23 @@ def test_gpu_budget_revision_preserves_legacy_configuration_identity():
     del legacy['shared_gpu_vram_budgets']
     for pool in legacy['pools'].values():
         del pool['replica_routes'], pool['shared_gpu_vram_bytes'], pool['guard_backend_version']
+        del pool['ready_slots_per_replica']
     source = 'http://mock/v2/'
     expected = sha256(json.dumps([legacy, names, source], sort_keys=True).encode()).hexdigest()
     assert policy_hash(policy, names, source) == expected
+    raw['pools']['arbitrary-model-1']['ready_slots_per_replica'] = 1
+    assert policy_hash(Policy.model_validate(raw), names, source) == expected
     raw['shared_gpu_vram_budgets'] = {'gpu-type': 16}
     assert policy_hash(Policy.model_validate(raw), names, source) != expected
+
+
+@pytest.mark.parametrize('replica_source', [None, 'verified_topology'])
+def test_only_ready_mode_allows_a_ready_replica_multiplier(replica_source):
+    raw, _, _ = topology(1)
+    raw['replica_source'] = replica_source
+    raw['pools']['arbitrary-model-1']['ready_slots_per_replica'] = 2
+    with pytest.raises(ValidationError, match='requires GPUStack ready capacity'):
+        Policy.model_validate(raw)
 
 
 @pytest.mark.parametrize('peers', [None, [], [{'worker_id': 2, 'gpu_indexes': [0]}]])

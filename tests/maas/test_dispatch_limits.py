@@ -12,6 +12,7 @@ from maas_platform.capacity import ready_replica_budget
 from maas_platform.capacity_admission import Admission, configuration
 from maas_platform.capacity_observe import publish
 from maas_platform.errors import ServiceError
+from maas_platform.maintenance import Maintenance
 from maas_platform.sync_ingress import SyncIngress
 from test_integration import env, headers, submit
 
@@ -31,20 +32,26 @@ def test_operator_drains_native_dispatch_and_retry(env, tmp_path, monkeypatch):
     catalog['mock.other'] = {**catalog['mock.echo'], 'upstream_model': 'test_agent_other'}
     settings.catalog_file.write_text(json.dumps(catalog))
     settings.capacity_policy_file = tmp_path / 'test_agent_policy'
-    settings.capacity_policy_file.write_text(json.dumps({'sync_percent': 25, 'pools': {
+    raw_policy = {'sync_percent': 25, 'pools': {
         'shared': dict(cluster_id=1, owner_principal_id=1, model_id=1, routes=routes, queue_limit=20),
-        'other': dict(cluster_id=1, owner_principal_id=1, model_id=2, routes={'mock.other': 2}, queue_limit=20)}}))
+        'other': dict(cluster_id=1, owner_principal_id=1, model_id=2, routes={'mock.other': 2}, queue_limit=20)}}
+    settings.capacity_policy_file.write_text(json.dumps(raw_policy))
     settings.capacity_policy_file.chmod(0o600)
-    policy, _, revision = configuration(settings)
+    _, _, revision = configuration(settings)
 
-    def observe(count, other=0):
+    def observe(count, other=0, *, legacy=False):
+        policy, _, observed_revision = configuration(settings)
+
         async def write():
             async with await psycopg.AsyncConnection.connect(settings.database_url) as db:
                 observed, = await (await db.execute('SELECT clock_timestamp()')).fetchone()
                 budget = ready_replica_budget(policy, {
                     i: dict(cluster_id=1, owner_principal_id=1, ready_replicas=n)
                     for i, n in enumerate((count, other), 1)})
-                assert await publish(db, revision, observed, budget)
+                if legacy:
+                    for pool in budget['pools'].values():
+                        del pool['ready_slots_per_replica'], pool['raw_total']
+                assert await publish(db, observed_revision, observed, budget)
         asyncio.run(write())
 
     def set_limit(**change):
@@ -59,10 +66,16 @@ def test_operator_drains_native_dispatch_and_retry(env, tmp_path, monkeypatch):
         assert ops.post(url, headers=operator, json={'limit': 1}).status_code == 409
         for invalid in ({}, {'limit': -1}, {'limit': True}, {'limit': 1, 'model': 'mock.echo'}):
             assert ops.post(url, headers=operator, json=invalid).status_code == 422
-        observe(8)
+        observe(8, legacy=True)
         service.pause(True)
         service.set_capacity_mode(True)
         service.pause(False)
+        old = set_limit(pool='shared', limit=4)['pools']['shared']
+        assert old == dict(operator_limit=4, ready_replicas=8, ready_slots_per_replica=None,
+                           raw_total=None, effective_limit=4, in_flight=0)
+        raw_policy['pools']['shared']['ready_slots_per_replica'] = 1
+        settings.capacity_policy_file.write_text(json.dumps(raw_policy))
+        assert ops.get(url, headers=operator).json()['ready_policy_active']
         assert ops.post(url, headers=operator, json={'pool': 'typo', 'limit': 0}).status_code == 404
         for name in ('active', 'preparing'):
             assert submit(client, 'test_agent_' + name, max_attempts=2).status_code == 202
@@ -76,7 +89,8 @@ def test_operator_drains_native_dispatch_and_retry(env, tmp_path, monkeypatch):
         observe(100)
         state = ops.get(url, headers=operator).json()
         assert state['operator_limit'] == 4 and state['effective_limit'] == 1 and state['in_flight'] == 2
-        assert state['pools']['shared'] == dict(operator_limit=1, ready_replicas=100, effective_limit=1, in_flight=2)
+        assert state['pools']['shared'] == dict(operator_limit=1, ready_replicas=100, ready_slots_per_replica=1,
+                                               raw_total=100, effective_limit=1, in_flight=2)
         with pytest.raises(ServiceError, match='capacity reached'):
             ingress.begin(who, 'mock.echo', 30)
         observe(100, other=10)
@@ -102,7 +116,10 @@ def test_operator_drains_native_dispatch_and_retry(env, tmp_path, monkeypatch):
             assert c.execute('SELECT state FROM tasks WHERE id=%s', (active['id'],)).fetchone()['state'] == 'RETRY_WAIT'
             assert c.execute('SELECT state FROM task_attempts WHERE token=%s', (preparing['token'],)).fetchone()['state'] == 'DEFERRED'
             c.execute("UPDATE capacity_snapshot SET observed_at=now()-interval '2 minutes', expires_at=now()-interval '1 minute'")
-        assert set_limit(limit=None)['effective_limit'] == 0
+        expired = set_limit(limit=None)
+        assert expired['effective_limit'] == 0
+        assert expired['pools']['shared']['raw_total'] is None
+        assert expired['pools']['shared']['ready_slots_per_replica'] is None
         observe(8)
         assert set_limit(pool='shared', limit=1)['effective_limit'] == 1
         with service.db.transaction() as c:
@@ -122,3 +139,38 @@ def test_operator_drains_native_dispatch_and_retry(env, tmp_path, monkeypatch):
             service.complete_backend(attempt)
             assert service.finish(attempt, output={'ok': True})
         assert service.metrics()['successful_tasks'] == 2 and service.claim() is None
+
+        def probe():
+            token = ingress.begin(who, 'mock.alias', 30, probe=True)
+            ingress.finish(token, True, successful=True)
+
+        def change_slots(slots):
+            raw_policy['pools']['shared']['ready_slots_per_replica'] = slots
+            settings.capacity_policy_file.write_text(json.dumps(raw_policy))
+            observe(2)
+
+        maintenance = Maintenance(service)
+        service.pause(True)
+        change_slots(2)
+        service.set_capacity_mode(True)
+        maintenance.resume(probe)
+        site_limited = set_limit(limit=3)
+        assert site_limited['effective_limit'] == 3
+        assert site_limited['pools']['shared']['raw_total'] == site_limited['pools']['shared']['effective_limit'] == 4
+        limited_pool = set_limit(pool='shared', limit=1)['pools']['shared']
+        assert limited_pool['raw_total'] == 4 and limited_pool['effective_limit'] == 1
+        service.pause(True)
+        paused_pool = ops.get(url, headers=operator).json()['pools']['shared']
+        assert paused_pool['raw_total'] == 4 and paused_pool['effective_limit'] == 0
+        change_slots(1)
+        with pytest.raises(ServiceError) as blocked:
+            service.set_capacity_mode(True)
+        assert (blocked.value.status, blocked.value.code) == (409, 'DISPATCH_LIMITS_ACTIVE')
+        change_slots(2)
+        assert set_limit(limit=None)['operator_limit'] is None
+        assert set_limit(pool='shared', limit=None)['pools']['shared']['operator_limit'] is None
+        change_slots(1)
+        service.set_capacity_mode(True)
+        assert not maintenance.resume(probe)['paused']
+        restored_pool = ops.get(url, headers=operator).json()['pools']['shared']
+        assert restored_pool['ready_slots_per_replica'] == 1 and restored_pool['effective_limit'] == 2

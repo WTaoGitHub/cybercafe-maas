@@ -268,7 +268,8 @@ async def sample(client, conn, catalog_file, source, policy, changed, stop, repo
                     'generation': published['generation'], 'observed_at': observed.timestamp(),
                     'detected_at': detected_at, 'commit_ack_at': time.time(),
                     'global': budget['global'],
-                    'pools': {name: {key: pool[key] for key in ('total', 'async_limit', 'ready_replicas', 'sync_priority')
+                    'pools': {name: {key: pool[key] for key in (
+                        'total', 'async_limit', 'ready_replicas', 'ready_slots_per_replica', 'raw_total', 'sync_priority')
                                      if key in pool}
                               for name, pool in budget['pools'].items()},
                 }, separators=(',', ':')))

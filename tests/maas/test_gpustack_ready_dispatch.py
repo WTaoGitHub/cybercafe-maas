@@ -6,6 +6,7 @@ rebuilds its schemas), then run python -m pytest tests/maas/test_gpustack_ready_
 import asyncio
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
+from hashlib import sha256
 import json
 from threading import Condition, Event
 from unittest.mock import Mock
@@ -14,8 +15,9 @@ import httpx
 import psycopg
 import pytest
 from psycopg.rows import dict_row
+from pydantic import ValidationError
 
-from maas_platform.capacity import Policy, bind_capacity_catalog, ready_replica_budget
+from maas_platform.capacity import Policy, bind_capacity_catalog, policy_hash, ready_replica_budget
 from maas_platform.capacity_admission import Admission, configuration, read_budget_snapshot
 from maas_platform.capacity_observe import publish, sample, status
 from maas_platform.errors import ServiceError
@@ -25,16 +27,44 @@ from maas_platform.worker import Worker
 from test_integration import env, headers, submit
 
 
-def test_ready_count_uses_bound_deployment_and_counts_aliases_once():
+@pytest.mark.parametrize('configured_slots, slots', [(None, 1), (1, 1), (2, 2)])
+def test_ready_count_uses_bound_deployment_and_counts_aliases_once(configured_slots, slots):
     pool = dict(cluster_id=1, owner_principal_id=7, model_id=9, routes={'A': 8, 'alias': 8},
                 queue_limit=25, hard_limit=1, slots_per_replica=3)
+    if configured_slots is not None:
+        pool['ready_slots_per_replica'] = configured_slots
     policy = Policy(sync_percent=25, pools={'shared': pool})
     model = dict(cluster_id=1, owner_principal_id=7, replicas=99, ready_replicas=4)
-    assert ready_replica_budget(policy, {9: model})['global']['total'] == 4
+    budget = ready_replica_budget(policy, {9: model})
+    assert budget['global']['total'] == 4 * slots
+    assert budget['pools']['shared']['raw_total'] == 4 * slots
+    assert budget['pools']['shared']['ready_slots_per_replica'] == slots
+    assert budget['pools']['shared']['aliases'] == ['A', 'alias']
+    for count in (0, 1, 2, 1, 0):
+        assert ready_replica_budget(policy, {9: {**model, 'ready_replicas': count}})['global']['total'] == count * slots
     for invalid in ({'owner_principal_id': 8}, {'cluster_id': 2}, {'ready_replicas': None},
                     {'ready_replicas': -1}, {'ready_replicas': True}):
         assert ready_replica_budget(policy, {9: {**model, **invalid}})['global']['total'] == 0
     assert ready_replica_budget(policy, {})['global']['total'] == 0
+
+
+@pytest.mark.parametrize('slots', [0, -1, True, '2', 1.5])
+def test_ready_slots_must_be_a_positive_integer(slots):
+    pool = dict(cluster_id=1, owner_principal_id=7, model_id=9, routes={'A': 8},
+                queue_limit=25, ready_slots_per_replica=slots)
+    with pytest.raises(ValidationError, match='ready_slots_per_replica'):
+        Policy(pools={'shared': pool})
+
+
+def test_default_ready_slots_preserve_existing_revision():
+    pool = dict(cluster_id=1, owner_principal_id=7, model_id=9, routes={'A': 8}, queue_limit=25, sync_percent=0)
+    names, source = {8: 'test-agent-upstream'}, 'http://mock/v2/'
+    previous = {'replica_source': 'gpustack_ready', 'sync_reservation': 'per_pool_capped_single_slot_priority',
+                'pools': {'shared': pool}}
+    expected = sha256(json.dumps([previous, names, source], sort_keys=True).encode()).hexdigest()
+    assert policy_hash(Policy(pools={'shared': pool}), names, source) == expected
+    assert policy_hash(Policy(pools={'shared': dict(pool, ready_slots_per_replica=1)}), names, source) == expected
+    assert policy_hash(Policy(pools={'shared': dict(pool, ready_slots_per_replica=2)}), names, source) != expected
 
 
 def mixed_ready_policy(pp_percent):
@@ -89,6 +119,8 @@ def test_ready_operator_limits_recalculate_reservation(caps, expected, pp_priori
     effective, _ = read_budget_snapshot(connection, 'test-agent-revision', policy=policy)
     assert effective['global'] == dict(zip(('total', 'sync_reserved', 'async_limit'), expected))
     assert effective['pools']['pp']['sync_priority'] is pp_priority
+    assert effective['pools']['pp']['raw_total'] == 5
+    assert effective['pools']['pp']['ready_slots_per_replica'] == 1
 
 
 def test_single_slot_waiter_blocks_only_matching_single_slot_pool(env, tmp_path):
@@ -148,7 +180,7 @@ def test_single_slot_waiter_blocks_only_matching_single_slot_pool(env, tmp_path)
 def test_historical_unknown_seven_upstream_calls_then_zero(env, tmp_path, monkeypatch):
     client, service, settings, _, _ = env
     project = 'test_agent_ready'
-    counts = {'A': 4, 'B': 2, 'C': 1}
+    counts = {'A': 4, 'B': 1, 'C': 1}
     pools, catalog, models = {}, {}, {}
     for ident, (name, count) in enumerate(counts.items(), 1):
         pools[name] = dict(cluster_id=1, owner_principal_id=7, model_id=ident,
@@ -156,6 +188,7 @@ def test_historical_unknown_seven_upstream_calls_then_zero(env, tmp_path, monkey
         catalog[name] = dict(driver='gpustack.ocr', revision='test_agent_ready',
                              upstream_model='route-'+name, max_runtime_s=30)
         models[ident] = dict(id=ident, cluster_id=1, owner_principal_id=7, replicas=99, ready_replicas=count)
+    pools['B']['ready_slots_per_replica'] = 2
     settings.catalog_file.write_text(json.dumps(catalog))
     settings.capacity_policy_file = tmp_path / 'test_agent_policy.json'
     settings.capacity_policy_file.write_text(json.dumps(dict(sync_percent=25, pools=pools)))
@@ -184,7 +217,8 @@ def test_historical_unknown_seven_upstream_calls_then_zero(env, tmp_path, monkey
                     ('test_agent_old',%s,'A','UNKNOWN',now()-interval '1 day')""", (project,))
     positive = asyncio.run(observe())
     assert positive['global'] == {'total': 7, 'sync_reserved': 0, 'async_limit': 7}
-    assert {k: p['total'] for k, p in positive['pools'].items()} == counts
+    assert {k: p['total'] for k, p in positive['pools'].items()} == {'A': 4, 'B': 2, 'C': 1}
+    assert positive['pools']['B']['ready_replicas'] == 1 and positive['pools']['B']['raw_total'] == 2
     assert positive['unknown_capacity']['record_only'] == positive['unknown_capacity']['reconciliation_only'] == 1
     service.pause(True)
     assert service.set_capacity_mode(True) == 'enforce'

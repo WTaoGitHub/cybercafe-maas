@@ -97,6 +97,8 @@ docker compose --env-file deploy/maas/.env -f deploy/maas/compose.yaml exec api 
 
 将 `replica_source` 设为 `gpustack_ready`。逻辑模型名在 catalog 注册，部署、集群、归属及路由 ID 使用本环境的原生值。多个逻辑名共用一个部署时加入同一个 `routes` 字典。
 
+池的原始并发额度等于 GPUStack 就绪副本数乘以 `ready_slots_per_replica`。该字段省略时取 1，显式填 1 也保留原策略哈希。只有通过目标模型、硬件和部署配置容量验收的池才设置更高值。修改 GPUStack 的上下文上限或 `--max-num-seqs` 前先收紧派发或恢复倍率 1。MaaS 根据就绪数和配置中的倍率计算额度，部署变更后重新验收才能恢复更高倍率。逐卡验证模式继续使用 `slots_per_replica`，并拒绝 `ready_slots_per_replica > 1`。
+
 ```json
 {
   "replica_source": "gpustack_ready",
@@ -129,7 +131,7 @@ docker compose --env-file deploy/maas/.env -f deploy/maas/compose.yaml exec api 
 
 PP 支持同步：有效槽位 `>= 2` 时，池额度乘以池级 `sync_percent` 与 20% 中的较低值，向上取整得到同步预留（20% 为配置比例上限，取整前限制）；省略池级 `sync_percent` 时按 0% 计算，原有 PP 池配置 `sync_percent: 25` 时运行时按 20% 计算。有效槽位为 1 且 `sync_percent > 0` 的双模式池不设硬预留（`sync_reserved = 0`、`async_limit = 1`、`sync_priority = true`），上线后直接生效：同步空闲时异步正常运行，有同步请求等待（写入迁移 `026` 的 `sync_waiters`，租约 2 秒）时按 FIFO 将下一个空位优先给同步，已发请求正常收尾；API 同步等待默认时限由 `MAAS_SYNC_SLOT_WAIT_SECONDS` 控制（默认 3 秒），超时返回可重试 `429 SYNC_CAPACITY`。Ovis 和 Unlimited 仅支持异步，同步预留为零。历史策略的顶层 `sync_percent` 供逐卡验证模式使用。[额度算例](../../docs/framework/DYNAMIC-CONCURRENCY-IMPLEMENTATION.md#1-当前设计与实施方案2026-11-27)
 
-全站与单项目执行上限随各池就绪容量自动计算。通过[运维接口](../../docs/api/DISPATCH-LIMITS.md)可以临时收紧全站或模型池额度。切换策略或升级单槽优先版本（含 `policy_hash` 变更与迁移 `026`）时，暂停并排空后让 API、所有执行器和观察器一起升级并加载同一份策略，核对新快照并重新执行 `capacity-enforce`。
+全站与单项目执行上限随各池就绪容量自动计算。通过[运维接口](../../docs/api/DISPATCH-LIMITS.md)可以临时收紧全站或模型池额度。切换策略哈希时，包括回退到倍率 1，先执行 `pause`，用 `drain-status` 确认排空。保持暂停，记录人工上限，并向运维接口逐项提交 `limit: null` 解除全站和所有池上限，直到读回均为 `null`。然后让 API、所有执行器和观察器加载同一份策略，核对新鲜快照的哈希和额度，执行 `capacity-enforce`，最后用 `resume` 完成恢复探针并恢复接单。根据当前维护意图核对仍需设置的人工上限。
 
 ### 逐卡验证兼容模式
 

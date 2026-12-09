@@ -61,6 +61,8 @@ def dispatch_limits(service, change=None):
             pool = budget['pools'].get(key, {}) if budget else {}
             aliases = policy.pools[key].routes if policy and key in policy.pools else None
             pools[key] = {'operator_limit': caps.get(key), 'ready_replicas': pool.get('ready_replicas'),
+                          'ready_slots_per_replica': pool.get('ready_slots_per_replica'),
+                          'raw_total': pool.get('raw_total'),
                           'in_flight': sum(by_model.get(name, 0) for name in aliases) if aliases else None,
                           'effective_limit': pool.get('total', 0) if not state['paused'] else 0}
         effective_limit = None
