@@ -1,0 +1,5 @@
+phai-m1:
+  base_path: /srv/maas/models/phai-m1-22b-distilled-int8-a3e5edc
+  diffusion_models: diffusion_models
+  text_encoders: text_encoders
+  vae: vae

@@ -1,0 +1,7 @@
+backend_name: phai-m1-comfy-custom
+health_check_path: /system_stats
+default_version: comfy-v0.47.0
+version_configs:
+  comfy-v0.47.0:
+    custom_framework: cuda
+    run_command: '--listen {{worker_ip}} --port {{port}} --vram-headroom 1.5'
