@@ -7,7 +7,7 @@ from .artifacts import ArtifactStore, serialized_artifacts, lifecycle_lock
 from .db import Database
 from .documents import DOCUMENT_MEDIA_TYPES, MAX_DIRECT_DOCUMENT_BYTES, validate_document_input
 from .errors import ServiceError
-from .adapters import adapter_for
+from .adapters import adapter_for, supports_async
 from .artifact_gc import ArtifactGC
 from .metering import decode_usage_cursor, encode_usage_cursor, usage_filter_fingerprint
 from .model_ids import catalog_model_id
@@ -86,6 +86,8 @@ class TaskService:
         if not idem or len(idem) > 128:
             raise ServiceError('IDEMPOTENCY_REQUIRED', 'Supply Idempotency-Key (1..128 characters)')
         model = self.model(body.model); self.auth.authorize(identity, body.model, model)
+        if not supports_async(model['driver']):
+            raise ServiceError('ASYNC_UNSUPPORTED', 'Use the synchronous Chat Completions endpoint', 422)
         if model['driver'] == 'gpustack.document_ocr' and 'timeout_seconds' not in body.model_fields_set:
             body = body.model_copy(update={'timeout_seconds': 900})
         try:
@@ -180,7 +182,7 @@ class TaskService:
                 row=c.execute("SELECT receipt FROM ocr_usage_records WHERE source_type='task' AND source_id=%s AND project=%s",(ident,identity.project)).fetchone()
             else:
                 row=c.execute('SELECT receipt FROM ocr_usage_records WHERE id=%s AND project=%s',(ident,identity.project)).fetchone()
-            if not row:raise ServiceError('USAGE_NOT_AVAILABLE','No final OCR usage record is available',404)
+            if not row:raise ServiceError('USAGE_NOT_AVAILABLE','No final usage record is available',404)
             return row['receipt']
 
     def list_usages(

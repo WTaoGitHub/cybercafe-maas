@@ -5,6 +5,7 @@ from pathlib import Path
 import threading
 import time
 from types import SimpleNamespace
+from .chat_connector import CHAT_DRIVER
 from .errors import ServiceError
 from .ocr_connector import OCRResult
 from .sync_ingress import SyncIngress
@@ -44,16 +45,27 @@ def probe_async_ocr(service, ingress, who, name, model, data, media):
 def probe_registered_models(service,credential_id,image_path):
     models={name:model for name,model in service.settings.catalog().items() if model.get('upstream_model')}
     if not models:return []
-    if not credential_id or not image_path:
+    image_probe = any(model['driver'] != CHAT_DRIVER for model in models.values())
+    if not credential_id or (image_probe and not image_path):
         raise ValueError('Recovery requires --credential-id and --probe-image for network models')
     binding=next((r for r in service.auth.bindings() if r['id']==credential_id),None)
     if not binding:raise ValueError('Recovery credential is not registered')
     who=service.auth.for_task(binding['id'],binding['project'])
-    with Path(image_path).open('rb') as f:data=f.read(service.settings.max_input_bytes+1)
-    media='image/png' if data.startswith(b'\x89PNG\r\n\x1a\n') else ('image/jpeg' if data.startswith(b'\xff\xd8\xff') else None)
-    if not media or len(data)>service.settings.max_input_bytes:raise ValueError('Probe must be a bounded PNG/JPEG file')
+    if image_probe:
+        with Path(image_path).open('rb') as f:data=f.read(service.settings.max_input_bytes+1)
+        media='image/png' if data.startswith(b'\x89PNG\r\n\x1a\n') else ('image/jpeg' if data.startswith(b'\xff\xd8\xff') else None)
+        if not media or len(data)>service.settings.max_input_bytes:raise ValueError('Probe must be a bounded PNG/JPEG file')
     outputs=[];ingress=SyncIngress(service)
     for name,model in models.items():
+        if model['driver'] == CHAT_DRIVER:
+            body = {'model': name, 'messages': [{'role': 'user', 'content': 'Reply with OK.'}],
+                    'max_tokens': 8, 'temperature': 0}
+            response = asyncio.run(ingress.infer(who, body, probe=True))
+            content = json.loads(response.body)['choices'][0]['message'].get('content')
+            if not content or not content.strip():
+                raise ServiceError('RECOVERY_OUTPUT', 'Recovery response contains no answer', 502)
+            outputs.append({'model': name, 'revision': model['revision'], 'text_chars': len(content)})
+            continue
         if model['driver'] in ('gpustack.document_ocr', 'gpustack.ovisocr3'):
             outputs.append(probe_async_ocr(service,ingress,who,name,model,data,media))
             continue

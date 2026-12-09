@@ -31,8 +31,11 @@ PP、Ovis、Unlimited 以及后续 GPU 模型共用执行守卫和宿主机见�
 | PP-OCRv4 兼容服务 | `gpustack.ocr` | 支持原同步 Chat 入口和异步任务；成功按图片计量 |
 | 已固定版本的 Unlimited-OCR-2 文档服务 | `gpustack.document_ocr` | 异步 PDF/图片 artifact；成功按页计量；token 用量保持 unavailable |
 | OvisOCR3 单图多模态识别 | `gpustack.ovisocr3` | 异步单张 PNG/JPEG（`artifact_id`、`image_base64` 或 `image_url`）及可选 `prompt`；支持 `max_tokens`、`temperature`、`response_format`；结果为 `text`；成功按图片计量，token 取上游返回值 |
+| 纯文本对话 | `gpustack.chat` | 同步 `/maas/v1/chat/completions`。成功收据记录上游 token 用量，维护恢复使用短文本探针。 |
 
 ## 接入步骤
+
+对于 `qwen3.5-9b-fp8`，以同名目录条目绑定 GPUStack 逻辑路由，登记实际发布的模型版本和执行期限。CPU/GPU 容量仍由 `gpustack_ready` 策略按实际就绪副本计额。纯文本池的全部额度用于同步请求，异步额度为零。原生路由授权和 MaaS 模型绑定均通过后才会派发。 [适配跟踪 #109](https://github.com/WTaoGitHub/cybercafe-maas/issues/109)
 
 1. 在 GPUStack 验证固定部署版本、健康副本、有效路由名称及调用凭据的上游权限。用最小真实样本验证输入、返回格式和结果边界。MaaS 通过同一个配置的 GPUStack 网关访问这些路由。
 2. 在 `MAAS_CATALOG_FILE` 的 JSON 对象中，以唯一逻辑模型名为键，登记 `driver`、`upstream_model`、`revision`、`max_runtime_s`。图片和文档可分别复用 [图片目录示例](catalog.ocr.example.json) 与 [文档目录示例](catalog.document.example.json)。共库时合并两份对象的条目并核对逻辑名称没有重复。文档条目还需要模型、运行镜像摘要、后处理器和渲染 profile 四项固定值，API 与执行器均需安装对应 PDFium 依赖。若使用已验收的 NFS 副本，先核对它仍运行这些固定版本，再将候选条目的 `upstream_model` 指向 `unlimited-ocr-2-nfs`。

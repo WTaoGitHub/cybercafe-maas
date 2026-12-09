@@ -1,0 +1,149 @@
+import asyncio
+import json
+from concurrent.futures import ThreadPoolExecutor
+from threading import Event
+
+import httpx
+import psycopg
+from psycopg.rows import dict_row
+import pytest
+
+from maas_platform.capacity import global_pool_limits, limits, ready_replica_budget
+from maas_platform.capacity_admission import configuration
+from maas_platform.capacity_observe import publish
+from maas_platform.recovery import probe_registered_models
+from test_integration import env, headers
+
+
+MODEL = 'qwen3.5-9b-fp8'
+ROUTE = 'test_agent_chat_upstream'
+CHAT = '/maas/v1/chat/completions'
+BODY = {'model': MODEL, 'messages': [{'role': 'user', 'content': 'Reply with OK.'}]}
+
+
+def test_idle_chat_pool_does_not_take_the_site_cap_from_ocr():
+    pools = [limits(1, 100, single_slot_priority=True), limits(1, 20, single_slot_priority=True)]
+    assert global_pool_limits(pools, cap=1) == {'total': 1, 'async_limit': 1, 'sync_reserved': 0}
+
+
+def completion():
+    return httpx.Response(200, json={
+        'object': 'chat.completion', 'id': 'chatcmpl-test', 'created': 1, 'model': ROUTE,
+        'choices': [{'index': 0, 'message': {'role': 'assistant', 'content': 'OK'}, 'finish_reason': 'stop'}],
+        'usage': {'prompt_tokens': 9, 'completion_tokens': 1, 'total_tokens': 10},
+    })
+
+
+@pytest.fixture
+def chat_env(env, tmp_path):
+    client, service, settings, _, _ = env
+    catalog = {MODEL: {'driver': 'gpustack.chat', 'upstream_model': ROUTE, 'revision': 'test-r1', 'max_runtime_s': 10}}
+    settings.catalog_file.write_text(json.dumps(catalog))
+    bindings = json.loads(settings.bindings_file.read_text())
+    bindings['credentials'][0]['models'] = [MODEL]
+    settings.bindings_file.write_text(json.dumps(bindings))
+    settings.capacity_policy_file = tmp_path / 'chat-policy.json'
+    settings.capacity_policy_file.touch(mode=0o600)
+    settings.capacity_policy_file.write_text(json.dumps({'replica_source': 'gpustack_ready', 'pools': {
+        MODEL: {'cluster_id': 2, 'model_id': 11, 'owner_principal_id': 1, 'routes': {MODEL: 12}, 'queue_limit': 1},
+    }}))
+    policy, _, revision = configuration(settings)
+    budget = ready_replica_budget(policy, {11: {'cluster_id': 2, 'owner_principal_id': 1, 'ready_replicas': 1}})
+    assert {k: budget['pools'][MODEL][k] for k in ('total', 'sync_reserved', 'async_limit')} == {
+        'total': 1, 'sync_reserved': 1, 'async_limit': 0}
+
+    async def seed():
+        async with await psycopg.AsyncConnection.connect(settings.database_url, row_factory=dict_row) as db:
+            observed = (await (await db.execute('SELECT clock_timestamp() AS at')).fetchone())['at']
+            assert await publish(db, revision, observed, budget)
+
+    service.pause(True)
+    asyncio.run(seed())
+    service.set_capacity_mode(True)
+    service.pause(False)
+    return client, service
+
+
+def mock_upstream(client, upstream):
+    client.app.state.sync_ingress.client_factory = lambda **options: httpx.AsyncClient(
+        transport=httpx.MockTransport(upstream), **options)
+
+
+def test_text_chat_contract_and_token_receipt(chat_env):
+    client, _ = chat_env
+    forwarded = []
+
+    def upstream(request):
+        assert request.url.path == '/v1/chat/completions'
+        forwarded.append(json.loads(request.content))
+        return completion()
+
+    mock_upstream(client, upstream)
+    reply = client.post(CHAT, headers=headers(), json={**BODY, 'max_completion_tokens': 12})
+    assert reply.status_code == 200, reply.text
+    assert reply.json()['model'] == MODEL
+    assert forwarded == [{**BODY, 'model': ROUTE, 'stream': False, 'max_tokens': 12,
+                          'chat_template_kwargs': {'enable_thinking': False}}]
+    usage_id = reply.headers['X-Usage-ID']
+    receipt = client.get('/maas/v1/usages/' + usage_id, headers=headers()).json()
+    assert receipt['source_type'] == 'sync' and receipt['model'] == MODEL
+    assert receipt['tokens'] == {'status': 'available', 'input_tokens': 9, 'output_tokens': 1,
+                                 'source': 'upstream_reported', 'reason': None}
+    assert {'successful_images', 'successful_pages'}.isdisjoint(receipt)
+    assert client.get('/maas/v1/usages/' + usage_id, headers=headers('b')).status_code == 404
+    assert client.get('/maas/v1/usages', headers=headers(), params={'model': MODEL}).json()['items'] == [receipt]
+
+
+def test_text_chat_rejects_unsupported_calls_before_forwarding(chat_env):
+    client, _ = chat_env
+
+    def upstream(_):
+        pytest.fail('Unsupported request was dispatched')
+
+    mock_upstream(client, upstream)
+    assert client.post(CHAT, headers=headers('b'), json=BODY).status_code == 403
+    assert client.post(CHAT, headers=headers(), json={**BODY, 'model': ROUTE}).status_code == 404
+    for extra in [{'stream': True}, {'max_tokens': 2049}, {'max_tokens': 4, 'max_completion_tokens': 4},
+                  {'messages': [{'role': 'user', 'content': [{'type': 'image_url', 'image_url': {}}]}]}]:
+        assert client.post(CHAT, headers=headers(), json={**BODY, **extra}).status_code == 422
+    assert client.post('/gpustack/v1/chat/completions', headers=headers(), json=BODY).status_code == 422
+    asynchronous = client.post('/maas/v1/tasks', headers=headers(idem='not-allowed'), json={'model': MODEL, 'input': {}})
+    assert asynchronous.json()['error']['code'] == 'ASYNC_UNSUPPORTED'
+
+
+def test_text_chat_capacity_and_unknown(chat_env):
+    client, service = chat_env
+    entered, release = Event(), Event()
+
+    async def upstream(request):
+        entered.set()
+        assert await asyncio.to_thread(release.wait, 8)
+        raise httpx.ReadError('injected disconnect', request=request)
+
+    mock_upstream(client, upstream)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        first = pool.submit(client.post, CHAT, headers=headers(), json=BODY)
+        try:
+            assert entered.wait(5)
+            denied = client.post(CHAT, headers=headers(), json=BODY)
+            assert denied.status_code == 429
+            assert denied.json()['error']['code'] == 'SYNC_CAPACITY'
+        finally:
+            release.set()
+        failed = first.result()
+    assert failed.status_code == 503 and failed.json()['error']['code'] == 'UNKNOWN_BACKEND_ACTIVITY'
+    assert client.get('/maas/v1/usages', headers=headers()).json()['items'] == []
+    mock_upstream(client, lambda _: completion())
+    assert client.post(CHAT, headers=headers(), json=BODY).status_code == 200
+    with service.db.transaction() as db:
+        assert db.execute("SELECT count(*) AS n FROM sync_activity WHERE state='UNKNOWN'").fetchone()['n'] == 1
+
+
+def test_chat_recovery_probe_has_no_usage(chat_env, monkeypatch):
+    client, service = chat_env
+    mock_upstream(client, lambda _: completion())
+    monkeypatch.setattr('maas_platform.recovery.SyncIngress', lambda _: client.app.state.sync_ingress)
+    service.pause(True)
+    assert probe_registered_models(service, 'a', None) == [{'model': MODEL, 'revision': 'test-r1', 'text_chars': 2}]
+    with service.db.transaction() as db:
+        assert db.execute('SELECT count(*) AS n FROM ocr_usage_records').fetchone()['n'] == 0

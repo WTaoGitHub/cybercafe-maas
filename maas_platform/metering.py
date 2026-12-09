@@ -1,4 +1,4 @@
-"""Final successful OCR facts; pricing and token estimation are out of scope."""
+"""Final successful inference usage, recorded from observed results."""
 import base64
 import binascii
 import hashlib
@@ -113,12 +113,13 @@ def document_tokens_from_response(envelope):
     return _unavailable_tokens('UPSTREAM_USAGE_INVALID')
 
 
-def receipt(source_type, source_id, model, revision, tokens=None, *, pages=None):
+def receipt(source_type, source_id, model, revision, tokens=None, *, pages=None, tokens_only=False):
     if pages is not None and (type(pages) is not int or not 1 <= pages <= 10):
         raise ValueError('Page receipt requires 1..10 completed pages')
+    counts = {'successful_images': 1} if pages is None else {'successful_pages': pages}
     return {'id':'usage_'+source_type+'_'+source_id,'status':'final','source_type':source_type,
             'source_id':source_id,'model':model,'revision':revision,
-            **({'successful_images':1} if pages is None else {'successful_pages':pages}),
+            **({} if tokens_only else counts),
             'tokens':tokens or tokens_from_response(None),
             'recorded_at':datetime.now(timezone.utc).isoformat()}
 

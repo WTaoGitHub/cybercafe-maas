@@ -130,9 +130,11 @@ def test_openapi_enum_and_open_string_contracts():
     ):
         op = paths[receipt_path]['get']
         assert {'$ref': '#/components/parameters/UsageType'} not in op['parameters']
-        assert op['responses']['200']['content']['application/json']['schema'] == {
-            'oneOf': [{'$ref': '#/components/schemas/OCRUsage'}, {'$ref': '#/components/schemas/DocumentUsage'}]
-        }
+        expected = {'OCRUsage', 'DocumentUsage'}
+        if receipt_path == '/maas/v1/usages/{ident}':
+            expected.add('TextChatUsage')
+        variants = op['responses']['200']['content']['application/json']['schema']['oneOf']
+        assert {ref['$ref'] for ref in variants} == {f'#/components/schemas/{name}' for name in expected}
         assert op['responses']['404']['$ref'] == not_found_ref
 
     list_op = paths['/maas/v1/usages']['get']

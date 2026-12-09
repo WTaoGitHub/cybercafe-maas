@@ -14,7 +14,7 @@
 
 1. 导入 `openapi.yaml` 或 `openapi.json`；选择 HTTP 或 HTTPS 服务器，替换 host/port 为运维提供的可达入口。
 2. 在 Authorize 中输入已登记推理 key，不能使用管理 key 代替。不把真实 key 保存进文档。
-3. 同步调用使用 `POST /maas/v1/chat/completions` 并在 `messages` 中提供图片。异步可调用 `/maas/v1/ocr`，也可通过 `/maas/v1/tasks` 提交 `PP-OCRv4`、`OvisOCR3` 或 `Unlimited-OCR-2` 任务、查询并下载结果。
+3. 同步调用使用 `POST /maas/v1/chat/completions`。`qwen3.5-9b-fp8` 使用纯文本消息，PP-OCRv4 使用单图消息。异步可调用 `/maas/v1/ocr`，也可通过 `/maas/v1/tasks` 提交 `PP-OCRv4`、`OvisOCR3` 或 `Unlimited-OCR-2` 任务、查询并下载结果。
 4. “Try it out”需要浏览器能访问目标地址、证书受信且跨域策略允许。当前入口未配置通用CORS，浏览器调用失败不等于curl不可用；本次不改变CORS、监听或服务器路由。实际调用可按[API手册](README.md)使用curl/Python。
 
 OpenAPI 文件供离线导入。客户模型列表使用 `GET /maas/v1/models`，文档任务沿用统一 MaaS 客户入口。

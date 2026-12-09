@@ -96,13 +96,19 @@ class DigestAdapter(LocalAdapter):
 from .ocr_connector import OCRAdapter
 from .document_ocr import DocumentOCRAdapter
 from .ovis_ocr import OvisOCRAdapter
+from .chat_connector import CHAT_DRIVER, ChatAdapter
 
 _REGISTRY = {'mock': EchoAdapter(), 'local.sha256': DigestAdapter(), 'gpustack.ocr': OCRAdapter(),
-             'gpustack.document_ocr': DocumentOCRAdapter(), 'gpustack.ovisocr3': OvisOCRAdapter()}
+             'gpustack.document_ocr': DocumentOCRAdapter(), 'gpustack.ovisocr3': OvisOCRAdapter(),
+             CHAT_DRIVER: ChatAdapter()}
 
 
 def supports_sync(driver):
-    return driver == 'gpustack.ocr'
+    return driver in ('gpustack.ocr', CHAT_DRIVER)
+
+
+def supports_async(driver):
+    return driver != CHAT_DRIVER
 
 
 def adapter_for(driver):

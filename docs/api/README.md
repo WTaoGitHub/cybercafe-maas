@@ -65,7 +65,7 @@ key须由管理员登记到MaaS credential/project/逻辑模型，并在GPUStack
 | 方法 | 路径 | 成功状态 | 用途 |
 |---|---|---:|---|
 | POST | `/maas/v1/ocr` | 202/200 | 异步 OCR 任务提交；详见[契约](CONSUMER-OCR.md) |
-| POST | `/maas/v1/chat/completions` | 200 | 同步 Chat OCR，stream=false |
+| POST | `/maas/v1/chat/completions` | 200 | 同步文本 Chat 或单图 OCR，`stream=false` |
 | POST | `/maas/v1/artifacts` | 201 | 上传输入文件 |
 | GET | `/maas/v1/artifacts/{ident}` | 200 | 下载同project的未过期输入或结果 |
 | POST | `/maas/v1/tasks` | 202 / 200 | 新建异步任务 / 幂等复用 |
@@ -83,6 +83,7 @@ OpenAI 客户端可将 `base_url` 设为 `<MaaS 入口>/maas/v1`，使用现有 
 | `PP-OCRv4` | `ocr.default` |
 | `Unlimited-OCR-2` | `document.unlimited-ocr-2` |
 | `OvisOCR3` | `ocr.ovisocr3` |
+| `qwen3.5-9b-fp8` | — |
 
 名称区分大小写。两种写法共享原 Key 的授权、容量池和计量。异步任务及用量收据使用原逻辑 ID；同一异步请求换用另一种写法重试时，可沿用原幂等键。列表仅展示已授权且上游可用的模型。
 
@@ -135,6 +136,24 @@ JPEG使用 `data:image/jpeg;base64,...`。`image_url.url`此处不支持远程HT
 `choices[0].message.content`是**JSON字符串**，需要第二次JSON解析，内容格式见第8节。网关可能重写响应model为上游路由名，不应依赖它回显ocr.default。OCR没有真实token用量，响应不承诺提供token usage。
 
 同步请求等待OCR完成，无持久task ID、结果下载ID或同步幂等保证。超时/断连时后台可能已经执行，不能自动重发来“确认”。目前正式模型预算25秒，受控同步代码上限为 `min(model.max_runtime_s, 120)`；并非所有请求都可等待120秒。若模型当前仅剩1个有效并发槽位，同步请求会在执行预算外先等待下一个空位（默认最多3秒），超时仍未获得槽位时返回可重试 `429 SYNC_CAPACITY`。
+
+### 3.3 同步文本 Chat
+
+通过 `POST /maas/v1/chat/completions` 发送文本，使用获准访问该模型的 Bearer Key。
+
+```json
+{
+  "model": "qwen3.5-9b-fp8",
+  "messages": [{"role": "user", "content": "用一句话解释什么是显存。"}],
+  "max_tokens": 64,
+  "stream": false
+}
+```
+
+- `messages` 支持 `system`、`user`、`assistant` 角色，至少有一条 `user` 消息。内容可用字符串或 `{"type":"text","text":"..."}` 组成的数组。
+- `max_tokens` 或 `max_completion_tokens` 二选一，范围 1–2048，默认 512。支持 `temperature`、`top_p` 和 `chat_template_kwargs.enable_thinking`，思考模式默认关闭。当前模型的输入与输出合计受上游 8,192 token 上下文限制。
+- 从 `choices[0].message.content` 读取回复。`usage` 返回上游原始 token 用量，`X-Usage-ID` 对应 MaaS 的最终收据，可通过 `/maas/v1/usages/{ident}` 获取。收据的 `tokens.status` 表示用量是否有有效上游报告。
+- 当前单副本同一时刻只受理一笔推理，额度满时返回 `429 SYNC_CAPACITY`。发送后结果不明时返回 `503 UNKNOWN_BACKEND_ACTIVITY`，同步端点没有请求去重。
 
 ## 4. 文件上传与下载
 

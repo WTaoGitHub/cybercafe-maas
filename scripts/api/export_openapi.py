@@ -9,6 +9,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
 from maas_platform.consumer_ocr import AsyncConsumerOCRRequest
+from maas_platform.chat_connector import ChatRequest as TextChatRequest
 from maas_platform.metering import UsageType
 from maas_platform.ocr_connector import OCRInput, OCRParameters, OCRResult
 from maas_platform.schemas import (
@@ -244,6 +245,12 @@ S['OCRUsage'] = obj(
     ['id', 'status', 'source_type', 'source_id', 'model', 'revision', 'successful_images', 'tokens', 'recorded_at'],
 )
 
+S['TextChatUsage'] = copy.deepcopy(S['OCRUsage'])
+S['TextChatUsage']['properties'].pop('successful_images')
+S['TextChatUsage']['required'].remove('successful_images')
+S['TextChatUsage']['properties']['source_type'] = {'const': 'sync'}
+S['TextChatUsage']['additionalProperties'] = False
+
 S['TaskResult']['properties']['metering'] = {
     **ref('OCRUsage'),
     'description': '最终成功用量收据；历史结果文件可能不包含此字段，可改查计量接口。',
@@ -281,6 +288,11 @@ S['ChatRequest'] = obj(
     additionalProperties=True,
 )
 
+text_chat = TextChatRequest.model_json_schema(ref_template='#/components/schemas/{model}')
+S.update(text_chat.pop('$defs', {}))
+S['TextChatRequest'] = text_chat
+S['TextChatRequest']['properties']['model']['examples'] = ['qwen3.5-9b-fp8']
+
 S['ChatResponse'] = obj(
     {
         'choices': {
@@ -290,7 +302,7 @@ S['ChatResponse'] = obj(
                 {
                     'message': obj(
                         {
-                            'content': string('JSON 编码的 OCRResult 字符串，需二次 JSON 解析。'),
+                            'content': {'type': ['string', 'null'], 'description': '文本模型直接返回文字。PP-OCRv4 返回 JSON 编码的 OCRResult 字符串。'},
                             'role': string('通常为 assistant。'),
                         },
                         ['content'],
@@ -326,7 +338,7 @@ HEADERS = {
         'schema': {'const': 'attachment'},
     },
     'XUsageId': {
-        'description': '已确认的单图 OCR 成功时返回，可用于 GET /maas/v1/usages/{ident} 查询；内部探针或非单图旧透传不返回该头。同步调用无持久去重，重复调用可能产生新用量。',
+        'description': '成功的文本 Chat 或单图 OCR 用量 ID，通过 GET /maas/v1/usages/{ident} 查询。同步调用无持久去重，重复调用可能产生新用量。',
         'schema': {'type': 'string'},
     },
 }
@@ -597,13 +609,19 @@ add(
     '/maas/v1/chat/completions',
     'post',
     'maasChatOCR',
-    '同步 OCR（Chat 格式）',
-    '同步执行标准单图 OCR 并返回上游 Chat JSON。`choices[0].message.content` 为 `OCRResult` 的 JSON 字符串，需要二次解析。\n\n'
+    '同步文本或单图 OCR（Chat 格式）',
+    '按模型执行同步推理。`qwen3.5-9b-fp8` 接收纯文本消息，返回文本和上游 token 用量。PP-OCRv4 接收单图，`choices[0].message.content` 为需要二次解析的 OCR JSON 字符串。\n\n'
     '- 仅支持 `stream=false`。\n'
+    '- 文本请求通过 `max_tokens` 或 `max_completion_tokens` 指定输出上限，二选一，默认 512，最大 2048。\n'
     '- 传输完成状态不明时请避免自动重发，同步请求的重发会被当作新请求处理。',
     '同步OCR',
     {200: json_response('非流式 Chat 响应。', ref('ChatResponse'), copy.deepcopy(sync_headers))},
-    jsonbody('ChatRequest'),
+    {'required': True, 'content': {'application/json': {
+        'schema': {'oneOf': [ref('ChatRequest'), ref('TextChatRequest')]},
+        'examples': {'textChat': {'value': {'model': 'qwen3.5-9b-fp8',
+                                          'messages': [{'role': 'user', 'content': '用一句话解释什么是显存。'}],
+                                          'max_tokens': 64, 'stream': False}}},
+    }}},
     codes=['400', '404', '429', '502'],
     overrides={'400': 'BadRequest'},
 )
@@ -833,7 +851,7 @@ S['UsageList'] = obj(
     {
         'items': {
             'type': 'array',
-            'items': {'oneOf': [ref('OCRUsage')]},
+            'items': {'oneOf': [ref('OCRUsage'), ref('TextChatUsage')]},
             'description': '按入账时间与计量 ID 升序（created_at ASC, id ASC）返回的最终收据列表。',
         },
         'next_cursor': {
@@ -879,11 +897,11 @@ add(
     'getUsage',
     '查询最终用量收据',
     '使用同步响应头 `X-Usage-ID` 或异步结果中的 `metering.id` 查询同 `project` 的唯一最终成功用量收据（独立于结果文件 TTL 长期保存）。\n\n'
-    '- 本接口始终返回完整最终收据（单图模型为 `OCRUsage`，文档模型为 `DocumentUsage`），其中 `tokens.status` 明确区分上游已上报与不可用/未上报原因；不支持 `usage_type` 或其他查询参数。\n'
+    '- 本接口返回完整最终收据。文本 Chat 使用 `TextChatUsage`，其用量只包含 `tokens`。`tokens.status` 区分上游已上报与用量不可用。\n'
     '- 不存在或跨 `project` 不可见时返回 `404/USAGE_NOT_AVAILABLE`。\n'
     '- 建议使用分工：已知收据 ID（特别是同步调用拿到的 `X-Usage-ID`）用本接口；已知任务 ID 直接取收据用 `GET /maas/v1/tasks/{ident}/usage`；轮询任务状态或需要 `usage_type` 单维度摘要时用 `GET /maas/v1/tasks/{ident}`；按时间窗口对账用 `GET /maas/v1/usages`。',
     '计量',
-    {200: json_response('最终成功用量事实。', {'oneOf': [ref('OCRUsage')]}, copy.deepcopy(usage_headers))},
+    {200: json_response('最终成功用量事实。', {'oneOf': [ref('OCRUsage'), ref('TextChatUsage')]}, copy.deepcopy(usage_headers))},
     params=[pref('UsageIdent')],
     codes=['404'],
     overrides={'404': 'NotFoundUsage'},
@@ -1017,6 +1035,7 @@ doc = {
             '- **标准单图 OCR（`PP-OCRv4` / 兼容名 `ocr.default`）**支持同步 Chat `POST /maas/v1/chat/completions`、异步快捷入口 `POST /maas/v1/ocr`（总期限 120 秒）与统一任务入口 `POST /maas/v1/tasks`。\n'
             '- **多模态单图抽取与 OCR（`OvisOCR3` / 兼容名 `ocr.ovisocr3`）**：通过 `POST /maas/v1/tasks` 提交单图与可选 `prompt`，支持 `text`、`json_object` 和 `json_schema` 输出约束。\n'
             '- **多页文档解析（`Unlimited-OCR-2` / 兼容名 `document.unlimited-ocr-2`）**：通过 `POST /maas/v1/tasks` 提交 PDF、PNG 或 JPEG，支持 `artifact_id`、`document_base64` 和 `document_url` 三种输入方式，输出结构化版面与 Markdown。\n\n'
+            '- **文本对话（`qwen3.5-9b-fp8`）**：通过 `POST /maas/v1/chat/completions` 发送纯文本消息，成功收据记录上游 token 用量。\n\n'
             '通过 `GET /maas/v1/models` 查询当前凭据可见的对外模型（仅返回新名，兼容别名沿用同一授权）。\n\n'
             '> **Batch 批处理状态提示**：Batch 批处理尚未实现，仅作参考；其独立草案维护在仓库 `docs/api/batch.openapi.yaml`（[E2 #3](https://github.com/WTaoGitHub/cybercafe-maas/issues/3)），不包含在本正式规范中。\n\n'
             '## 认证与隔离\n'
@@ -1054,7 +1073,7 @@ doc = {
     ],
     'security': [{'BearerAuth': []}],
     'tags': [
-        {'name': '同步OCR', 'description': '同步完成并返回识别结果。'},
+        {'name': '同步OCR', 'description': '同步完成并返回 OCR 或文本生成结果。'},
         {'name': '文件', 'description': '上传和下载 project 隔离的输入与结果文件。'},
         {'name': '异步任务', 'description': '受理、查询和取消持久任务。'},
         {'name': '模型能力', 'description': '查询已登记及获授权能力（非实时 GPU 健康检查）。'},

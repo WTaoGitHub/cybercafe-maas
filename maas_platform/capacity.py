@@ -6,7 +6,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, PositiveInt, StringConstraints, model_validator
 
-from .adapters import supports_sync
+from .adapters import supports_async, supports_sync
 from .replica_resources import positive_bytes
 
 
@@ -142,14 +142,16 @@ def bind_capacity_catalog(policy, catalog):
         return policy, names
     pools = {}
     for key, pool in policy.pools.items():
-        dual_mode = any(supports_sync(catalog[alias].get('driver')) for alias in pool.routes)
-        percent = min(20, pool.sync_percent) if dual_mode else 0
+        drivers = {catalog[alias].get('driver') for alias in pool.routes}
+        percent = 0
+        if any(supports_sync(driver) for driver in drivers):
+            percent = min(20, pool.sync_percent) if any(supports_async(driver) for driver in drivers) else 100
         pools[key] = pool.model_copy(update={'sync_percent': percent})
     return policy.model_copy(update={'pools': pools}), names
 
 
 def limits(total, percent, *, single_slot_priority=False):
-    if single_slot_priority and total == 1 and percent > 0:
+    if single_slot_priority and total == 1 and 0 < percent < 100:
         return {'total': 1, 'sync_reserved': 0, 'async_limit': 1, 'sync_priority': True}
     reserve = (total * percent + 99) // 100
     result = {'total': total, 'sync_reserved': reserve, 'async_limit': total - reserve}
@@ -162,8 +164,10 @@ def global_pool_limits(pools, cap=None):
     total = sum(pool['total'] for pool in pools)
     if cap is not None:
         total = min(total, cap)
-    reserve = min(total, sum(pool['sync_reserved'] for pool in pools))
-    return {'total': total, 'sync_reserved': reserve, 'async_limit': total - reserve}
+    # An idle sync-only pool must not consume a shared slot when the site is capped.
+    shared_reserve = sum(pool['sync_reserved'] for pool in pools if pool['async_limit'])
+    async_limit = min(sum(pool['async_limit'] for pool in pools), max(0, total - shared_reserve))
+    return {'total': total, 'sync_reserved': total - async_limit, 'async_limit': async_limit}
 
 
 def ready_replica_budget(policy, models):

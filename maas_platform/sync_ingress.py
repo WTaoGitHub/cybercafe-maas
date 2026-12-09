@@ -11,6 +11,7 @@ from starlette.concurrency import run_in_threadpool
 from .adapters import supports_sync
 from .capacity_admission import Admission, follows_ready_capacity, unavailable
 from .capacity_trace import record_transport
+from .chat_connector import CHAT_DRIVER, chat_input, chat_output
 from .controller_capacity import local_slots
 from .errors import ServiceError
 from .pp_ocr_execution import ATTEMPT_HEADER, check_success_headers, finished
@@ -171,25 +172,28 @@ class SyncIngress:
                     persist(c,row['project'],metering)
             return row and row['state'] == 'RESOLVED'
 
-    async def infer(self,who,body,probe=False,prepare_input=None,map_output=None,request_id=None):
+    async def infer(self,who,body,probe=False,prepare_input=None,map_output=None,request_id=None,*,allow_text_chat=True):
         slots = self.request_slots
         if slots is None:
-            return await self._infer(who, body, probe, prepare_input, map_output, request_id)
+            return await self._infer(who, body, probe, prepare_input, map_output, request_id, allow_text_chat)
         if not slots.acquire(blocking=False):
             raise ServiceError('SYNC_CONTROLLER_CAPACITY',
                                f'Synchronous controller capacity is full ({self.request_capacity_basis})',429,True)
         try:
-            return await self._infer(who, body, probe, prepare_input, map_output, request_id)
+            return await self._infer(who, body, probe, prepare_input, map_output, request_id, allow_text_chat)
         finally:
             slots.release()
 
-    async def _infer(self,who,body,probe,prepare_input,map_output,request_id):
+    async def _infer(self,who,body,probe,prepare_input,map_output,request_id,allow_text_chat):
         if not isinstance(body,dict) or not isinstance(body.get('model'),str) or body.get('stream',False) is not False:
             raise ServiceError('SYNC_INPUT','Use a registered logical model and stream=false',422)
         name=body['model'];model=self.service.model(name)
-        if not supports_sync(model['driver']):
-            raise ServiceError('SYNC_UNSUPPORTED','This synchronous pilot supports the registered OCR connector',422)
+        text_chat = model['driver'] == CHAT_DRIVER
+        if not supports_sync(model['driver']) or (text_chat and not allow_text_chat):
+            raise ServiceError('SYNC_UNSUPPORTED','This model does not support synchronous Chat Completions',422)
         self.service.auth.authorize(who,name,model)
+        if text_chat:
+            body = chat_input(body)
         key=self.service.auth.key_for(who)
         runtime=min(model['max_runtime_s'],120)
         if prepare_input and getattr(self.service.settings, 'capacity_policy_file', None):
@@ -241,14 +245,20 @@ class SyncIngress:
                             raise ServiceError('UNKNOWN_BACKEND_ACTIVITY','Upstream completion is unconfirmed',503)
                         if response.status_code!=200:
                             raise ServiceError('UPSTREAM_REJECTED','Inference rejected by upstream',response.status_code)
-                        try:json.loads(raw)
+                        try:envelope=json.loads(raw)
                         except ValueError:raise ServiceError('OUTPUT_INVALID','Upstream returned invalid JSON',502) from None
+                        if text_chat:
+                            envelope = chat_output(envelope)
+                            if envelope.get('model') != name:
+                                envelope['model'] = name
+                                raw = json.dumps(envelope, ensure_ascii=False).encode()
                         output=map_output(bytes(raw)) if map_output else bytes(raw)
                         if len(output)>self.service.settings.max_output_bytes:
                             raise ServiceError('OUTPUT_SIZE','Converted inference output exceeds limit',502)
                         from .metering import receipt,tokens_from_response,single_image_ocr
-                        if not probe and single_image_ocr(body,json.loads(raw)):
-                            metering=receipt('sync',token,name,model['revision'],tokens_from_response(json.loads(raw)))
+                        if not probe and (text_chat or single_image_ocr(body,envelope)):
+                            metering=receipt('sync',token,name,model['revision'],tokens_from_response(envelope),
+                                             tokens_only=text_chat)
                         successful=True
                         response_headers={'Cache-Control':'no-store'}
                         if metering:response_headers['X-Usage-ID']=metering['id']

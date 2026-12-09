@@ -1,0 +1,77 @@
+"""The text-only subset of Chat Completions exposed by MaaS."""
+
+from typing import Annotated, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
+
+from .errors import ServiceError
+
+
+CHAT_DRIVER = 'gpustack.chat'
+OutputTokens = Annotated[int, Field(ge=1, le=2048)]
+Text = Annotated[str, Field(min_length=1)]
+
+
+class ChatAdapter:
+    requires_upstream = True
+    supports_execution_guard = False
+
+
+class ChatModel(BaseModel):
+    model_config = ConfigDict(extra='forbid', strict=True, allow_inf_nan=False)
+
+
+class TextPart(ChatModel):
+    type: Literal['text']
+    text: Text
+
+
+class Message(ChatModel):
+    role: Literal['system', 'user', 'assistant']
+    content: Text | Annotated[list[TextPart], Field(min_length=1)]
+
+
+class TemplateOptions(ChatModel):
+    enable_thinking: bool = False
+
+
+class ChatRequest(ChatModel):
+    model: str
+    messages: Annotated[list[Message], Field(min_length=1)]
+    stream: Literal[False] = False
+    max_tokens: OutputTokens | None = None
+    max_completion_tokens: OutputTokens | None = None
+    temperature: Annotated[float, Field(ge=0, le=2)] | None = None
+    top_p: Annotated[float, Field(gt=0, le=1)] | None = None
+    chat_template_kwargs: TemplateOptions = Field(default_factory=TemplateOptions)
+
+    @model_validator(mode='after')
+    def validate_generation(self):
+        if self.max_tokens is not None and self.max_completion_tokens is not None:
+            raise ValueError('Specify one output token limit')
+        if not any(message.role == 'user' for message in self.messages):
+            raise ValueError('A user message is required')
+        return self
+
+
+def chat_input(body):
+    try:
+        request = ChatRequest.model_validate(body)
+    except ValidationError:
+        raise ServiceError('SYNC_INPUT', 'Invalid text messages or generation options', 422) from None
+    forwarded = request.model_dump(exclude_none=True)
+    forwarded['max_tokens'] = forwarded.pop('max_completion_tokens', None) or request.max_tokens or 512
+    return forwarded
+
+
+def chat_output(envelope):
+    try:
+        choice, = envelope['choices']
+        message = choice['message']
+        if (envelope.get('object') == 'chat.completion' and message.get('role') == 'assistant'
+                and choice.get('finish_reason') in ('stop', 'length')
+                and any(isinstance(message.get(field), str) for field in ('content', 'reasoning', 'reasoning_content'))):
+            return envelope
+    except (AttributeError, KeyError, TypeError, ValueError):
+        pass
+    raise ServiceError('OUTPUT_INVALID', 'GPUStack returned an invalid text completion', 502)

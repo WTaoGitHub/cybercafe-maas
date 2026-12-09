@@ -3,7 +3,7 @@
   "info": {
     "title": "Cybercafe MaaS OCR 与文档推理 API",
     "version": "2026-12-08",
-    "description": "## 概览与模型\n本规范定义 Cybercafe MaaS 的 11 个客户操作。\n- **标准单图 OCR（`PP-OCRv4` / 兼容名 `ocr.default`）**支持同步 Chat `POST /maas/v1/chat/completions`、异步快捷入口 `POST /maas/v1/ocr`（总期限 120 秒）与统一任务入口 `POST /maas/v1/tasks`。\n- **多模态单图抽取与 OCR（`OvisOCR3` / 兼容名 `ocr.ovisocr3`）**：通过 `POST /maas/v1/tasks` 提交单图与可选 `prompt`，支持 `text`、`json_object` 和 `json_schema` 输出约束。\n- **多页文档解析（`Unlimited-OCR-2` / 兼容名 `document.unlimited-ocr-2`）**：通过 `POST /maas/v1/tasks` 提交 PDF、PNG 或 JPEG，支持 `artifact_id`、`document_base64` 和 `document_url` 三种输入方式，输出结构化版面与 Markdown。\n\n通过 `GET /maas/v1/models` 查询当前凭据可见的对外模型（仅返回新名，兼容别名沿用同一授权）。\n\n> **Batch 批处理状态提示**：Batch 批处理尚未实现，仅作参考；其独立草案维护在仓库 `docs/api/batch.openapi.yaml`（[E2 #3](https://github.com/WTaoGitHub/cybercafe-maas/issues/3)），不包含在本正式规范中。\n\n## 认证与隔离\n- 所有接口均使用管理员登记且已授权的 **Bearer 推理 Key**（非管理 Key）。\n- `project` 是 MaaS 的资源隔离与配额归属边界（不是 GPUStack cluster 或最终用户账号），由管理员在服务端绑定至 Bearer Key：一个 Key 唯一绑定一个 `project`，多个 Key 可共用同一 `project` 并共享其任务、文件、幂等空间及配额。\n- 调用方无需也不能在请求中指定或切换 `project`（`X-Project`、`X-User-ID` 等请求头不改变归属）；如需访问其他 `project`，请切换对应的 Bearer Key。跨 `project` 访问资源返回 `404`。\n\n## 输入与文档限额\n- **JSON 请求体**按整个请求体的字节数计量，包含 Base64 字符串和其他 JSON 字段。同步 Chat、`POST /maas/v1/ocr` 及内嵌 Base64 文件的 `POST /maas/v1/tasks` 默认最多 20 MiB。通过 `POST /maas/v1/tasks` 引用 `artifact_id` 或传入文件 URL 时，整个 JSON 请求体最多 64 KiB。\n- **文件上传**使用 `POST /maas/v1/artifacts`，请求体为文件原始字节。普通文件（包括图片和 `application/json` 文件）默认最多 10 MiB。对普通图片，上传阶段只检查文件字节数和声明的媒体类型。PDF 使用下方的独立上传上限。\n- **异步单图**使用内嵌 Base64 或 URL 时，从 Base64 还原或从 URL 下载的 PNG/JPEG 文件默认最多 10 MiB。解析图片时，宽 × 高最多 20,000,000 像素。\n- **异步文档**使用 `document_base64` 或 `document_url` 时，解码或下载得到的 PDF、PNG 或 JPEG 文件默认最多 10 MiB。\n- `Unlimited-OCR-2` 单请求 PDF 契约：1–10 页、≤ 90 MiB（94,371,840 字节），渲染 150/200 DPI（默认 150），单页 ≤ 10,000,000 像素、整份 ≤ 21,770,000 像素。单次尝试最多 600 秒，任务总期限默认 900 秒，可设为 1–3,600 秒。\n\n## 幂等、错误处理与计量\n- 异步任务创建使用 `Idempotency-Key` 保证项目内幂等；完成状态不明的推理不得换键重发。\n- 网关代理层在 `413`/`504` 等异常时可能返回 `text/html` 错误页，客户端应先校验 HTTP 状态码与 `Content-Type`。\n- 仅任务详情 `GET /maas/v1/tasks/{ident}` 支持 `usage_type` 筛选（`images` / `pages` / `tokens`），省略时返回完整最终收据（尚无最终收据时 `usage` 为 `null`）；三个专用用量接口 `/maas/v1/usages`、`/maas/v1/usages/{ident}` 与 `/maas/v1/tasks/{ident}/usage` 始终返回完整最终收据。部分示例响应取自脱敏历史验收数据，历史 ID 不可直接复用。"
+    "description": "## 概览与模型\n本规范定义 Cybercafe MaaS 的 11 个客户操作。\n- **标准单图 OCR（`PP-OCRv4` / 兼容名 `ocr.default`）**支持同步 Chat `POST /maas/v1/chat/completions`、异步快捷入口 `POST /maas/v1/ocr`（总期限 120 秒）与统一任务入口 `POST /maas/v1/tasks`。\n- **多模态单图抽取与 OCR（`OvisOCR3` / 兼容名 `ocr.ovisocr3`）**：通过 `POST /maas/v1/tasks` 提交单图与可选 `prompt`，支持 `text`、`json_object` 和 `json_schema` 输出约束。\n- **多页文档解析（`Unlimited-OCR-2` / 兼容名 `document.unlimited-ocr-2`）**：通过 `POST /maas/v1/tasks` 提交 PDF、PNG 或 JPEG，支持 `artifact_id`、`document_base64` 和 `document_url` 三种输入方式，输出结构化版面与 Markdown。\n\n- **文本对话（`qwen3.5-9b-fp8`）**：通过 `POST /maas/v1/chat/completions` 发送纯文本消息，成功收据记录上游 token 用量。\n\n通过 `GET /maas/v1/models` 查询当前凭据可见的对外模型（仅返回新名，兼容别名沿用同一授权）。\n\n> **Batch 批处理状态提示**：Batch 批处理尚未实现，仅作参考；其独立草案维护在仓库 `docs/api/batch.openapi.yaml`（[E2 #3](https://github.com/WTaoGitHub/cybercafe-maas/issues/3)），不包含在本正式规范中。\n\n## 认证与隔离\n- 所有接口均使用管理员登记且已授权的 **Bearer 推理 Key**（非管理 Key）。\n- `project` 是 MaaS 的资源隔离与配额归属边界（不是 GPUStack cluster 或最终用户账号），由管理员在服务端绑定至 Bearer Key：一个 Key 唯一绑定一个 `project`，多个 Key 可共用同一 `project` 并共享其任务、文件、幂等空间及配额。\n- 调用方无需也不能在请求中指定或切换 `project`（`X-Project`、`X-User-ID` 等请求头不改变归属）；如需访问其他 `project`，请切换对应的 Bearer Key。跨 `project` 访问资源返回 `404`。\n\n## 输入与文档限额\n- **JSON 请求体**按整个请求体的字节数计量，包含 Base64 字符串和其他 JSON 字段。同步 Chat、`POST /maas/v1/ocr` 及内嵌 Base64 文件的 `POST /maas/v1/tasks` 默认最多 20 MiB。通过 `POST /maas/v1/tasks` 引用 `artifact_id` 或传入文件 URL 时，整个 JSON 请求体最多 64 KiB。\n- **文件上传**使用 `POST /maas/v1/artifacts`，请求体为文件原始字节。普通文件（包括图片和 `application/json` 文件）默认最多 10 MiB。对普通图片，上传阶段只检查文件字节数和声明的媒体类型。PDF 使用下方的独立上传上限。\n- **异步单图**使用内嵌 Base64 或 URL 时，从 Base64 还原或从 URL 下载的 PNG/JPEG 文件默认最多 10 MiB。解析图片时，宽 × 高最多 20,000,000 像素。\n- **异步文档**使用 `document_base64` 或 `document_url` 时，解码或下载得到的 PDF、PNG 或 JPEG 文件默认最多 10 MiB。\n- `Unlimited-OCR-2` 单请求 PDF 契约：1–10 页、≤ 90 MiB（94,371,840 字节），渲染 150/200 DPI（默认 150），单页 ≤ 10,000,000 像素、整份 ≤ 21,770,000 像素。单次尝试最多 600 秒，任务总期限默认 900 秒，可设为 1–3,600 秒。\n\n## 幂等、错误处理与计量\n- 异步任务创建使用 `Idempotency-Key` 保证项目内幂等；完成状态不明的推理不得换键重发。\n- 网关代理层在 `413`/`504` 等异常时可能返回 `text/html` 错误页，客户端应先校验 HTTP 状态码与 `Content-Type`。\n- 仅任务详情 `GET /maas/v1/tasks/{ident}` 支持 `usage_type` 筛选（`images` / `pages` / `tokens`），省略时返回完整最终收据（尚无最终收据时 `usage` 为 `null`）；三个专用用量接口 `/maas/v1/usages`、`/maas/v1/usages/{ident}` 与 `/maas/v1/tasks/{ident}/usage` 始终返回完整最终收据。部分示例响应取自脱敏历史验收数据，历史 ID 不可直接复用。"
   },
   "servers": [
     {
@@ -39,7 +39,7 @@
   "tags": [
     {
       "name": "同步OCR",
-      "description": "同步完成并返回识别结果。"
+      "description": "同步完成并返回 OCR 或文本生成结果。"
     },
     {
       "name": "文件",
@@ -186,8 +186,8 @@
     "/maas/v1/chat/completions": {
       "post": {
         "operationId": "maasChatOCR",
-        "summary": "同步 OCR（Chat 格式）",
-        "description": "同步执行标准单图 OCR 并返回上游 Chat JSON。`choices[0].message.content` 为 `OCRResult` 的 JSON 字符串，需要二次解析。\n\n- 仅支持 `stream=false`。\n- 传输完成状态不明时请避免自动重发，同步请求的重发会被当作新请求处理。",
+        "summary": "同步文本或单图 OCR（Chat 格式）",
+        "description": "按模型执行同步推理。`qwen3.5-9b-fp8` 接收纯文本消息，返回文本和上游 token 用量。PP-OCRv4 接收单图，`choices[0].message.content` 为需要二次解析的 OCR JSON 字符串。\n\n- 仅支持 `stream=false`。\n- 文本请求通过 `max_tokens` 或 `max_completion_tokens` 指定输出上限，二选一，默认 512，最大 2048。\n- 传输完成状态不明时请避免自动重发，同步请求的重发会被当作新请求处理。",
         "tags": [
           "同步OCR"
         ],
@@ -272,7 +272,29 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ChatRequest"
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/ChatRequest"
+                  },
+                  {
+                    "$ref": "#/components/schemas/TextChatRequest"
+                  }
+                ]
+              },
+              "examples": {
+                "textChat": {
+                  "value": {
+                    "model": "qwen3.5-9b-fp8",
+                    "messages": [
+                      {
+                        "role": "user",
+                        "content": "用一句话解释什么是显存。"
+                      }
+                    ],
+                    "max_tokens": 64,
+                    "stream": false
+                  }
+                }
               }
             }
           }
@@ -1845,7 +1867,7 @@
       "get": {
         "operationId": "getUsage",
         "summary": "查询最终用量收据",
-        "description": "使用同步响应头 `X-Usage-ID` 或异步结果中的 `metering.id` 查询同 `project` 的唯一最终成功用量收据（独立于结果文件 TTL 长期保存）。\n\n- 本接口始终返回完整最终收据（单图模型为 `OCRUsage`，文档模型为 `DocumentUsage`），其中 `tokens.status` 明确区分上游已上报与不可用/未上报原因；不支持 `usage_type` 或其他查询参数。\n- 不存在或跨 `project` 不可见时返回 `404/USAGE_NOT_AVAILABLE`。\n- 建议使用分工：已知收据 ID（特别是同步调用拿到的 `X-Usage-ID`）用本接口；已知任务 ID 直接取收据用 `GET /maas/v1/tasks/{ident}/usage`；轮询任务状态或需要 `usage_type` 单维度摘要时用 `GET /maas/v1/tasks/{ident}`；按时间窗口对账用 `GET /maas/v1/usages`。",
+        "description": "使用同步响应头 `X-Usage-ID` 或异步结果中的 `metering.id` 查询同 `project` 的唯一最终成功用量收据（独立于结果文件 TTL 长期保存）。\n\n- 本接口返回完整最终收据。文本 Chat 使用 `TextChatUsage`，其用量只包含 `tokens`。`tokens.status` 区分上游已上报与用量不可用。\n- 不存在或跨 `project` 不可见时返回 `404/USAGE_NOT_AVAILABLE`。\n- 建议使用分工：已知收据 ID（特别是同步调用拿到的 `X-Usage-ID`）用本接口；已知任务 ID 直接取收据用 `GET /maas/v1/tasks/{ident}/usage`；轮询任务状态或需要 `usage_type` 单维度摘要时用 `GET /maas/v1/tasks/{ident}`；按时间窗口对账用 `GET /maas/v1/usages`。",
         "tags": [
           "计量"
         ],
@@ -1863,6 +1885,9 @@
                   "oneOf": [
                     {
                       "$ref": "#/components/schemas/OCRUsage"
+                    },
+                    {
+                      "$ref": "#/components/schemas/TextChatUsage"
                     },
                     {
                       "$ref": "#/components/schemas/DocumentUsage"
@@ -2103,7 +2128,7 @@
         }
       },
       "XUsageId": {
-        "description": "已确认的单图 OCR 成功时返回，可用于 GET /maas/v1/usages/{ident} 查询；内部探针或非单图旧透传不返回该头。同步调用无持久去重，重复调用可能产生新用量。",
+        "description": "成功的文本 Chat 或单图 OCR 用量 ID，通过 GET /maas/v1/usages/{ident} 查询。同步调用无持久去重，重复调用可能产生新用量。",
         "schema": {
           "type": "string"
         }
@@ -3852,6 +3877,53 @@
           }
         ]
       },
+      "TextChatUsage": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "稳定的计量 ID，下游应按此去重。"
+          },
+          "status": {
+            "const": "final",
+            "description": "最终成功用量事实，不是收费交易状态。"
+          },
+          "source_type": {
+            "const": "sync"
+          },
+          "source_id": {
+            "type": "string",
+            "description": "task 时为任务 ID；sync 时为本次同步调用的内部活动 ID（无同步请求去重）。"
+          },
+          "model": {
+            "type": "string",
+            "description": "规范逻辑模型名（提交的对外模型名如 PP-OCRv4、OvisOCR3、Unlimited-OCR-2 会归一化为 ocr.default、ocr.ovisocr3、document.unlimited-ocr-2 返回）。"
+          },
+          "revision": {
+            "type": "string",
+            "description": "本次执行的服务版本。"
+          },
+          "tokens": {
+            "$ref": "#/components/schemas/TokenUsage"
+          },
+          "recorded_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "收据构建时间（UTC）。"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "source_type",
+          "source_id",
+          "model",
+          "revision",
+          "tokens",
+          "recorded_at"
+        ],
+        "additionalProperties": false
+      },
       "ChatRequest": {
         "type": "object",
         "properties": {
@@ -3919,6 +3991,166 @@
         ],
         "additionalProperties": true
       },
+      "Message": {
+        "additionalProperties": false,
+        "properties": {
+          "role": {
+            "enum": [
+              "system",
+              "user",
+              "assistant"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "content": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "items": {
+                  "$ref": "#/components/schemas/TextPart"
+                },
+                "minItems": 1,
+                "type": "array"
+              }
+            ],
+            "title": "Content"
+          }
+        },
+        "required": [
+          "role",
+          "content"
+        ],
+        "title": "Message",
+        "type": "object"
+      },
+      "TemplateOptions": {
+        "additionalProperties": false,
+        "properties": {
+          "enable_thinking": {
+            "default": false,
+            "title": "Enable Thinking",
+            "type": "boolean"
+          }
+        },
+        "title": "TemplateOptions",
+        "type": "object"
+      },
+      "TextPart": {
+        "additionalProperties": false,
+        "properties": {
+          "type": {
+            "const": "text",
+            "title": "Type",
+            "type": "string"
+          },
+          "text": {
+            "minLength": 1,
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "text"
+        ],
+        "title": "TextPart",
+        "type": "object"
+      },
+      "TextChatRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "model": {
+            "title": "Model",
+            "type": "string",
+            "examples": [
+              "qwen3.5-9b-fp8"
+            ]
+          },
+          "messages": {
+            "items": {
+              "$ref": "#/components/schemas/Message"
+            },
+            "minItems": 1,
+            "title": "Messages",
+            "type": "array"
+          },
+          "stream": {
+            "const": false,
+            "default": false,
+            "title": "Stream",
+            "type": "boolean"
+          },
+          "max_tokens": {
+            "anyOf": [
+              {
+                "maximum": 2048,
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Max Tokens"
+          },
+          "max_completion_tokens": {
+            "anyOf": [
+              {
+                "maximum": 2048,
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Max Completion Tokens"
+          },
+          "temperature": {
+            "anyOf": [
+              {
+                "maximum": 2,
+                "minimum": 0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Temperature"
+          },
+          "top_p": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0,
+                "maximum": 1,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Top P"
+          },
+          "chat_template_kwargs": {
+            "$ref": "#/components/schemas/TemplateOptions"
+          }
+        },
+        "required": [
+          "model",
+          "messages"
+        ],
+        "title": "ChatRequest",
+        "type": "object"
+      },
       "ChatResponse": {
         "type": "object",
         "properties": {
@@ -3932,8 +4164,11 @@
                   "type": "object",
                   "properties": {
                     "content": {
-                      "type": "string",
-                      "description": "JSON 编码的 OCRResult 字符串，需二次 JSON 解析。"
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "文本模型直接返回文字。PP-OCRv4 返回 JSON 编码的 OCRResult 字符串。"
                     },
                     "role": {
                       "type": "string",
@@ -4179,6 +4414,9 @@
               "oneOf": [
                 {
                   "$ref": "#/components/schemas/OCRUsage"
+                },
+                {
+                  "$ref": "#/components/schemas/TextChatUsage"
                 },
                 {
                   "$ref": "#/components/schemas/DocumentUsage"
