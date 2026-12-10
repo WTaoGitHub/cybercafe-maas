@@ -1,0 +1,157 @@
+"""Bounded public chat throughput test using synthetic ticket extraction.
+
+Requires Python 3.10+ and httpx. Run --help. Supply the HTTPS endpoint and
+key file explicitly. First use probe, then calibrate, then load with identical
+workload options. Example (set URL, MODEL and KEY_FILE locally):
+
+    python benchmark_public_chat.py calibrate --url "$URL" --model "$MODEL" --key-file "$KEY_FILE" --run sample
+
+Replace calibrate with load after calibration passes. Each JSON output line is
+a request or phase summary. Save stdout privately for log correlation. Three
+16-client rounds each warm up for 30 seconds and measure for 120 seconds.
+Throughput counts completions inside the window; latency uses requests started
+inside the window, including those drained after the window closes.
+"""
+import argparse
+from concurrent.futures import ThreadPoolExecutor
+import json
+import math
+from pathlib import Path
+import random
+import re
+import statistics
+import threading
+import time
+import uuid
+
+import httpx
+
+
+def workload(sample, rows):
+    rng = random.Random(sample)
+    chosen = range(rows - 10, rows)
+    notes, wanted = [], []
+    for i in range(rows):
+        noun = rng.choice(['printer', 'router', 'sensor', 'monitor', 'scanner'])
+        place = rng.choice(['north', 'south', 'east', 'west'])
+        sentence = f'The {place} office {noun} passed inspection and is ready for use after the scheduled maintenance check.'
+        notes.append(('ITEM ' if i in chosen else 'NOTE ') + sentence)
+        if i in chosen:
+            wanted.append(sentence)
+    prompt = 'Copy the final ten ITEM sentences verbatim, starting with The. Omit the ITEM labels. Return only the ten sentences in order.\n' + '\n'.join(notes)
+    return prompt, ' '.join(wanted)
+
+
+def emit(row):
+    print(json.dumps(row, separators=(',', ':')), flush=True)
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument('mode', choices=['probe', 'calibrate', 'load'])
+    p.add_argument('--url', required=True)
+    p.add_argument('--model', required=True)
+    p.add_argument('--key-file', type=Path, required=True)
+    p.add_argument('--rows', type=int, default=69)
+    p.add_argument('--run', required=True)
+    a = p.parse_args()
+    if a.rows < 10:
+        p.error('--rows must include at least ten output items')
+    if httpx.URL(a.url).scheme != 'https':
+        p.error('HTTPS is required')
+    key, = re.findall(r'sk-[A-Za-z0-9_-]+', a.key_file.read_text())
+    lock = threading.Lock()
+    limits = httpx.Limits(max_connections=16, max_keepalive_connections=16)
+    with httpx.Client(headers={'Authorization': 'Bearer ' + key}, timeout=90,
+                      trust_env=False, follow_redirects=False, limits=limits) as client:
+        def phase(name, n, count=None, warm=0, duration=0):
+            start = time.monotonic()
+            stop = start + warm + duration
+            seq = active = 0
+            consecutive_failures = 0
+            halted = False
+            rows = []
+
+            def worker():
+                nonlocal active, seq, consecutive_failures, halted
+                while True:
+                    with lock:
+                        now = time.monotonic()
+                        if (count is not None and seq >= count) or (duration and now >= stop) or halted:
+                            return
+                        idx = seq
+                        seq += 1
+                        active += 1
+                        inflight = active
+                    prompt, expected = workload(idx % 32, a.rows)
+                    rid = str(uuid.uuid4())
+                    r = dict(run=a.run, phase=name, seq=idx, rid=rid, active=inflight, sent=time.time())
+                    t = time.monotonic()
+                    try:
+                        headers = {'X-Request-ID': rid, 'User-Agent': f'chat-bench/{a.run}/{rid}'}
+                        body = dict(model=a.model, messages=[dict(role='user', content=prompt)],
+                                    stream=False, temperature=0, max_tokens=256)
+                        resp = client.post(a.url, headers=headers, json=body)
+                        r.update(http=resp.status_code, response_id=resp.headers.get('x-request-id'))
+                        if resp.status_code != 200:
+                            r['error'] = 'http_' + str(resp.status_code)
+                            r['detail'] = resp.text[:300].replace(key, '[redacted]')
+                        else:
+                            d = resp.json()
+                            c = d['choices'][0]
+                            content = c['message'].get('content') or ''
+                            u = d['usage']
+                            r.update(chat_id=d.get('id'), finish=c['finish_reason'],
+                                     input=u['prompt_tokens'], output=u['completion_tokens'])
+                            if c['finish_reason'] != 'stop':
+                                r['error'] = 'incomplete'
+                            elif d['model'] != a.model:
+                                r['error'] = 'model_mismatch'
+                            elif ' '.join(content.split()) != expected:
+                                r['error'] = 'invalid_completion' if content.strip() else 'empty_reply'
+                    except (httpx.HTTPError, ValueError, KeyError, IndexError, TypeError) as exc:
+                        r['error'] = type(exc).__name__
+                    end = time.monotonic()
+                    r.update(seconds=end - t, finished=time.time(), begin_offset=t - start, end_offset=end - start)
+                    with lock:
+                        active -= 1
+                        consecutive_failures = consecutive_failures + 1 if r.get('error') else 0
+                        halted |= consecutive_failures >= 8
+                        rows.append(r)
+                        emit(r)
+            with ThreadPoolExecutor(n) as pool:
+                list(pool.map(lambda _:worker(), range(n)))
+            elapsed = time.monotonic() - start
+            cohort = [r for r in rows if not duration or warm <= r['begin_offset'] < warm + duration]
+            complete = [r for r in rows if not r.get('error') and (not duration or warm <= r['end_offset'] < warm + duration)]
+            if halted:
+                emit(dict(summary=name, aborted=True, sent=len(rows), errors=sum('error' in r for r in rows)))
+                raise SystemExit('Stopped after eight consecutive errors in phase')
+            seconds = duration or elapsed
+            times = sorted(r['seconds'] for r in cohort if not r.get('error'))
+            emit(dict(summary=name, sent=len(rows), cohort=len(cohort), errors=sum('error' in r for r in cohort),
+                      phase_errors=sum('error' in r for r in rows),
+                      completed=len(complete), seconds=seconds, rps=len(complete)/seconds,
+                      output_tps=sum(r['output'] for r in complete)/seconds,
+                      input_tps=sum(r['input'] for r in complete)/seconds,
+                      p50=statistics.median(times) if times else None,
+                      p95=times[math.ceil(.95*len(times))-1] if times else None))
+            return rows
+        if a.mode == 'probe':
+            if phase('probe', 1, 1)[0].get('error'):
+                raise SystemExit('Probe failed')
+        elif a.mode == 'calibrate':
+            rows = phase('calibrate', 1, 10)
+            if any(r.get('error') or not 1301 <= r['input'] <= 1399 for r in rows) or not 170 <= statistics.mean(r['output'] for r in rows) <= 190:
+                raise SystemExit('Calibration outside requested workload')
+        else:
+            phase('warmup', 1, 3)
+            phase('baseline', 1, 32)
+            for n in (4, 8):
+                phase(f'ramp{n}', n, n)
+            for i in range(3):
+                phase(f'round{i+1}', 16, warm=30, duration=120)
+
+
+if __name__ == '__main__':
+    main()
