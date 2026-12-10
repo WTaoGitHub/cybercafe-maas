@@ -1,0 +1,7 @@
+ARG GPUSTACK_BASE_IMAGE
+FROM ${GPUSTACK_BASE_IMAGE}
+
+# Build context: plugins/gpustack-worker-enrollment
+COPY pyproject.toml maas_worker_enrollment.py maas_worker_handoff.py /tmp/maas-enrollment-build/
+RUN python -m pip install --no-index --no-deps --no-build-isolation /tmp/maas-enrollment-build \
+    && rm -rf /tmp/maas-enrollment-build

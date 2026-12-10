@@ -159,7 +159,7 @@ worker设置GPUSTACK_CACHE_DIR到独立缓存，显式启用原生mirrored并指
 
 ## 无盘 GPU 接续试点
 
-此流程依赖已在现役 GPUStack Server 退役的 [worker enrollment 插件](../../../plugins/gpustack-worker-enrollment/README.md)。以下步骤供历史试点查阅。
+集群 2 的无盘启动依赖 [worker enrollment 插件](../../../plugins/gpustack-worker-enrollment/README.md)。以下历史试点中的集群编号及授权路径须按实际部署核对。
 
 试点使用签名的 `worker_name_policy=gpu-external-id`。配置服务和原生 GPUStack 入口都需要使用客户端信任的 HTTPS 证书，原生入口还须在本机 `allowed_server_urls` 内。此模式的 `registration` 保留 `cluster_id` 和可选仓库配置，启动许可通过独立接口下发。客户端设置 `state_dir=/run/maas-bootstrap`、`worker_data_dir=/run/maas-bootstrap/gpustack-worker` 和 `worker_start_grant_file=/run/maas-start/boot-grant`。镜像只带授权文件路径，运行时身份目录位于 tmpfs。
 

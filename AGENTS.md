@@ -45,4 +45,4 @@ MaaS 负责客户任务、权限、配额、结果和计量，并在这些职责
 
 ## GPUStack Server 插件退役
 
-GPUStack Server 不再部署 `maas-gpustack-worker-enrollment`、`maas-gpustack-worker-retirement` 或 `maas-gpustack-replica`。保留前两者的历史源码，以及独立 MaaS 副本调节器依赖的共享规划模块。后续修改 worker 注册方式时，遵循本文的 GPUStack 交互边界。
+GPUStack 2.2.3 的集群 2 使用 [worker 注册插件](plugins/gpustack-worker-enrollment/README.md) 处理无盘 worker 首次登记和同卡接续。其他集群沿用原生注册。`maas-gpustack-worker-retirement` 与 `maas-gpustack-replica` 继续退役。副本调节由独立 MaaS 调节器承担。修改注册路径时核对 E8 交互边界。

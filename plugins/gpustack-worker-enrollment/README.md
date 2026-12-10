@@ -1,6 +1,6 @@
 # GPUStack 无盘 worker 预登记
 
-2026-12-07 退役。下文保留历史实现和隔离复现方法。现役 GPUStack Server 已卸载插件，原无盘引导的预登记、发证、接续和永久退役流程一并退出支持。
+2026-12-07 从 Server 卸载。集群 2 的恢复配置使用 GPUStack 2.2.3、此插件 0.4.0 和无盘 Bootstrap。构建时以现役无插件镜像为 `GPUSTACK_BASE_IMAGE`，以本目录为构建上下文，使用 [Dockerfile.enrollment](../../deploy/maas/control-plane/stacks/gpustack-core/Dockerfile.enrollment)。在原 Server Compose 上叠加 [compose.enrollment.yaml](../../deploy/maas/control-plane/stacks/gpustack-core/compose.enrollment.yaml)，通过 `ENROLLMENT_KEY` 只读挂载与 Bootstrap 配对的私有密钥。切换前核对现有受管节点的有效会话，回退时核对所有已经签发或轮换的身份。[恢复计划与验收记录](https://github.com/WTaoGitHub/cybercafe-maas/issues/6#issuecomment-7575921014)
 
 P1 插件面向 GPUStack v2.2.3、PostgreSQL 和一个指定的 Docker 集群。安装 wheel 后，同时设置以下两项才能启用入口。
 
@@ -39,6 +39,6 @@ P2 验收覆盖新发起的 HTTP 注册和状态请求。系统凭据对受管 w
 
 `gate` 用公开 API 核对集群、worker ID、名称、外部 ID 和系统身份，另核对待注册记录的状态及心跳。差异报告只输出用例名和字段名。重复检查同一次启动仅计一次。通过两次后，`accept` 验证原凭据心跳、有效许可首次注册、过期许可受控重发、未签发记录首次领证、同卡接续及旧凭据拒绝。命令失败时保留失败步骤，停止候选交接。对存量误迁移身份的恢复及候选切回原镜像仍需独立验收。
 
-生产拓扑对应 `MAAS_WORKER_ENROLLMENT_CLUSTER_ID=1`。在另一套全新隔离环境中设为 `2`，脚本会另外创建一个空的默认集群，可用于验证同一镜像在默认集群之外的行为。第 4 批交接以集群 1 的结果为准。诊断旧版本时使用 `verify`；执行过 `verify` 或 `accept` 的用例已经消耗许可，再次验证需重新建档。
+第 4 批历史交接使用集群 1。当前集群 2 的验收将 `MAAS_WORKER_ENROLLMENT_CLUSTER_ID` 设为 `2`，脚本会另外创建一个空的默认集群。诊断旧版本时使用 `verify`。执行过 `verify` 或 `accept` 的用例已经消耗许可，再次验证需重新建档。
 
 [E5.F3 跟踪记录](https://github.com/WTaoGitHub/cybercafe-maas/issues/16)

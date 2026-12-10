@@ -1,0 +1,12 @@
+services:
+  server:
+    environment:
+      MAAS_WORKER_ENROLLMENT_CLUSTER_ID: '2'
+      MAAS_WORKER_HANDOFF_MODE: required
+      MAAS_WORKER_ENROLLMENT_KEY_FILE: /run/maas-enrollment.key
+    volumes:
+      - type: bind
+        source: ${ENROLLMENT_KEY:?set ENROLLMENT_KEY}
+        target: /run/maas-enrollment.key
+        read_only: true
+        bind: {create_host_path: false}

@@ -306,7 +306,7 @@ maas_compose exec -T api python -m maas_platform.cli drain-status
 | 测试目标 | 基线通过后按需增加 |
 | --- | --- |
 | 多机与冷缓存 | 新增 Worker 需规划私网 GPUStack 地址、Worker 回连端口、可信 CA 和镜像/模型分发。克隆自动入网及私有仓库各有独立部署步骤。[Bootstrap](../bootstrap/README.md) · [Registry](REGISTRY-SERVICE.md) · [模型存储](MODEL-STORAGE-V1.md) |
-| GPU 上线调节与身份 | 使用独立 MaaS 调节器并从 `observe` 开始验收。GPUStack Server 使用原生 worker 注册，已退役的预登记、接续和自动退役插件仅供历史查阅。[规模调节器](control-plane/stacks/maas-ops/README.md) · [插件退役约定](../../AGENTS.md#gpustack-server-插件退役) |
+| GPU 上线调节与身份 | 使用独立 MaaS 调节器并从 `observe` 开始验收。集群 2 的无盘 worker 经注册插件取得许可，再向 GPUStack 原生入口注册。其他集群沿用原生注册。[规模调节器](control-plane/stacks/maas-ops/README.md) · [集群 2 注册配置](../../plugins/gpustack-worker-enrollment/README.md) |
 | E17 统计和日报 | Compose 的 `e17`、`e17-daily` profile 独立启用。设置可由 UID 10001 读取的私有 `E17_GPUSTACK_KEY_PATH`，使用独立的 GPUStack 管理读取凭据。统计页另需 `E17_QUERY_KEY_FILE` 指向 API 容器内可读的私有文件。日报查询本身由私有入口限制，接口无需 key。[采样与统计](../../docs/framework/E17-GPU-TIME.md) · [日报协议](../../docs/api/GPU-DAILY-CONSUMER.md) |
 | 容器内下游、宿主机监控和备份 | 先按目标网络生成专用入口和访问规则，或配置独立监控/备份。现有安装脚本包含原试点路径及目标约束，先移植配置并复核目标。[容器入口](CONTAINER-HTTP.md) · [发布、备份与恢复](../../docs/framework/P4-RELEASE.md) |
 
