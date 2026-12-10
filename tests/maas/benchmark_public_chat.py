@@ -8,7 +8,9 @@ workload options. Use round for one independent 16-client window. Example (set U
 
 For the variable-length scenario, run round32 with the same required options.
 It uses 32 clients and checks 1300–1500 input and 180–256 output tokens per
-successful request. Both round and round32 warm up for 30 s and measure 120 s.
+successful request. Use --disable-thinking for explicit no-thinking requests.
+The LAN client can use HTTP on loopback when running on the MaaS control host.
+Both round and round32 warm up for 30 s and measure 120 s.
 
 Replace calibrate with load after calibration passes. Each JSON output line is
 a request or phase summary. Save stdout privately for log correlation. Three
@@ -59,14 +61,22 @@ def main():
     p.add_argument('--key-file', type=Path, required=True)
     p.add_argument('--rows', type=int, help='fixed workload only (default: 69)')
     p.add_argument('--run', required=True)
+    p.add_argument('--disable-thinking', action='store_true')
     a = p.parse_args()
     if a.mode == 'round32' and a.rows is not None:
         p.error('round32 selects its own input lengths')
     if a.rows is not None and a.rows < 10:
         p.error('--rows must include at least ten output items')
-    if httpx.URL(a.url).scheme != 'https':
-        p.error('HTTPS is required')
-    key, = re.findall(r'sk-[A-Za-z0-9_-]+', a.key_file.read_text())
+    url = httpx.URL(a.url)
+    if url.scheme != 'https' and not (url.scheme == 'http' and url.host in ('127.0.0.1', '::1')):
+        p.error('HTTPS is required outside loopback')
+    secret = a.key_file.read_text().strip()
+    keys = re.findall(r'sk-[A-Za-z0-9_-]+', secret)
+    if not keys and secret and not any(c.isspace() for c in secret):
+        keys = [secret]
+    if len(keys) != 1:
+        p.error('Expected one API key in the key file')
+    key = keys[0]
     lock = threading.Lock()
     clients = 32 if a.mode == 'round32' else 16
     limits = httpx.Limits(max_connections=clients, max_keepalive_connections=clients)
@@ -106,8 +116,12 @@ def main():
                         headers = {'X-Request-ID': rid, 'User-Agent': f'chat-bench/{a.run}/{rid}'}
                         body = dict(model=a.model, messages=[dict(role='user', content=prompt)],
                                     stream=False, temperature=0, max_tokens=256)
+                        if a.disable_thinking:
+                            body['chat_template_kwargs'] = {'enable_thinking': False}
                         resp = client.post(a.url, headers=headers, json=body)
                         r.update(http=resp.status_code, response_id=resp.headers.get('x-request-id'))
+                        if resp.headers.get('x-usage-id'):
+                            r['usage_id'] = resp.headers['x-usage-id']
                         if resp.status_code != 200:
                             r['error'] = 'http_' + str(resp.status_code)
                             r['retry_after'] = resp.headers.get('retry-after')
@@ -119,7 +133,12 @@ def main():
                             u = d['usage']
                             r.update(chat_id=d.get('id'), finish=c['finish_reason'],
                                      input=u['prompt_tokens'], output=u['completion_tokens'])
-                            if c['finish_reason'] != 'stop':
+                            if a.disable_thinking:
+                                message = c['message']
+                                r['reasoning_returned'] = bool(message.get('reasoning_content') or message.get('reasoning') or '<think>' in content)
+                            if r.get('reasoning_returned'):
+                                r['error'] = 'unexpected_reasoning'
+                            elif c['finish_reason'] != 'stop':
                                 r['error'] = 'incomplete'
                             elif d['model'] != a.model:
                                 r['error'] = 'model_mismatch'
