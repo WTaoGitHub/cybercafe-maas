@@ -1,6 +1,21 @@
-# MiniMax H3 FL2VA on GPUStack
+# MiniMax H3 on GPUStack
 
 The pilot uses Tela v0.5.18 with CUDA 12.8, the FL2VA W4A8 checkpoint and the AnyFlow 2.0 T2VA four-step adapter. It runs a single replica with a 14 GiB Tela VRAM budget on a CUDA worker with the verified Tela cache.
+
+## Ref2VA with AnyFlow 2.0
+
+The [Ref2VA deployment](ref2va-anyflow-model.yaml) adds a separate authenticated route for generation from reference media. It reuses the Tela v0.5.18 custom backend and requests one GPU with automatic worker selection. Set `cluster_id` to the cluster that mounts the shared model volume. The model name matches the checkpoint stem because GPUStack can rewrite the request's `model` field to the route name.
+
+Publish the bundle under `/srv/maas/models/tela-h3-ref2va-anyflow-4step` on the shared model volume. Hard-link the verified W4A8 text encoder and both VAEs from the Pika bundle if they share a filesystem. Keep the Tela subdirectories and verify all five relative paths and hashes with the bundle's `SHA256SUMS` before publishing.
+
+| File | Bundle location | SHA-256 |
+| --- | --- | --- |
+| [Sfumato Ref2VA W4A8](https://huggingface.co/sfumato-ai/MiniMax-H3-INT4/blob/7b3aca37f1a8447cf60e64108a0e6ae12a5cec2b/dit/minimax-h3-ref2va-int4.safetensors) | `models/diffusion_models/minimax-h3-ref2va-int4-anyflow-4step.safetensors` | `158ea7d687b3d91a71a99eb6ebbac342b11a651d8c34481331be88ecac69d7ea` |
+| [AnyFlow 2.0 Ref2VA BF16](https://huggingface.co/sfumato-ai/AnyFlow2-H3-safetensors/blob/307aed09492004934638de633180ac1b718b82fb/anyflow2_h3_ref2va_33b_4step_bf16.safetensors) | `models/loras/anyflow2_h3_ref2va_33b_4step_bf16.safetensors` | `edd7064a18d9d491be483fae8474800cd3d9a60ef6295c9b2d46493448251262` |
+
+Use the [Tela Scene 1 assets](https://huggingface.co/datasets/sfumato-ai/tela-showcase/tree/fdb8cf7b07ecf2451a39a364c461d5e6b4abc86a/canonical) for acceptance. Scale `dama_sheet_final.png` to 1344 pixels wide while preserving its aspect ratio. Submit that PNG and `guide-crush-3s.mp4` as two multipart `ref` fields to the GPUStack proxy's `POST /v1/videos`. Use `01_dama_crush_ref2va.txt`, `size=0.92mp`, `frames=73`, `seed=1489` and `audio=forced` to retain the guide audio. Poll the job, verify both output streams decode, then delete the job and confirm its content returns 404. Use `tela.wall_ms` to measure the engine's render interval through MP4 creation. Revoke the temporary inference key after the check.
+
+On 2026-12-10, GPUStack v2.2.3 automatically placed the Ref2VA replica on an RTX 4080 SUPER. Its `authed` route returned 401 anonymously and 200 to the scoped key. The job returned 202, and the Tela log confirmed the four-step AnyFlow schedule with both reference inputs. Engine generation took 193.72 seconds on this first request. The result decoded as 736×1312 H.264, 73 frames at 24 fps, with 48 kHz AAC stereo matching the guide's sample rate. The resulting subject wore the reference sheet's headband, necklace and dress. The content endpoint returned 404 after deletion, and both temporary verification keys were revoked. The existing two FL2VA replicas also reported Ready. [Deployment issue #115](https://github.com/WTaoGitHub/cybercafe-maas/issues/115)
 
 ## Pika FL2VA six-step comparison
 
