@@ -2,7 +2,7 @@
 
 Requires Python 3.10+ and httpx. Run --help. Supply the HTTPS endpoint and
 key file explicitly. First use probe, then calibrate, then load with identical
-workload options. Example (set URL, MODEL and KEY_FILE locally):
+workload options. Use round for one independent 16-client window. Example (set URL, MODEL and KEY_FILE locally):
 
     python benchmark_public_chat.py calibrate --url "$URL" --model "$MODEL" --key-file "$KEY_FILE" --run sample
 
@@ -48,7 +48,7 @@ def emit(row):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument('mode', choices=['probe', 'calibrate', 'load'])
+    p.add_argument('mode', choices=['probe', 'calibrate', 'load', 'round'])
     p.add_argument('--url', required=True)
     p.add_argument('--model', required=True)
     p.add_argument('--key-file', type=Path, required=True)
@@ -95,6 +95,7 @@ def main():
                         r.update(http=resp.status_code, response_id=resp.headers.get('x-request-id'))
                         if resp.status_code != 200:
                             r['error'] = 'http_' + str(resp.status_code)
+                            r['retry_after'] = resp.headers.get('retry-after')
                             r['detail'] = resp.text[:300].replace(key, '[redacted]')
                         else:
                             d = resp.json()
@@ -144,6 +145,8 @@ def main():
             rows = phase('calibrate', 1, 10)
             if any(r.get('error') or not 1301 <= r['input'] <= 1399 for r in rows) or not 170 <= statistics.mean(r['output'] for r in rows) <= 190:
                 raise SystemExit('Calibration outside requested workload')
+        elif a.mode == 'round':
+            phase('round', 16, warm=30, duration=120)
         else:
             phase('warmup', 1, 3)
             phase('baseline', 1, 32)
