@@ -21,6 +21,10 @@
 
 `E<number>` 专用于 [ENHANCEMENTS.md](docs/framework/ENHANCEMENTS.md) 中的增强项。执行故障使用完整编号 `<工作流>-INC-<三位序号>`，例如 `UOCR2-INC-005`。更名时沿用原故障状态和处理次数，旧编号仅保留在迁移对照表。
 
+## 模型部署
+
+所有模型都通过 GPUStack 部署。默认由 GPUStack 自动选择 worker，仅在部署要求明确需要固定 worker 时绑定。所有模型路由的 `access_policy` 默认设为 `authed`。
+
 ## MaaS 与 worker、推理引擎的交互必须经过 GPUStack
 
 此边界适用于现有和新增模型。MaaS 向 GPUStack 的逻辑模型入口提交推理请求，经其支持的接口获取状态和事件、发起运维操作。GPUStack 决定 worker 和副本的可用性、选择、隔离与恢复接单。

@@ -278,6 +278,8 @@ E6退役collector后的完整8小时复测通过：5760/5760成功，零错误�
 
 ## 13. 新增模型上线与回退
 
+通过 GPUStack 部署模型时，默认由 GPUStack 自动选择 worker，仅在部署要求明确需要固定 worker 时绑定。创建模型路由时，默认将访问策略设为 **`access_policy: authed`**。复用已有路由时，在 GPUStack 中核对该路由的实际策略。验收时，用有该模型权限的推理 API key 调用路由应成功，匿名请求应被拒绝。
+
 现役模型经 GPUStack 注册模型、选择副本并提供路由。MaaS 绑定该模型及路由，使用 GPUStack 就绪副本数计算容量。新 worker 快照按[无盘发布清理记录](../framework/DYNAMIC-CONCURRENCY-IMPLEMENTATION.md#无盘-worker-发布清理)验收。上线时从现有 MaaS 入口核对模型输出和成功计量，并通过 GPUStack 重建副本再测一次。
 
 以下是旧执行守卫试点的运维记录。
