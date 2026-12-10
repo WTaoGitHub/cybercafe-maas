@@ -34,6 +34,7 @@ Issue正文包含当前状态、既有优先级/排期、待办、验收条件�
 | 维护恢复探针 | [#110 维护恢复时跳过 GPUStack 明确停用的模型](https://github.com/WTaoGitHub/cybercafe-maas/issues/110) | CLOSED（2026-12-09 在三个 OCR 停用、Qwen 就绪的状态下通过现役恢复验收） |
 | 流式文本 Chat | [#111 为 MaaS Qwen3.5-9B FP8 Chat 增加流式响应](https://github.com/WTaoGitHub/cybercafe-maas/issues/111) | CLOSED（2026-12-09 现役客户代理逐段转发、结束标记及 token 用量验收通过） |
 | Tela FL2VA | [#112 在 GPUStack 测试环境部署 Tela MiniMax H3 FL2VA W4A8](https://github.com/WTaoGitHub/cybercafe-maas/issues/112) | CLOSED（2026-12-10 路由已切换为 authed，AnyFlow 四步首帧、首尾帧带声生成与作业删除验收通过） |
+| 公网文本 Chat 压测 | [#114 32 并发变长负载](https://github.com/WTaoGitHub/cybercafe-maas/issues/114) | 已实测（120 秒正式窗口，336 条全程请求全部成功） |
 
 ## 状态和职责
 
