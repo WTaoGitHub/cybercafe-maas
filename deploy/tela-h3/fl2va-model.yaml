@@ -36,7 +36,7 @@ categories: [unknown]
 replicas: 0
 distributed_inference_across_workers: false
 restart_on_error: false
-access_policy: allowed_principals
+access_policy: authed
 generic_proxy: true
 env:
   GPUSTACK_MODEL_VRAM_CLAIM: '16106127360'
