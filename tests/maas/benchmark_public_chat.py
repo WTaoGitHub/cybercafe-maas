@@ -6,6 +6,10 @@ workload options. Use round for one independent 16-client window. Example (set U
 
     python benchmark_public_chat.py calibrate --url "$URL" --model "$MODEL" --key-file "$KEY_FILE" --run sample
 
+For the variable-length scenario, run round32 with the same required options.
+It uses 32 clients and checks 1300–1500 input and 180–256 output tokens per
+successful request. Both round and round32 warm up for 30 s and measure 120 s.
+
 Replace calibrate with load after calibration passes. Each JSON output line is
 a request or phase summary. Save stdout privately for log correlation. Three
 16-client rounds each warm up for 30 seconds and measure for 120 seconds.
@@ -27,9 +31,9 @@ import uuid
 import httpx
 
 
-def workload(sample, rows):
+def workload(sample, rows, items=10):
     rng = random.Random(sample)
-    chosen = range(rows - 10, rows)
+    chosen = range(rows - items, rows)
     notes, wanted = [], []
     for i in range(rows):
         noun = rng.choice(['printer', 'router', 'sensor', 'monitor', 'scanner'])
@@ -38,7 +42,8 @@ def workload(sample, rows):
         notes.append(('ITEM ' if i in chosen else 'NOTE ') + sentence)
         if i in chosen:
             wanted.append(sentence)
-    prompt = 'Copy the final ten ITEM sentences verbatim, starting with The. Omit the ITEM labels. Return only the ten sentences in order.\n' + '\n'.join(notes)
+    count = {10: 'ten', 11: 'eleven', 12: 'twelve', 13: 'thirteen', 14: 'fourteen'}[items]
+    prompt = f'Copy the final {count} ITEM sentences verbatim, starting with The. Omit the ITEM labels. Return only the {count} sentences in order.\n' + '\n'.join(notes)
     return prompt, ' '.join(wanted)
 
 
@@ -48,20 +53,23 @@ def emit(row):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument('mode', choices=['probe', 'calibrate', 'load', 'round'])
+    p.add_argument('mode', choices=['probe', 'calibrate', 'load', 'round', 'round32'])
     p.add_argument('--url', required=True)
     p.add_argument('--model', required=True)
     p.add_argument('--key-file', type=Path, required=True)
-    p.add_argument('--rows', type=int, default=69)
+    p.add_argument('--rows', type=int, help='fixed workload only (default: 69)')
     p.add_argument('--run', required=True)
     a = p.parse_args()
-    if a.rows < 10:
+    if a.mode == 'round32' and a.rows is not None:
+        p.error('round32 selects its own input lengths')
+    if a.rows is not None and a.rows < 10:
         p.error('--rows must include at least ten output items')
     if httpx.URL(a.url).scheme != 'https':
         p.error('HTTPS is required')
     key, = re.findall(r'sk-[A-Za-z0-9_-]+', a.key_file.read_text())
     lock = threading.Lock()
-    limits = httpx.Limits(max_connections=16, max_keepalive_connections=16)
+    clients = 32 if a.mode == 'round32' else 16
+    limits = httpx.Limits(max_connections=clients, max_keepalive_connections=clients)
     with httpx.Client(headers={'Authorization': 'Bearer ' + key}, timeout=90,
                       trust_env=False, follow_redirects=False, limits=limits) as client:
         def phase(name, n, count=None, warm=0, duration=0):
@@ -83,7 +91,14 @@ def main():
                         seq += 1
                         active += 1
                         inflight = active
-                    prompt, expected = workload(idx % 32, a.rows)
+                    sample = idx % 32
+                    if a.mode == 'round32':
+                        row_counts = (67, 70, 73, 76)
+                        rows_in_prompt = row_counts[sample % len(row_counts)]
+                        items_to_copy = 10 + (sample // len(row_counts)) % 5
+                        prompt, expected = workload(sample, rows_in_prompt, items_to_copy)
+                    else:
+                        prompt, expected = workload(sample, a.rows or 69)
                     rid = str(uuid.uuid4())
                     r = dict(run=a.run, phase=name, seq=idx, rid=rid, active=inflight, sent=time.time())
                     t = time.monotonic()
@@ -110,6 +125,8 @@ def main():
                                 r['error'] = 'model_mismatch'
                             elif ' '.join(content.split()) != expected:
                                 r['error'] = 'invalid_completion' if content.strip() else 'empty_reply'
+                            elif a.mode == 'round32' and not (1300 <= r['input'] <= 1500 and 180 <= r['output'] <= 256):
+                                r['error'] = 'usage_out_of_range'
                     except (httpx.HTTPError, ValueError, KeyError, IndexError, TypeError) as exc:
                         r['error'] = type(exc).__name__
                     end = time.monotonic()
@@ -145,8 +162,8 @@ def main():
             rows = phase('calibrate', 1, 10)
             if any(r.get('error') or not 1301 <= r['input'] <= 1399 for r in rows) or not 170 <= statistics.mean(r['output'] for r in rows) <= 190:
                 raise SystemExit('Calibration outside requested workload')
-        elif a.mode == 'round':
-            phase('round', 16, warm=30, duration=120)
+        elif a.mode in ('round', 'round32'):
+            phase(a.mode, clients, warm=30, duration=120)
         else:
             phase('warmup', 1, 3)
             phase('baseline', 1, 32)
