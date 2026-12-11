@@ -11,8 +11,10 @@ It uses 32 clients and checks 1300–1500 input and 180–256 output tokens per
 successful request. Use --disable-thinking for explicit no-thinking requests.
 Use --min-tokens 180 to send a generation floor and check each successful
 response's reported completion token count. The output budget is 256 tokens.
-This extraction workload still requires a verbatim answer ending with stop:
-a length-capped response can meet its token budget and fail extraction.
+The 10–14 item reference answers naturally finish at 180–252 tokens including
+the stop token. A floor of 180 uses at least 11 items (about 198 tokens).
+This workload requires a verbatim answer ending with stop, so it can test
+floors up to 251. Qwen also accepts larger floors within its output budget.
 The LAN client can use HTTP on loopback when running on the MaaS control host.
 Both round and round32 warm up for 30 s and measure 120 s.
 
@@ -37,6 +39,9 @@ import uuid
 import httpx
 
 
+TOKENS_PER_ITEM = 18  # Measured for these fixed Qwen extraction tickets.
+
+
 def workload(sample, rows, items=10):
     rng = random.Random(sample)
     chosen = range(rows - items, rows)
@@ -53,6 +58,15 @@ def workload(sample, rows, items=10):
     return prompt, ' '.join(wanted)
 
 
+def ticket_for_sample(sample, rows, minimum_items, variable):
+    if variable:
+        row_counts = (67, 70, 73, 76)
+        rows = row_counts[sample % len(row_counts)]
+        items = 10 + (sample // len(row_counts)) % 5
+        return workload(sample, rows, max(items, minimum_items))
+    return workload(sample, rows or 69, minimum_items)
+
+
 def emit(row):
     print(json.dumps(row, separators=(',', ':')), flush=True)
 
@@ -66,14 +80,18 @@ def main():
     p.add_argument('--rows', type=int, help='fixed workload only (default: 69)')
     p.add_argument('--run', required=True)
     p.add_argument('--disable-thinking', action='store_true')
-    p.add_argument('--min-tokens', type=int, help='Qwen output token floor (0–256, omitted by default)')
+    p.add_argument('--min-tokens', type=int, help='Qwen token floor for these extraction tickets (0–251)')
     a = p.parse_args()
     if a.min_tokens is not None and not 0 <= a.min_tokens <= 256:
         p.error('--min-tokens must be between 0 and the output budget of 256')
+    # Leave room for EOS. A floor equal to the ticket's natural length can mask it.
+    minimum_items = max(10, (a.min_tokens or 0) // TOKENS_PER_ITEM + 1)
+    if minimum_items > 14:
+        p.error('This floor is valid for Qwen, but these tickets end by 252 tokens including EOS')
     if a.mode == 'round32' and a.rows is not None:
         p.error('round32 selects its own input lengths')
-    if a.rows is not None and a.rows < 10:
-        p.error('--rows must include at least ten output items')
+    if a.rows is not None and a.rows < minimum_items:
+        p.error(f'--rows must include at least {minimum_items} output items for this workload')
     url = httpx.URL(a.url)
     if url.scheme != 'https' and not (url.scheme == 'http' and url.host in ('127.0.0.1', '::1')):
         p.error('HTTPS is required outside loopback')
@@ -109,13 +127,7 @@ def main():
                         active += 1
                         inflight = active
                     sample = idx % 32
-                    if a.mode == 'round32':
-                        row_counts = (67, 70, 73, 76)
-                        rows_in_prompt = row_counts[sample % len(row_counts)]
-                        items_to_copy = 10 + (sample // len(row_counts)) % 5
-                        prompt, expected = workload(sample, rows_in_prompt, items_to_copy)
-                    else:
-                        prompt, expected = workload(sample, a.rows or 69)
+                    prompt, expected = ticket_for_sample(sample, a.rows, minimum_items, a.mode == 'round32')
                     rid = str(uuid.uuid4())
                     r = dict(run=a.run, phase=name, seq=idx, rid=rid, active=inflight, sent=time.time())
                     t = time.monotonic()
@@ -193,7 +205,9 @@ def main():
                 raise SystemExit('Probe failed')
         elif a.mode == 'calibrate':
             rows = phase('calibrate', 1, 10)
-            if any(r.get('error') or not 1301 <= r['input'] <= 1399 for r in rows) or not 170 <= statistics.mean(r['output'] for r in rows) <= 190:
+            expected_output = minimum_items * TOKENS_PER_ITEM
+            if (any(r.get('error') or not 1301 <= r['input'] <= 1399 for r in rows)
+                    or abs(statistics.mean(r['output'] for r in rows) - expected_output) > 10):
                 raise SystemExit('Calibration outside requested workload')
         elif a.mode in ('round', 'round32'):
             phase(a.mode, clients, warm=30, duration=120)
