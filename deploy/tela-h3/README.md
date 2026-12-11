@@ -2,6 +2,18 @@
 
 The pilot uses Tela v0.5.18 with CUDA 12.8, the FL2VA W4A8 checkpoint and the AnyFlow 2.0 T2VA four-step adapter. It runs a single replica with a 14 GiB Tela VRAM budget on a CUDA worker with the verified Tela cache.
 
+## Ref2VA with Pika H3 Flex
+
+The [six-step deployment](ref2va-pika-model.yaml) uses the existing Tela v0.5.18 CUDA backend on one GPU selected by GPUStack. Set `cluster_id` to the cluster that mounts the shared model volume. GPUStack exposes the model as the authenticated route `minimax-h3-ref2va-int4-pika-6step`.
+
+Publish the bundle under `/srv/maas/models/tela-h3-ref2va-pika-6step` on the shared model volume. Hard-link the existing Ref2VA W4A8 checkpoint as `models/diffusion_models/minimax-h3-ref2va-int4-pika-6step.safetensors` to match the route name. Reuse the text encoder and both VAEs from the verified AnyFlow bundle. Add the official [Pika Ref2VA BF16 adapter](https://huggingface.co/Pika-Labs/Pika-H3-Flex/blob/ca45d99f9b1d1859ffb9dc1cd6bfaaa994257f56/comfy/loras/pika_h3_flex_ref2va_comfy_bf16.safetensors) under `models/loras/`. Its SHA-256 is `e4d058fbd027377b925a0ee607b514ddd9037873fee3afa05d73b302e6f7f8e1`. Verify all five files against `SHA256SUMS` before exposing the bundle to GPUStack.
+
+Use the [Tela Ref2VA six-step LCM schedule](https://github.com/sfumato-ai/tela/blob/v0.5.18/docs/cli.md#official-turbo--distiller-knots). The adapter runs alongside the W4A8 weights in Tela's branch mode. Use the same image and video reference acceptance as the AnyFlow variant to verify that the authenticated GPUStack route accepts both inputs and returns decodable audio and video.
+
+To switch variants with one inference slot, wait for the current route's active and queued jobs to finish, scale its model to zero in GPUStack, and wait for its instance list to empty. Bring up one replica of the target variant and verify its route. The [AnyFlow manifest](ref2va-anyflow-model.yaml) records the parked state at zero replicas. [Deployment issue #118](https://github.com/WTaoGitHub/cybercafe-maas/issues/118)
+
+On 2026-12-11, the AnyFlow model had zero ready replicas and an empty instance list before the Pika model was created. GPUStack automatically placed the new replica on an RTX 4080 SUPER in cluster 2. The authenticated route rejected anonymous readiness with 401 and accepted a key scoped to the new model. The image and video reference job ran six steps according to the Tela log. Engine generation took 192.10 seconds. The output decoded as 736×1312 H.264 at 24 fps for 73 frames with 48 kHz AAC stereo. The decoded soundtrack matched the guide. Deleting the job returned success, its content then returned 404, and the revoked test key returned 401.
+
 ## Ref2VA with AnyFlow 2.0
 
 The [Ref2VA deployment](ref2va-anyflow-model.yaml) adds a separate authenticated route for generation from reference media. It reuses the Tela v0.5.18 custom backend and requests one GPU with automatic worker selection. Set `cluster_id` to the cluster that mounts the shared model volume. The model name matches the checkpoint stem because GPUStack can rewrite the request's `model` field to the route name.

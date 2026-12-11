@@ -36,6 +36,7 @@ Issue正文包含当前状态、既有优先级/排期、待办、验收条件�
 | Tela FL2VA | [#112 在 GPUStack 测试环境部署 Tela MiniMax H3 FL2VA W4A8](https://github.com/WTaoGitHub/cybercafe-maas/issues/112) | CLOSED（2026-12-10 AnyFlow 四步首帧、首尾帧和 Pika FL2VA 六步独立 authed 部署均通过验收，已复测 15 秒洗衣机案例并清理作业） |
 | 公网文本 Chat 压测 | [#114 32 并发变长负载](https://github.com/WTaoGitHub/cybercafe-maas/issues/114) | 已实测（120 秒正式窗口，336 条全程请求全部成功） |
 | Tela Ref2VA | [#115 通过 GPUStack 部署 Tela H3 Ref2VA W4A8 + AnyFlow 2.0 四步](https://github.com/WTaoGitHub/cybercafe-maas/issues/115) | CLOSED（2026-12-10 单卡独立 authed 部署通过图像和视频双参考验收，作业与临时密钥已清理） |
+| Tela Ref2VA Pika | [#118 在 GPUStack 部署 MiniMax H3 Ref2VA W4A8 + Pika H3 Flex 六步](https://github.com/WTaoGitHub/cybercafe-maas/issues/118) | CLOSED（2026-12-11 AnyFlow 四步缩至零实例，Pika 六步单卡 authed 路由通过图像和视频双参考验收） |
 
 ## 状态和职责
 
