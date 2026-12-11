@@ -1,0 +1,114 @@
+--- a/vllm/model_executor/models/qwen3_5_mtp.py
++++ b/vllm/model_executor/models/qwen3_5_mtp.py
+@@ -83,10 +83,13 @@
+         self.mtp_start_layer_idx = config.num_hidden_layers
+         self.num_mtp_layers = getattr(config, "mtp_num_hidden_layers", 1)
+ 
+-        self.embed_tokens = VocabParallelEmbedding(
+-            self.vocab_size,
+-            config.hidden_size,
+-        )
++        # At PP=1 the proposer installs the target embedding after loading.
++        self.embed_tokens: VocabParallelEmbedding | None = None
++        if get_pp_group().world_size > 1:
++            self.embed_tokens = VocabParallelEmbedding(
++                self.vocab_size,
++                config.hidden_size,
++            )
+ 
+         # Workaround: mtp.fc is stored as BF16 in NVFP4 checkpoints but is
+         # missing from hf_quant_config.json exclude_modules. Force unquantized.
+@@ -143,6 +146,7 @@
+         )
+ 
+     def embed_input_ids(self, input_ids: torch.Tensor) -> torch.Tensor:
++        assert self.embed_tokens is not None, "target embedding has not been shared"
+         return self.embed_tokens(input_ids)
+ 
+     def forward(
+@@ -237,7 +241,10 @@
+             vllm_config=vllm_config, prefix=maybe_prefix(prefix, "mtp")
+         )
+ 
+-        if get_pp_group().is_last_rank:
++        if get_pp_group().world_size == 1:
++            # The target head is installed before the first speculative step.
++            self.lm_head = None
++        elif get_pp_group().is_last_rank:
+             self.lm_head = ParallelLMHead(
+                 config.vocab_size,
+                 config.hidden_size,
+@@ -305,6 +312,7 @@
+         hidden_states: torch.Tensor,
+         spec_step_idx: int = 0,
+     ) -> torch.Tensor | None:
++        assert self.lm_head is not None, "target lm_head has not been shared"
+         return self.logits_processor(self.lm_head, hidden_states)
+ 
+     def get_top_tokens(
+@@ -316,6 +324,8 @@
+         return super().get_top_tokens(hidden_states)
+ 
+     def is_unused_checkpoint_weight(self, name: str) -> bool:
++        if get_pp_group().world_size == 1:
++            return not name.startswith("mtp.")
+         return not name.startswith("mtp.") and not any(
+             key in name for key in ["embed_tokens", "lm_head"]
+         )
+--- a/vllm/models/qwen3_5/nvidia/mtp.py
++++ b/vllm/models/qwen3_5/nvidia/mtp.py
+@@ -63,10 +63,13 @@
+         self.mtp_start_layer_idx = config.num_hidden_layers
+         self.num_mtp_layers = getattr(config, "mtp_num_hidden_layers", 1)
+ 
+-        self.embed_tokens = VocabParallelEmbedding(
+-            self.vocab_size,
+-            config.hidden_size,
+-        )
++        # At PP=1 the proposer installs the target embedding after loading.
++        self.embed_tokens: VocabParallelEmbedding | None = None
++        if get_pp_group().world_size > 1:
++            self.embed_tokens = VocabParallelEmbedding(
++                self.vocab_size,
++                config.hidden_size,
++            )
+ 
+         # Workaround: mtp.fc is stored as BF16 in NVFP4 checkpoints but is
+         # missing from hf_quant_config.json exclude_modules. Force unquantized.
+@@ -118,6 +121,7 @@
+         )
+ 
+     def embed_input_ids(self, input_ids: torch.Tensor) -> torch.Tensor:
++        assert self.embed_tokens is not None, "target embedding has not been shared"
+         return self.embed_tokens(input_ids)
+ 
+     def forward(
+@@ -204,7 +208,10 @@
+             vllm_config=vllm_config, prefix=maybe_prefix(prefix, "mtp")
+         )
+ 
+-        if get_pp_group().is_last_rank:
++        if get_pp_group().world_size == 1:
++            # The target head is installed before the first speculative step.
++            self.lm_head = None
++        elif get_pp_group().is_last_rank:
+             self.lm_head = ParallelLMHead(
+                 config.vocab_size,
+                 config.hidden_size,
+@@ -272,6 +279,7 @@
+         hidden_states: torch.Tensor,
+         spec_step_idx: int = 0,
+     ) -> torch.Tensor | None:
++        assert self.lm_head is not None, "target lm_head has not been shared"
+         return self.logits_processor(self.lm_head, hidden_states)
+ 
+     def get_top_tokens(
+@@ -283,6 +291,8 @@
+         return super().get_top_tokens(hidden_states)
+ 
+     def is_unused_checkpoint_weight(self, name: str) -> bool:
++        if get_pp_group().world_size == 1:
++            return not name.startswith("mtp.")
+         return not name.startswith("mtp.") and not any(
+             key in name for key in ["embed_tokens", "lm_head"]
+         )
