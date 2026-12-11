@@ -48,3 +48,24 @@ PY
 ```
 
 使用 EvalScope 版本 `7214e2713595caed0a7b2461da24c3ecce29e781` 和模型相同的 tokenizer，通过 `line_by_line` 数据集先回放 `warmup.jsonl`，再回放相应正式组。正式参数为 `--number 48` 或 `--number 23`，`--parallel` 与当档 vLLM 最大序列数、MaaS 单副本额度一致。统计前缀缓存时，每档从冷启动开始，将暖机后的记录作为正式窗口起点。
+
+## 新种子 15 路随机工单
+
+[new_seed.py](new_seed.py) 在本地重建另一轮 15 路测试。暖机和正式各自重新设定 EvalScope 随机种子。生成器先从 `random` 数据集取候选，将每条消息套用现役 Qwen 聊天模板，关闭 thinking、添加生成提示，再按相同分词器计算输入长度。只接收 1,300–1,500 token 的候选。数量不足时继续取上游 `replacement_messages`，直到满足目标笔数。
+
+| 阶段 | 随机种子 | 已检查候选 | 实际发出 | 归档输入范围 |
+|---|---:|---:|---:|---:|
+| 暖机 | 2026121189 | 15 | 15 | 1,302–1,481 |
+| 正式 | 2026121115 | 151 | 150 | 1,302–1,500 |
+
+正式候选第 62 笔输入长 1,502 token，筛除后由第 151 笔补足。EvalScope 的 OpenAI 插件在接受的消息上逐笔均匀抽取整数 `max_tokens`（180–256，两端包含），以温度 0 构造流式请求。种子控制本地工单生成；发给 MaaS 的请求体省略 `seed`。输出预算约束的是最大生成长度，实际输出长度由响应 `usage` 核验。
+
+复现使用 EvalScope 提交 `7214e2713595caed0a7b2461da24c3ecce29e781` 的 Python 环境，本轮 NumPy、Transformers、Tokenizers、Jinja2 版本依次为 2.5.5、5.27.0、0.23.3、3.1.6。准备原模型的六个分词器及模板文件，并将 `EVALSCOPE_CHECKOUT` 和 `QWEN_TOKENIZER_PATH` 分别设为源码和分词器目录。在本清单目录执行下列命令，目标 JSONL 应为新路径。生成器会核对完整请求及发送顺序的 SHA-256，使用的两个参考值来自本地模型结果目录 `evalscope-random-newseed-20261211-8d37-15/issued-{warm,formal}.jsonl`。[上游 EvalScope 固定提交](https://github.com/modelscope/evalscope/tree/7214e2713595caed0a7b2461da24c3ecce29e781)
+
+```sh
+fixture_dir="$PWD"
+test "$(git -C "$EVALSCOPE_CHECKOUT" rev-parse HEAD)" = 7214e2713595caed0a7b2461da24c3ecce29e781
+(cd "$QWEN_TOKENIZER_PATH" && LC_ALL=C shasum -a 256 -c "$fixture_dir/tokenizer.sha256")
+PYTHONPATH="$EVALSCOPE_CHECKOUT" python3 -B new_seed.py warm "$QWEN_TOKENIZER_PATH" --output warm-newseed.jsonl
+PYTHONPATH="$EVALSCOPE_CHECKOUT" python3 -B new_seed.py formal "$QWEN_TOKENIZER_PATH" --output formal-newseed.jsonl
+```
