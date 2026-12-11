@@ -292,6 +292,8 @@ text_chat = TextChatRequest.model_json_schema(ref_template='#/components/schemas
 S.update(text_chat.pop('$defs', {}))
 S['TextChatRequest'] = text_chat
 S['TextChatRequest']['properties']['model']['examples'] = ['qwen3.5-9b-fp8']
+text_chat['if'] = {'required': ['min_tokens']}
+text_chat['then'] = {'properties': {'model': {'const': 'qwen3.5-9b-fp8'}}}
 
 S['ChatResponse'] = obj(
     {
@@ -614,6 +616,8 @@ add(
     '- 纯文本 Chat 支持 `stream=true`，响应为 `text/event-stream`。单图 OCR 使用 `stream=false`。\n'
     '- `stream_options.include_usage=true` 时，`[DONE]` 前可收到最终上游用量分片。MaaS 先确认上游结束并写入成功用量，再发送 `[DONE]`。\n'
     '- 文本请求通过 `max_tokens` 或 `max_completion_tokens` 指定输出上限，二选一，默认 512，最大 2048。\n'
+    '- Qwen 文本请求可选 `min_tokens`（整数 0–2048），不得超过有效输出上限。省略或 0 允许自然结束。'
+    '该值控制引擎允许生成结束标记前的生成 token 数，包含思考 token。输入与输出上限合计须符合 2048 token 上下文。\n'
     '- 传输完成状态不明时请避免自动重发，同步请求的重发会被当作新请求处理。',
     '同步OCR',
     {200: json_response('非流式 Chat JSON 或流式 SSE。', ref('ChatResponse'), copy.deepcopy(sync_headers))},
@@ -621,7 +625,7 @@ add(
         'schema': {'oneOf': [ref('ChatRequest'), ref('TextChatRequest')]},
         'examples': {'textChat': {'value': {'model': 'qwen3.5-9b-fp8',
                                           'messages': [{'role': 'user', 'content': '用一句话解释什么是显存。'}],
-                                          'max_tokens': 64, 'stream': False}},
+                                          'min_tokens': 8, 'max_tokens': 64, 'stream': False}},
                      'textChatStream': {'value': {'model': 'qwen3.5-9b-fp8',
                                                 'messages': [{'role': 'user', 'content': '中国的首都是哪里？'}],
                                                 'max_tokens': 64, 'stream': True,

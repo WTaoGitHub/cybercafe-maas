@@ -151,7 +151,8 @@ JPEG使用 `data:image/jpeg;base64,...`。`image_url.url`此处不支持远程HT
 ```
 
 - `messages` 支持 `system`、`user`、`assistant` 角色，至少有一条 `user` 消息。内容可用字符串或 `{"type":"text","text":"..."}` 组成的数组。
-- `max_tokens` 或 `max_completion_tokens` 二选一。MaaS 接口接受 1–2048，默认 512。支持 `temperature`、`top_p` 和 `chat_template_kwargs.enable_thinking`，思考模式默认关闭。现役 Qwen 的总上下文为 1,664 token，展开聊天模板后的输入 token 与请求的输出上限之和必须不超过 1,664。
+- `max_tokens` 或 `max_completion_tokens` 二选一。MaaS 接口接受 1–2048，默认 512。现役 Qwen 的总上下文为 2,048 token，展开聊天模板后的输入 token 与请求的输出上限之和须在此范围内。支持 `temperature`、`top_p` 和 `chat_template_kwargs.enable_thinking`，思考模式默认关闭。
+- `qwen3.5-9b-fp8` 的流式和非流式文本请求均可传 `min_tokens`，取 0–2048 的整数，且须小于等于有效输出上限。例如，`"min_tokens": 180, "max_tokens": 256` 让引擎至少生成 180 个 token 后才允许自然结束。省略或传 0 时允许随时自然结束。思考 token 也计入生成长度。超时或断流可中断响应。字段类型或取值不符合要求时返回 `422 SYNC_INPUT`。
 - 从 `choices[0].message.content` 读取回复。`usage` 返回上游原始 token 用量，`X-Usage-ID` 对应 MaaS 的最终收据，可通过 `/maas/v1/usages/{ident}` 获取。收据的 `tokens.status` 表示用量是否有有效上游报告。
 - 现役 Qwen 每个就绪副本最多同时放行 16 笔同步请求，额度满时返回 `429 SYNC_CAPACITY`。发送后结果不明时返回 `503 UNKNOWN_BACKEND_ACTIVITY`，同步端点没有请求去重。
 
