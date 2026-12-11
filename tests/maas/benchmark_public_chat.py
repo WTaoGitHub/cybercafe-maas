@@ -9,6 +9,10 @@ workload options. Use round for one independent 16-client window. Example (set U
 For the variable-length scenario, run round32 with the same required options.
 It uses 32 clients and checks 1300–1500 input and 180–256 output tokens per
 successful request. Use --disable-thinking for explicit no-thinking requests.
+Use --min-tokens 180 to send a generation floor and check each successful
+response's reported completion token count. The output budget is 256 tokens.
+This extraction workload still requires a verbatim answer ending with stop:
+a length-capped response can meet its token budget and fail extraction.
 The LAN client can use HTTP on loopback when running on the MaaS control host.
 Both round and round32 warm up for 30 s and measure 120 s.
 
@@ -62,7 +66,10 @@ def main():
     p.add_argument('--rows', type=int, help='fixed workload only (default: 69)')
     p.add_argument('--run', required=True)
     p.add_argument('--disable-thinking', action='store_true')
+    p.add_argument('--min-tokens', type=int, help='Qwen output token floor (0–256, omitted by default)')
     a = p.parse_args()
+    if a.min_tokens is not None and not 0 <= a.min_tokens <= 256:
+        p.error('--min-tokens must be between 0 and the output budget of 256')
     if a.mode == 'round32' and a.rows is not None:
         p.error('round32 selects its own input lengths')
     if a.rows is not None and a.rows < 10:
@@ -118,6 +125,9 @@ def main():
                                     stream=False, temperature=0, max_tokens=256)
                         if a.disable_thinking:
                             body['chat_template_kwargs'] = {'enable_thinking': False}
+                        if a.min_tokens is not None:
+                            body['min_tokens'] = a.min_tokens
+                            r['requested_min_tokens'] = a.min_tokens
                         resp = client.post(a.url, headers=headers, json=body)
                         r.update(http=resp.status_code, response_id=resp.headers.get('x-request-id'))
                         if resp.headers.get('x-usage-id'):
@@ -136,7 +146,9 @@ def main():
                             if a.disable_thinking:
                                 message = c['message']
                                 r['reasoning_returned'] = bool(message.get('reasoning_content') or message.get('reasoning') or '<think>' in content)
-                            if r.get('reasoning_returned'):
+                            if a.min_tokens is not None and not a.min_tokens <= r['output'] <= body['max_tokens']:
+                                r['error'] = 'usage_out_of_range'
+                            elif r.get('reasoning_returned'):
                                 r['error'] = 'unexpected_reasoning'
                             elif c['finish_reason'] != 'stop':
                                 r['error'] = 'incomplete'
@@ -173,6 +185,8 @@ def main():
                       input_tps=sum(r['input'] for r in complete)/seconds,
                       p50=statistics.median(times) if times else None,
                       p95=times[math.ceil(.95*len(times))-1] if times else None))
+            if a.min_tokens is not None and any(r.get('error') == 'usage_out_of_range' for r in rows):
+                raise SystemExit('Reported token usage outside requested range')
             return rows
         if a.mode == 'probe':
             if phase('probe', 1, 1)[0].get('error'):
