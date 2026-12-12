@@ -1,12 +1,13 @@
 """Probe isolated cold deployments prepared by an operator."""
 from ..core import case, check
+from .ocr import chat_body
 
 
-@case('COLD-001', 'cold_start', 'Sync upstream 503 quarantines inference on a cold deployment',
+@case('COLD-001', 'cold_start', 'Sync upstream 503 records an unknown outcome on a cold deployment',
       ('negative', 'window', 'optional'), ('inference',), ('expect_cold_gateway_503',))
 def sync_without_gpu_worker(c):
     check(c.config['expect_cold_gateway_503'] is True, 'Requires an isolated zero-GPU-worker deployment')
-    response = c.request('POST', '/ocr', body=c.ocr_body(), inference=True)
+    response = c.request('POST', '/maas/v1/chat/completions', body=chat_body(c), inference=True)
     response.expect(503, 'UNKNOWN_BACKEND_ACTIVITY')
     check(response.json()['error']['retryable'] is False, 'Unknown execution must not advertise retry')
 

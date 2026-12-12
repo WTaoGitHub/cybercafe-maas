@@ -111,13 +111,16 @@ def bad_json(c):
     c.request('POST', '/ocr', raw=b'{').expect(422, 'INPUT_INVALID')
 
 
-@case('CHAT-001', 'chat', 'Legacy Chat envelope and nested OCR JSON', ('positive', 'gpu', 'legacy'), ('inference',))
-def chat(c):
+def chat_body(c):
     raw = c.image()
     media = 'image/jpeg' if raw.startswith(b'\xff\xd8') else 'image/png'
-    body = {'model': c.model, 'stream': False, 'messages': [{'role': 'user', 'content': [
+    return {'model': c.model, 'stream': False, 'messages': [{'role': 'user', 'content': [
         {'type': 'image_url', 'image_url': {'url': 'data:'+media+';base64,'+base64.b64encode(raw).decode()}}]}]}
-    value = c.request('POST', '/gpustack/v1/chat/completions', body=body, inference=True).expect(200).json()
+
+
+@case('CHAT-001', 'chat', 'Legacy Chat envelope and nested OCR JSON', ('positive', 'gpu', 'legacy'), ('inference',))
+def chat(c):
+    value = c.request('POST', '/gpustack/v1/chat/completions', body=chat_body(c), inference=True).expect(200).json()
     check(value['object'] == 'chat.completion', 'Missing Chat completion envelope')
     output = json.loads(value['choices'][0]['message']['content'])
     check(isinstance(output['text'], str) and isinstance(output['lines'], list), 'Invalid legacy OCR output')
