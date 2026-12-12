@@ -79,11 +79,11 @@ class PendingControl:
         with self.state.locked():
             ownership = self.state.read() or {}
             data = self.read()
+            before = digest(data)
             if data['scope'] != scope:
                 if pending is not None:
                     raise ValueError('Pending contraction scope changed')
                 data = {'version': 1, 'scope': scope, 'models': {}}
-            before = digest(data)
             for key, rule in rules.items():
                 name = str(key); model = models[key]; dep = native.deployments[key]
                 healthy = [ident for ident, ok in zip(dep.instance_ids, dep.healthy) if ok]

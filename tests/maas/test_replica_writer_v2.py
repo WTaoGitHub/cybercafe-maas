@@ -608,6 +608,23 @@ class WriterV2Test(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.writes, [])
         self.assertEqual(self.writer.downscale_retries, {})
 
+    async def test_fresh_downscale_preserves_scope_across_lost_response_and_restart(self):
+        self.set_running(4)
+        self.outcome = 'after_commit_timeout'
+        self.assertEqual(await self.advance(), 'unresolved')
+        self.writer = self.make_writer()
+        self.observer = ReconcileObserve(native_devices, self.gate, state_directory=self.root/'state',
+                                         clock=lambda: self.now, wall_clock=lambda: self.now)
+        control = self.observer.pending_control
+        self.assertEqual(control.read()['models'], {})
+        with patch.object(self.policy, 'owner', self.policy.owner + 1):
+            with self.assertRaisesRegex(ValueError, 'scope changed'):
+                control.observe(self.policy, {}, {}, {}, None, pending=self.journal.read())
+        self.assertEqual(await self.advance(), 'confirmed')
+        self.assertEqual(self.observer.view['plan']['execution_state'], 'pending_write_read_only')
+        self.assertIsNone(self.journal.read())
+        self.assertEqual(len(self.writes), 1)
+
     async def test_downscale_put_errors_with_old_target_only_read_even_after_restart(self):
         self.set_running(4)
         for err in (HTTPError('test', 503, 'Unavailable', {}, None),
