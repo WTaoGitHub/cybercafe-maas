@@ -3,6 +3,7 @@ OpenSSL encrypts/decrypts streams; HMAC authenticates ciphertext before restore.
 """
 import argparse,hashlib,hmac,json,os,re,secrets,shlex,subprocess
 from pathlib import Path
+from tempfile import TemporaryDirectory
 ROOT=Path(__file__).resolve().parents[2];LOCAL_STATE=ROOT/'.maas';STORE=LOCAL_STATE/'backups';KEY=LOCAL_STATE/'backup.key'
 SSH=['ssh','-S',str(ROOT/'service-validation/ssh-001.sock'),'-o','ProxyCommand=false','root@10.11.31.1']
 
@@ -25,16 +26,26 @@ def main():
  if KEY.stat().st_mode & 0o077:raise RuntimeError('Recovery key must be private')
  path=STORE/(name+'.enc');meta=STORE/(name+'.json')
  if a.action=='fetch':
-  if path.exists():raise RuntimeError('Do not overwrite a retained backup')
+  if path.exists() or meta.exists():raise RuntimeError('Do not overwrite a retained backup')
   folder='/root/wtaobj/maas-live/backups/'+name
-  source=subprocess.Popen(SSH+['cat '+shlex.quote(folder+'/snapshot.tar')],stdout=subprocess.PIPE,stderr=subprocess.PIPE)
-  with path.open('xb') as out:
-   path.chmod(0o600)
-   proc=subprocess.run(['openssl','enc','-aes-256-cbc','-pbkdf2','-iter','200000','-salt','-pass','file:'+str(KEY)],stdin=source.stdout,stdout=out,stderr=subprocess.PIPE)
-  source.stdout.close();_,err=source.communicate()
-  if source.returncode or proc.returncode:raise RuntimeError('Encrypted backup transfer failed')
-  status=json.loads(subprocess.check_output(SSH+['cat '+shlex.quote(folder+'/status.json')],text=True))
-  meta.write_text(json.dumps({'id':name,'hmac_sha256':mac(path),'archive_sha256':status['archive_sha256'],'encrypted_bytes':path.stat().st_size},indent=2)+'\n');meta.chmod(0o600)
+  with TemporaryDirectory(dir=STORE) as tmp:
+   encrypted=Path(tmp)/path.name
+   receipt=Path(tmp)/meta.name
+   with encrypted.open('xb') as out, subprocess.Popen(SSH+['cat '+shlex.quote(folder+'/snapshot.tar')],stdout=subprocess.PIPE,stderr=subprocess.DEVNULL) as source:
+    encrypted.chmod(0o600)
+    proc=subprocess.run(['openssl','enc','-aes-256-cbc','-pbkdf2','-iter','200000','-salt','-pass','file:'+str(KEY)],stdin=source.stdout,stdout=out,stderr=subprocess.PIPE)
+   if source.returncode or proc.returncode:raise RuntimeError('Encrypted backup transfer failed')
+   status=json.loads(subprocess.check_output(SSH+['cat '+shlex.quote(folder+'/status.json')],text=True))
+   if status.get('ok') is not True or not re.fullmatch('[0-9a-f]{64}',status.get('archive_sha256','')):
+    raise RuntimeError('Invalid backup status')
+   receipt.write_text(json.dumps({'id':name,'hmac_sha256':mac(encrypted),'archive_sha256':status['archive_sha256'],'encrypted_bytes':encrypted.stat().st_size},indent=2)+'\n')
+   receipt.chmod(0o600)
+   # Same-filesystem links publish complete files without replacing another fetch.
+   os.link(encrypted,path)
+   try:os.link(receipt,meta)
+   except BaseException:
+    path.unlink()
+    raise
   print(json.dumps({'encrypted_backup':str(path),'recovery_key_printed':False,'bytes':path.stat().st_size}));return
  info=json.loads(meta.read_text())
  if not hmac.compare_digest(info['hmac_sha256'],mac(path)):raise RuntimeError('Backup authentication failed; no restore stream sent')
