@@ -1,12 +1,13 @@
 """Observe externally prepared conditions. Never create maintenance or faults."""
 from ..core import case, check
+from .ocr import chat_body
 
 
 @case('MAINT-001', 'maintenance', 'Synchronous inference blocked in externally prepared maintenance',
       ('maintenance', 'window', 'optional'), ('inference',), ('expect_maintenance',))
 def paused(c):
     check(c.config['expect_maintenance'] is True, 'Requires an operator-confirmed maintenance window')
-    c.request('POST', '/ocr', body=c.ocr_body(), inference=True).expect(503, 'MAINTENANCE_PAUSED')
+    c.request('POST', '/maas/v1/chat/completions', body=chat_body(c), inference=True).expect(503, 'MAINTENANCE_PAUSED')
 
 
 @case('MAINT-002', 'maintenance', 'Queued task cancellation while dispatch is externally paused',
@@ -23,7 +24,7 @@ def queued_cancel(c):
       ('quota', 'window', 'optional'), ('inference', 'load'), ('expect_capacity_full',))
 def capacity(c):
     check(c.config['expect_capacity_full'] is True, 'Requires independently confirmed occupied capacity')
-    c.request('POST', '/ocr', body=c.ocr_body(), inference=True).expect(429, 'SYNC_CAPACITY')
+    c.request('POST', '/maas/v1/chat/completions', body=chat_body(c), inference=True).expect(429, 'SYNC_CAPACITY')
 
 
 @case('QUOTA-002', 'quota', 'Externally full queue rejects a new task',

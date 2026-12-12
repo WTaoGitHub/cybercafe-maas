@@ -73,7 +73,7 @@ class RunnerTests(unittest.TestCase):
                 raise urllib.error.URLError('secret transport text')
         ctx.opener = Opener()
         def infer(c):
-            c.request('POST', '/ocr', body={}, inference=True)
+            c.request('POST', '/maas/v1/chat/completions', body={}, inference=True)
         report = execute(ctx, [Case('A', 'x', 'a', (), infer, ('inference',)),
                                Case('B', 'x', 'b', (), infer, ('inference',)),
                                Case('C', 'x', 'read', (), lambda c: None)])
@@ -105,7 +105,7 @@ class RunnerTests(unittest.TestCase):
 
     def test_handler_cannot_send_undeclared_mutation(self):
         ctx = self.context(('write',))
-        report = execute(ctx, [Case('A', 'x', 'a', (), lambda c: c.request('POST', '/ocr', body={}))])
+        report = execute(ctx, [Case('A', 'x', 'a', (), lambda c: c.request('POST', '/maas/v1/ocr', body={}))])
         self.assertEqual(report['summary']['FAIL'], 1)
         self.assertEqual(report['results'][0]['requests'], [])
 
@@ -179,6 +179,27 @@ class RequestSafetyTests(unittest.TestCase):
         response.headers['X-Request-ID'] = 'req_framework_test'
         return response
 
+    def test_ocr_shortcut_tracks_submission_and_reads_task_result(self):
+        from unittest.mock import Mock
+        from e2e import cases
+        from e2e.core import CASES
+
+        ctx = self.context(('write', 'inference'))
+        created = self.fake_response(202, {'id': 'task_test', 'state': 'QUEUED'})
+        created.headers['Location'] = '/maas/v1/tasks/task_test'
+        detail = self.fake_response(200, {'status': 'SUCCEEDED', 'result': {'lines': []}})
+        detail.headers['Cache-Control'] = 'no-store'
+        ctx.opener = Mock()
+        ctx.opener.open.side_effect = [created, detail]
+        report = execute(ctx, select(CASES, ids=['OCR-001']))
+        self.assertEqual(report['summary']['PASS'], 1)
+        post, poll = [call.args[0] for call in ctx.opener.open.call_args_list]
+        self.assertEqual((post.get_method(), post.selector), ('POST', '/maas/v1/ocr'))
+        self.assertEqual(json.loads(post.data)['max_attempts'], 1)
+        self.assertEqual((poll.get_method(), poll.selector), ('GET', '/maas/v1/tasks/task_test'))
+        self.assertEqual([r['id'] for r in report['resources']], [post.get_header('Idempotency-key'), 'task_test'])
+        self.assertEqual(report['pending_tasks'], [])
+
     def test_unknown_error_blocks_mutations_and_report_has_no_payload(self):
         ctx = self.context(('inference',))
         response = self.fake_response(503, {'error': {'code': 'UNKNOWN_BACKEND_ACTIVITY',
@@ -188,7 +209,7 @@ class RequestSafetyTests(unittest.TestCase):
                 return response
         ctx.opener = Opener()
         def infer(c):
-            c.request('POST', '/ocr', body={'image_base64': 'PRIVATE_IMAGE_DATA'}, inference=True).expect(200)
+            c.request('POST', '/maas/v1/ocr', body={'image_base64': 'PRIVATE_IMAGE_DATA'}, inference=True).expect(202)
         report = execute(ctx, [Case('A', 'x', 'a', (), infer, ('inference',)),
                                Case('B', 'x', 'b', (), infer, ('inference',))])
         self.assertEqual([r['status'] for r in report['results']], ['FAIL', 'SKIP'])
@@ -198,15 +219,17 @@ class RequestSafetyTests(unittest.TestCase):
         self.assertIn('UNKNOWN_BACKEND_ACTIVITY', saved)
 
     def test_confirmed_maintenance_response_is_not_misclassified_unknown(self):
-        ctx = self.context(('inference',))
+        from e2e import cases
+        from e2e.core import CASES
+
+        ctx = self.context(('inference',), expect_maintenance=True)
         owner = self
         class Opener:
             def open(self, req, timeout):
                 return owner.fake_response(503, {'error': {'code': 'MAINTENANCE_PAUSED'}})
         ctx.opener = Opener()
-        def gate(c):
-            c.request('POST', '/ocr', body={}, inference=True).expect(503, 'MAINTENANCE_PAUSED')
-        report = execute(ctx, [Case('A', 'x', 'a', (), gate, ('inference',))])
+        report = execute(ctx, select(CASES, ids=['MAINT-001']))
+        self.assertEqual(report['results'][0]['requests'][0]['path'], '/maas/v1/chat/completions')
         self.assertFalse(report['inference_blocked'])
         self.assertEqual(report['summary']['PASS'], 1)
 

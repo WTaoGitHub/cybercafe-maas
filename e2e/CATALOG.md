@@ -17,12 +17,12 @@
 | EDGE-004 | edge | smoke, contract | read | — | Generated request ID and safe JSON error envelope |
 | EDGE-005 | edge | contract, negative | read | — | Client request ID is not trusted as server ID |
 | EDGE-006 | edge | boundary, negative | write | — | Unsupported method denied by ingress |
-| OCR-001 | ocr | positive, gpu, smoke | inference | — | Bare base64 through real OCR |
-| OCR-002 | ocr | positive, gpu, contract | inference | — | Data URL via v1 alias with polygons omitted |
-| OCR-003 | ocr | positive, gpu, fixture | inference | — | Blank PNG yields successful empty lines |
-| OCR-004 | ocr | positive, gpu, optional | inference | jpeg_file | Real JPEG fixture accepted |
-| OCR-005 | ocr | positive, gpu, external, optional | inference | public_image_url | Public image URL downloaded and inferred |
-| OCR-006 | ocr | accuracy, gpu, optional | inference | image_file, expected_text_contains | Configured bilingual expected text is recognized |
+| OCR-001 | ocr | positive, gpu, smoke, async | write, inference | — | Bare base64 through real OCR |
+| OCR-002 | ocr | positive, gpu, contract, async | write, inference | — | Data URL with boxes omitted |
+| OCR-003 | ocr | positive, gpu, fixture, async | write, inference | — | Blank PNG yields successful empty lines |
+| OCR-004 | ocr | positive, gpu, optional, async | write, inference | jpeg_file | Real JPEG fixture accepted |
+| OCR-005 | ocr | positive, gpu, external, optional, async | write, inference | public_image_url | Public image URL downloaded and inferred |
+| OCR-006 | ocr | accuracy, gpu, optional, async | write, inference | image_file, expected_text_contains | Configured bilingual expected text is recognized |
 | OCR-V001 | ocr_validation | negative, contract | write | — | Missing image source |
 | OCR-V002 | ocr_validation | negative, contract | write | — | Two image sources rejected |
 | OCR-V003 | ocr_validation | negative, contract | write | — | Malformed base64 rejected |
@@ -38,7 +38,7 @@
 | OCR-V013 | ocr_validation | negative, ssrf, boundary | write | — | Private/loopback URLs, ports and credentials rejected |
 | OCR-V014 | ocr_validation | negative, contract | write | — | Malformed JSON safely rejected |
 | CHAT-001 | chat | positive, gpu, legacy | inference | — | Legacy Chat envelope and nested OCR JSON |
-| CHAT-002 | chat | negative, legacy | write | — | Streaming not supported on MaaS Chat |
+| CHAT-002 | chat | negative, legacy | write | — | Streaming rejected for legacy OCR Chat |
 | ART-001 | artifacts | positive, storage, smoke | write | — | Upload metadata and exact authenticated download |
 | ART-002 | artifacts | negative, storage | write | — | Empty upload rejected |
 | ART-003 | artifacts | negative, storage | write | — | Unsupported media type rejected |
@@ -68,7 +68,7 @@
 | E5-001 | bootstrap | e5, operations, readonly, optional | read | operator | Configuration and authenticated registry components running |
 | METER-001 | metering | metering, gpu, async, optional | write, inference | operator | One successful async task creates exactly one task event |
 | METER-002 | metering | metering, gpu, exclusive, optional | inference | operator, project, exclusive_project | Successful sync increments exclusive project event count once |
-| METER-003 | metering | metering, negative, exclusive, optional | write | operator, project, exclusive_project | Invalid image creates no successful sync event |
+| METER-003 | metering | metering, negative, exclusive, optional | write | operator, project, exclusive_project | Invalid Chat stream flag creates no successful sync event |
 | COLD-001 | cold_start | negative, window, optional | inference | expect_cold_gateway_503 | Sync upstream 503 records an unknown outcome on a cold deployment |
 | COLD-002 | cold_start | negative, window, optional | write, inference | expect_cold_gateway_503 | Async task is accepted but fails when a running executor receives upstream 503 |
 | COLD-003 | cold_start | negative, window, optional | write, inference | expect_no_executors | Async task stays queued and cancellable with no executor |

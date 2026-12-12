@@ -86,6 +86,8 @@ python3 -m e2e run --all --config .maas/e2e-config.json \
 
 `SKIP`不算通过；报告列明是缺少effect还是缺少配置。`--require-all`让任一SKIP产生非零退出码，适合为某个已准备环境定义严格验收子集。正常服务、维护和满额条件互相矛盾，不应要求所有65个case在同一状态下同时通过，应分别跑对应窗口的子集。
 
+OCR-001 至 OCR-006 通过 `POST /maas/v1/ocr` 提交异步任务，需同时指定 `--allow-writes --allow-inference`。每个任务只允许一次执行尝试，按返回的任务 ID 查询结果。OCR-V 系列只验证提交时的输入拒绝。同步维护、容量和计量用例使用 `POST /maas/v1/chat/completions`，CHAT-001/002 保留兼容路径覆盖。
+
 示例配置指向仓库内[中英文PNG/JPEG小样本](data/README.md)，附原文、预期片段和SHA256；无客户数据，无需下载外部数据集。若不配置image_file，运行器退回生成的白色64×64 PNG；OCR-003始终使用空白图。空白图只验证协议和执行链，**不能证明识别准确率**。
 
 | 可选配置 | 用途/前置条件 |
