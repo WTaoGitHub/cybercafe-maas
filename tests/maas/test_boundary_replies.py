@@ -36,7 +36,7 @@ def test_migration_installs_pre_dnat_hook_before_detaching_legacy(monkeypatch):
   return subprocess.CompletedProcess(args,rc,text,'')
  monkeypatch.setattr(persist_boundary,'run',run)
  cfg={'interface':'eth1','bridge_subnets':['172.17.0.0/16']}
- persist_boundary.apply_raw(cfg,[])
+ persist_boundary.apply_raw(cfg,[],lan=False)
  for binary in ('iptables','ip6tables'):
   installed=next(i for i,(a,k) in enumerate(calls) if a[0]==binary and 'mangle' in a and '-C' in a)
   removed=next(i for i,(a,k) in enumerate(calls) if a[0]==binary and 'raw' in a and '-D' in a)
@@ -55,8 +55,43 @@ def test_failed_replacement_keeps_legacy_fence_attached(monkeypatch):
   return subprocess.CompletedProcess(args,0,'','')
  monkeypatch.setattr(persist_boundary,'run',run)
  with pytest.raises(subprocess.CalledProcessError):
-  persist_boundary.apply_raw({'interface':'eth1','bridge_subnets':[]},[])
+  persist_boundary.apply_raw({'interface':'eth1','bridge_subnets':[]},[],lan=False)
  assert not any('raw' in a and '-D' in a for a in calls)
+
+
+def test_route_using_unapproved_source_is_rejected(monkeypatch):
+    node = 'XZ-31-001'
+    monkeypatch.setattr(boundary.socket, 'gethostname', lambda: node)
+    replies = iter([boundary.NODES[node], json.dumps([dict(dev='new0', prefsrc='192.0.2.1')])])
+    monkeypatch.setattr(boundary, 'run', lambda args: subprocess.CompletedProcess(args, 0, next(replies)))
+    with pytest.raises(RuntimeError, match='route source'):
+        boundary.inventory()
+
+
+def test_lan_follows_verified_runtime_interface_only(monkeypatch, tmp_path):
+    node = 'XZ-31-001'
+    cfg = dict(node=node, interface='old0', bridge_subnets=[], native_server_cidrs=['192.0.2.0/24'])
+    state = tmp_path / 'state.json'
+    monkeypatch.setattr(boundary, 'STATE', state)
+    monkeypatch.setattr(boundary, 'inventory', lambda: dict(node=node, interface='new0'))
+    applied = []
+
+    def run(*args, **kwargs):
+        if args[0] == 'iptables-restore':
+            applied.append(kwargs['input'])
+        return subprocess.CompletedProcess(args, int('raw' in args), '-A PREROUTING -j '+CHAIN, '')
+
+    monkeypatch.setattr(persist_boundary, 'run', run)
+    persist_boundary.apply_raw(cfg, [], lan=False)
+    assert 'old0' not in applied[-1] and '--dport 18080' not in applied[-1]
+    assert '-j DROP' in applied[-1]
+    state.write_text(json.dumps(dict(active=True, inventory=cfg)))
+    with pytest.raises(RuntimeError, match='LAN interface'):
+        persist_boundary.apply_raw(cfg, [])
+    state.write_text(json.dumps(dict(active=True, inventory=dict(cfg, interface='new0'))))
+    persist_boundary.apply_raw(cfg, [])
+    assert 'old0' not in applied[-1] and '-i new0 -s 192.0.2.0/24' in applied[-1]
+    assert cfg['interface'] == 'old0'
 
 
 @pytest.mark.parametrize('state', ['recreated', 'missing', 'wrong_driver', 'changed_subnet',

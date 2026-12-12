@@ -47,7 +47,19 @@ def resolve_container_clients(cfg, docker_ready):
             continue
         clients.append(resolved)
     return {**cfg, 'container_http_clients': clients}, unavailable
-def apply_raw(cfg,trust):
+
+
+def apply_raw(cfg,trust, *, lan=True):
+    # Boot precedes networking. Never authorize the interface cached at install time.
+    interface = None
+    if lan:
+        inv = boundary.inventory()
+        state = json.loads(boundary.STATE.read_text())
+        if (cfg['node'] != inv['node'] or not state.get('active')
+                or state['inventory']['interface'] != inv['interface']):
+            raise RuntimeError('LAN interface does not match the active runtime boundary')
+        interface = inv['interface']
+    cfg = {**cfg, 'interface': interface}
     # Keep the callable name for existing ingress tools. Conntrack is unavailable
     # at the raw hook; mangle PREROUTING runs after it and before destination NAT.
     for family,binary in ((4,'iptables'),(6,'ip6tables')):
@@ -93,7 +105,11 @@ def main():
         cfg, unavailable_clients = resolve_container_clients(cfg, a.action in ('refresh','install'))
         trust=[]
         if a.action in ('refresh','install'):
-            inv=boundary.inventory()
+            try:
+                inv=boundary.inventory()
+            except (OSError, RuntimeError, ValueError, KeyError, IndexError, subprocess.SubprocessError):
+                apply_raw(cfg,[],lan=False)
+                raise
             if cfg['server_image_id']:
                 c=json.loads(run('docker','inspect','wta-gpustack-server').stdout)[0]
                 if c['Image']!=cfg['server_image_id']:raise RuntimeError('Server image changed; early fence stays closed')
@@ -103,12 +119,12 @@ def main():
             # P4 raw fence remains closed while refreshing stale P3 runtime hooks.
             old=json.loads(boundary.STATE.read_text())
             if not old.get('active') or inv!=old.get('inventory') or not boundary.status()['rules_ok']:
-                apply_raw(cfg,[])
+                apply_raw(cfg,[],lan=False)
                 boundary.restore();boundary.apply()
                 status=boundary.status()
                 if not status['rules_ok'] or not status['inventory_matches']:raise RuntimeError('Runtime policy not verified')
                 state=json.loads(boundary.STATE.read_text());boundary.run(['systemctl','stop',state['timer']+'.timer'],False);state['confirmed']=True;boundary.write(state)
-        apply_raw(cfg,trust)
+        apply_raw(cfg,trust,lan=a.action!='boot')
         print(json.dumps({'action':a.action,'node':cfg['node'],'pre_dnat_fence':True,'early_table':TABLE,
                           'trusted_bridge_count':len(trust),'unavailable_container_http_networks':unavailable_clients}))
 

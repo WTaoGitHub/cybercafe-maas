@@ -32,6 +32,7 @@ def inventory():
     if ip not in run(['hostname','-I']).stdout.split():raise RuntimeError('Node identity mismatch')
     route=json.loads(run(['ip','-j','route','get','10.11.31.2' if ip.endswith('.1') else '10.11.31.1']).stdout)[0]
     interface=route['dev']
+    if route.get('prefsrc') != ip:raise RuntimeError('Unexpected LAN route source')
     if not interface.replace('-','').replace('.','').isalnum():raise RuntimeError('Unexpected LAN interface')
     destinations=[];trusted_bridge=[]
     for name,port in CONTAINERS.items():

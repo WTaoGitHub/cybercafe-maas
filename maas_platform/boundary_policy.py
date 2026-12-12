@@ -27,9 +27,10 @@ def rules(config,family,trusted_bridge=()):
     if family==4:
         for row in clients:
             out.append(f'-A {CHAIN} -i {row["interface"]} -s {row["source_cidr"]} -d {row["listen_address"]}/32 -p tcp --dport 18831 -j RETURN')
-        for cidr in native_sources(config):
-            out.append(f'-A {CHAIN} -i {config["interface"]} -s {cidr} -d 10.11.31.1/32 -p tcp --dport 18080 -j RETURN')
-        for address in ('10.11.31.1','10.11.31.2'):out.append(f'-A {CHAIN} -i {config["interface"]} -s {address}/32 -j RETURN')
+        if config['interface'] is not None:
+            for cidr in native_sources(config):
+                out.append(f'-A {CHAIN} -i {config["interface"]} -s {cidr} -d 10.11.31.1/32 -p tcp --dport 18080 -j RETURN')
+            for address in ('10.11.31.1','10.11.31.2'):out.append(f'-A {CHAIN} -i {config["interface"]} -s {address}/32 -j RETURN')
         for address in trusted_bridge:out.append(f'-A {CHAIN} -i docker0 -s {address}/32 -j RETURN')
     out.append(f'-A {CHAIN} -m addrtype --dst-type LOCAL -p tcp -m multiport --dports {PORTS} -j DROP')
     if family==4:
