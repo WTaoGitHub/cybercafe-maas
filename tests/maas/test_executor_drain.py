@@ -1,4 +1,7 @@
+import asyncio
 import threading
+import pytest
+from maas_platform.errors import ServiceError
 from types import SimpleNamespace
 from maas_platform.worker import Worker
 
@@ -34,3 +37,53 @@ def test_signal_racing_with_claim_defers_only_unsent_attempt():
 def test_process_identity_is_stable_for_a_worker_and_distinct_between_workers():
     a=Worker(None);b=Worker(None)
     assert a.executor_id==a.executor_id and a.executor_id!=b.executor_id
+
+
+@pytest.mark.parametrize('code', ['AUTH_DENIED', 'MAINTENANCE_PAUSED'])
+def test_failed_writeback_keeps_sibling_running_and_allows_next_claim(code, monkeypatch, caplog):
+    stop = threading.Event()
+    started, failed = threading.Event(), threading.Event()
+    tasks = iter(['slow', 'bad', 'next'])
+    completed = []
+
+    def claim(**kwargs):
+        name = next(tasks, None)
+        if name is None:
+            stop.set()
+            return None
+        return dict(id=name, token=name, attempts=1)
+
+    def context(task, started_at):
+        if task['id'] == 'bad':
+            assert started.wait(3)
+            raise ServiceError(code, 'fixture')
+        return SimpleNamespace(task=task, model={'driver':'mock'})
+
+    def writeback(task, **kwargs):
+        failed.set()
+        raise OSError('database unavailable')
+
+    def execute(ctx):
+        if ctx.task['id'] == 'slow':
+            started.set()
+            assert failed.wait(3)
+
+    service = SimpleNamespace(claim=claim, finish=writeback, defer_dispatch=writeback)
+    worker = Worker(service, stop_claiming=stop)
+    monkeypatch.setattr(worker, '_context', context)
+    monkeypatch.setattr(worker, '_finish', lambda ctx, output: completed.append(ctx.task['id']))
+    monkeypatch.setattr('maas_platform.worker.adapter_for', lambda driver:
+                        SimpleNamespace(requires_upstream=False, execute=execute))
+    asyncio.run(asyncio.wait_for(worker._dispatch(None, 2, None), 6))
+    assert sorted(completed) == ['next', 'slow']
+    assert not worker.active and 'task=bad' in caplog.text
+
+
+def test_drain_writeback_failure_keeps_lease_without_retry(caplog):
+    stop = threading.Event()
+    stop.set()
+    def defer(task, reason):
+        raise OSError('database unavailable')
+    worker = Worker(SimpleNamespace(defer_dispatch=defer), stop_claiming=stop)
+    asyncio.run(worker._execute({'id':'draining','attempts':1}, None))
+    assert 'task=draining' in caplog.text
