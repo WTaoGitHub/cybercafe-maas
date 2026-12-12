@@ -30,6 +30,39 @@ def prepared_worker(diskless, tmp_path, monkeypatch):
     return settings,envelope,runtime,provider,credential,scope
 
 
+def test_registration_timeout_reuses_only_the_same_start_session(prepared_worker, monkeypatch):
+    settings, envelope, runtime, provider, credential, scope = prepared_worker
+    state = LocalState(settings.data['state_dir'])
+
+    def attempt():
+        return apply(settings, fetcher=Fetcher(envelope), backend=runtime, permit_fetcher=provider, timeout=0)
+
+    with monkeypatch.context() as fault:
+        fault.setattr(runtime, 'registered', lambda *_: None)
+        with pytest.raises(BootstrapError, match='REGISTRATION_UNCONFIRMED'):
+            attempt()
+    identity = state.read('identity.json')
+    assert state.status()['applied'] is None
+    assert state.read('shutdown-event.json') is None
+    with monkeypatch.context() as mismatch:
+        mismatch.setitem(runtime.container, 'session_id', str(uuid4()))
+        with pytest.raises(BootstrapError, match='LOCAL_IDENTITY_INVALID'):
+            attempt()
+
+    result = attempt()
+    assert result['code'] == 'APPLIED' and result['native_state'] == 'ready'
+    assert module.binding(identity, scope['boot_id']) == scope
+    assert state.read('identity.json') == identity
+    assert provider.calls == runtime.creates == runtime.starts == 1
+    assert credential not in json.dumps([identity, state.status()])
+    # E8.2: registration alone cannot attest event readiness on this retired path.
+    assert result['shutdown_event'] == 'SHUTDOWN_EVENT_NOT_PREPARED'
+    module.BOOT_ID.write_text(str(uuid4()))
+    with pytest.raises(BootstrapError, match='SHUTDOWN_EVENT_BINDING_CHANGED'):
+        module.prepare(settings, identity, credential)
+    assert state.read('shutdown-event.json') is None
+
+
 def test_success_prepares_private_scope_without_leaking_credential_to_identity_or_status(prepared_worker):
     settings,envelope,runtime,provider,credential,scope = prepared_worker
     result = apply(settings,fetcher=Fetcher(envelope),backend=runtime,permit_fetcher=provider)
