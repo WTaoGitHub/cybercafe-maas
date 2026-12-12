@@ -3,7 +3,7 @@ import threading
 import time
 from types import SimpleNamespace
 import pytest
-from test_integration import env,headers,submit
+from test_integration import env,headers,submit,expose_benchmark_model
 from maas_bench.backend import DatabaseObserver
 from maas_bench.completion_witness import CompletionWitness
 from maas_platform.worker import Worker
@@ -28,6 +28,7 @@ def test_new_saturated_entry_wires_witness_and_never_uses_legacy_matrix(env,tmp_
     from maas_bench.snapshot import save_private,digest
     from test_queue_policy_v2 import setup
     client,s,settings,*_=env;settings.max_running=settings.max_project_running=4
+    expose_benchmark_model(env)
     cfg,_=setup(tmp_path);fixtures={'fixtures':[{'input':{'text':'mock-input'},'parameters':{}}]};file=tmp_path/'manifest.json';save_private(file,fixtures)
     with s.db.transaction() as c:generation=c.execute('SELECT generation FROM maintenance').fetchone()['generation']
     params=dict(replicas=4,executors=4,global_limit=4,project_limit=4,global_queue=25,project_queue=25,vram_claim_bytes=2*1024**3)

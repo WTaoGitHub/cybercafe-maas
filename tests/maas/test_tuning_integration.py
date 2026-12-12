@@ -5,7 +5,7 @@ import json
 
 import pytest
 
-from test_integration import env,headers,submit
+from test_integration import env,headers,submit,expose_benchmark_model
 from maas_bench.backend import DatabaseObserver,TaskBackend
 from maas_bench.contracts import Parameters
 from maas_bench.saturation import RunPolicy,SaturationRunner
@@ -42,6 +42,7 @@ def test_observer_is_readonly_persistent_and_scoped_to_due_valid_work(env):
 def test_continuous_http_supply_real_database_commits_and_postwindow_results(env):
     client,s,settings,*_=env
     settings.max_running=settings.max_project_running=4
+    expose_benchmark_model(env)
     client.headers.update(headers())
     obs=observer_for(settings,'e3-saturated12345:')
     backend=TaskBackend(client,obs,[{'input':{'text':'hello'},'parameters':{'delay_seconds':.18}}])

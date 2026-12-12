@@ -42,6 +42,15 @@ def env(tmp_path):
         yield client,app.state.service,settings,auth,revoked
 
 
+def expose_benchmark_model(env, name='mock.echo'):
+    _, _, settings, auth, _ = env
+    catalog = settings.catalog()
+    route = catalog[name].setdefault('upstream_model', name)
+    settings.catalog_file.write_text(json.dumps(catalog))
+    listing = {'object':'list','data':[{'id':route,'object':'model','created':1,'owned_by':'test'}]}
+    auth.client = httpx.Client(transport=httpx.MockTransport(lambda request: httpx.Response(200, json=listing)))
+
+
 def headers(key='a',idem=None):
     h={'Authorization':'Bearer gpustack_registered_'+key}
     if idem:h['Idempotency-Key']=idem
