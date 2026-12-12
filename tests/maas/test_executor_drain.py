@@ -49,7 +49,6 @@ def test_failed_writeback_keeps_sibling_running_and_allows_next_claim(code, monk
     def claim(**kwargs):
         name = next(tasks, None)
         if name is None:
-            stop.set()
             return None
         return dict(id=name, token=name, attempts=1)
 
@@ -67,6 +66,9 @@ def test_failed_writeback_keeps_sibling_running_and_allows_next_claim(code, monk
         if ctx.task['id'] == 'slow':
             started.set()
             assert failed.wait(3)
+        elif ctx.task['id'] == 'next':
+            # An empty queue can be observed before this claimed task starts.
+            stop.set()
 
     service = SimpleNamespace(claim=claim, finish=writeback, defer_dispatch=writeback)
     worker = Worker(service, stop_claiming=stop)
