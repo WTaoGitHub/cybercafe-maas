@@ -196,16 +196,17 @@ class SyncIngress:
     async def _infer(self,who,body,probe,prepare_input,map_output,request_id,allow_text_chat):
         if not isinstance(body,dict) or not isinstance(body.get('model'),str) or type(body.get('stream',False)) is not bool:
             raise ServiceError('SYNC_INPUT', 'Use a registered logical model and a boolean stream value', 422)
-        name=body['model'];model=self.service.model(name)
+        name = body['model']
+        model = await run_in_threadpool(self.service.model, name)
         text_chat = model['driver'] == CHAT_DRIVER
         if body.get('stream') and (not text_chat or not allow_text_chat or probe):
             raise ServiceError('SYNC_INPUT', 'Only text Chat Completions supports stream=true', 422)
         if not supports_sync(model['driver']) or (text_chat and not allow_text_chat):
             raise ServiceError('SYNC_UNSUPPORTED','This model does not support synchronous Chat Completions',422)
-        self.service.auth.authorize(who,name,model)
+        await run_in_threadpool(self.service.auth.authorize, who, name, model)
         if text_chat:
             body = chat_input(body)
-        key=self.service.auth.key_for(who)
+        key = await run_in_threadpool(self.service.auth.key_for, who)
         runtime=min(model['max_runtime_s'],120)
         if prepare_input and getattr(self.service.settings, 'capacity_policy_file', None):
             input_slots = self.input_slots if self.request_slots is None else None

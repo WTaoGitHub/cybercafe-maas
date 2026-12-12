@@ -601,6 +601,30 @@ def sync_setup(env,monkeypatch,handler):
     return client,s,settings
 
 
+@pytest.mark.parametrize('operation', ['authorize', 'upload'])
+def test_blocking_io_does_not_stall_api_loop(env, monkeypatch, operation):
+    import asyncio
+    client, service, _ = sync_setup(env, monkeypatch, lambda _: httpx.Response(200, json={'choices': []}))
+    target = service.auth if operation == 'authorize' else service
+    original = getattr(target, operation)
+    responsive = threading.Event()
+    loop = client.portal.call(asyncio.get_running_loop)
+
+    def blocking(*args):
+        loop.call_soon_threadsafe(responsive.set)
+        assert responsive.wait(2), 'event loop blocked by synchronous I/O'
+        return original(*args)
+
+    monkeypatch.setattr(target, operation, blocking)
+    if operation == 'authorize':
+        result = client.post('/maas/v1/chat/completions', headers=headers(), json={'model':'ocr.default'})
+        assert result.status_code == 200
+    else:
+        result = client.post('/maas/v1/artifacts', headers=headers(), content=b'fixture')
+        assert result.status_code == 201
+    assert responsive.is_set()
+
+
 def test_sync_admission_pause_unknown_and_manual_resolution(env,monkeypatch):
     from maas_platform.maintenance import Maintenance
     def fail(request):raise httpx.ReadError('uncertain upstream')

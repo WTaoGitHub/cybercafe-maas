@@ -157,7 +157,7 @@ def create_app(settings=None, auth=None):
             if len(data)+len(chunk)>settings.max_input_bytes:
                 raise ServiceError('INPUT_SIZE','Input exceeds upload limit',413)
             data.extend(chunk)
-        return service.upload(who,bytes(data),media)
+        return await run_in_threadpool(service.upload, who, bytes(data), media)
 
     @app.get('/maas/v1/artifacts/{ident}')
     def download(ident: str, who=Depends(identity)):
