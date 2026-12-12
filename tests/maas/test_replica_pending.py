@@ -339,7 +339,25 @@ class PendingTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await self.observe_for(179), 'pending_observation')
         self.assertEqual([r['replicas'] for r in self.f.writes], [2])
 
+    async def test_unselected_free_card_cannot_reset_selected_pending_shortage(self):
+        self.f.rows['workers'][4]['name'] = 'selected'
+        self.f.rows['workers'][5] = dict(worker(5), name='other')
+        selector = {'gpu_ids': ['selected:cuda:0', 'offline:cuda:0'], 'gpus_per_replica': 1}
+        self.f.rows['models'][1]['gpu_selector'] = selector
+        self.assertEqual(await self.observe_for(179), 'pending_observation')
+        self.assertEqual(self.f.writes, [])
+        self.f.now += 1
+        self.assertEqual(await self.f.advance(), 'confirmed')
+        self.assertEqual(self.f.writes[0]['gpu_selector'], selector)
+        self.assertEqual(self.f.writes[0]['replicas'], 2)
+
     async def test_three_models_converge_to_four_ten_fifteen_and_hold_without_rebalancing(self):
+        await self.check_three_models(None)
+
+    async def test_three_models_converge_with_one_gpu_selector(self):
+        await self.check_three_models({'gpu_ids': ['selected:cuda:0'], 'gpus_per_replica': 1})
+
+    async def check_three_models(self, selector):
         raw = config(mode='apply'); raw['models'] = {
             str(i): {'max_replicas': cap, 'weight': i, 'min_replicas': 1}
             for i, cap in [(1, 10), (2, 20), (3, 20)]}
@@ -358,6 +376,8 @@ class PendingTest(unittest.IsolatedAsyncioTestCase):
                     row.update(state='running', worker_id=4, gpu_indexes=[0], computed_resource_claim={'vram': {'0': 4}})
                     protected.add(ident)
                 self.f.rows['model-instances'][ident] = row
+        self.f.rows['workers'][4]['name'] = 'selected'
+        self.f.rows['models'][1]['gpu_selector'] = selector
         self.f.rows['workers'][4]['status']['gpu_devices'][0]['memory'].update(total=(1 << 30) + 116, allocated=116)
         self.f.state.adopt(self.f.policy, self.f.rows['models'], expected_targets={1: 10, 2: 20, 3: 20})
         self.assertEqual(await self.observe_for(179), 'pending_observation')

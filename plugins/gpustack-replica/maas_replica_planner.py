@@ -1,6 +1,7 @@
 """Replica planning shared by the GPUStack plugin and MaaS."""
 from dataclasses import dataclass
 from collections import defaultdict
+import re
 from time import monotonic
 
 from maas_replica_policy import ARRIVAL_EVENTS, solve, summarize
@@ -16,6 +17,7 @@ class Device:
     reserved_vram: int
     labels: tuple
     kind: str
+    worker_name: str | None = None
 
 
 async def snapshot_devices(cluster_ids, workers, allocated):
@@ -53,7 +55,7 @@ async def snapshot_devices(cluster_ids, workers, allocated):
             indexes.add(index)
             clusters[cluster][uuid] = Device(
                 worker.id, index, max(0, total - used - reserved), total, used, reserved,
-                tuple(sorted((worker.labels or {}).items())), device.type)
+                tuple(sorted((worker.labels or {}).items())), device.type, getattr(worker, 'name', None))
     return {ident: None if ident in unknown else devices for ident, devices in clusters.items()}
 
 
@@ -61,6 +63,38 @@ def plan_snapshot(policy, event, devices, model_rows, instance_rows):
     if event not in ARRIVAL_EVENTS:
         raise ValueError("Phase one requires a confirmed GPU arrival")
     return plan_capacity(policy, devices, model_rows, instance_rows, event=event)
+
+
+def eligible_cards(cards, model):
+    """None means unsupported placement. An empty list means no matching Ready card."""
+    if (model.cpu_offloading or model.distributed_inference_across_workers
+            or getattr(model, "gpu_type_selector", None)
+            or (model.worker_selector is not None and not isinstance(model.worker_selector, dict))):
+        return None
+    selector = model.gpu_selector
+    allowed = None
+    if selector is not None:
+        if not isinstance(selector, dict) or selector.keys() - {'gpu_ids', 'gpus_per_replica'}:
+            return None
+        ids = selector.get('gpu_ids')
+        count = selector.get('gpus_per_replica')
+        if (not isinstance(ids, list) or not ids
+                or not all(isinstance(i, str) and re.fullmatch(r'.+:cuda:(0|[1-9][0-9]*)', i) for i in ids)
+                or (count is None and len(ids) != 1)
+                or (count is not None and (type(count) is not int or count != 1))):
+            return None
+        allowed = set(ids)
+        names = {}
+        for card in cards:
+            if card.kind != 'cuda':
+                continue
+            if (not isinstance(card.worker_name, str) or not card.worker_name
+                    or names.setdefault(card.worker_name, card.worker_id) != card.worker_id):
+                return None
+    labels = model.worker_selector or {}
+    return [i for i, card in enumerate(cards) if card.kind == 'cuda'
+            and (allowed is None or f'{card.worker_name}:cuda:{card.index}' in allowed)
+            and all(dict(card.labels).get(k) == v for k, v in labels.items())]
 
 
 def plan_capacity(policy, devices, model_rows, instance_rows, *, event=None, parallel=False,
@@ -76,16 +110,15 @@ def plan_capacity(policy, devices, model_rows, instance_rows, *, event=None, par
     cards = sorted(devices.values(), key=lambda card: (card.worker_id, card.index))
     indexes = {(card.worker_id, card.index): i for i, card in enumerate(cards)}
     eligible = {}
+    blocked = []
     for key, model in models.items():
-        if (model.cpu_offloading or model.distributed_inference_across_workers
-                or model.gpu_selector or getattr(model, "gpu_type_selector", None)
-                or str((model.env or {}).get("GPUSTACK_MODEL_VRAM_CLAIM"))
-                != str(rules[key].vram_claim_bytes)):
+        matches = eligible_cards(cards, model)
+        if (str((model.env or {}).get("GPUSTACK_MODEL_VRAM_CLAIM")) != str(rules[key].vram_claim_bytes)
+                or (getattr(policy, 'schema_version', 1) != 2 and (model.gpu_selector or matches is None))):
             raise ValueError("Unsupported placement or GPU claim mismatch")
-        selector = model.worker_selector or {}
-        eligible[key] = [i for i, card in enumerate(cards)
-                         if card.kind == "cuda" and all(dict(card.labels).get(k) == v
-                                                        for k, v in selector.items())]
+        if matches is None:
+            blocked.append(key)
+        eligible[key] = matches or []
     by_model = defaultdict(list)
     running = {}
     for instance in instance_rows:
@@ -147,6 +180,8 @@ def plan_capacity(policy, devices, model_rows, instance_rows, *, event=None, par
         target = solve(rules, budgets, eligible, current,
                        execution.get("solve_timeout_s", 1), additive=True)
     preview = summarize(rules, execution, target, current, global_inflight, cluster_inflight)
+    if blocked:
+        details['unsupported_placement'] = blocked
     return {"revision": policy.revision, "event": event, "cluster": policy.cluster,
             "global_inflight": global_inflight, "cluster_inflight": cluster_inflight,
             "waiting_for_managed_instances": waiting,

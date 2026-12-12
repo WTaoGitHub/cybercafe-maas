@@ -8,6 +8,7 @@ from types import SimpleNamespace
 from uuid import uuid4
 
 from maas_replica_native import resource_pending, unassigned
+from maas_replica_planner import eligible_cards
 from .replica_contract import private_json
 from .replica_state import atomic_private
 from .replica_targets import reserve_native_claims
@@ -74,6 +75,7 @@ class PendingControl:
         scope = digest([policy.cluster, policy.owner, sorted(policy.models)])
         budgets = reserve_native_claims(devices, [SimpleNamespace(**row) for row in instances.values()])
         inventory = {key: asdict(card) for key, card in budgets.items()}
+        cards = list(budgets.values())
         selected = {key: [row for row in instances.values() if row['model_id'] == key] for key in rules}
         result = {}
         with self.state.locked():
@@ -108,9 +110,12 @@ class PendingControl:
                 pending_ids.update(dep.pending_offline_ids)
                 pending_rows = [r for r in rows if r['id'] in pending_ids]
                 known_reasons = all(resource_pending(r) for r in pending_rows)
-                selector = model.get('worker_selector') or {}
-                slots = sum(card.free_vram // rule.vram_claim_bytes for card in budgets.values()
-                            if card.kind == 'cuda' and all(dict(card.labels).get(k) == v for k, v in selector.items()))
+                matches = eligible_cards(cards, SimpleNamespace(**model))
+                if matches is None:
+                    data['models'].pop(name, None)
+                    result[key] = {'state': 'unsupported_placement', 'suppress': True}
+                    continue
+                slots = sum(cards[i].free_vram // rule.vram_claim_bytes for i in matches)
                 complete = (len(rows) == dep.replicas == len(dep.instance_ids)
                             and model['ready_replicas'] == len(healthy))
                 eligible = (complete and bool(pending_rows or unavailable) and known_reasons

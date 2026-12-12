@@ -145,6 +145,8 @@ class ReplicaApplyTest(unittest.IsolatedAsyncioTestCase):
                           image_name='ocr:test', run_command='serve', replicas=1, ready_replicas=1,
                           created_at=now, updated_at=now).model_dump(mode='json')
         self.assertEqual(set(ModelUpdate.model_fields), MODEL_UPDATE_FIELDS)
-        payload = {**model_settings(row), 'replicas': 2}
-        validated = ModelUpdate.model_validate(payload)
-        self.assertEqual(validated.model_dump(mode='json', exclude_unset=True), payload)
+        for selector in (None, {'gpu_ids': ['a:cuda:0', 'b:cuda:0'], 'gpus_per_replica': 1}):
+            row['gpu_selector'] = selector
+            payload = {**model_settings(row), 'replicas': 2}
+            validated = ModelUpdate.model_validate(payload)
+            self.assertEqual(validated.model_dump(mode='json', exclude_unset=True), payload)

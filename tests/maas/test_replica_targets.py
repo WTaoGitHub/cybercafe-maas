@@ -9,6 +9,20 @@ from test_replica_reconcile import model
 
 
 class TargetsTest(unittest.TestCase):
+    def test_gpu_selection_intersects_ready_devices_and_labels(self):
+        row = SimpleNamespace(**model())
+        row.worker_selector = {'pool': 'pp'}
+        row.gpu_selector = {'gpu_ids': ['a:cuda:0', 'b:cuda:0', 'c:cuda:0'], 'gpus_per_replica': 1}
+        for names, expected in [(('a', 'b'), 2), (('a', 'other'), 1), (('other',), 0), ((), 0)]:
+            with self.subTest(names=names):
+                devices = {name: Device(i, 0, 4, (1 << 30) + 4, 0, 1 << 30, (('pool', 'pp'),), 'cuda', name)
+                           for i, name in enumerate(('a', 'b', 'other'), 1) if name in names}
+                devices['wrong-label'] = Device(10, 0, 4, (1 << 30) + 4, 0, 1 << 30, (), 'cuda', 'c')
+                devices['wrong-index'] = Device(2, 1, 4, (1 << 30) + 4, 0, 1 << 30, (('pool', 'pp'),), 'cuda', 'b')
+                plan = plan_controlled_capacity(ControlPolicy(config()), devices, [row], [], incremental=True)
+                self.assertEqual(plan['capacity_target'][1], expected)
+                self.assertEqual(plan['startup_order'], [1] if expected else [])
+
     def plan(self, *, current=3, total=12, allocated=12, instances=None, extra_models=(), maximum=8):
         raw = config()
         raw['models']['1']['max_replicas'] = maximum

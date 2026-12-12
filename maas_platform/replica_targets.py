@@ -1,7 +1,7 @@
 """v2 authoritative targets; legacy plugin/event planning remains additive."""
 from dataclasses import replace
 from copy import copy
-from maas_replica_planner import plan_capacity
+from maas_replica_planner import eligible_cards, plan_capacity
 from maas_replica_policy import solve, summarize
 from .replica_resources import resolve_resources, positive_bytes
 
@@ -37,15 +37,13 @@ def plan_controlled_capacity(policy, devices, models, instances, *, incremental=
     cards = sorted(devices.values(), key=lambda card: (card.worker_id, card.index))
     indexes = {(card.worker_id, card.index): i for i, card in enumerate(cards)}
     selected = {model.id: model for model in models if model.id in rules}
-    eligible = {key: [i for i, card in enumerate(cards) if card.kind == 'cuda'
-                     and all(dict(card.labels).get(k) == v
-                             for k, v in (model.worker_selector or {}).items())]
-                for key, model in selected.items()}
+    eligible = {key: eligible_cards(cards, model) or [] for key, model in selected.items()}
+    blocked = plan.get('unsupported_placement', ())
     reclaimed = [0]*len(cards)
     proof = 'managed_claims_reclaimed'
     counts = {key: 0 for key in rules}
     for row in instances:
-        if row.model_id not in rules:
+        if row.model_id not in rules or row.model_id in blocked:
             continue  # Unmanaged allocations remain in native allocated_vram.
         counts[row.model_id] += 1
         if row.state in ('error', 'unreachable') and not getattr(row, 'deleted_at', None):
@@ -107,6 +105,9 @@ def plan_controlled_capacity(policy, devices, models, instances, *, incremental=
         capacity = {key: min(plan['policy_target'][key], rules[key].max_replicas) for key in rules}
     targets = {}
     for key, count in plan['current'].items():
+        if key in blocked:
+            capacity[key] = targets[key] = count
+            continue
         desired = min(rules[key].max_replicas, capacity[key])
         # New starts retain the existing additive/whole-pending-card proof.
         # A hypothetical repacking of current replicas never authorizes starts.

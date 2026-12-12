@@ -144,8 +144,11 @@ class NativeAdapter:
                             row.get("gpu_indexes"), row.get('deleted_at'),
                             digest(row.get('distributed_servers')),
                             digest(row.get('computed_resource_claim')), resource_pending(row)) for row in instances)
-        inventory = [(key, sorted(value.items())) for key, value in gpu_inventory.items()]
-        fingerprint = digest([sorted(inventory), identity, placement, ready_counts])
+        inventory = sorted((key, sorted(value.items())) for key, value in gpu_inventory.items())
+        if any(model.get('gpu_selector') for model in models):
+            # GPUStack GPU IDs include the worker name. A rename invalidates the plan.
+            inventory.append(('worker_names', sorted((w['id'], w.get('name')) for w in workers)))
+        fingerprint = digest([inventory, identity, placement, ready_counts])
         return Snapshot(self.revision, fingerprint, deployments, gpu_inventory=dict(gpu_inventory))
 
     async def write(self, action):

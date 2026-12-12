@@ -664,6 +664,36 @@ class WriterV2Test(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.writer.downscale_retries, {})
         self.assertIsNone(self.journal.read())
 
+    async def test_selected_worker_name_change_at_final_read_prevents_write(self):
+        self.rows['workers'][4]['name'] = 'approved'
+        self.rows['models'][1]['gpu_selector'] = {'gpu_ids': ['approved:cuda:0'], 'gpus_per_replica': 1}
+        await self.observer.tick(None, self.listing, self.policy, subscribed=False)
+        self.assertEqual(self.observer.view['plan']['startup_order'], [1])
+        self.rows['workers'][4]['name'] = 'other'
+        self.assertEqual(await self.writer.reconcile(self.policy, self.observer, refresh=lambda: self.policy),
+                         'native_snapshot_changed')
+        self.assertEqual(self.writes, [])
+
+    async def test_unsupported_selector_blocks_only_its_own_downscale(self):
+        raw = config(mode='apply')
+        raw['models']['2'] = dict(raw['models']['1'])
+        raw['reconcile']['stability_s'] = 0
+        self.policy = self.refresh_value = ControlPolicy(raw, allow_apply=True)
+        self.writer.model_caps = {1: 2, 2: 2}
+        self.set_running(3)
+        self.rows['models'][2] = dict(self.rows['models'][1], id=2, name='second')
+        self.rows['models'][1]['gpu_selector'] = {'gpu_ids': ['a:cuda:0', 'b:cuda:0'], 'gpus_per_replica': 2}
+        rows = self.rows['model-instances']
+        for ident, row in list(rows.items()):
+            rows[ident+3] = dict(row, id=ident+3, model_id=2)
+        self.state.adopt(self.policy, self.rows['models'], expected_targets={1: 3, 2: 3})
+        self.assertEqual(await self.advance(), 'confirmed')
+        plan = self.observer.view['plan']
+        self.assertEqual(plan['unsupported_placement'], [1])
+        self.assertEqual(plan['pending_control'][1]['state'], 'unsupported_placement')
+        self.assertEqual(plan['policy_target'][1], 3)
+        self.assertEqual([r['name'] for r in self.writes], ['second'])
+
     async def test_one_deployments_retry_wait_allows_other_downscale(self):
         raw = config(mode='apply')
         raw['models']['2'] = dict(raw['models']['1'], priority=1)
