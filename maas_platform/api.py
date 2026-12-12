@@ -199,12 +199,13 @@ def create_app(settings=None, auth=None):
     @app.get('/maas/v1/tasks/{ident}', response_model=TaskDetail)
     def get_task(ident: str, usage_type: UsageType | None = None, include_result: bool = True, who=Depends(identity)):
         task = task_response(service.get(who, ident))
+        # A task OCR receipt survives catalog changes. Older results predate receipts.
+        has_ocr_result = (task['usage'] is not None or task['model'].startswith(('ocr.', 'document.')))
         if task['usage'] is not None:
             task['usage'] = select_usage(task['usage'], usage_type)
         error = task['error']
         result = None
-        if (include_result and task['status'] == 'SUCCEEDED' and task['result_artifact_id']
-                and task['model'].startswith(('ocr.', 'document.'))):
+        if include_result and has_ocr_result and task['status'] == 'SUCCEEDED' and task['result_artifact_id']:
             try:
                 data, _ = service.artifact(who, task['result_artifact_id'])
                 result = json.loads(data)['outputs']
