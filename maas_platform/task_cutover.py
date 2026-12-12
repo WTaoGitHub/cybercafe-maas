@@ -49,11 +49,15 @@ class TaskCutover:
         with self.db.transaction() as c:
             self.lock(c)
             self.frozen_and_drained(c, model)
+            if c.execute('SELECT 1 FROM task_external_keys WHERE model IS NULL LIMIT 1').fetchone():
+                raise ServiceError('CUTOVER_MODEL_UNKNOWN', 'Identify legacy keys using the original manifest', 409)
             rows = c.execute('''SELECT project, encode(sha256(convert_to(idempotency_key,'UTF8')),'hex') AS key_hash,
-                                id AS task_id FROM tasks WHERE model=%s ORDER BY project,key_hash''', (model,)).fetchall()
+                                id AS task_id FROM tasks WHERE model=%s
+                                UNION ALL SELECT project,key_hash,task_id FROM task_external_keys WHERE model=%s
+                                ORDER BY project,key_hash''', (model, model)).fetchall()
             return {'version': 1, 'model': model, 'keys': rows}
 
-    def activate(self, model, manifest):
+    def activate(self, model, manifest, *, identify_only=False):
         if not isinstance(manifest, dict) or set(manifest) != {'version','model','keys'} or (
                 type(manifest['version']) is not int or manifest['version'] != 1
                 or manifest['model'] != model or not isinstance(manifest['keys'], list)):
@@ -72,16 +76,28 @@ class TaskCutover:
         with self.db.transaction() as c:
             self.lock(c)
             self.frozen_and_drained(c, model)
+            if identify_only:
+                updated = c.execute('''UPDATE task_external_keys e SET model=%s
+                    FROM jsonb_to_recordset(%s) AS i(project text,key_hash text,task_id text)
+                    WHERE (e.project,e.key_hash,e.task_id)=(i.project,i.key_hash,i.task_id)
+                    AND (e.model IS NULL OR e.model=%s)''', (model, rows, model))
+                if updated.rowcount != len(seen):
+                    raise ServiceError('CUTOVER_KEY_CONFLICT', 'Legacy manifest mismatch', 409)
+                return
             if c.execute('''WITH incoming AS (SELECT * FROM jsonb_to_recordset(%s)
                 AS i(project text,key_hash text,task_id text))
                 SELECT 1 FROM incoming i JOIN tasks t ON t.project=i.project
                     AND encode(sha256(convert_to(t.idempotency_key,'UTF8')),'hex')=i.key_hash
+                    WHERE t.id<>i.task_id OR t.model<>%s
                 UNION ALL SELECT 1 FROM incoming i JOIN task_external_keys e USING(project,key_hash)
-                    WHERE e.task_id<>i.task_id LIMIT 1''', (rows,)).fetchone():
+                    WHERE e.task_id<>i.task_id OR e.model IS DISTINCT FROM %s LIMIT 1''',
+                         (rows, model, model)).fetchone():
                 raise ServiceError('CUTOVER_KEY_CONFLICT', 'A destination project key belongs to a different task', 409)
-            c.execute('''INSERT INTO task_external_keys(project,key_hash,task_id)
-                SELECT project,key_hash,task_id FROM jsonb_to_recordset(%s) AS i(project text,key_hash text,task_id text)
-                ON CONFLICT DO NOTHING''', (rows,))
+            c.execute('''INSERT INTO task_external_keys(project,key_hash,task_id,model)
+                SELECT i.project,i.key_hash,i.task_id,%s FROM jsonb_to_recordset(%s) AS i(project text,key_hash text,task_id text)
+                WHERE NOT EXISTS (SELECT 1 FROM tasks t WHERE t.id=i.task_id AND t.project=i.project
+                    AND encode(sha256(convert_to(t.idempotency_key,'UTF8')),'hex')=i.key_hash)
+                ON CONFLICT DO NOTHING''', (model, rows))
             c.execute('DELETE FROM task_submission_freezes WHERE model=%s', (model,))
 
 
@@ -94,7 +110,7 @@ def main(argv=None):
     from .operator_config import create_private, private_json
 
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=('freeze', 'export', 'activate'))
+    parser.add_argument('action', choices=('freeze', 'export', 'identify', 'activate'))
     parser.add_argument('--model', required=True)
     parser.add_argument('--manifest')
     args = parser.parse_args(argv)
@@ -111,6 +127,9 @@ def main(argv=None):
             value = cutover.export(args.model)
             create_private(args.manifest, value)
             result = {'exported_keys': len(value['keys'])}
+        elif args.action == 'identify':
+            cutover.activate(args.model, private_json(args.manifest), identify_only=True)
+            result = {'submissions': 'frozen'}
         else:
             cutover.activate(args.model, private_json(args.manifest))
             result = {'submissions': 'open'}

@@ -150,9 +150,50 @@ def test_history_keys_and_receipts_survive_cutover_and_rollback(stores, tmp_path
     assert Worker(service(old)).run_once() and Worker(service(new)).run_once()
     assert not Worker(service(old)).run_once() and not Worker(service(new)).run_once()
     assert history(old, back)
+    tool(old, 'freeze', monkeypatch)
+    keys = TaskCutover(service(old).db).export(DOCUMENT)['keys']
+    assert len(keys) == 5 and {k['task_id'] for k in keys} == {first, failed, expired, accepted, back}
     for ident in (pp, again):
         assert new.get('/maas/v1/tasks/'+ident+'/usage', headers=headers()).json()['successful_images'] == 1
     assert len(calls) == 7  # Four documents + three images. Neither cross-store retry dispatched.
+
+
+def test_forwarded_keys_survive_multiple_cutovers_and_return_to_origin(stores):
+    old, new, _ = stores
+    origin = TaskCutover(service(old).db)
+    middle = TaskCutover(service(new).db)
+    # A prior store has already transferred this project key to the origin.
+    key = {'project': 'a', 'key_hash': hashlib.sha256(b'prior-page').hexdigest(), 'task_id': 'task_'+'a'*32}
+    manifest = {'version': 1, 'model': DOCUMENT, 'keys': [key]}
+    origin.freeze(DOCUMENT)
+    origin.activate(DOCUMENT, manifest)
+    origin.freeze(DOCUMENT)
+    middle.freeze(DOCUMENT)
+    middle.activate(DOCUMENT, origin.export(DOCUMENT))
+    assert document(new, upload(new), 'prior-page', 409)['error']['code'] == 'IDEMPOTENCY_OTHER_STORE'
+    middle.freeze('ocr.default')
+    assert middle.export('ocr.default')['keys'] == []
+    middle.freeze(DOCUMENT)
+    assert middle.export(DOCUMENT) == manifest
+    origin.activate(DOCUMENT, middle.export(DOCUMENT))
+    origin.freeze(DOCUMENT)
+    assert origin.export(DOCUMENT) == manifest
+
+
+def test_legacy_keys_require_original_manifest_before_export(stores):
+    old, _, _ = stores
+    db = service(old).db
+    cutover = TaskCutover(db)
+    cutover.freeze(DOCUMENT)
+    key = {'project':'a','key_hash':'b'*64,'task_id':'task_'+'c'*32}
+    with db.transaction() as c:
+        c.execute('INSERT INTO task_external_keys(project,key_hash,task_id) VALUES (%s,%s,%s)', tuple(key.values()))
+    with pytest.raises(ServiceError, match='original manifest') as error:
+        cutover.export(DOCUMENT)
+    assert error.value.code == 'CUTOVER_MODEL_UNKNOWN'
+    manifest = {'version': 1, 'model': DOCUMENT, 'keys': [key]}
+    cutover.activate(DOCUMENT, manifest, identify_only=True)
+    assert cutover.export(DOCUMENT) == manifest
 
 
 def test_conflicting_project_key_leaves_destination_frozen(stores):
