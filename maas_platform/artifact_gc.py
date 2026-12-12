@@ -14,6 +14,7 @@ import threading
 import time
 
 from .artifacts import lifecycle_lock
+from .documents import cleanup_render_directories
 
 log = logging.getLogger('maas.artifact_gc')
 OWNED_FILE = re.compile(r'\.?art_[0-9a-f]{32}')
@@ -165,6 +166,8 @@ class PeriodicArtifactCleanup:
         if now < self.next_run:
             return False
         self.next_run = now + self.service.settings.cleanup_interval_seconds
+        # Executors may have separate temporary filesystems even on a shared artifact volume.
+        cleanup_render_directories()
         if self.leader is None:
             lock = (self.service.store.root / '.gc-coordinator.lock').open('a+b')
             os.chmod(lock.fileno(),0o600)
