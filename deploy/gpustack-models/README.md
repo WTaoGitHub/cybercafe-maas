@@ -8,7 +8,7 @@
 
 | 部署清单 | 源副本 | 目标环境需要准备 |
 |---|---|---|
-| [qwen4-35b-a3b-ud-q4-k-xl](models/qwen4-35b-a3b-ud-q4-k-xl.yaml) | 1/1 | [方案 C](../../results/qwen4-video-20261214/PLAN-C.md)，Basalt-Ada，已合入 BF16 视觉投影和 DFlash2 的 [模型包](https://github.com/WTaoGitHub/cybercafe-maas/issues/130#issuecomment-7688159277) |
+| [qwen4-35b-a3b-ud-q4-k-xl](models/qwen4-35b-a3b-ud-q4-k-xl.yaml) | 1/1 | [方案 C 配置与 4070 Ti 对照](../../results/qwen4-video-20261214/README.md)，Basalt-Ada，已合入 BF16 视觉投影和 DFlash2 的 [模型包](https://github.com/WTaoGitHub/cybercafe-maas/issues/130#issuecomment-7688159277) |
 | [qwen4-35b-a3b-ud-q4-k-xl-strata](models/qwen4-35b-a3b-ud-q4-k-xl-strata.yaml) | 1/1 | [Strata 运行配置及文件准备](strata/README.md)，40 层主干、PLE 表、BF16 视觉和 DFlash2 |
 | [qwen3.5-9b-fp8](models/qwen3.5-9b-fp8.yaml) | 1/1 | ModelScope，vLLM 0.34.0-r2，MaaS 同步文本 |
 | [qwen3.5-4b](models/qwen3.5-4b.yaml) | 0/0 | 共享权重目录，vLLM 0.22.1-r1 |
