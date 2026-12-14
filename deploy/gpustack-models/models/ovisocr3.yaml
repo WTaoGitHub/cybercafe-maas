@@ -1,0 +1,42 @@
+model:
+  name: ovisocr3
+  source: local_path
+  local_path: /srv/maas/models/ovisocr3-5b252386
+  model_scope_model_id: null
+  model_scope_file_path: null
+  backend: OvisOCR3-vLLM-engine-custom
+  backend_version: native-entry-r1
+  categories:
+  - llm
+  replicas: 0
+  restart_on_error: false
+  placement_strategy: spread
+  worker_selector: {}
+  gpu_selector: null
+  cpu_offloading: false
+  distributed_inference_across_workers: false
+  generic_proxy: false
+  access_policy: authed
+  backend_parameters:
+  - --gpu-memory-utilization=0.32
+  env:
+    HF_HUB_OFFLINE: '1'
+    TRANSFORMERS_OFFLINE: '1'
+    HF_HOME: /tmp/ovisocr3-cache/hf
+    VLLM_CACHE_ROOT: /tmp/ovisocr3-cache/vllm
+    TRITON_CACHE_DIR: /tmp/ovisocr3-cache/triton
+    OMP_NUM_THREADS: '4'
+    TOKENIZERS_PARALLELISM: 'false'
+    GPUSTACK_MODEL_VRAM_CLAIM: '6442450944'
+    GPUSTACK_MODEL_RUNTIME_SHM_SIZE_GIB: '4'
+  enable_model_route: true
+maas:
+  catalog:
+    ocr.ovisocr3:
+      driver: gpustack.ovisocr3
+      upstream_model: ovisocr3
+      revision: 5b252386ba615bd464a5a26597560eaba87dae5c-native-r1
+      max_runtime_s: 60
+  pool:
+    queue_limit: 25
+    sync_percent: 0

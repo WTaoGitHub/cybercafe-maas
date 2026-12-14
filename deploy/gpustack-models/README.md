@@ -1,0 +1,75 @@
+# 按清单部署 GPUStack 模型
+
+从 [#129](https://github.com/WTaoGitHub/cybercafe-maas/issues/129#issuecomment-7686670208) 对应的测试环境归档，2026-12-14 核对 GPUStack v2.2.3。每次用 [apply.py](apply.py) 选择一份 `models/<名称>.yaml`，自动加载同级目录 `backends/<后端名>.yaml`。新环境通过 GPUStack 原生管理 API 创建服务。只创建缺失资源，已有对象配置不一致时停止。
+
+## 选择部署
+
+表中为源环境就绪数/目标数。默认保留目标数。**首次创建时**可加 `--replicas 1` 启动已停用的模型，或 `--replicas 0` 先登记配置。已创建模型后，扩缩容使用 GPUStack 管理面。不要在容量不足的目标集群一次启动全部模型。
+
+| 部署清单 | 源副本 | 目标环境需要准备 |
+|---|---|---|
+| [qwen3.5-9b-fp8](models/qwen3.5-9b-fp8.yaml) | 1/1 | ModelScope，vLLM 0.34.0-r2，MaaS 同步文本 |
+| [qwen3.5-4b](models/qwen3.5-4b.yaml) | 0/0 | 共享权重目录，vLLM 0.22.1-r1 |
+| [minicpm5-15b-a2.5b-q4-k-m](models/minicpm5-15b-a2.5b-q4-k-m.yaml) | 0/0 | ModelScope 指定 GGUF 文件、GHCR 的 llama.cpp 镜像，[源验收](https://github.com/WTaoGitHub/cybercafe-maas/issues/106) |
+| [maas-ocr](models/maas-ocr.yaml) | 0/0 | 权重随镜像，须提供清单中 image-contained/model 标记，MaaS 别名 ocr.default |
+| [ovisocr3](models/ovisocr3.yaml) | 0/0 | [OvisOCR3 权重](../ovisocr3/README.md)，MaaS 别名 ocr.ovisocr3 |
+| [unlimited-ocr-2-nfs](models/unlimited-ocr-2-nfs.yaml) | 0/0 | [Unlimited 权重](../unlimited-ocr-2/README.md)，MaaS 别名 document.unlimited-ocr-2 |
+| [phai-m1-pilot](models/phai-m1-pilot.yaml) | 0/0 | [Phai 权重和工作流](../phai-m1/README.md)，distilled INT8 |
+| [phai-m1-dev-int8](models/phai-m1-dev-int8.yaml) | 0/0 | dev INT8 文件集及 SHA256SUMS |
+| [phai-m1-w4a8](models/phai-m1-w4a8.yaml) | 0/0 | distilled W4A8 文件集及 SHA256SUMS |
+| [minimax-h3-fl2va-int4](models/minimax-h3-fl2va-int4.yaml) | 1/1 | [Tela FL2VA](../tela-h3/README.md)，目标 worker 本地缓存，必须指定目标卡 |
+| [minimax-h3-fl2va-int4-pika-6step](models/minimax-h3-fl2va-int4-pika-6step.yaml) | 1/1 | 共享 FL2VA Pika 六步文件集 |
+| [minimax-h3-ref2va-int4-anyflow-4step](models/minimax-h3-ref2va-int4-anyflow-4step.yaml) | 0/0 | 共享 Ref2VA AnyFlow 四步文件集 |
+| [minimax-h3-ref2va-int4-pika-6step](models/minimax-h3-ref2va-int4-pika-6step.yaml) | 1/1 | 共享 Ref2VA Pika 六步文件集 |
+
+## 预览、创建、验收
+
+操作机需要 Python 3.9+ 和 PyYAML（本地验证 6.0.3）。只执行已审查的配置。以下命令在仓库根目录用 Bash 或 Zsh 运行。旧 Qwen 专属入口已迁入此目录。
+
+```sh
+# 离线查看 GPUStack 请求体。更换 config 即可选择另一模型。
+python3 -B deploy/gpustack-models/apply.py \
+  --config deploy/gpustack-models/models/qwen3.5-9b-fp8.yaml \
+  --registry registry.example:5000 --cluster-id 42
+```
+
+目标需有 GPUStack v2.2.3 Docker 集群和兼容的 Ready worker。源环境使用 RTX 4080 SUPER 16 GB、驱动 580.95.05、CUDA 13.0。核对每份清单的显存申报和实际主机内存。例如 Phai 在原试点需要至少 26 GiB 可用主机内存。调度申报不保证运行峰值。
+
+- 镜像层和权重文件需独立提供。私仓按 `<REGISTRY>` 后面的路径和不可变摘要准备镜像及全部层，核对 worker 拉取权限和 TLS 信任。MiniCPM 使用固定的公共 GHCR 摘要，可省略 `--registry`。权重来源为 ModelScope 时需要网络或缓存，源部署未锁定仓库提交，严格复现前需核验权重快照。
+- 对 `local_path`，目标 worker 和推理容器必须能读取相同路径的文件，核验 [NFS 挂载](../bootstrap/clone/NFS.md)、标记文件及各模型权重清单。复制路径名不会传送文件。若更换目录，同步检查 `backend_parameters` 里的路径和镜像中的搜索路径。
+- 管理 API 入口 `GPUSTACK_URL` 为 HTTPS 源地址或回环 HTTP 隧道，不带 /v2。用目标环境的 `GPUSTACK_API_KEY_FILE`（普通文件，权限 600），需要目标集群与部署读权限，应用时还需创建后端、模型和路由的权限。设置 `REGISTRY` 为私仓域名及可选端口、`CLUSTER_ID` 为目标集群数字 ID。
+
+```sh
+# 在线只读预览。示例在新集群创建时启动一个原先停用的 OvisOCR3 副本。
+cmd=(python3 -B deploy/gpustack-models/apply.py
+  --config deploy/gpustack-models/models/ovisocr3.yaml --replicas 1
+  --url "$GPUSTACK_URL" --key-file "$GPUSTACK_API_KEY_FILE"
+  --registry "$REGISTRY" --cluster-id "$CLUSTER_ID")
+"${cmd[@]}"
+```
+
+检查目标集群、模型、后端版本、访问策略及副本数。仅原版 FL2VA 需要在数组里增加 `--gpu-id "$TARGET_GPU"`，值按目标环境的 `worker-name:cuda:0` 格式填写，先核实该机拥有清单中的 Tela 本地缓存。其他配置由 GPUStack 自动选择 worker。
+
+```sh
+# 在授权发布窗口创建，再按原参数只读查询
+"${cmd[@]}" --apply
+"${cmd[@]}"
+```
+
+`create` 表示计划创建，`created` 表示提交后已回读，`matched` 表示目标配置一致，重复应用不写入。创建通过 `POST /v2/inference-backends` 和 `POST /v2/models` 完成。[原生模型创建接口](https://github.com/gpustack/gpustack/blob/v2.2.3/gpustack/routes/models.py#L633-L722) 同时生成同名路由和指向新模型的单一权重 100 目标。两个 POST 之间没有跨请求事务，中断后先只读预览，可复用匹配的后端。缺版本或同名冲突须先人工核对，脚本不覆盖已有后端。回退时先停流排空，通过 GPUStack 仅撤销本次新增对象，保留共用后端。
+
+- 目标为 0 时，核对无实例。目标为 1 时，等待 `ready_replicas=1`、`target_state=active`。创建成功不代表权重或引擎已就绪。
+- 用目标环境授权凭据通过 GPUStack 逻辑入口进行真实调用，匿名请求应被拒绝。Phai 的三条通用代理路由保持 `allowed_principals`，须另行授予新环境身份权限。Tela 使用认证通用代理，验收按对应服务文档执行。文本服务可向 `POST /v1/chat/completions` 发送下列示例，核对 HTTP 200、回答和 usage。重建副本后再次验证。
+
+```json
+{"model":"qwen3.5-9b-fp8","messages":[{"role":"user","content":"只回答中国首都的名字。"}],"stream":false,"max_tokens":32,"chat_template_kwargs":{"enable_thinking":false}}
+```
+
+## 归档与源环境的差异
+
+- 13 个模型共用 7 份后端配置，Qwen 两个版本均保留。模型明确选择版本。保留启动模板及追加参数的原顺序。9B 使用 2048 上下文、20 路、3072 token 批预算、1770 MiB FP8 KV 缓存，关闭前缀缓存。
+- 不迁移数字 ID、私有地址、凭据或运行状态。4B 在源环境指定过一张卡，共享目录版改为自动选择单卡。原版 FL2VA 以占位符代替固定卡。其旧 Model 的 access_policy 为 allowed_principals，实际路由为 authed，创建清单按有效路由设置。
+- MiniCPM 源后端为社区 llama.cpp 的 b13043-cuda-custom 版本。新环境用独立的 [llama.cpp-b13043-custom](backends/llama.cpp-b13043-custom.yaml) 保存选中版本的镜像、启动命令和参数格式，避免改写社区后端。以上差异在源集群预览时可能触发冲突保护。
+- 仅 4 个已接入 MaaS 的模型带 `maas` 段。应用后返回目录和容量池候选，自动填入目标模型、路由、归属及集群 ID。9B 源目录 revision 名仍含 0.22.1-r1，新环境示例按实际 0.34.0-r2 命名。按[接入手册](../maas/MODEL-ONBOARDING.md#接入步骤)确定发布版本、独立配置授权和计量。原并发为源配置，目标硬件未验收前先按每副本 1 路验证。脚本不写 MaaS。
+
+新增同类模型时，在 `models/` 复制一份同类清单，修改模型名、权重、参数、路由策略及副本数，引用已有后端或新增对应的 `backends/<backend>.yaml`。无 MaaS 接入时删除 `maas` 段。先离线渲染、再只读预览。使用 `python3 -B tests/test_gpustack_deployment.py -v` 做内存回归。当前归档已逐项核对脱敏源配置并模拟两轮应用，新环境下载、初始化、推理和容量仍待实机验收。

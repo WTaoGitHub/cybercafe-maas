@@ -1,0 +1,20 @@
+backend_name: Qwen3.5-vLLM-custom
+default_version: 0.22.1-r1
+health_check_path: /health
+version_configs:
+  0.22.1-r1:
+    image_name: <REGISTRY>/maas/ovisocr3-vllm@sha256:34ab50787af81b270477f49457ea8f8162eec231f7266ce9d6552c19a39e6b20
+    entrypoint: vllm
+    run_command: serve {{model_path}} --served-model-name {{model_name}} --host 0.0.0.0 --port {{port}} --dtype
+      bfloat16 --max-model-len 4096 --max-num-batched-tokens 4096 --max-num-seqs 1 --gpu-memory-utilization
+      0.80 --language-model-only --enforce-eager --gdn-prefill-backend triton --reasoning-parser qwen3
+    custom_framework: cuda
+    env: null
+  0.34.0-r2:
+    image_name: <REGISTRY>/maas/qwen35-vllm@sha256:cf5b2fdd087eb4f6d261736967cc5cde974bd22ff4df50365f8fa419b6b4c484
+    entrypoint: vllm
+    run_command: serve {{model_path}} --served-model-name {{model_name}} --host 0.0.0.0 --port {{port}} --dtype
+      bfloat16 --max-model-len 4096 --max-num-batched-tokens 4096 --max-num-seqs 1 --gpu-memory-utilization
+      0.80 --language-model-only --enforce-eager --gdn-prefill-backend triton --reasoning-parser qwen3
+    custom_framework: cuda
+    env: null

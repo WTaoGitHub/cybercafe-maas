@@ -1,0 +1,33 @@
+model:
+  name: maas-ocr
+  source: local_path
+  local_path: /srv/maas/models/image-contained/model
+  model_scope_model_id: null
+  model_scope_file_path: null
+  backend: MaaS-Baremetal-OCR-custom
+  backend_version: '1.0'
+  categories:
+  - llm
+  replicas: 0
+  restart_on_error: true
+  placement_strategy: spread
+  worker_selector: {}
+  gpu_selector: null
+  cpu_offloading: false
+  distributed_inference_across_workers: false
+  generic_proxy: false
+  access_policy: authed
+  backend_parameters: null
+  env:
+    GPUSTACK_MODEL_VRAM_CLAIM: '3758096384'
+  enable_model_route: true
+maas:
+  catalog:
+    ocr.default:
+      driver: gpustack.ocr
+      revision: ocr-git-2efbb30
+      upstream_model: maas-ocr
+      max_runtime_s: 25
+  pool:
+    queue_limit: 25
+    sync_percent: 25

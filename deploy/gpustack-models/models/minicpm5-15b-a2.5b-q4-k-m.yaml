@@ -1,0 +1,29 @@
+model:
+  name: minicpm5-15b-a2.5b-q4-k-m
+  source: model_scope
+  local_path: null
+  model_scope_model_id: OpenBMB/MiniCPM5-15B-A2.5B-GGUF
+  model_scope_file_path: MiniCPM5-15B-A2.5B-Q4_K_M.gguf
+  backend: llama.cpp-b13043-custom
+  backend_version: b13043-cuda-custom
+  categories:
+  - llm
+  replicas: 0
+  restart_on_error: true
+  placement_strategy: spread
+  worker_selector: {}
+  gpu_selector: null
+  cpu_offloading: false
+  distributed_inference_across_workers: false
+  generic_proxy: false
+  access_policy: authed
+  backend_parameters:
+  - --n-gpu-layers=99
+  - --ctx-size=8192
+  - --parallel=1
+  - --flash-attn=on
+  - --min-p=0
+  - --jinja
+  env:
+    GPUSTACK_MODEL_VRAM_CLAIM: '11811160064'
+  enable_model_route: true

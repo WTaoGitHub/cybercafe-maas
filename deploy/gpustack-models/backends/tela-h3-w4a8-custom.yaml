@@ -1,0 +1,11 @@
+backend_name: tela-h3-w4a8-custom
+default_version: v0.5.18-cu128
+health_check_path: /readyz
+version_configs:
+  v0.5.18-cu128:
+    image_name: <REGISTRY>/maas/tela-h3@sha256:aaf2a011de644dba18cdeab6af8b1819f10b523884a91052b179b48eda62e702
+    entrypoint: /opt/tela/bin/tela serve
+    run_command: --listen {{worker_ip}}:{{port}} --work-dir /var/lib/tela/jobs --spill-dir /var/lib/tela/spill
+      --job-ttl-s 1800 --max-work-mb 512 --max-body-mb 16 --max-queue 1 --allow-local-paths=off --allow-legacy-render=off
+    custom_framework: cuda
+    env: null

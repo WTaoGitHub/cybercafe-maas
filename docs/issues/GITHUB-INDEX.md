@@ -37,7 +37,7 @@ Issue正文包含当前状态、既有优先级/排期、待办、验收条件�
 | 公网文本 Chat 压测 | [#114 32 并发变长负载](https://github.com/WTaoGitHub/cybercafe-maas/issues/114) | 已实测（120 秒正式窗口，336 条全程请求全部成功） |
 | Tela Ref2VA | [#115 通过 GPUStack 部署 Tela H3 Ref2VA W4A8 + AnyFlow 2.0 四步](https://github.com/WTaoGitHub/cybercafe-maas/issues/115) | CLOSED（2026-12-10 单卡独立 authed 部署通过图像和视频双参考验收，作业与临时密钥已清理） |
 | Tela Ref2VA Pika | [#118 在 GPUStack 部署 MiniMax H3 Ref2VA W4A8 + Pika H3 Flex 六步](https://github.com/WTaoGitHub/cybercafe-maas/issues/118) | CLOSED（2026-12-11 AnyFlow 四步缩至零实例，Pika 六步单卡 authed 路由通过图像和视频双参考验收） |
-| Qwen 部署归档 | [#129 归档 Qwen3.5-9B FP8 部署清单并支持在新环境创建 GPUStack 服务](https://github.com/WTaoGitHub/cybercafe-maas/issues/129) | OPEN（[部署包](../../deploy/qwen3.5-9b-fp8/README.md)，新环境实机验收待执行） |
+| 模型部署归档 | [#129 归档已部署模型并按清单在新环境创建 GPUStack 服务](https://github.com/WTaoGitHub/cybercafe-maas/issues/129#issuecomment-7686670208) | OPEN（[13 个部署、7 个后端及通用入口](../../deploy/gpustack-models/README.md)，新环境实机验收待执行） |
 
 ## 状态和职责
 

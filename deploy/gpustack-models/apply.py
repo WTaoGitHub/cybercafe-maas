@@ -1,0 +1,223 @@
+"""Preview or create one archived GPUStack 2.2.3 deployment. See README.md."""
+import argparse
+import json
+from pathlib import Path
+import re
+from urllib.error import HTTPError
+from urllib.parse import urlsplit
+from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
+
+import yaml
+
+
+def render(config, registry, cluster_id, *, replicas=None, gpu_id=None):
+    if registry is not None and (
+            not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.-]*(?::[0-9]{1,5})?", registry)
+            or (":" in registry and not 1 <= int(registry.split(":")[1]) <= 65535)
+            or (registry != "localhost" and "." not in registry and ":" not in registry)):
+        raise ValueError("Registry must be host[:port], without credentials or path")
+    if cluster_id < 1:
+        raise ValueError("Expected a positive cluster ID")
+    bundle = yaml.safe_load(config.read_text(encoding="utf-8"))
+    model = bundle["model"]
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+-custom", model["backend"]):
+        raise ValueError("Expected a custom backend name")
+    path = config.parent.parent / "backends" / (model["backend"] + ".yaml")
+    backend = yaml.safe_load(path.read_text(encoding="utf-8"))
+    version = model["backend_version"]
+    versions = backend["version_configs"]
+    if (backend["backend_name"] != model["backend"] or version not in versions
+            or backend["default_version"] not in versions
+            or model["access_policy"] not in ("authed", "allowed_principals")
+            or model["enable_model_route"] is not True):
+        raise ValueError("Inconsistent backend version or route policy")
+    for cfg in versions.values():
+        image = cfg["image_name"]
+        if not re.fullmatch(r"(?:<REGISTRY>|ghcr\.io)/[a-z0-9._/-]+@sha256:[0-9a-f]{64}", image):
+            raise ValueError("Expected a digest-pinned image without credentials")
+        if image.startswith("<REGISTRY>"):
+            if not registry:
+                raise ValueError("Supply --registry for private images")
+            cfg["image_name"] = image.replace("<REGISTRY>", registry)
+
+    if ({"cluster_id", "owner_principal_id", "id", "ready_replicas"} & model.keys()
+            or {"owner_principal_id", "id"} & backend.keys()):
+        raise ValueError("Do not copy source environment IDs or observed state")
+    if any(model.get(k) for k in ("image_name", "run_command", "lora_list",
+                                  "speculative_config", "extended_kv_cache")):
+        raise ValueError("Unexpected model overrides")
+    if not ((model["source"] == "model_scope" and model.get("model_scope_model_id"))
+            or (model["source"] == "local_path" and model.get("local_path"))):
+        raise ValueError("Expected a ModelScope model or a local model path")
+    selector = model["gpu_selector"] or {}
+    if model["worker_selector"] == {"worker-name": "<WORKER>"}:
+        if selector.get("gpu_ids") != ["<GPU>"]:
+            raise ValueError("Missing target GPU placeholder")
+        if not gpu_id or not re.fullmatch(r"[\w.-]+:cuda:[0-9]+", gpu_id):
+            raise ValueError("Worker-local files require --gpu-id worker-name:cuda:index")
+        model["worker_selector"] = {"worker-name": gpu_id.split(":")[0]}
+        selector["gpu_ids"] = [gpu_id]
+    elif gpu_id or model["worker_selector"] or selector.get("gpu_ids"):
+        raise ValueError("This deployment requires automatic placement")
+    if replicas is not None:
+        model["replicas"] = replicas
+    if type(model["replicas"]) is not int or model["replicas"] not in (0, 1):
+        raise ValueError("Expected zero or one replica")
+    model["cluster_id"] = cluster_id
+    maas = bundle.get("maas")
+    if maas:
+        entries = maas["catalog"]
+        if len(entries) != 1 or next(iter(entries.values()))["upstream_model"] != model["name"]:
+            raise ValueError("MaaS catalog must bind this model's route")
+        if set(maas["pool"]) - {"slots_per_replica", "queue_limit", "ready_slots_per_replica",
+                               "sync_percent", "hard_limit"}:
+            raise ValueError("Unexpected MaaS capacity field")
+    return backend, model, maas
+
+
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+def client(url, key_file):
+    dest = urlsplit(url)
+    if (not dest.hostname or dest.username is not None or dest.query or dest.fragment
+            or dest.path not in ("", "/") or not (dest.scheme == "https" or
+            (dest.scheme == "http" and dest.hostname in ("127.0.0.1", "::1")))):
+        raise ValueError("Use an HTTPS origin or a loopback HTTP tunnel")
+    if key_file.is_symlink() or not key_file.is_file() or key_file.stat().st_mode & 0o077:
+        raise ValueError("Use a private key file (chmod 600)")
+    key = key_file.read_text().strip()
+    if not key or any(c.isspace() for c in key):
+        raise ValueError("Invalid key file")
+    opener = build_opener(ProxyHandler({}), NoRedirect())
+
+    def api(path, body=None):
+        data = None if body is None else json.dumps(body).encode()
+        req = Request(url.rstrip("/") + path, data=data, headers={
+            "Authorization": "Bearer " + key, "Content-Type": "application/json"})
+        try:
+            with opener.open(req, timeout=30) as response:
+                raw = response.read()
+                return json.loads(raw) if raw else None
+        except HTTPError as exc:
+            raise RuntimeError(f"{req.get_method()} {path}: HTTP {exc.code}") from None
+    return api
+
+
+def items(api, path):
+    sep = "&" if "?" in path else "?"
+    page = 1
+    while True:
+        result = api(f"/v2/{path}{sep}page={page}&perPage=100")
+        yield from result["items"]
+        if page >= result["pagination"]["totalPage"]:
+            return
+        page += 1
+
+
+def find(api, path, field, name):
+    matches = [r for r in items(api, path) if r[field] == name]
+    if len(matches) > 1:
+        raise ValueError(f"Ambiguous {path}: {name}")
+    return matches[0] if matches else None
+
+
+def check(label, actual, expected):
+    diff = [k for k, v in expected.items() if k not in actual or actual[k] != v]
+    if diff:
+        raise ValueError(f"{label} mismatch: {', '.join(diff)}")
+
+
+def deploy(api, backend, model, maas, *, apply=False):
+    if api("/version")["version"] not in ("2.2.3", "v2.2.3"):
+        raise ValueError("Only GPUStack 2.2.3 is supported")
+    cluster = api(f"/v2/clusters/{model['cluster_id']}")
+    check("cluster", cluster, {"id": model["cluster_id"], "provider": "Docker"})
+    owner = cluster["owner_principal_id"]
+    b = find(api, "inference-backends", "backend_name", model["backend"])
+    m = find(api, "models", "name", model["name"])
+    r = find(api, "model-routes", "name", model["name"])
+    if bool(m) != bool(r) or (m and not b):
+        raise ValueError("Incomplete existing deployment or name conflict; inspect before retrying")
+    if b:
+        version = model["backend_version"]
+        if b.get("owner_principal_id") not in (None, owner) or not b["enabled"]:
+            raise ValueError("Existing backend scope or state differs")
+        for field in ("health_check_path", "default_env", "parameter_format"):
+            if (b.get(field) or None) != (backend.get(field) or None):
+                raise ValueError(f"Backend mismatch: {field}")
+        config = b["version_configs"].get(version) or {}
+        wanted = backend["version_configs"][version]
+        check("backend version", config, wanted)
+        if (config.get("env") or {}) != (wanted.get("env") or {}):
+            raise ValueError("Unexpected backend version environment")
+        for field in ("entrypoint", "run_command"):
+            default = "default_" + field
+            if not wanted.get(field) and (b.get(default) or "") != (backend.get(default) or ""):
+                raise ValueError(f"Backend mismatch: {default}")
+    if m:
+        expected = dict(model, owner_principal_id=owner)
+        del expected["enable_model_route"]
+        check("model", m, expected)
+        if any(m.get(k) for k in ("image_name", "run_command", "lora_list",
+                                  "speculative_config", "extended_kv_cache")):
+            raise ValueError("Unexpected model overrides")
+        check("route", r, {"access_policy": model["access_policy"], "owner_principal_id": owner,
+                           "categories": model["categories"], "generic_proxy": model["generic_proxy"]})
+        targets = list(items(api, f"model-route-targets?route_id={r['id']}"))
+        if len(targets) != 1:
+            raise ValueError("Expected one route target")
+        check("target", targets[0], {"model_id": m["id"], "weight": 100})
+        result = {"action": "matched", "model": m["name"], "model_id": m["id"],
+                  "route_id": r["id"], "replicas": m["replicas"],
+                  "ready_replicas": m["ready_replicas"], "target_state": targets[0]["state"]}
+        if maas:
+            alias = next(iter(maas["catalog"]))
+            result["maas_catalog_candidate"] = maas["catalog"]
+            result["maas_pool_candidate"] = dict(
+                maas["pool"], cluster_id=cluster["id"], owner_principal_id=owner,
+                model_id=m["id"], routes={alias: r["id"]})
+        return result
+    if not apply:
+        return {"action": "create", "backend": "reuse" if b else "create",
+                "backend_name": model["backend"], "backend_version": model["backend_version"],
+                "model": model["name"], "cluster_id": cluster["id"],
+                "replicas": model["replicas"], "access_policy": model["access_policy"]}
+    if not b:
+        api("/v2/inference-backends", backend)
+    api("/v2/models", model)
+    result = deploy(api, backend, model, maas)
+    if result["action"] != "matched":
+        raise ValueError("Creation not confirmed; inspect GPUStack")
+    return dict(result, action="created")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    parser.add_argument("--config", required=True, type=Path, help="Path to models/<name>.yaml")
+    parser.add_argument("--registry", help="Private registry host[:port]")
+    parser.add_argument("--replicas", type=int, choices=(0, 1), help="Target for new deployments only")
+    parser.add_argument("--gpu-id", help="worker-name:cuda:index for worker-local files only")
+    parser.add_argument("--cluster-id", type=int, required=True)
+    parser.add_argument("--url")
+    parser.add_argument("--key-file", type=Path)
+    parser.add_argument("--apply", action="store_true")
+    args = parser.parse_args()
+    backend, model, maas = render(args.config, args.registry, args.cluster_id,
+                                  replicas=args.replicas, gpu_id=args.gpu_id)
+    if not args.url and not args.key_file and not args.apply:
+        result = {"backend": backend, "model": model}
+    elif args.url and args.key_file:
+        result = deploy(client(args.url, args.key_file), backend, model, maas, apply=args.apply)
+    else:
+        parser.error("Online preview and --apply require --url and --key-file")
+    print(json.dumps(result, indent=2))
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, ValueError, KeyError, RuntimeError, yaml.YAMLError) as exc:
+        raise SystemExit(f"Stopped: {exc}. Check target state before retrying.") from None

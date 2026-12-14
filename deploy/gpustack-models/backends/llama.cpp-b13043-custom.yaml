@@ -1,0 +1,12 @@
+backend_name: llama.cpp-b13043-custom
+default_version: b13043-cuda-custom
+health_check_path: /v1/models
+default_run_command: -m {{model_path}} --host 0.0.0.0 --port {{port}} --alias {{model_name}}
+parameter_format: space
+version_configs:
+  b13043-cuda-custom:
+    image_name: ghcr.io/ggml-org/llama.cpp@sha256:6d969c4b6f418743c7bc90f32e9526bc2a7bbf76c8cc68490b9a18d43a14b9e9
+    entrypoint: null
+    run_command: null
+    custom_framework: cuda
+    env: null

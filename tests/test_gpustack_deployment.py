@@ -1,0 +1,177 @@
+"""Offline GPUStack replay. Run with python3 -B tests/test_gpustack_deployment.py."""
+from copy import deepcopy
+from importlib.util import find_spec
+from pathlib import Path
+import runpy
+import unittest
+from urllib.parse import urlsplit
+
+if find_spec("yaml") is None:
+    raise unittest.SkipTest("GPUStack deployment tests require PyYAML")
+
+ROOT = Path(__file__).resolve().parents[1] / "deploy/gpustack-models"
+QWEN = ROOT / "models/qwen3.5-9b-fp8.yaml"
+LOCAL = ROOT / "models/minimax-h3-fl2va-int4.yaml"
+package = runpy.run_path(str(ROOT / "apply.py"))
+deploy, render = package["deploy"], package["render"]
+
+
+class DeploymentTest(unittest.TestCase):
+    def setUp(self):
+        self.backend, self.model, self.maas = render(QWEN, "registry.example:5000", 47)
+        self.posts = []
+        self.rows = {k: [] for k in ("inference-backends", "models", "model-routes",
+                                    "model-route-targets")}
+        self.version = "v2.2.3"
+
+    def api(self, path, body=None):
+        if path == "/version":
+            return {"version": self.version}
+        if path == "/v2/clusters/47":
+            return {"id": 47, "provider": "Docker", "owner_principal_id": 9}
+        if body is None:
+            key = urlsplit(path).path.split("/")[-1]
+            items = self.rows[key]
+            if key == "model-route-targets":
+                items = [t for t in items if f"route_id={t['route_id']}&" in path]
+            return {"items": items, "pagination": {"totalPage": 1}}
+        self.posts.append(path)
+        if path == "/v2/inference-backends":
+            self.rows["inference-backends"].append(dict(deepcopy(body), enabled=True))
+        else:
+            self.assertEqual(path, "/v2/models")
+            model = deepcopy(body)
+            self.assertTrue(model.pop("enable_model_route"))
+            self.assertIn(model["access_policy"], ("authed", "allowed_principals"))
+            self.assertEqual(model["cluster_id"], 47)
+            self.assertNotIn("owner_principal_id", model)
+            self.assertNotIn("maas", model)
+            ident = 101 + len(self.rows["models"])
+            self.rows["models"].append(dict(model, id=ident, owner_principal_id=9, ready_replicas=0))
+            route = {k: model[k] for k in ("name", "access_policy", "categories", "generic_proxy")}
+            self.rows["model-routes"].append(dict(route, id=ident + 100, owner_principal_id=9))
+            self.rows["model-route-targets"].append(dict(model_id=ident, route_id=ident + 100,
+                                                         weight=100, state="unavailable"))
+
+    def apply(self):
+        return deploy(self.api, self.backend, self.model, self.maas, apply=True)
+
+    def test_preview_create_and_repeat(self):
+        self.assertEqual(deploy(self.api, self.backend, self.model, self.maas)["action"], "create")
+        self.assertFalse(self.posts)
+        result = self.apply()
+        self.assertEqual(result["action"], "created")
+        self.assertEqual(result["ready_replicas"], 0)
+        self.assertEqual(result["target_state"], "unavailable")
+        pool = result["maas_pool_candidate"]
+        self.assertEqual(pool["routes"], {"qwen3.5-9b-fp8": 201})
+        self.assertEqual((pool["model_id"], pool["owner_principal_id"]), (101, 9))
+        self.assertEqual(pool["ready_slots_per_replica"], 20)
+        self.assertIn("--max-num-seqs=20", self.model["backend_parameters"])
+        self.assertEqual(self.apply()["action"], "matched")
+        self.assertEqual(self.posts, ["/v2/inference-backends", "/v2/models"])
+
+    def test_reuse_pinned_version_despite_other_default(self):
+        self.api("/v2/inference-backends", self.backend)
+        existing = self.rows["inference-backends"][0]
+        self.assertNotEqual(existing["default_version"], self.model["backend_version"])
+        self.posts.clear()
+        self.apply()
+        existing["default_version"] = self.model["backend_version"]
+        small = render(ROOT / "models/qwen3.5-4b.yaml", "registry.example:5000", 47)
+        deploy(self.api, *small, apply=True)
+        self.assertEqual([m["backend_version"] for m in self.rows["models"]],
+                         ["0.34.0-r2", "0.22.1-r1"])
+        self.assertEqual(self.posts, ["/v2/models", "/v2/models"])
+
+    def test_no_overwrites(self):
+        self.apply()
+        self.posts.clear()
+        for key, field, bad in [("models", "replicas", 0), ("models", "cluster_id", 3),
+                                ("model-routes", "access_policy", "public"),
+                                ("model-route-targets", "model_id", 99),
+                                ("inference-backends", "version_configs", {})]:
+            with self.subTest(key=key, field=field):
+                row = self.rows[key][0]
+                saved = row[field]
+                row[field] = bad
+                with self.assertRaises(ValueError):
+                    self.apply()
+                row[field] = saved
+        self.rows["models"].clear()
+        with self.assertRaises(ValueError):
+            self.apply()
+        self.assertFalse(self.posts)
+
+    def test_wrong_version_and_invalid_target(self):
+        self.version = "v2.3.1"
+        with self.assertRaises(ValueError):
+            self.apply()
+        self.assertFalse(self.posts)
+        for registry in ("https://registry.example", "user:pass@host", "host/path", "host:99999"):
+            with self.assertRaises(ValueError):
+                render(QWEN, registry, 42)
+        with self.assertRaises(ValueError):
+            package["client"]("http://remote.example", None)
+
+    def test_all_manifests_share_backends_and_preserve_routes(self):
+        configs = sorted((ROOT / "models").glob("*.yaml"))
+        self.assertEqual(len(configs), 13)
+        for action in ("created", "matched"):
+            for config in configs:
+                with self.subTest(config=config.stem, action=action):
+                    gpu = "new-worker:cuda:1" if config == LOCAL else None
+                    args = render(config, "registry.example", 47, gpu_id=gpu)
+                    result = deploy(self.api, *args, apply=True)
+                    self.assertEqual(result["action"], action)
+                    self.assertEqual(result["model"], config.stem)
+                    if args[2]:
+                        alias, = args[2]["catalog"]
+                        pool = result["maas_pool_candidate"]
+                        self.assertEqual(pool["model_id"], result["model_id"])
+                        self.assertEqual(pool["routes"], {alias: result["route_id"]})
+                        if alias != "qwen3.5-9b-fp8":
+                            self.assertNotIn("ready_slots_per_replica", pool)
+                    else:
+                        self.assertNotIn("maas_pool_candidate", result)
+        self.assertEqual(self.posts.count("/v2/inference-backends"), 7)
+        self.assertEqual(self.posts.count("/v2/models"), 13)
+        self.assertEqual(sum(m["replicas"] for m in self.rows["models"]), 4)
+        self.assertEqual(sum(r["generic_proxy"] for r in self.rows["model-routes"]), 7)
+        for r in self.rows["model-routes"]:
+            policy = "allowed_principals" if r["name"].startswith("phai-") else "authed"
+            self.assertEqual(r["access_policy"], policy)
+
+    def test_local_gpu_and_parked_deployment(self):
+        with self.assertRaises(ValueError):
+            render(LOCAL, "registry.example", 47)
+        _, m, _ = render(LOCAL, "registry.example", 47, gpu_id="new-worker:cuda:1")
+        self.assertEqual(m["worker_selector"], {"worker-name": "new-worker"})
+        self.assertEqual(m["gpu_selector"]["gpu_ids"], ["new-worker:cuda:1"])
+        with self.assertRaises(ValueError):
+            render(QWEN, "registry.example", 47, gpu_id="new-worker:cuda:1")
+        config = ROOT / "models/ovisocr3.yaml"
+        self.assertEqual(render(config, "registry.example", 47)[1]["replicas"], 0)
+        args = render(config, "registry.example", 47, replicas=1)
+        self.assertEqual(deploy(self.api, *args, apply=True)["replicas"], 1)
+        with self.assertRaises(ValueError):
+            deploy(self.api, *render(config, "registry.example", 47), apply=True)
+        self.assertEqual(len(self.posts), 2)
+
+    def test_community_defaults_and_environment_drift(self):
+        config = ROOT / "models/minicpm5-15b-a2.5b-q4-k-m.yaml"
+        args = render(config, None, 47)
+        deploy(self.api, *args, apply=True)
+        self.rows["inference-backends"][0]["default_run_command"] = "changed"
+        with self.assertRaises(ValueError):
+            deploy(self.api, *args, apply=True)
+        args = render(ROOT / "models/unlimited-ocr-2-nfs.yaml", "registry.example", 47)
+        deploy(self.api, *args, apply=True)
+        self.rows["inference-backends"][1]["default_env"].clear()
+        with self.assertRaises(ValueError):
+            deploy(self.api, *args, apply=True)
+        self.assertEqual(len(self.posts), 4)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,41 @@
+backend_name: Unlimited-OCR-2-Document-Tokens-20261207-custom
+default_version: native-entry-r1
+health_check_path: /health
+default_env:
+  HF_HUB_OFFLINE: '1'
+  TRANSFORMERS_OFFLINE: '1'
+  SGLANG_UOCR_EANABLE_DOC_LIMIT: '1'
+  SGLANG_UOCR_DOC_GUNDAM_PAGE_WINDOW: '3'
+  SGLANG_UOCR_DOC_BASE_PAGE_WINDOW: '3'
+  SGLANG_UOCR_MAX_PAGE_TOKENS: '20000'
+  SGLANG_OPT_UOCR_SAM_REL_POS_BIAS_MB: '64'
+  SGLANG_UOCR_SHM_WRAP_MODEL_DATA: '1'
+  SGLANG_UOCR_SHM_WRAP_MIN_MB: '1'
+  SGLANG_VLM_CACHE_SIZE_MB: '0'
+  PYTORCH_CUDA_ALLOC_CONF: expandable_segments:True
+  GPUSTACK_MODEL_VRAM_CLAIM: '12884901888'
+  GPUSTACK_MODEL_RUNTIME_SHM_SIZE_GIB: '4'
+version_configs:
+  native-entry-r1:
+    image_name: <REGISTRY>/maas/releases/uocr2-document-tokens-20261207-122101@sha256:d83e1b9fd9edd1277e708b6729f236d324771056b60797633391068de9c0dbe4
+    entrypoint: python3
+    run_command: -m sglang.launch_server --model-path {{model_path}} --served-model-name {{model_name}} --host
+      0.0.0.0 --port {{port}} --dtype bfloat16 --chat-template unlimited-ocr --tokenizer-backend fastokens
+      --tokenizer-worker-num 1 --enable-custom-logit-processor --enable-streaming-session --disable-radix-cache
+      --max-running-requests 1 --mem-fraction-static 0.6 --chunked-prefill-size 2048 --max-prefill-tokens 2048
+      --disable-cuda-graph
+    custom_framework: cuda
+    env:
+      HF_HUB_OFFLINE: '1'
+      TRANSFORMERS_OFFLINE: '1'
+      SGLANG_UOCR_EANABLE_DOC_LIMIT: '1'
+      SGLANG_UOCR_DOC_GUNDAM_PAGE_WINDOW: '3'
+      SGLANG_UOCR_DOC_BASE_PAGE_WINDOW: '3'
+      SGLANG_UOCR_MAX_PAGE_TOKENS: '20000'
+      SGLANG_OPT_UOCR_SAM_REL_POS_BIAS_MB: '64'
+      SGLANG_UOCR_SHM_WRAP_MODEL_DATA: '1'
+      SGLANG_UOCR_SHM_WRAP_MIN_MB: '1'
+      SGLANG_VLM_CACHE_SIZE_MB: '0'
+      PYTORCH_CUDA_ALLOC_CONF: expandable_segments:True
+      GPUSTACK_MODEL_VRAM_CLAIM: '12884901888'
+      GPUSTACK_MODEL_RUNTIME_SHM_SIZE_GIB: '4'

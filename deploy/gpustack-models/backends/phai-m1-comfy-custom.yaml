@@ -1,0 +1,10 @@
+backend_name: phai-m1-comfy-custom
+default_version: comfy-v0.47.0
+health_check_path: /system_stats
+version_configs:
+  comfy-v0.47.0:
+    image_name: <REGISTRY>/maas/phai-m1-comfy@sha256:7c219aa4957d24506a068d2547d8afab92073411135a92c1d747ca18f3dfb499
+    entrypoint: null
+    run_command: --listen {{worker_ip}} --port {{port}} --vram-headroom 1.5
+    custom_framework: cuda
+    env: null

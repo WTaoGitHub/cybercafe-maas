@@ -1,0 +1,13 @@
+backend_name: OvisOCR3-vLLM-engine-custom
+default_version: native-entry-r1
+health_check_path: null
+version_configs:
+  native-entry-r1:
+    image_name: <REGISTRY>/maas/ovisocr3-vllm@sha256:34ab50787af81b270477f49457ea8f8162eec231f7266ce9d6552c19a39e6b20
+    entrypoint: vllm
+    run_command: serve {{model_path}} --served-model-name {{model_name}} --host 0.0.0.0 --port {{port}} --dtype
+      bfloat16 --max-model-len 16384 --max-num-batched-tokens 4096 --max-num-seqs 1 --gpu-memory-utilization
+      0.50 --enforce-eager --gdn-prefill-backend triton --limit-mm-per-prompt '{"image":1,"video":0}' --mm-processor-kwargs
+      '{"images_kwargs":{"min_pixels":200704,"max_pixels":2073600}}' --default-chat-template-kwargs '{"enable_thinking":false}'
+    custom_framework: cuda
+    env: null
