@@ -36,3 +36,29 @@ python3 -B tests/deploy/qwen4_video/summarize.py "$WORK/batch.jsonl" "$WORK/even
 ```sh
 python3 -B tests/deploy/qwen4_video/probe_nfs.py "$WORK/frames" "$WORK/nfs.csv" --index 23
 ```
+
+## 用原始业务模板复测 Responses 接口
+
+适用于 [4070 Ti 业务参考组](../../../results/qwen4-video-20261214/REFERENCE-4070TI.md)的 60 图完整窗口。该流程与上面的固定十段聊天请求分开执行。只经 GPUStack 逻辑路由发请求。在同一实例上串行测量，排除其他流量和预热请求。
+
+### 前置条件
+
+- 方案 C 的参数为 `--max-context 33792 --prefill 4096 --ram-reserve-mib 2048 --vram-reserve-mib 700 --max-running 1 --kv int8 --drafter dflash2 --spec 8 --vision dynamic --grammar --reasoning-effort none --ple-io ram --prompt-cache 0`。保持当前 GPUStack 网关的 Host 配置，按测试计划保存并恢复原参数。
+- 准备 Python 3.10+、FFmpeg 7.1、requests 和支持 Draft 2020-12 的 jsonschema。使用上文的 GPUStack 环境变量。采集 NFS 计数要求客户端运行在可读 `/proc/net/rpc/nfsd` 的权重服务器。
+- `KIT` 指向经审阅且可信的外部 `Qwen4-4070Ti-repro` 目录。准备脚本会执行其中的 `request.py`，并使用 `template.json`、`prompt-60.txt` 和 `frames.json`。不将原包、视频、图像、请求体、回答或凭据提交到仓库。
+- `SOURCE` 指向 [60BASE 家务样例的固定版本](https://huggingface.co/datasets/60base/korea-household-egocentric-samples/tree/3a2d7390f907bea8e3b61698071549319ba4f426)。把该版的 `LICENSE`、`videos/metadata.jsonl` 和 `videos/` 中与 `prepare_responses.py` 的 `CLIPS` 对应的 5 个 MP4 放在同一目录。使用前核对[评估许可](https://huggingface.co/datasets/60base/korea-household-egocentric-samples/blob/3a2d7390f907bea8e3b61698071549319ba4f426/LICENSE)，保留 60BASE 署名和许可。这里只用于内部推理评估。
+
+### 执行与校验
+
+在已登记的私有临时目录 `WORK` 下生成数据。以下命令从仓库根目录执行。分机执行时只需将生成的 5 个编号 JSON 与 LICENSE 一起放到客户端的输入目录，客户端还需要同目录的 `probe_nfs.py` 和 `bench.py`。
+
+```sh
+umask 077
+python3 -B tests/deploy/qwen4_video/prepare_responses.py "$KIT" "$SOURCE" "$WORK/input"
+python3 -B tests/deploy/qwen4_video/measure_responses.py "$WORK/input" "$WORK/result"
+python3 -B tests/deploy/qwen4_video/summarize_responses.py "$WORK/result/metrics.jsonl" "$WORK/events.txt" "$WORK/business.csv"
+```
+
+1. 准备脚本核对视频 SHA-256。从 2.5 秒处起按 4 fps 取 60 帧，等比缩至 768 × 432，上下各补 36 像素。帧号是原模板的逻辑编号。脚本用原包生成请求并检查完整提示词，只替换服务别名。
+2. 客户端每次等待 4 秒以测空闲读取增量，然后调用 `POST /v1/responses`。客户端首字取第一个非空 `response.output_text.delta`。输出目录保留临时回答供核查，指标单独写入 `metrics.jsonl`。JSON Schema 校验之外，还检查分段起点、顺序、中英文非空和证据数组非空。以上检查不能判断描述是否符合画面。
+3. 汇总前从 GPUStack 对应实例日志提取本轮 `[server] images=` 与 `[server] s1 done` 行，按原顺序放到 `events.txt`。脚本逐条核对 API 与引擎计数，打印全组和去掉首条后的算术平均。核验结果后清理临时数据。
