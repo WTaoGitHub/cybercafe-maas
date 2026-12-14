@@ -1,0 +1,11 @@
+backend_name: basalt-ada-custom
+default_version: v0.7.3-ada.2-cu130
+health_check_path: /health
+version_configs:
+  v0.7.3-ada.2-cu130:
+    image_name: <REGISTRY>/maas/basalt-ada@sha256:ec196a670acfcf55c03de2141acf00774725417809b4b397ba807ec189263513
+    entrypoint: /opt/basalt/bin/basalt serve
+    run_command: --model {{model_path}} --alias {{model_name}} --host {{worker_ip}} --port {{port}} --web-host 127.0.0.1 --web-port
+      0 --health-loading 503 --image-remote-only
+    custom_framework: cuda
+    env: null

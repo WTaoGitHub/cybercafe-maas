@@ -116,7 +116,7 @@ class DeploymentTest(unittest.TestCase):
 
     def test_all_manifests_share_backends_and_preserve_routes(self):
         configs = sorted((ROOT / "models").glob("*.yaml"))
-        self.assertEqual(len(configs), 13)
+        self.assertEqual(len(configs), 14)
         for action in ("created", "matched"):
             for config in configs:
                 with self.subTest(config=config.stem, action=action):
@@ -134,9 +134,9 @@ class DeploymentTest(unittest.TestCase):
                             self.assertNotIn("ready_slots_per_replica", pool)
                     else:
                         self.assertNotIn("maas_pool_candidate", result)
-        self.assertEqual(self.posts.count("/v2/inference-backends"), 7)
-        self.assertEqual(self.posts.count("/v2/models"), 13)
-        self.assertEqual(sum(m["replicas"] for m in self.rows["models"]), 4)
+        self.assertEqual(self.posts.count("/v2/inference-backends"), 8)
+        self.assertEqual(self.posts.count("/v2/models"), 14)
+        self.assertEqual(sum(m["replicas"] for m in self.rows["models"]), 5)
         self.assertEqual(sum(r["generic_proxy"] for r in self.rows["model-routes"]), 7)
         for r in self.rows["model-routes"]:
             policy = "allowed_principals" if r["name"].startswith("phai-") else "authed"
