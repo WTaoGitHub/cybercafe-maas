@@ -46,14 +46,21 @@ class ChatRequest(ChatModel):
     stream_options: StreamOptions | None = None
     max_tokens: OutputTokens | None = None
     max_completion_tokens: OutputTokens | None = None
+    min_tokens: Annotated[int, Field(ge=0, le=2048)] = 0
     temperature: Annotated[float, Field(ge=0, le=2)] | None = None
     top_p: Annotated[float, Field(gt=0, le=1)] | None = None
     chat_template_kwargs: TemplateOptions = Field(default_factory=TemplateOptions)
+
+    @property
+    def output_limit(self) -> int:
+        return self.max_completion_tokens or self.max_tokens or 512
 
     @model_validator(mode='after')
     def validate_generation(self):
         if self.max_tokens is not None and self.max_completion_tokens is not None:
             raise ValueError('Specify one output token limit')
+        if self.min_tokens > self.output_limit:
+            raise ValueError('min_tokens exceeds the output token limit')
         if not any(message.role == 'user' for message in self.messages):
             raise ValueError('A user message is required')
         if self.stream_options is not None and not self.stream:
@@ -67,7 +74,10 @@ def chat_input(body):
     except ValidationError:
         raise ServiceError('SYNC_INPUT', 'Invalid text messages or generation options', 422) from None
     forwarded = request.model_dump(exclude_none=True)
-    forwarded['max_tokens'] = forwarded.pop('max_completion_tokens', None) or request.max_tokens or 512
+    if 'min_tokens' not in body:
+        del forwarded['min_tokens']
+    forwarded.pop('max_completion_tokens', None)
+    forwarded['max_tokens'] = request.output_limit
     return forwarded
 
 
