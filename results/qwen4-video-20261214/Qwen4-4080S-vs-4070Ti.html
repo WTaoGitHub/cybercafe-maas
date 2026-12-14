@@ -1,0 +1,385 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Qwen4-35B-A3B 视频标注部署与性能对照 · 4080 SUPER / 4070 Ti</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#132e39;--navy:#0c2531;--muted:#526a74;--green:#007862;--lime:#a5f1bb;--border:#d8e2e3;--soft:#f1f6f6;--blue:#455f93;--mono:"SFMono-Regular",Consolas,"Liberation Mono",monospace}
+body{margin:0;color:var(--ink);background:#f3f6f6;font:15px/1.72 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+a{color:var(--green);text-decoration-thickness:1px;text-underline-offset:4px}
+a:hover{text-decoration:underline}
+a:focus-visible,button:focus-visible{outline:3px solid #f6a838;outline-offset:4px}
+button{font:inherit;color:inherit;cursor:pointer}
+h1,h2,h3,p,figure,pre{margin:0}p+p{margin-top:10px}
+h1,h2,h3{line-height:1.32;text-wrap:balance}
+h1{font-size:clamp(28px,4.1vw,51px);letter-spacing:-1.2px;font-weight:720}
+h2{font-size:28px;letter-spacing:-.5px}
+h3{font-size:18px;margin-bottom:12px}
+code,pre,.mono,.eyebrow,.no{font-family:var(--mono)}
+code{font-size:.93em;font-weight:500}
+.wrap{width:min(1100px,92%);margin:auto}
+header{background:var(--navy);color:white}
+.top{display:flex;align-items:center;justify-content:space-between;gap:20px;min-height:68px;border-bottom:1px solid #ffffff23;font-size:14px}
+.brand{display:flex;align-items:center;gap:11px;font-weight:650;letter-spacing:.6px}
+.brand svg{color:var(--lime);width:32px}
+nav{display:flex;gap:30px}
+nav a{color:#d9e7ea;text-decoration:none}
+.print,.copy,.download{display:inline-flex;align-items:center;justify-content:center;gap:8px;font-size:13px;font-weight:600;line-height:1.3;border:1px solid #a4bdc480;border-radius:7px;padding:9px 14px;background:none;text-decoration:none}
+.print:hover,.copy:hover{background:#ffffff14}
+button svg,.download svg{width:16px;height:16px}
+.hero{position:relative;isolation:isolate;display:flex;align-items:center;padding:46px 0 78px;min-height:318px}
+.heroCopy{z-index:1;max-width:70%}
+.eyebrow,.no{color:var(--green);font-weight:650;letter-spacing:1.4px;font-size:13px}
+.eyebrow{color:var(--lime);display:flex;align-items:center;gap:10px;letter-spacing:1px;margin-bottom:15px}
+.eyebrow:before{content:'';display:block;background:currentColor;width:23px;height:2px}
+.tagline{color:#c6dade;font-size:17px;margin-top:13px}
+.meta{color:#c9dcdf;display:flex;gap:18px;flex-wrap:wrap;font-size:13px;margin-top:25px;align-items:center}
+.meta b{color:var(--lime);font-weight:600;border:1px solid #90deb747;background:#163c3d;padding:3px 10px;border-radius:5px}
+.chip{position:absolute;right:-1%;width:39%;max-height:310px;z-index:-1}
+.kpis{position:relative;display:grid;grid-template-columns:repeat(4,1fr);background:white;margin-top:-44px;border-radius:14px;box-shadow:0 8px 25px #162e3c0b;border:1px solid var(--border);padding:22px 0}
+.kpi{padding:0 24px;border-left:1px solid var(--border);display:flex;flex-direction:column;gap:5px}
+.kpi:first-child{border:0}
+.kpi span{font-size:14px;font-weight:600;color:#405b66}
+.kpi b{font-size:36px;line-height:1.36;letter-spacing:-1px}
+.kpi b small{font-size:13px;font-weight:500;letter-spacing:0;margin-left:6px;color:var(--muted)}
+.kpi em{font-style:normal;font-size:13px;color:var(--muted)}
+.kpi strong{color:var(--green)}
+.kpi .warn{color:#995409}
+.title{display:flex;align-items:center;gap:14px;margin:48px 0 20px}
+.no{font-size:16px;letter-spacing:0;border-right:2px solid #94cbbb;padding-right:14px}
+.panel,.sheet,.note{background:white;border:1px solid var(--border);border-radius:14px;margin:16px 0}
+.panel{padding:25px 28px}
+.sheet{overflow:hidden}
+.note{display:flex;align-items:baseline;gap:16px;background:#e3f4ed;border-color:#c9e8dc;padding:17px 22px;color:#184f44}
+.note b{color:#016751;flex:none}
+.small,figcaption,.caption{color:var(--muted);font-size:13px;line-height:1.68}
+figcaption{margin-top:13px}
+.headrow{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:17px}
+.headrow h3{margin:0}
+.legend{display:flex;gap:20px;color:var(--muted);font-size:13px;align-items:center}
+.legend span:before{content:'';display:inline-block;width:10px;height:10px;background:#0b826e;margin-right:7px;border-radius:2px}
+.legend span+span:before{background:#486294}
+.timing{display:grid;grid-template-columns:132px 1fr 76px;align-items:center;gap:12px;margin:10px 0;font-size:14px}
+.timing strong{text-align:right;font-size:16px}
+.track{border-radius:6px;background:var(--soft);overflow:hidden;display:flex;color:#fff;font-weight:650}
+.track span{display:block;line-height:34px;text-align:center;white-space:nowrap;background:#0b826e}
+.track span+span{background:#486294;border-left:2px solid white}
+table{width:100%;border-collapse:collapse;font-size:14px;line-height:1.53}
+th,td{padding:11px 20px;text-align:left;vertical-align:top;border-bottom:1px solid #e6eded}
+thead th{background:#e5eeee;font-size:13px;color:#34525a;vertical-align:middle}
+tbody th{font-weight:550}
+tbody tr:last-child>*{border:0}
+tbody tr:nth-child(even){background:#fafcfc}
+tbody tr.hot{background:#ebf8f2;color:#065f4e;font-weight:650}
+tbody tr:hover{background:#edf5f6}
+.metrics th:first-child{width:39%}
+.metrics td,.metrics thead th:not(:first-child){text-align:right}
+.config th:first-child{width:21%}
+.config td{width:39.5%}
+.codebox{background:var(--navy);color:#f2f8fa;border-radius:12px;margin:16px 0;padding:20px 26px}
+.codebox .headrow{margin-bottom:12px;color:#a5f1bb}
+.codebox h3{font-size:15px}
+.copy{padding:6px 13px;font-size:12px;color:white}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.8;font-size:14px}
+.half{display:grid;grid-template-columns:1fr 1fr;gap:20px}
+.half .panel{margin:0}
+.steps{margin:0;display:grid;grid-template-columns:110px minmax(0,1fr);gap:12px 16px}
+dt{font-weight:650}dd{margin:0;color:#354f5a}
+.strip{display:flex;gap:2px;color:white;line-height:42px;font-size:14px;text-align:center;font-weight:650;margin:18px 0 9px}
+.strip span{background-color:#496594;background-image:repeating-linear-gradient(90deg,#ffffff26 0 1px,transparent 1px calc(100% / 6));flex:1}
+.strip span:first-child{border-radius:6px 0 0 6px}
+.strip span:nth-child(2){background-color:#047960;flex:8;background-size:12.5% 100%}
+.strip span:last-child{border-radius:0 6px 6px 0}
+.framekey{display:flex;justify-content:space-between;color:var(--muted);font-size:13px;margin-bottom:20px}
+.tools{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin-bottom:14px}
+.tools button{font-size:13px;font-weight:600;padding:7px 15px;border:1px solid var(--border);border-radius:7px;background:#fff}
+.tools button[aria-pressed=true]{color:#fff;background:#086e5b;border-color:#086e5b}
+.download{color:var(--green);font-size:13px}
+#plot{display:flex;height:160px;gap:3px;align-items:stretch;border-bottom:1px solid #b1c2c9;background:repeating-linear-gradient(to bottom,#e1eaec 0 1px,transparent 1px 25%)}
+.bar{align-items:end;display:flex;flex:1 1 0;min-width:0;justify-content:center;border:0;background:transparent;padding:0}
+.bar i{display:block;width:100%;max-width:25px;background:#78bda9;border-radius:3px 3px 0 0}
+.bar:nth-child(n+11):nth-child(-n+20) i{background:#568e89}
+.bar.active i,.bar:hover i{background:#0c4f4c}
+.bar.active,.bar:hover{background:#edf7f5}
+.axis{display:flex;justify-content:space-between;font-size:12px;color:var(--muted);margin:6px 0 14px}
+#inspect{display:flex;gap:10px 21px;align-items:baseline;flex-wrap:wrap;background:var(--soft);border-radius:7px;padding:12px 16px;font-size:14px}
+#inspect strong{color:var(--green);min-width:68px}
+#inspect b{font-size:17px}
+#summary{margin:8px 0 12px}
+.source{display:grid;grid-template-columns:repeat(3,1fr);gap:12px 24px;font-size:14px}
+.source a{display:block}
+.source small{display:block;color:var(--muted);margin-bottom:5px}
+footer{margin-top:32px;border-top:1px solid var(--border);padding:18px 0 36px;display:flex;justify-content:space-between;font-size:13px;color:var(--muted)}
+[data-js]{display:none}
+.js [data-js]{display:inline-flex}
+.js .tools{display:flex}
+.js #plot{display:flex}
+.js .axis{display:flex}
+.js #inspect{display:flex}
+.js #summary{display:block}
+@media screen and (max-width:900px){
+.kpi{padding:0 16px}.kpi b{font-size:29px}.kpi em{font-size:12px}.heroCopy{max-width:70%}
+nav{gap:17px}.panel{padding:22px}.tagline{font-size:15px}th,td{padding:10px 14px}
+}
+@media screen and (max-width:730px){
+body{font-size:14px}.wrap{width:92%}.top{gap:0;padding:13px 0;flex-wrap:wrap}.brand{font-size:13px}.brand svg{width:25px}
+.print{padding:7px 10px;font-size:12px}nav{order:3;width:100%;justify-content:space-between;margin-top:14px;font-size:13px}
+.hero{padding:29px 0 65px;min-height:0}.heroCopy{max-width:100%}.chip{opacity:.19;right:0;width:51%;top:4%}
+h1{font-size:clamp(26px,6.8vw,36px)}.eyebrow{font-size:11px;margin-bottom:10px}.tagline{margin-top:9px;font-size:14px}
+.meta{gap:8px 12px;margin-top:18px;font-size:12px}
+.kpis{grid-template-columns:repeat(2,1fr);margin-top:-35px;padding:0}.kpi{padding:13px 14px;gap:2px}
+.kpi:nth-child(odd){border-left:none}.kpi:nth-child(n+3){border-top:1px solid var(--border)}
+.kpi span,.kpi b small{font-size:12px}.kpi b{font-size:27px}.kpi em{font-size:11.5px}
+.title{margin:33px 0 16px;gap:10px}h2{font-size:22px}h3{font-size:16px}
+.panel,.codebox{padding:17px 15px}.timing{grid-template-columns:1fr auto;gap:4px;margin:12px 0}
+.timing strong{grid-row:1;grid-column:2;font-size:14px}.track{grid-column:1/-1;font-size:12px}
+.track span{line-height:30px}.legend{font-size:12px}.headrow{margin-bottom:12px}
+.note{display:block;padding:14px 16px}.note b{display:block;margin-bottom:4px}
+table,thead th{font-size:12px}td,th{padding:9px 7px}pre{font-size:12px}
+.half,.source{grid-template-columns:1fr;gap:12px}
+.steps{display:block}dt{margin:10px 0 3px}.strip{font-size:13px}.framekey{font-size:11px}
+.tools button{font-size:12px;padding:6px 9px}.tools{gap:4px}.bar i{border-radius:2px 2px 0 0}#plot{gap:2px;height:120px}
+#inspect{gap:4px 12px;font-size:12px;padding:10px}#inspect b{font-size:14px}
+.config,.config tbody,.config thead{display:block}.config tr{display:grid;grid-template-columns:1fr 1fr}.config tr>*{display:block;width:auto}
+.config tr th:first-child{width:auto;grid-column:1/-1;border:0;padding-bottom:2px;color:var(--green);font-weight:bold}
+.config thead th:first-child{display:none}.config td{padding-top:4px}.config tr td+td{border-left:1px solid #dce6e5}
+footer{gap:10px;flex-wrap:wrap}
+}
+@media print{
+@page{size:A4;margin:14mm 14mm}
+*{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+body{background:white;font-size:10pt;line-height:1.52;color:#102c36}
+.wrap{width:100%}header{border-radius:8px;padding:0 5mm}.top{min-height:10mm;font-size:9pt}.brand svg{width:23px}
+nav,.print,.copy,.download,.tools,.js .tools,footer a{display:none!important}
+.hero{padding:5mm 0 6mm;min-height:0}.heroCopy{max-width:76%}.eyebrow{font-size:8pt;margin-bottom:6px}
+.chip{width:29%;right:-1%;max-height:38mm}
+h1{font-size:24pt}.tagline{font-size:10pt;margin-top:6px}.meta{margin-top:8px;font-size:8pt}
+.kpis{margin-top:4mm;box-shadow:none;padding:3mm 0}.kpi{padding:0 3mm;gap:2px}.kpi b{font-size:19pt}
+.kpi span,.kpi em,.kpi b small{font-size:8pt}
+.next{break-before:page}.title{margin:5mm 0 3mm}.next .title{margin-top:0}
+h2{font-size:17pt}h3{font-size:11pt;margin-bottom:6px}.panel,.note,.sheet,.codebox{margin:3.5mm 0;border-radius:7px;break-inside:avoid}
+.panel,.codebox{padding:3.5mm 4mm}.note{padding:3mm 4mm}.small,figcaption,.caption,.legend,.source,footer{font-size:8.6pt}
+.headrow{margin-bottom:6px}.timing{margin:5px 0;font-size:9pt}.track span{line-height:24px}.timing strong{font-size:10pt}
+figcaption{margin-top:6px}table,thead th{font-size:9pt;line-height:1.45}th,td{padding:5px 9px}
+.metrics th,.metrics td{padding:4px 9px}
+pre{font-size:9pt;line-height:1.55}.half{gap:3mm}.steps{gap:8px}.strip span{line-height:30px}.framekey,.strip{margin:7px 0}
+#plot{height:34mm}#inspect,.js #inspect{display:none}.source{gap:10px}.source a{color:var(--ink)}footer{margin-top:4mm;padding:2mm 0}
+}
+@media print{
+@page{margin:11mm 13mm}
+#performance .title{margin:3mm 0}
+#performance .note,#performance .panel{padding:2.5mm 3mm;margin:2.5mm 0}
+#performance .metrics tr>*{padding:3px 8px}
+#performance .small{line-height:1.45}
+header .hero{padding:4mm 0}
+#test .headrow{margin-bottom:3px}
+#test .sheet{margin:2.5mm 0}
+#test .panel{padding:3mm 4mm}
+#test #plot{height:30mm}
+}
+@media screen and (max-width:730px){
+.config tr th:first-child{font-size:13px}
+#chunk .config thead{display:none}
+#chunk .config td{grid-column:1/-1;border:0}
+#chunk .config td:last-child{border-bottom:1px solid var(--border);color:#335761;padding-bottom:12px}
+#chunk .config tbody th{padding:12px 8px 4px}
+#chunk .config tbody td:last-child:before{content:'判断　';color:var(--green);font-weight:650}
+}
+
+</style>
+</head>
+<body>
+<header id="top"><div class="wrap">
+<div class="top"><div class="brand"><svg viewBox="0 0 34 28" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"><path d="M2 9 17 2l15 7-15 7Z M2 14l15 7 15-7M2 19l15 7 15-7"/></svg>GPUStack <span style="opacity:.4">/</span> 推理评测</div>
+<nav aria-label="报告目录"><a href="#performance">性能对照</a><a href="#setup">部署配置</a><a href="#test">视频测试</a><a href="#chunk">分块实验</a></nav>
+<button id="print" class="print" data-js><svg fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="1.8" aria-hidden="true"><path d="M6 8V3h12v5m0 10h3V8H3v10h3m0-4h12v7H6zM17 11h2"/></svg>打印 / 存为 PDF</button></div>
+<div class="hero"><div class="heroCopy"><div class="eyebrow">QWEN4-35B-A3B · UD-Q4_K_XL</div>
+<h1>视频标注部署与性能对照</h1>
+<p class="tagline">RTX 4080 SUPER 16 GB　与　RTX 4070 Ti 12 GB</p>
+<div class="meta"><b>方案 C　·　保留 4096 分块</b><span>Basalt-Ada</span><time datetime="2026-12-14">2026-12-14</time></div>
+</div><svg class="chip" viewBox="0 0 430 312" fill="none" aria-hidden="true">
+<defs>
+<linearGradient id="lid" x2="1" y2="1"><stop stop-color="#1b5661"/><stop offset="1" stop-color="#0b2736"/></linearGradient>
+<linearGradient id="die" x2=".9" y2="1"><stop stop-color="#d2ffbc"/><stop offset="1" stop-color="#54d4ba"/></linearGradient>
+<pattern id="grid" width="29" height="29" patternUnits="userSpaceOnUse"><path d="M29 0H0V29" stroke="#98dfda" stroke-width=".8" opacity=".38"/></pattern>
+<g id="case"><rect x="-99" y="-99" width="198" height="198" rx="13" fill="#0a2835" stroke="#60b1b3" stroke-width="1.5"/></g>
+<g id="traces"><path d="M-77 -100v-15l-14 -14v-20" stroke="#63c8b7" opacity="0.67"/><circle cx="-91" cy="-149" r="2.6" fill="#8cdbba" opacity=".65"/><rect x="-79" y="-109" width="4" height="12" fill="#80c7ae" opacity=".7"/><path d="M-63 -100v-24l-14 -14v-33" stroke="#63c8b7" opacity="0.32"/><circle cx="-77" cy="-171" r="2.6" fill="#8cdbba" opacity=".65"/><rect x="-65" y="-109" width="4" height="12" fill="#80c7ae" opacity=".7"/><path d="M-49 -100v-33l-14 -14v-46" stroke="#63c8b7" opacity="0.32"/><circle cx="-63" cy="-193" r="2.6" fill="#8cdbba" opacity=".65"/><rect x="-51" y="-109" width="4" height="12" fill="#80c7ae" opacity=".7"/><path d="M-35 -100v-42l-14 -14v-20" stroke="#63c8b7" opacity="0.67"/><circle cx="-49" cy="-176" r="2.6" fill="#8cdbba" opacity=".65"/><rect x="-37" y="-109" width="4" height="12" fill="#80c7ae" opacity=".7"/><path d="M-21 -100v-15l-14 -14v-33" stroke="#63c8b7" opacity="0.32"/><circle cx="-35" cy="-162" r="2.6" fill="#8cdbba" opacity=".65"/><rect x="-23" y="-109" width="4" height="12" fill="#80c7ae" opacity=".7"/><path d="M-7 -100v-24l-14 -14v-46" stroke="#63c8b7" opacity="0.32"/><circle cx="-21" cy="-184" r="2.6" fill="#8cdbba" opacity=".65"/><rect x="-9" y="-109" width="4" height="12" fill="#80c7ae" opacity=".7"/><path d="M7 -100v-33l14 -14v-20" stroke="#63c8b7" opacity="0.67"/><circle cx="21" cy="-167" r="2.6" fill="#8cdbba" opacity=".65"/><rect x="5" y="-109" width="4" height="12" fill="#80c7ae" opacity=".7"/><path d="M21 -100v-42l14 -14v-33" stroke="#63c8b7" opacity="0.32"/><circle cx="35" cy="-189" r="2.6" fill="#8cdbba" opacity=".65"/><rect x="19" y="-109" width="4" height="12" fill="#80c7ae" opacity=".7"/><path d="M35 -100v-15l14 -14v-46" stroke="#63c8b7" opacity="0.32"/><circle cx="49" cy="-175" r="2.6" fill="#8cdbba" opacity=".65"/><rect x="33" y="-109" width="4" height="12" fill="#80c7ae" opacity=".7"/><path d="M49 -100v-24l14 -14v-20" stroke="#63c8b7" opacity="0.67"/><circle cx="63" cy="-158" r="2.6" fill="#8cdbba" opacity=".65"/><rect x="47" y="-109" width="4" height="12" fill="#80c7ae" opacity=".7"/><path d="M63 -100v-33l14 -14v-33" stroke="#63c8b7" opacity="0.32"/><circle cx="77" cy="-180" r="2.6" fill="#8cdbba" opacity=".65"/><rect x="61" y="-109" width="4" height="12" fill="#80c7ae" opacity=".7"/><path d="M77 -100v-42l14 -14v-46" stroke="#63c8b7" opacity="0.32"/><circle cx="91" cy="-202" r="2.6" fill="#8cdbba" opacity=".65"/><rect x="75" y="-109" width="4" height="12" fill="#80c7ae" opacity=".7"/></g>
+</defs>
+<g transform="translate(221 143) scale(1 .55) rotate(45)">
+<rect x="-195" y="-195" width="390" height="390" fill="url(#grid)" opacity=".28"/>
+<use href="#traces" transform="rotate(0)"/><use href="#traces" transform="rotate(90)"/><use href="#traces" transform="rotate(180)"/><use href="#traces" transform="rotate(270)"/>
+<use href="#case" x="37" y="37"/><use href="#case" x="28" y="28"/><use href="#case" x="13" y="13"/>
+<rect x="-99" y="-99" width="198" height="198" rx="13" fill="url(#lid)" stroke="#a5e1d3" stroke-width="1.6"/>
+<rect x="-88" y="-88" width="176" height="176" rx="9" fill="url(#grid)"/>
+<rect x="-75" y="-75" width="150" height="150" rx="7" stroke="#67b9a7" fill="#071f2d"/>
+<rect x="-66" y="-66" width="42" height="42" rx="3" fill="url(#lid)" stroke="#80cbba" stroke-width="1.1"/><rect x="-66" y="-21" width="42" height="42" rx="3" fill="url(#lid)" stroke="#80cbba" stroke-width="1.1"/><rect x="-66" y="24" width="42" height="42" rx="3" fill="url(#lid)" stroke="#80cbba" stroke-width="1.1"/><rect x="-21" y="-66" width="42" height="42" rx="3" fill="url(#lid)" stroke="#80cbba" stroke-width="1.1"/><rect x="-21" y="-21" width="42" height="42" rx="3" fill="url(#die)" stroke="#80cbba" stroke-width="1.1"/><rect x="-21" y="24" width="42" height="42" rx="3" fill="url(#lid)" stroke="#80cbba" stroke-width="1.1"/><rect x="24" y="-66" width="42" height="42" rx="3" fill="url(#lid)" stroke="#80cbba" stroke-width="1.1"/><rect x="24" y="-21" width="42" height="42" rx="3" fill="url(#lid)" stroke="#80cbba" stroke-width="1.1"/><rect x="24" y="24" width="42" height="42" rx="3" fill="url(#lid)" stroke="#80cbba" stroke-width="1.1"/>
+<path d="M-12 -6h24m-24 6h24m-24 6H4" stroke="#123e40" stroke-width="3.5"/>
+</g>
+<g stroke="#8ce5c5" stroke-width="1.5" stroke-linecap="round"><path d="M64 48v10m-5-5h10m306 170v10m-5-5h10M94 262v8m-4-4h8"/></g>
+</svg></div></div></header>
+<main class="wrap">
+<div class="kpis" aria-label="4080 SUPER 逐窗均值，相对 4070 Ti">
+<div class="kpi"><span>输入处理 · Prefill</span><b>5,671<small>t/s</small></b><em>较 4070 Ti 低 0.3%</em></div>
+<div class="kpi"><span>生成 · Decode</span><b>358.9<small>t/s</small></b><em>较 4070 Ti <strong>高 70.9%</strong></em></div>
+<div class="kpi"><span>客户端首字</span><b>6.79<small>秒</small></b><em>较 4070 Ti <strong class="warn">晚 0.98 秒</strong></em></div>
+<div class="kpi"><span>整窗完成</span><b>9.40<small>秒</small></b><em>较 4070 Ti <strong>早 0.45 秒</strong></em></div>
+</div>
+<section id="performance">
+<div class="title"><span class="no">01</span><h2>两套部署的实际表现</h2></div>
+<figure class="panel"><div class="headrow"><h3>单窗平均耗时（秒）</h3><div class="legend"><span>请求发出至首字</span><span>首字至完成</span></div></div>
+<div class="timing"><b>4080 SUPER</b><div class="track"><span style="width:67.9%">6.79</span><span style="width:26.1%">2.61</span></div><strong>9.40 秒</strong></div><div class="timing"><b>4070 Ti</b><div class="track"><span style="width:58.1%">5.81</span><span style="width:40.4%">4.04</span></div><strong>9.85 秒</strong></div>
+<figcaption>4080 SUPER 每窗多处理约 19.5% 的输入。首字晚了 0.98 秒，首字后平均节省 1.43 秒，整窗早完成 0.45 秒。</figcaption>
+</figure>
+<div class="note"><b>比较范围</b><span>4080 SUPER 测了 30 个完整窗口，4070 Ti 的 150 窗含较短的边界与尾窗。素材、模型包、引擎版本和存储也有差异，不能把速度差异全部归因于显卡。</span></div>
+<div class="sheet"><table class="metrics" aria-label="两套部署的视频标注性能"><thead><tr><th scope="col">指标</th><th scope="col">4080 SUPER · 方案 C</th><th scope="col">4070 Ti · 参考组</th></tr></thead><tbody>
+<tr><th scope="row">测试日期</th><td>2026-12-14</td><td>2026-12-08</td></tr>
+<tr><th scope="row">有效窗口 / 总窗口</th><td>30 / 30</td><td>150 / 150</td></tr>
+<tr><th scope="row">图片总数 / 平均每窗</th><td>1,800 / 60</td><td>7,480 / 49.87</td></tr>
+<tr><th scope="row">平均输入 / 输出 tokens</th><td>24,884 / 905.5</td><td>20,817 / 857</td></tr>
+<tr class="hot"><th scope="row"><strong>Prefill（tokens/s）</strong></th><td><strong>5,671</strong></td><td><strong>5,688</strong></td></tr>
+<tr class="hot"><th scope="row"><strong>Decode（tokens/s）</strong></th><td><strong>358.9</strong></td><td><strong>210</strong></td></tr>
+<tr><th scope="row">引擎平均首字</th><td>4.62 秒</td><td>3.78 秒</td></tr>
+<tr><th scope="row">客户端首字均值 / P95</th><td>6.79 / 7.31 秒</td><td>5.81 / 6.96 秒</td></tr>
+<tr><th scope="row">首字后至完成均值</th><td>2.61 秒</td><td>4.04 秒</td></tr>
+<tr class="hot"><th scope="row"><strong>端到端均值 / P95</strong></th><td><strong>9.40 / 12.07 秒</strong></td><td><strong>9.85 / 13.67 秒</strong></td></tr>
+<tr><th scope="row">草稿接受率 / GPU 专家缓存命中率</th><td>88.60% / 96.78%</td><td>84.09% / 88.67%</td></tr>
+<tr><th scope="row">服务就绪后整批耗时</th><td>4 分 42.19 秒</td><td>24 分 44.03 秒</td></tr>
+</tbody></table></div>
+<p class="small">Prefill 和 Decode 分别表示每秒处理的输入和生成的输出 token 数，t/s 即 tokens/s。首字延迟（TTFT）从请求开始计到第一段文本。速率、草稿接受率和专家缓存命中率均按逐窗算术平均。端到端从客户端发出请求到流结束，排除模型加载和预处理素材。P95 表示约 95% 请求不超过该耗时，4080 SUPER 取升序第 29 条。4070 Ti 的复现包未附逐窗计时，沿用原记录。30 窗不足以估计长期尾延迟。</p>
+</section>
+<section id="setup" class="next">
+<div class="title"><span class="no">02</span><h2>部署配置与启动参数</h2></div>
+<p>北京时间 2026-12-14 17:03 通过 GPUStack v2.2.3 只读预览核对。<a href="https://github.com/WTaoGitHub/cybercafe-maas/blob/0c1b76459a6d8911f7394487726358e10930694b/deploy/gpustack-models/models/qwen4-35b-a3b-ud-q4-k-xl.yaml" target="_blank" rel="noopener noreferrer">模型清单</a>与<a href="https://github.com/WTaoGitHub/cybercafe-maas/blob/0c1b76459a6d8911f7394487726358e10930694b/deploy/gpustack-models/backends/basalt-ada-custom.yaml" target="_blank" rel="noopener noreferrer">后端清单</a>均匹配。主用路由 <code>qwen4-35b-a3b-ud-q4-k-xl</code> 要求鉴权，自动调度，单副本 1/1，当前实例重启 0 次，<code>restart_on_error=false</code>。另有<a href="https://github.com/WTaoGitHub/cybercafe-maas/blob/0c1b76459a6d8911f7394487726358e10930694b/results/qwen4-video-20261214/STRATA.md" target="_blank" rel="noopener noreferrer">独立 Strata 对照服务</a> 1/1，数据单独统计。</p>
+<div class="sheet"><table class="config" aria-label="部署与硬件对照"><thead><tr><th scope="col">配置</th><th scope="col">4080 SUPER · 方案 C</th><th scope="col">4070 Ti · 参考组</th></tr></thead><tbody>
+<tr><th scope="row">GPU 与显存</th><td>单张 16 GB，最高采样 15,959 MiB</td><td>单张 12 GB，记录峰值 11,741 MiB</td></tr>
+<tr><th scope="row">系统与 CPU</th><td>Ubuntu 24.04.4，24 个逻辑 CPU，AVX2，引擎线程池 15</td><td>Ubuntu 24.04.5，i7-13700KF，作业分配 8 个逻辑 CPU，AVX2，线程池 5</td></tr>
+<tr><th scope="row">主机内存</th><td>整机 32 GB，系统和服务共享，30 窗整机最高采样 28,370 MiB</td><td>整机 64 GB，作业限额 32 GiB，禁用交换空间，作业峰值 28.55 GiB</td></tr>
+<tr><th scope="row">权重存储</th><td>无本地盘，通过 NFS 网络文件系统读取</td><td>本地 Samsung 870 SATA SSD</td></tr>
+<tr><th scope="row">Basalt-Ada</th><td><code>v0.7.3-ada.2-cu130</code></td><td>提交 <code>45fdef3656ee</code>，CUDA 13.0</td></tr>
+<tr><th scope="row">上下文 / 并发</th><td>33,792 tokens / 1 路</td><td>33,792 tokens / 1 路</td></tr>
+<tr><th scope="row">Prefill 分块上限</th><td>4,096 tokens</td><td>启动脚本未指定，实际值未知</td></tr>
+<tr><th scope="row">主机内存 / 显存预留</th><td>2,048 / 700 MiB</td><td>主机未显式指定，显存 320 MiB</td></tr>
+<tr><th scope="row">PLE 查找表</th><td>约 10.7 GiB，<code>ram</code>，放在主机内存</td><td>约 10.7 GiB，自动选择 <code>direct</code>，按需读本地盘</td></tr>
+<tr><th scope="row">加载耗时，单独计时</th><td>最近一次恢复 4096 时 209.0 秒</td><td>原记录冷加载 56.3 秒</td></tr>
+</tbody></table></div>
+<div class="codebox"><div class="headrow"><h3>GPUStack 传给 Basalt-Ada 的参数</h3><button id="copy" class="copy" data-js>复制参数</button></div><pre id="params">--max-context 33792 --max-running 1 --kv int8
+--drafter dflash2 --spec 8 --vision dynamic --reasoning-effort none
+--ple-io ram --ram-reserve-mib 2048 --vram-reserve-mib 700
+--allowed-host api.openai.com --prefill 4096 --prompt-cache 0 --grammar</pre></div>
+<div class="panel"><h3>模型包与权重放置</h3><p>两组均以 Unsloth Qwen4-35B-A3B UD-Q4_K_XL GGUF 为源，合入 BF16 视觉投影和 RadixArk DFlash2。GPUStack 加载转换后的 <code>.basalt</code> 文件。<a href="https://github.com/WTaoGitHub/cybercafe-maas/issues/130#issuecomment-7688159277" target="_blank" rel="noopener noreferrer">4080 SUPER 的模型包</a>为 38,321,084,122 字节，<a href="https://github.com/WTaoGitHub/cybercafe-maas/blob/0c1b76459a6d8911f7394487726358e10930694b/results/qwen4-video-20261214/REFERENCE-4070TI.md#来源与复现边界" target="_blank" rel="noopener noreferrer">4070 Ti 的模型包</a>为 38,310,587,065 字节，校验值不同。当前启动日志记录显存放置 13.8 GiB、普通内存放置 8.7 GiB，另有 10.7 GiB 的 PLE 表。PLE 表按 token 组合查找模型向量，放入内存可减少这部分的网络读取。</p></div>
+<div class="small"><p>INT8 KV 缓存保存当前请求已处理 token 的注意力中间结果，降低显存占用。关闭 Prompt Cache 禁用跨请求的输入结果复用。两组的缓存输入与思考 token 计数均为零。</p><p>DFlash2 先用小模型预测后续 token，再由主模型验证，采纳的比例为草稿接受率。专家是由模型按输入选用的子网络，GPU 专家缓存命中率表示解码时所需专家权重已在显存中的比例。</p><p>GPUStack 负责传入模型路径、别名和监听地址。Host 白名单用于网关请求校验。业务请求经 GPUStack 逻辑路由发送。</p></div>
+</section>
+<section id="test" class="next">
+<div class="title"><span class="no">03</span><h2>视频窗口与测试方法</h2></div>
+<div class="panel"><h3>一个完整窗口覆盖 15 秒视频</h3>
+<div class="strip" aria-label="前文 6 帧、目标段 48 帧、后文 6 帧"><span>6</span><span>48 帧</span><span>6</span></div>
+<div class="framekey"><span>前文 1.5 秒</span><span>标注范围 12 秒</span><span>后文 1.5 秒</span></div>
+<dl class="steps"><dt>素材与抽帧</dt><dd>原始 41 段视频未随复现包提供。4080 SUPER 使用 60BASE 和 WhissleAI 各 15 段公开第一人称操作视频，按来源交错发送。每秒取 4 帧，每窗标注 12 秒，前后各加 1.5 秒辅助画面。完整窗口为 6 + 48 + 6 张 768 × 504 JPEG，按时间顺序用 Base64 data URL 提交。4070 Ti 的边界和尾窗可缩短，所以整批平均约 50 张。</dd>
+<dt>接口与采样</dt><dd>沿用参考包的请求模板，每窗一次 <code>POST /v1/responses</code>，串行、流式、<code>store=false</code>、<code>temperature=0</code>、<code>top_p=1</code>、<code>seed=42</code>、<code>chat_template_kwargs.enable_thinking=false</code>。单次输出上限 <code>max_output_tokens=8192</code>，与 Prefill 分块上限 4096 分属不同阶段。</dd>
+<dt>标注与验证</dt><dd>按操作变化动态分段。使用 <code>AutoLabelLabObservationsV3</code> JSON Schema、<code>strict=false</code> 和引擎语法约束。检查分段起点和顺序、双语标题与描述、证据帧。30 窗合计输入 746,520、输出 27,164 tokens，共 64 段。结构校验通过不代表动作识别准确率，未做人工真值评分。</dd></dl></div>
+<figure class="panel">
+<div class="headrow"><h3>4080 SUPER · 连续 30 窗</h3><button class="download" id="csv" data-js><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>下载逐窗 CSV</button></div>
+<div data-js class="tools" role="group" aria-label="选择图表指标"><button data-metric="client_s">端到端</button><button data-metric="first_s">首字</button><button data-metric="prefill_tps">Prefill</button><button data-metric="decode_tps">Decode</button><button data-metric="nfs_read_bytes">NFS 读取</button></div>
+<p class="small" data-js id="summary"></p>
+<div id="plot" data-js role="group" aria-label="每根柱代表一个窗口，可用左右方向键查看"></div>
+<div class="axis" data-js><span>第 1 窗</span><span>10</span><span>20</span><span>第 30 窗</span></div>
+<div id="inspect" data-js aria-live="polite"></div>
+<figcaption>30 个窗口均通过结构校验，实例没有重启。见<a href="https://github.com/WTaoGitHub/cybercafe-maas/blob/0c1b76459a6d8911f7394487726358e10930694b/tests/deploy/qwen4_video/README.md#连续测试-30-个不同窗口" target="_blank" rel="noopener noreferrer">连续 30 窗步骤</a>和<a href="https://github.com/WTaoGitHub/cybercafe-maas/blob/0c1b76459a6d8911f7394487726358e10930694b/results/qwen4-video-20261214/stability-30.csv" target="_blank" rel="noopener noreferrer">逐窗数据</a>。每 10 窗的平均耗时依次为 9.74、9.22、9.24 秒，未见持续减速。批内 NFS 服务端累计读取增加 2.378 GB，去掉首窗仍有 69.2 MB/窗。计数覆盖其他客户端，不能由此证明模型权重已全部驻留。</figcaption>
+</figure>
+<div class="sheet"><table class="metrics" aria-label="连续测试的分组均值"><thead><tr><th>每 10 窗均值</th><th>第 1–10 窗</th><th>第 11–20 窗</th><th>第 21–30 窗</th></tr></thead><tbody>
+<tr><th scope="row">端到端（秒）</th><td>9.74</td><td>9.22</td><td>9.24</td></tr><tr><th scope="row">首字（秒）</th><td>7.02</td><td>6.63</td><td>6.71</td></tr><tr><th scope="row">Prefill（t/s）</th><td>5463</td><td>5821</td><td>5730</td></tr><tr><th scope="row">Decode（t/s）</th><td>359.0</td><td>360.4</td><td>357.4</td></tr><tr><th scope="row">NFS（MB/窗）</th><td>123.0</td><td>48.6</td><td>66.1</td></tr></tbody></table></div>
+</section>
+<section id="chunk" class="next">
+<div class="title"><span class="no">04</span><h2>为什么保留 4096 分块</h2></div>
+<p>各轮均单路。下表把同一轮、相同素材和请求格式的配置放在一起，速率均按逐窗均值计算。各轮首窗的图片处理时间和共享存储负载有波动，跨轮比较应保留各自的 4096 对照。</p>
+<div class="sheet"><table class="config" aria-label="分块试验结论"><thead><tr><th scope="col">试验</th><th scope="col">结果</th><th scope="col">部署判断</th></tr></thead><tbody>
+<tr><th scope="row"><a href="https://github.com/WTaoGitHub/cybercafe-maas/blob/0c1b76459a6d8911f7394487726358e10930694b/results/qwen4-video-20261214/PLAN-C.md" target="_blank" rel="noopener noreferrer">早期 50 图，2048 与 4096</a></th><td>3 窗平均 Prefill 从 <a href="https://github.com/WTaoGitHub/cybercafe-maas/blob/0c1b76459a6d8911f7394487726358e10930694b/results/qwen4-video-20261214/plan-a.csv" target="_blank" rel="noopener noreferrer">3,775</a> 升至 <a href="https://github.com/WTaoGitHub/cybercafe-maas/blob/0c1b76459a6d8911f7394487726358e10930694b/results/qwen4-video-20261214/plan-c.csv" target="_blank" rel="noopener noreferrer">5,247</a> tokens/s。上下文也从 32,768 调为 33,792</td><td>支持继续测试 4096，无法单独估计分块收益</td></tr>
+<tr><th scope="row"><a href="https://github.com/WTaoGitHub/cybercafe-maas/blob/0c1b76459a6d8911f7394487726358e10930694b/results/qwen4-video-20261214/PREFILL-MID.md" target="_blank" rel="noopener noreferrer">60 图，4096、4608、5120</a></th><td>去掉首窗后，平均 Prefill 分别为 5,274、5,301、5,077 tokens/s，NFS 分别为 157、213、442 MB/窗</td><td>4608 只快 0.5%，多读 35%。5120 更慢</td></tr>
+<tr><th scope="row"><a href="https://github.com/WTaoGitHub/cybercafe-maas/blob/0c1b76459a6d8911f7394487726358e10930694b/results/qwen4-video-20261214/PREFILL-8192.md" target="_blank" rel="noopener noreferrer">60 图，4096 与 8192</a></th><td>3 窗平均 Prefill 从 4,945 降至 2,959 tokens/s，NFS 合计从 1.129 增至 7.439 GB</td><td>扩大到 8192 后读量达到 6.59 倍</td></tr>
+<tr><th scope="row"><a href="https://github.com/WTaoGitHub/cybercafe-maas/blob/0c1b76459a6d8911f7394487726358e10930694b/results/qwen4-video-20261214/PREFILL-AUTO.md" target="_blank" rel="noopener noreferrer">60 图，auto</a></th><td>首窗输入末尾停滞，退出码 70，输出为零。NFS 增量约 9.65 GB，同期存储主机磁盘等待高</td><td>未能完成首窗，实际分块未知，不能把故障完全归因于 auto</td></tr>
+</tbody></table></div>
+<div class="half">
+<div class="panel"><h3>显存与共享存储</h3><p>更大的分块需要更多临时显存。引擎可借用专家权重的显存槽位，归还时若内存中缺少副本，就可能从共享文件补读。这个机制与读量增加相符，尚缺逐文件证据。早期 50 图使用固定十段的聊天模板，与业务模板的分段和输出约束不同，因此主表只采用 30 个完整业务窗口。</p></div>
+<div class="panel"><h3>服务恢复后如何验收</h3><p>副本重建后曾出现<a href="https://github.com/WTaoGitHub/cybercafe-maas/issues/1" target="_blank" rel="noopener noreferrer">首次调用 HTTP 503</a>，自动分块测试中也曾出现引擎退出后平台短时仍报就绪。验收时应通过 GPUStack 重放一份完整窗口，核对正常结束、输出非空、结构有效和用量。最近一次恢复 4096 后已连续通过 3 窗。详见<a href="https://github.com/WTaoGitHub/cybercafe-maas/issues/130" target="_blank" rel="noopener noreferrer">部署与测试跟踪 #130</a>。</p></div>
+</div>
+<div class="note"><b>部署建议</b><span>在这台无盘 4080 SUPER 上继续使用方案 C。4096 已完成连续 30 窗测试，扩大分块没有缩短平均首字等待，且增加了 NFS 读取。</span></div>
+<div class="panel"><h3>数据与复现资料</h3>
+<div class="source"><div><small>对照与原始记录</small><a href="https://github.com/WTaoGitHub/cybercafe-maas/blob/0c1b76459a6d8911f7394487726358e10930694b/results/qwen4-video-20261214/STABILITY-30.md" target="_blank" rel="noopener noreferrer">4080 SUPER 连续 30 窗</a><a href="https://github.com/WTaoGitHub/cybercafe-maas/blob/0c1b76459a6d8911f7394487726358e10930694b/results/qwen4-video-20261214/REFERENCE-4070TI.md" target="_blank" rel="noopener noreferrer">4070 Ti 参考环境</a><a href="https://github.com/WTaoGitHub/cybercafe-maas/blob/0c1b76459a6d8911f7394487726358e10930694b/results/qwen4-video-20261214/BUSINESS.md" target="_blank" rel="noopener noreferrer">原业务请求模板复测</a></div><div><small>复测与分块实验</small><a href="https://github.com/WTaoGitHub/cybercafe-maas/blob/0c1b76459a6d8911f7394487726358e10930694b/tests/deploy/qwen4_video/README.md" target="_blank" rel="noopener noreferrer">测试脚本与使用说明</a><a href="https://github.com/WTaoGitHub/cybercafe-maas/blob/0c1b76459a6d8911f7394487726358e10930694b/results/qwen4-video-20261214/prefill-mid.csv" target="_blank" rel="noopener noreferrer">中间分块逐窗数据</a><a href="https://github.com/WTaoGitHub/cybercafe-maas/blob/0c1b76459a6d8911f7394487726358e10930694b/results/qwen4-video-20261214/prefill-8192.csv" target="_blank" rel="noopener noreferrer">8192 逐窗数据</a></div><div><small>部署与运行</small><a href="https://github.com/WTaoGitHub/cybercafe-maas/blob/0c1b76459a6d8911f7394487726358e10930694b/deploy/gpustack-models/models/qwen4-35b-a3b-ud-q4-k-xl.yaml" target="_blank" rel="noopener noreferrer">GPUStack 模型清单</a><a href="https://github.com/WTaoGitHub/cybercafe-maas/blob/0c1b76459a6d8911f7394487726358e10930694b/deploy/gpustack-models/backends/basalt-ada-custom.yaml" target="_blank" rel="noopener noreferrer">Basalt-Ada 后端清单</a><a href="https://github.com/WTaoGitHub/cybercafe-maas/blob/0c1b76459a6d8911f7394487726358e10930694b/results/qwen4-video-20261214/README.md" target="_blank" rel="noopener noreferrer">Markdown 版报告</a></div></div>
+<p class="small" style="margin-top:14px">本文可离线阅读。资料链接指向 GitHub，需联网并具备相应仓库的访问权限。</p></div>
+</section>
+<footer><span>Qwen4-35B-A3B　/　视频标注推理评测　·　2026-12-14</span><a href="#top">回到顶部 ↑</a></footer>
+</main>
+<script type="text/plain" id="raw">index,client_s,first_s,input_tokens,output_tokens,cached,thinking,idle_bytes,nfs_read_bytes,schema_ok,segments,ordered,bilingual,evidence_present,images,image_tokens,media_ms,prefill_tps,decode_tps,acceptance_pct,tokens_per_window,engine_ttft_s,expert_hit_pct,begin_s,end_s,sample_s,ram_mib,vram_mib,restarts
+0,12.070052,8.862746,24884,934,0,0,0,370159616,True,2,True,True,True,60,23040,2322.5,4316.0,297.2,86.0,4.8,6.0,93.6,0.0,12.07005,5.772,27877.5,15959.0,0
+1,9.304577,7.305286,24884,743,0,0,,235737088,True,1,True,True,True,60,23040,2005.6,4970.0,381.3,89.0,6.0,5.2,97.1,12.07628,21.38086,15.24,27877.5,15959.0,0
+2,8.876693,6.752399,24884,753,0,0,,79695872,True,1,True,True,True,60,23040,2020.5,5641.0,363.3,88.0,5.5,4.6,97.4,21.38853,30.26523,24.694,27877.5,15959.0,0
+3,10.311667,6.612196,24884,1199,0,0,,55377920,True,5,True,True,True,60,23040,2023.9,5841.0,330.9,81.0,5.1,4.5,96.8,30.27238,40.58405,34.102,28050.67,15225.0,0
+4,8.907504,6.875827,24884,733,0,0,,93323264,True,1,True,True,True,60,23040,2031.2,5512.0,371.3,89.0,5.9,4.7,97.3,40.59192,49.49943,43.547,28050.67,15225.0,0
+5,8.623982,6.526488,24884,739,0,0,,45940736,True,1,True,True,True,60,23040,2021.0,5935.0,362.9,90.0,5.8,4.4,97.1,49.5052,58.12918,53.017,28050.67,15225.0,0
+6,9.280647,6.869006,24884,801,0,0,,79691776,True,1,True,True,True,60,23040,2034.5,5530.0,342.1,88.0,5.2,4.7,96.2,58.13615,67.41679,62.469,28050.67,15225.0,0
+7,12.259475,6.692324,24884,2116,0,0,,82837504,True,12,True,True,True,60,23040,2021.6,5676.0,390.4,92.0,6.1,4.6,97.0,67.42226,79.68174,71.901,28358.68,15563.0,0
+8,9.008574,6.954395,24884,731,0,0,,117235712,True,1,True,True,True,60,23040,2040.5,5444.0,372.2,93.0,5.8,4.8,96.7,79.69058,88.69915,81.36,28358.68,15563.0,0
+9,8.741029,6.754872,24884,732,0,0,,70254592,True,1,True,True,True,60,23040,2037.6,5764.0,378.5,90.0,5.9,4.5,97.4,88.71087,97.4519,90.828,28358.68,15563.0,0
+10,8.897702,6.753351,24884,756,0,0,,59572224,True,1,True,True,True,60,23040,2038.7,5670.0,362.9,88.0,5.6,4.6,97.0,97.45894,106.35664,100.311,28345.87,15563.0,0
+11,9.048053,6.580603,24884,793,0,0,,54525952,True,1,True,True,True,60,23040,2021.5,5834.0,327.7,87.0,4.9,4.5,96.3,106.36302,115.41107,109.795,28345.87,15563.0,0
+12,8.787424,6.692943,24884,754,0,0,,39002112,True,1,True,True,True,60,23040,2046.4,5783.0,369.6,90.0,5.7,4.5,97.0,115.41831,124.20573,119.25,28345.87,15563.0,0
+13,8.416075,6.50704,24884,726,0,0,,44892160,True,1,True,True,True,60,23040,2026.7,5954.0,391.8,94.0,6.2,4.4,97.5,124.21128,132.62735,128.755,28303.99,15563.0,0
+14,8.976799,6.616471,24884,800,0,0,,39620608,True,1,True,True,True,60,23040,2033.7,5843.0,347.4,90.0,5.4,4.5,96.5,132.63377,141.61057,138.234,28303.99,15563.0,0
+15,10.035099,6.613257,24884,1158,0,0,,55377920,True,4,True,True,True,60,23040,2040.1,5892.0,345.0,86.0,5.2,4.4,96.5,141.61872,151.65382,147.681,28303.99,15563.0,0
+16,8.917195,6.762776,24884,744,0,0,,58527744,True,1,True,True,True,60,23040,2036.7,5691.0,354.0,89.0,5.4,4.6,96.8,151.6622,160.5794,157.143,28055.7,15225.0,0
+17,8.747723,6.580385,24884,753,0,0,,67264512,True,1,True,True,True,60,23040,2025.5,5840.0,361.5,89.0,5.7,4.5,97.0,160.58449,169.33221,166.607,28055.7,15225.0,0
+18,8.665762,6.569646,24884,767,0,0,,38019072,True,1,True,True,True,60,23040,2032.1,5931.0,374.1,89.0,5.8,4.4,97.5,169.34333,178.00909,176.117,28055.7,15225.0,0
+19,11.713619,6.644801,24884,1835,0,0,,29564928,True,8,True,True,True,60,23040,2030.2,5768.0,369.7,87.0,5.7,4.5,96.9,178.01436,189.72798,185.605,28309.76,15563.0,0
+20,8.742085,6.76626,24884,732,0,0,,90177536,True,1,True,True,True,60,23040,2042.5,5686.0,381.3,92.0,6.2,4.6,97.1,189.73652,198.47861,195.112,28309.76,15563.0,0
+21,9.233099,6.691486,24884,808,0,0,,43827200,True,1,True,True,True,60,23040,2027.7,5696.0,325.0,86.0,4.9,4.6,95.9,198.48426,207.71735,204.62,28309.76,15563.0,0
+22,8.971118,6.87568,24884,735,0,0,,113016832,True,1,True,True,True,60,23040,2033.9,5525.0,360.7,88.0,5.9,4.7,96.9,207.72466,216.69578,214.112,28309.76,15563.0,0
+23,10.502779,6.740387,24884,1190,0,0,,61128704,True,4,True,True,True,60,23040,2026.5,5711.0,321.6,82.0,4.8,4.6,96.2,216.70287,227.20565,223.604,28306.54,15563.0,0
+24,9.155334,6.742283,24884,871,0,0,,74653696,True,2,True,True,True,60,23040,2026.9,5696.0,370.5,92.0,5.7,4.6,97.0,227.21325,236.36858,233.133,28306.54,15563.0,0
+25,9.944581,6.682465,24884,1051,0,0,,47841280,True,3,True,True,True,60,23040,2040.5,5810.0,329.8,83.0,4.9,4.5,96.6,236.37684,246.32142,242.665,28306.54,15563.0,0
+26,8.885262,6.742689,24884,765,0,0,,62971904,True,1,True,True,True,60,23040,2037.6,5765.0,362.7,90.0,5.6,4.5,97.0,246.33311,255.21837,252.155,28370.25,15563.0,0
+27,9.430612,6.641661,24884,970,0,0,,52232192,True,3,True,True,True,60,23040,2021.1,5772.0,357.3,86.0,5.6,4.5,96.6,255.22779,264.6584,261.643,28370.25,15563.0,0
+28,8.687646,6.675094,24884,742,0,0,,69214208,True,1,True,True,True,60,23040,2032.3,5812.0,378.1,92.0,5.9,4.5,97.1,264.66745,273.3551,271.11,28370.25,15563.0,0
+29,8.825463,6.572065,24884,733,0,0,,45940736,True,1,True,True,True,60,23040,2013.3,5828.0,386.9,92.0,6.1,4.5,97.4,273.36011,282.18557,280.627,28206.89,15563.0,0</script>
+<script>
+const $=id=>document.getElementById(id);
+const src=$('raw').textContent.trim(), [header,...lines]=src.split(/\r?\n/), keys=header.split(',');
+const rows=lines.map(line=>Object.fromEntries(line.split(',').map((value,i)=>[keys[i],Number(value)])));
+const metrics={client_s:['端到端','秒',2],first_s:['客户端首字','秒',2],prefill_tps:['Prefill','tokens/s',0],decode_tps:['Decode','tokens/s',1],nfs_read_bytes:['NFS 读取','MB',1]};
+let mode='client_s',index=0;
+function value(r,k){return k==='nfs_read_bytes'?r[k]/1e6:r[k]}
+function fmt(v,k){const p=metrics[k][2];return v.toLocaleString('en-US',{minimumFractionDigits:p,maximumFractionDigits:p})}
+function select(i){
+ index=i;
+ const r=rows[i], [title,unit]=metrics[mode];
+ buttons.forEach((b,n)=>{b.classList.toggle('active',n===i);b.tabIndex=n===i?0:-1;b.setAttribute('aria-pressed',String(i===n))});
+ $('inspect').innerHTML='<strong>窗口 '+String(i+1).padStart(2,'0')+'</strong><span>'+title+' <b>'+fmt(value(r,mode),mode)+' '+unit+'</b></span><span>输出 '+r.output_tokens+' tokens</span><span>标注 '+r.segments+' 段</span>';
+}
+const buttons=rows.map((r,i)=>{
+ const b=document.createElement('button');b.className='bar';b.append(document.createElement('i'));
+ b.onclick=()=>select(i);b.onfocus=()=>select(i);b.onpointerenter=e=>{if(e.pointerType==='mouse')select(i)};
+ b.onkeydown=e=>{let j=({ArrowRight:i+1,ArrowLeft:i-1,Home:0,End:rows.length-1})[e.key];if(j!==undefined){e.preventDefault();buttons[Math.min(rows.length-1,Math.max(0,j))].focus()}};
+ $('plot').append(b);return b
+});
+function render(key){
+ mode=key;const [title,unit]=metrics[key],v=rows.map(r=>value(r,key)),max=Math.max(...v),min=Math.min(...v);
+ document.querySelectorAll('[data-metric]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.metric===key)));
+ buttons.forEach((b,i)=>{b.firstChild.style.height=(100*v[i]/max)+'%';b.setAttribute('aria-label','窗口 '+(i+1)+'，'+title+' '+fmt(v[i],key)+' '+unit)});
+ $('summary').textContent=title+'（'+unit+'） · 均值 '+fmt(v.reduce((a,b)=>a+b,0)/v.length,key)+' · 最低 '+fmt(min,key)+' · 最高 '+fmt(max,key);
+ select(index)
+}
+document.querySelectorAll('[data-metric]').forEach(b=>b.onclick=()=>render(b.dataset.metric));
+$('csv').onclick=()=>{const a=document.createElement('a'),u=URL.createObjectURL(new Blob([src+'\n'],{type:'text/csv;charset=utf-8'}));a.href=u;a.download='stability-30.csv';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),5000)};
+$('copy').onclick=async()=>{
+ const b=$('copy'),p=$('params');
+ try {await navigator.clipboard.writeText(p.textContent);b.textContent='已复制'}
+ catch {const s=getSelection(),range=document.createRange();range.selectNodeContents(p);s.removeAllRanges();s.addRange(range);b.textContent='已选中，请复制'}
+ setTimeout(()=>b.textContent='复制参数',2500)
+};
+$('print').onclick=()=>window.print();
+render(mode);
+document.documentElement.classList.add('js');
+</script>
+</body>
+</html>
