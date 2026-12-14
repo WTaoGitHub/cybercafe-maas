@@ -11,6 +11,9 @@ import requests
 
 from probe_nfs import read_bytes
 
+BASE_MODEL = "qwen4-35b-a3b-ud-q4-k-xl"
+STRATA_MODEL = BASE_MODEL + "-strata"
+
 
 def validate(body, text):
     schema = body["text"]["format"]["schema"]
@@ -30,11 +33,14 @@ def validate(body, text):
                 bilingual=bilingual, evidence_present=all(s["evidence"] for s in segments))
 
 
-def measure(client, endpoint, raw, index, folder, *, idle=True):
+def measure(client, endpoint, raw, index, folder, *, idle=True, strata=False):
     body = json.loads(raw)
-    if body["model"] != "qwen4-35b-a3b-ud-q4-k-xl" or len(body["input"][0]["content"]) != 61:
+    if body["model"] != BASE_MODEL or len(body["input"][0]["content"]) != 61:
         raise ValueError("Check model route and image count")
     Draft202012Validator.check_schema(body["text"]["format"]["schema"])
+    if strata:
+        body["model"] = STRATA_MODEL
+        raw = json.dumps(body, ensure_ascii=False, separators=(",", ":")).encode()
     if idle:
         baseline = read_bytes()
         time.sleep(4)
@@ -42,6 +48,7 @@ def measure(client, endpoint, raw, index, folder, *, idle=True):
     begin = time.time()
     pieces = []
     first = final = None
+    timings = {}
     start = time.perf_counter()
     with client.post(endpoint, data=raw, stream=True, timeout=(10, 600), allow_redirects=False) as r:
         if r.status_code != 200:
@@ -63,6 +70,7 @@ def measure(client, endpoint, raw, index, folder, *, idle=True):
                 raise RuntimeError(str(err.get("error") or err.get("incomplete_details") or kind)[:250])
             elif kind == "response.completed":
                 final = ev["response"]
+                timings = ev.get("timings") or final.get("timings") or {}
     elapsed = time.perf_counter()-start
     end = read_bytes()
     if final is None or final["status"] != "completed" or first is None:
@@ -76,6 +84,8 @@ def measure(client, endpoint, raw, index, folder, *, idle=True):
                idle_bytes=before-baseline if idle else None, nfs_read_bytes=end-before,
                begin=begin, end=begin+elapsed)
     row.update(validate(body, text))
+    if strata:
+        row.update(model=STRATA_MODEL, text_deltas=len(pieces), timings=timings)
     return row
 
 
@@ -86,6 +96,7 @@ def main():
     p.add_argument("--start", type=int, default=0)
     p.add_argument("--count", type=int, default=5)
     p.add_argument("--continuous", action="store_true", help="Only pause before and after the batch")
+    p.add_argument("--strata", action="store_true", help="Replay the same inputs on the Strata route and record engine timings")
     args = p.parse_args()
     if args.start < 0 or args.count < 1:
         p.error("Use a nonnegative start and a positive count")
@@ -106,7 +117,7 @@ def main():
         for i in indices:
             print("begin", i, flush=True)
             row = measure(client, endpoint, (args.folder / f"{i}.json").read_bytes(), i, args.output,
-                          idle=not args.continuous or i == args.start)
+                          idle=not args.continuous or i == args.start, strata=args.strata)
             print(json.dumps(row), file=out, flush=True)
             print(row, flush=True)
             if row["thinking"] or row["cached"]:

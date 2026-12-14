@@ -63,6 +63,18 @@ python3 -B tests/deploy/qwen4_video/summarize_responses.py "$WORK/result/metrics
 2. 客户端每次等待 4 秒以测空闲读取增量，然后调用 `POST /v1/responses`。客户端首字取第一个非空 `response.output_text.delta`。输出目录保留临时回答供核查，指标单独写入 `metrics.jsonl`。JSON Schema 校验之外，还检查分段起点、顺序、中英文非空和证据数组非空。以上检查不能判断描述是否符合画面。
 3. 汇总前从 GPUStack 对应实例日志提取本轮 `[server] images=` 与 `[server] s1 done` 行，按原顺序放到 `events.txt`。脚本逐条核对 API 与引擎计数，打印全组和去掉首条后的算术平均。核验结果后清理临时数据。
 
+### 用同一份输入验收 Strata
+
+沿用上面的输入目录和鉴权方式。确认 GPUStack 中 `qwen4-35b-a3b-ud-q4-k-xl-strata` 路由已就绪。三窗对照可用下节交错抽样的前 3 份请求。
+
+```sh
+python3 -B tests/deploy/qwen4_video/measure_responses.py "$WORK/input" "$WORK/strata-result" --strata --count 3 --continuous
+```
+
+`--strata` 在发送前只替换模型名，保留原始提示词、60 张图片、输出长度和 JSON Schema。客户端仍会独立校验返回的 JSON。检查 `metrics.jsonl` 的 `schema_ok`、`ordered`、`bilingual` 和 `evidence_present`。脚本遇到出错的请求会停止，排查后可用 `--start` 和新输出目录单独验收其余窗口。
+
+Strata 的结构化输出会等到生成完成并校验后才发送正文。`text_deltas` 是非空正文消息数，`first_s` 是收到第一段正文的时间。引擎输入和输出的速度取自完成事件中 `timings.prompt_per_second` 和 `timings.predicted_per_second`。当 `draft_n` 大于零时，`draft_n_accepted / draft_n` 为草稿接受率。没有计时字段时保留空值。上面的 `summarize_responses.py` 依赖 Basalt-Ada 日志格式，仅用于该后端。
+
 ### 连续测试 30 个不同窗口
 
 按 `STABILITY_PAIRS` 每行从左到右的顺序各取一个完整窗口。第一列用上述 60BASE 固定版本，第二列用 [WhissleAI 第一人称操作视频](https://huggingface.co/datasets/WhissleAI/egocentric-activity-sample/tree/4069ed2f644c2cc7d244a6060829c7f7f9ae251b)（[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)，抽帧、缩放、补边和 JPEG 编码）。将对应的 30 个 MP4 平铺到 `SOURCE`，保留 60BASE 的两份辅助文件，另存 WhissleAI 同版 README.md 为 `WH-README.md`、[含散列值的清单](https://huggingface.co/api/datasets/WhissleAI/egocentric-activity-sample/revision/4069ed2f644c2cc7d244a6060829c7f7f9ae251b?blobs=true)为 `wh.json`。分机执行时输入目录带上全部编号 JSON、LICENSE 和 WH-README.md。
