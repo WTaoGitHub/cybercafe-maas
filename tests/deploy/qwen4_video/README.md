@@ -108,3 +108,32 @@ python3 -B tests/deploy/qwen4_video/summarize_responses.py "$WORK/result/metrics
 从 19 部家务视频和 12 部工厂视频开头各取一段，另从前 10 部工厂视频第 90 秒起各取一段。41 段均不重叠，按 4 fps 抽帧，缩放、补边后编码为 768 × 504 JPEG。每 48 张目标帧切一窗，最后一窗按剩余长度切分。前后最多各 6 张辅助帧。为对齐参考组总数，第一段工厂视频在目标区间结束后多留 6 张后文。编号按 60 fps 的逻辑时间轴从 0 起，每张加 15。每窗都用原包的 `create_request` 构造提示词和约束。程序按视频散列与起点的组合、以及有序目标帧序列分别去重，允许相邻窗口复用辅助帧。分机传输时只需发送 input 和相应来源及许可文件。
 
 按上节方法导出 150 对日志。每条用请求中的实际图片数核对引擎日志，兼容旧版 60 图指标。复审时通过 `built/manifest.json` 中的 index 对应 `result/answer-{index}.txt` 和 `built/{clip}/{file}`，时间加 offset_s 对应原片时间，不同片段会出现相同帧号。仅私下留存选定的原始标注、对应帧和来源说明。
+
+### 同一批 30 窗的并发对照
+
+沿用 150 窗的原始输入并固定顺序。下列编号从 1 开始，对应 `built/input/{编号减一}.json`。30 个窗口中含上轮质量复核的 15 窗，合计 1,496 图次。可在私有工作目录用以下命令选出相同请求。
+
+```sh
+umask 077
+python3 -B - "$WORK" <<'PY'
+from pathlib import Path
+import sys, shutil
+work = Path(sys.argv[1])
+dest = work / "replay"
+dest.mkdir(mode=0o700)
+order = [4, 3, 15, 9, 23, 14, 29, 40, 5, 44, 38, 59, 50, 61, 65, 70, 6, 72, 78, 86, 94, 104, 99, 107, 7, 111, 114, 119, 120, 130]
+for i, window in enumerate(order):
+    shutil.copyfile(work / "built" / "input" / f"{window-1}.json", dest / f"{i}.json")
+PY
+```
+
+在可读 NFS 服务端计数的 GPUStack 控制面使用上述鉴权环境和依赖。核对单实例就绪后，每组设置 `N` 为当组引擎的 `--max-running`。用以下命令运行单组。脚本不修改部署。分机运行时，携带所选请求和来源许可文件。
+
+```sh
+python3 -B tests/deploy/qwen4_video/measure_concurrent.py "$WORK/replay" "$WORK/run-$N" --workers "$N"
+```
+
+- 仅对照 1、2、4、8 路。每路独立 HTTP 会话，收到完成事件并校验后立即取下一窗。30 份请求预先读入，顺序分配，完成可乱序。各组比较输入散列和 token 总数。在 GPUStack 逻辑入口发送请求，计时包括引擎及网关排队，不包含尚未提交的批内待办时间。前后各 4 秒测空闲读量。
+- 将完成窗数乘 60、输入总 tokens 和输出总 tokens 分别除以首条开始到末条完成的秒数，得到窗/分钟、全卡输入与输出 tokens/s。NFS 用同一批次服务端总增量，包含其他客户端。不要相加并发请求的读量。客户端首字与整窗 P95 取升序第 29 项。
+- GPUStack 采样整机及显卡已用内存。引擎 `sN done` 的完成顺序可与 HTTP 返回顺序不同，按输入输出 token 数组合及频次核对，再分别对专家命中率、草稿接受率取逐窗算术平均。保留实际槽位号分布。单路日志合并脚本不适用于并发组。
+- 请求出错会停止分发，等待在途请求返回。检查 `batch.json` 的完成数、失败编号和退出码，逐条检查 `metrics.jsonl` 与原始回答。不要发布请求、回答、绝对时间或私有日志。测试结束恢复原模型参数和副本数。
