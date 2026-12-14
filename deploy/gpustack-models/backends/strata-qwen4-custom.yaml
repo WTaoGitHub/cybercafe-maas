@@ -1,0 +1,10 @@
+backend_name: strata-qwen4-custom
+default_version: v0.1.79-cu130
+health_check_path: /health
+version_configs:
+  v0.1.79-cu130:
+    image_name: <REGISTRY>/maas/strata@sha256:4579ee93106d439b339c97a226c97a976442b47583a040d5bc9f61dea35c033f
+    entrypoint: /opt/control/python/bin/python3 -B -m serve.server
+    run_command: --engine strata --config {{model_path}} --host {{worker_ip}} --port {{port}} --offline --parallel 1
+    custom_framework: cuda
+    env: null

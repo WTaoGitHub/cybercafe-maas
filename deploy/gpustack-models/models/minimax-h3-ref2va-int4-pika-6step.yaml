@@ -8,7 +8,7 @@ model:
   backend_version: v0.5.18-cu128
   categories:
   - unknown
-  replicas: 1
+  replicas: 0
   restart_on_error: false
   placement_strategy: spread
   worker_selector: {}

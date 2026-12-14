@@ -1,0 +1,23 @@
+model:
+  name: qwen4-35b-a3b-ud-q4-k-xl-strata
+  source: local_path
+  local_path: /srv/maas/models/qwen4-35b-a3b-ud-q4-k-xl-strata/run.json
+  backend: strata-qwen4-custom
+  backend_version: v0.1.79-cu130
+  categories:
+  - llm
+  replicas: 1
+  restart_on_error: false
+  placement_strategy: spread
+  worker_selector: {}
+  gpu_selector: null
+  cpu_offloading: false
+  distributed_inference_across_workers: false
+  generic_proxy: false
+  access_policy: authed
+  backend_parameters: []
+  env:
+    GPUSTACK_MODEL_VRAM_CLAIM: '16106127360'
+    GPUSTACK_MODEL_RUNTIME_UID: '10001'
+    GPUSTACK_MODEL_RUNTIME_GID: '10001'
+  enable_model_route: true

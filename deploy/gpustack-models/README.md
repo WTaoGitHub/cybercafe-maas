@@ -9,6 +9,7 @@
 | 部署清单 | 源副本 | 目标环境需要准备 |
 |---|---|---|
 | [qwen4-35b-a3b-ud-q4-k-xl](models/qwen4-35b-a3b-ud-q4-k-xl.yaml) | 1/1 | [方案 C](../../results/qwen4-video-20261214/PLAN-C.md)，Basalt-Ada，已合入 BF16 视觉投影和 DFlash2 的 [模型包](https://github.com/WTaoGitHub/cybercafe-maas/issues/130#issuecomment-7688159277) |
+| [qwen4-35b-a3b-ud-q4-k-xl-strata](models/qwen4-35b-a3b-ud-q4-k-xl-strata.yaml) | 1/1 | [Strata 运行配置及文件准备](strata/README.md)，40 层主干、PLE 表、BF16 视觉和 DFlash2 |
 | [qwen3.5-9b-fp8](models/qwen3.5-9b-fp8.yaml) | 1/1 | ModelScope，vLLM 0.34.0-r2，MaaS 同步文本 |
 | [qwen3.5-4b](models/qwen3.5-4b.yaml) | 0/0 | 共享权重目录，vLLM 0.22.1-r1 |
 | [minicpm5-15b-a2.5b-q4-k-m](models/minicpm5-15b-a2.5b-q4-k-m.yaml) | 0/0 | ModelScope 指定 GGUF 文件、GHCR 的 llama.cpp 镜像，[源验收](https://github.com/WTaoGitHub/cybercafe-maas/issues/106) |
@@ -21,7 +22,7 @@
 | [minimax-h3-fl2va-int4](models/minimax-h3-fl2va-int4.yaml) | 1/1 | [Tela FL2VA](../tela-h3/README.md)，目标 worker 本地缓存，必须指定目标卡 |
 | [minimax-h3-fl2va-int4-pika-6step](models/minimax-h3-fl2va-int4-pika-6step.yaml) | 1/1 | 共享 FL2VA Pika 六步文件集 |
 | [minimax-h3-ref2va-int4-anyflow-4step](models/minimax-h3-ref2va-int4-anyflow-4step.yaml) | 0/0 | 共享 Ref2VA AnyFlow 四步文件集 |
-| [minimax-h3-ref2va-int4-pika-6step](models/minimax-h3-ref2va-int4-pika-6step.yaml) | 1/1 | 共享 Ref2VA Pika 六步文件集 |
+| [minimax-h3-ref2va-int4-pika-6step](models/minimax-h3-ref2va-int4-pika-6step.yaml) | 0/0 | 共享 Ref2VA Pika 六步文件集 |
 
 ## 预览、创建、验收
 
@@ -68,8 +69,8 @@ cmd=(python3 -B deploy/gpustack-models/apply.py
 
 ## 归档与源环境的差异
 
-- 14 个模型共用 8 份后端配置。Qwen3.5 的两个后端版本均保留。模型明确选择版本。保留启动模板及追加参数的原顺序。9B 使用 2048 上下文、20 路、3072 token 批预算、1770 MiB FP8 KV 缓存，关闭前缀缓存。
-- Qwen4 使用单路视频标注方案 C，33,792 上下文、4,096 分块、2,048 MiB 主机内存预留，关闭思考与 Prompt Cache。通过 GPUStack 的 Responses 接口执行[原始请求模板测试](../../tests/deploy/qwen4_video/README.md#用原始业务模板复测-responses-接口)。该清单在 #129 之后按 #130 补录。原版 FL2VA 的副本数仍反映早期归档时的状态，当前测试环境中它保持停用。
+- 15 个模型共用 9 份后端配置。Qwen3.5 的两个后端版本均保留。模型明确选择版本。保留启动模板及追加参数的原顺序。9B 使用 2048 上下文、20 路、3072 token 批预算、1770 MiB FP8 KV 缓存，关闭前缀缓存。
+- Qwen4 的两个后端均为单路视频标注，33,792 上下文、4,096 分块，关闭思考与 Prompt Cache。Basalt-Ada 的方案 C 预留 2,048 MiB 主机内存。通过 GPUStack 的 Responses 接口执行[原始请求模板测试](../../tests/deploy/qwen4_video/README.md#用原始业务模板复测-responses-接口)。按 #130 补录 Basalt-Ada，按 [#131](https://github.com/WTaoGitHub/cybercafe-maas/issues/131) 停用 Ref2VA Pika 六步并新增独立的 Strata 路由。原版 FL2VA 的副本数仍反映早期归档时的状态，当前测试环境中它保持停用。
 - 不迁移数字 ID、私有地址、凭据或运行状态。4B 在源环境指定过一张卡，共享目录版改为自动选择单卡。原版 FL2VA 以占位符代替固定卡。其旧 Model 的 access_policy 为 allowed_principals，实际路由为 authed，创建清单按有效路由设置。
 - MiniCPM 源后端为社区 llama.cpp 的 b13043-cuda-custom 版本。新环境用独立的 [llama.cpp-b13043-custom](backends/llama.cpp-b13043-custom.yaml) 保存选中版本的镜像、启动命令和参数格式，避免改写社区后端。以上差异在源集群预览时可能触发冲突保护。
 - 仅 4 个已接入 MaaS 的模型带 `maas` 段。应用后返回目录和容量池候选，自动填入目标模型、路由、归属及集群 ID。9B 源目录 revision 名仍含 0.22.1-r1，新环境示例按实际 0.34.0-r2 命名。按[接入手册](../maas/MODEL-ONBOARDING.md#接入步骤)确定发布版本、独立配置授权和计量。原并发为源配置，目标硬件未验收前先按每副本 1 路验证。脚本不写 MaaS。
