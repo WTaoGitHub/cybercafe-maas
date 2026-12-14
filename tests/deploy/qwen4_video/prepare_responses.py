@@ -1,4 +1,4 @@
-"""Build five time-aligned 60-image Responses payloads using a reviewed local repro kit."""
+"""Build time-aligned 60-image Responses payloads using a reviewed local repro kit."""
 import argparse
 import hashlib
 import json
@@ -8,6 +8,23 @@ import subprocess
 import sys
 
 CLIPS = ("folding-clothes", "arranging-fruit", "cleaning-stove", "dishwashing-5", "cooking-tteokgalbi")
+STABILITY_PAIRS = (
+    ("folding-clothes", "ego_pick_place_01"),
+    ("cleaning-refrigerator", "ego_organizing_bathroom_01"),
+    ("dishwashing-2", "ego_tidying_bedroom_01"),
+    ("vacuuming", "ego_reorient_place_01"),
+    ("cutting-vegetables", "ego_washing_dishes_01"),
+    ("cooking-tteokgalbi", "ego_bimanual_place_01"),
+    ("dishwashing-4", "ego_tidying_bedroom_03"),
+    ("folding-towels", "ego_washing_dishes_02"),
+    ("cleaning-fish-tank", "ego_pick_place_03"),
+    ("arranging-fruit", "ego_bimanual_place_02"),
+    ("dishwashing-5", "ego_reorient_place_02"),
+    ("cleaning-stove", "ego_organizing_bathroom_02"),
+    ("folding-clothes-2", "ego_washing_dishes_03"),
+    ("cutting-apple", "ego_tidying_bedroom_04"),
+    ("dishwashing-7", "ego_pick_place_04"),
+)
 
 
 def main():
@@ -16,6 +33,7 @@ def main():
     p.add_argument("source", type=Path, help="60BASE sample videos, metadata.jsonl and LICENSE")
     p.add_argument("dest", type=Path)
     p.add_argument("--ffmpeg", default="ffmpeg")
+    p.add_argument("--stability", action="store_true", help="Interleave 15 60BASE and 15 WhissleAI clips")
     args = p.parse_args()
     metadata = {m["file_name"]: m for m in map(json.loads, (args.source / "metadata.jsonl").read_text().splitlines())}
     manifest = json.loads((args.kit / "frames.json").read_text())["images"]
@@ -24,9 +42,22 @@ def main():
         p.error("Expected example frames 001..060 with 6/48/6 roles")
     args.dest.mkdir(exist_ok=False)
     shutil.copyfile(args.source / "LICENSE", args.dest / "LICENSE")
-    for i, clip in enumerate(CLIPS):
+    clips = CLIPS
+    if args.stability:
+        wh = json.loads((args.source / "wh.json").read_text())
+        for entry in wh["siblings"]:
+            if entry["rfilename"].endswith(".mp4"):
+                metadata[Path(entry["rfilename"]).name] = entry["lfs"]
+        shutil.copyfile(args.source / "WH-README.md", args.dest / "WH-README.md")
+        clips = tuple(name for pair in STABILITY_PAIRS for name in pair)
+    seen = set()
+    for i, clip in enumerate(clips):
         src = args.source / (clip + ".mp4")
-        if hashlib.sha256(src.read_bytes()).hexdigest() != metadata[src.name]["sha256"]:
+        digest = hashlib.sha256(src.read_bytes()).hexdigest()
+        if digest in seen:
+            raise ValueError("Duplicate video: " + clip)
+        seen.add(digest)
+        if digest != metadata[src.name]["sha256"]:
             raise ValueError("Checksum mismatch: " + clip)
         work = args.dest / clip
         work.mkdir()

@@ -30,14 +30,16 @@ def validate(body, text):
                 bilingual=bilingual, evidence_present=all(s["evidence"] for s in segments))
 
 
-def measure(client, endpoint, raw, index, folder):
+def measure(client, endpoint, raw, index, folder, *, idle=True):
     body = json.loads(raw)
     if body["model"] != "qwen4-35b-a3b-ud-q4-k-xl" or len(body["input"][0]["content"]) != 61:
         raise ValueError("Check model route and image count")
     Draft202012Validator.check_schema(body["text"]["format"]["schema"])
-    baseline = read_bytes()
-    time.sleep(4)
+    if idle:
+        baseline = read_bytes()
+        time.sleep(4)
     before = read_bytes()
+    begin = time.time()
     pieces = []
     first = final = None
     start = time.perf_counter()
@@ -71,7 +73,8 @@ def measure(client, endpoint, raw, index, folder):
     row = dict(index=index, client_s=elapsed, first_s=first, input_tokens=usage["input_tokens"],
                output_tokens=usage["output_tokens"], cached=usage["input_tokens_details"]["cached_tokens"],
                thinking=usage["output_tokens_details"]["reasoning_tokens"],
-               idle_bytes=before-baseline, nfs_read_bytes=end-before)
+               idle_bytes=before-baseline if idle else None, nfs_read_bytes=end-before,
+               begin=begin, end=begin+elapsed)
     row.update(validate(body, text))
     return row
 
@@ -82,9 +85,14 @@ def main():
     p.add_argument("output", type=Path, help="New private scratch directory")
     p.add_argument("--start", type=int, default=0)
     p.add_argument("--count", type=int, default=5)
+    p.add_argument("--continuous", action="store_true", help="Only pause before and after the batch")
     args = p.parse_args()
-    if not 0 <= args.start < args.start + args.count <= 5:
-        p.error("Expected a subset of indices 0..4")
+    if args.start < 0 or args.count < 1:
+        p.error("Use a nonnegative start and a positive count")
+    indices = range(args.start, args.start + args.count)
+    for i in indices:
+        if not (args.folder / f"{i}.json").is_file():
+            p.error(f"Missing input {i}.json")
     endpoint = os.environ["GPUSTACK_URL"].rstrip("/") + "/v1/responses"
     url = urlsplit(endpoint)
     if url.scheme != "https" and not (url.scheme == "http" and url.hostname in ("localhost", "127.0.0.1", "::1")):
@@ -95,9 +103,10 @@ def main():
     client.headers.update({"Authorization": "Bearer " + key, "Content-Type": "application/json"})
     args.output.mkdir(mode=0o700)
     with (args.output / "metrics.jsonl").open("x") as out:
-        for i in range(args.start, args.start + args.count):
+        for i in indices:
             print("begin", i, flush=True)
-            row = measure(client, endpoint, (args.folder / f"{i}.json").read_bytes(), i, args.output)
+            row = measure(client, endpoint, (args.folder / f"{i}.json").read_bytes(), i, args.output,
+                          idle=not args.continuous or i == args.start)
             print(json.dumps(row), file=out, flush=True)
             print(row, flush=True)
             if row["thinking"] or row["cached"]:

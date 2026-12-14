@@ -62,3 +62,17 @@ python3 -B tests/deploy/qwen4_video/summarize_responses.py "$WORK/result/metrics
 1. 准备脚本核对视频 SHA-256。从 2.5 秒处起按 4 fps 取 60 帧，等比缩至 768 × 432，上下各补 36 像素。帧号是原模板的逻辑编号。脚本用原包生成请求并检查完整提示词，只替换服务别名。
 2. 客户端每次等待 4 秒以测空闲读取增量，然后调用 `POST /v1/responses`。客户端首字取第一个非空 `response.output_text.delta`。输出目录保留临时回答供核查，指标单独写入 `metrics.jsonl`。JSON Schema 校验之外，还检查分段起点、顺序、中英文非空和证据数组非空。以上检查不能判断描述是否符合画面。
 3. 汇总前从 GPUStack 对应实例日志提取本轮 `[server] images=` 与 `[server] s1 done` 行，按原顺序放到 `events.txt`。脚本逐条核对 API 与引擎计数，打印全组和去掉首条后的算术平均。核验结果后清理临时数据。
+
+### 连续测试 30 个不同窗口
+
+按 `STABILITY_PAIRS` 每行从左到右的顺序各取一个完整窗口。第一列用上述 60BASE 固定版本，第二列用 [WhissleAI 第一人称操作视频](https://huggingface.co/datasets/WhissleAI/egocentric-activity-sample/tree/4069ed2f644c2cc7d244a6060829c7f7f9ae251b)（[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)，抽帧、缩放、补边和 JPEG 编码）。将对应的 30 个 MP4 平铺到 `SOURCE`，保留 60BASE 的两份辅助文件，另存 WhissleAI 同版 README.md 为 `WH-README.md`、[含散列值的清单](https://huggingface.co/api/datasets/WhissleAI/egocentric-activity-sample/revision/4069ed2f644c2cc7d244a6060829c7f7f9ae251b?blobs=true)为 `wh.json`。分机执行时输入目录带上全部编号 JSON、LICENSE 和 WH-README.md。
+
+```sh
+umask 077
+python3 -B tests/deploy/qwen4_video/prepare_responses.py "$KIT" "$SOURCE" "$WORK/input" --stability
+python3 -B tests/deploy/qwen4_video/measure_responses.py "$WORK/input" "$WORK/result" --count 30 --continuous
+# 按上文从 GPUStack 取出本批 30 对日志后执行
+python3 -B tests/deploy/qwen4_video/summarize_responses.py "$WORK/result/metrics.jsonl" "$WORK/events.txt" "$WORK/soak.csv"
+```
+
+只在整批前后各测 4 秒空闲基线，首条记录前置基线，后续 `idle_bytes` 留空，后置基线见客户端末行。用最后的 `end` 减第一条的 `begin` 计算整批墙钟时间（秒），包含串行校验和读取下一份请求的间隔。分别统计首条、后 29 条和每 10 条的速度、延迟及 NFS 读取量，同时观察 GPUStack 的实例标识、重启计数和 worker 资源采样。发布结果前移除绝对时间与私有数据。
