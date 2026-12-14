@@ -1,0 +1,4 @@
+index,frames,image_tokens,prompt_tokens,cached_tokens,output_tokens,media_ms,prefill_ms,decode_ms,engine_ttft_s,client_ttft_s,client_s,observed_last_position_s,expert_hit_pct,proposed,accepted,segments,finish,nfs_read_bytes,nfs_first_4s_bytes
+0,50,20250,20540,0,787,1920.3,4650.1,3549.8,4.9,7.09572,10.82353,,96.2,727,496,10,stop,289415168,238034944
+1,50,20250,20540,0,929,1638.4,3827.4,3920.5,4.0,5.82102,9.76443,,98.8,900,592,10,stop,136318976,136318976
+2,50,20250,20540,0,1120,1640.9,3447.7,4736.6,3.6,5.41399,10.17316,,99.1,1033,702,10,stop,27205632,27205632
