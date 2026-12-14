@@ -35,7 +35,10 @@ def validate(body, text):
 
 def measure(client, endpoint, raw, index, folder, *, idle=True, strata=False):
     body = json.loads(raw)
-    if body["model"] != BASE_MODEL or len(body["input"][0]["content"]) != 61:
+    content = body["input"][0]["content"]
+    images = len(content) - 1
+    if (body["model"] != BASE_MODEL or not 1 <= images <= 60 or content[0]["type"] != "input_text"
+            or any(item["type"] != "input_image" for item in content[1:])):
         raise ValueError("Check model route and image count")
     Draft202012Validator.check_schema(body["text"]["format"]["schema"])
     if strata:
@@ -78,7 +81,7 @@ def measure(client, endpoint, raw, index, folder, *, idle=True, strata=False):
     text = "".join(pieces)
     (folder / f"answer-{index}.txt").write_text(text)
     usage = final["usage"]
-    row = dict(index=index, client_s=elapsed, first_s=first, input_tokens=usage["input_tokens"],
+    row = dict(index=index, request_images=images, client_s=elapsed, first_s=first, input_tokens=usage["input_tokens"],
                output_tokens=usage["output_tokens"], cached=usage["input_tokens_details"]["cached_tokens"],
                thinking=usage["output_tokens_details"]["reasoning_tokens"],
                idle_bytes=before-baseline if idle else None, nfs_read_bytes=end-before,

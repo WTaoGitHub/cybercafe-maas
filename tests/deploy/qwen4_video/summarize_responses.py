@@ -22,7 +22,8 @@ def join(rows, lines):
             raise ValueError("Unexpected log format or interleaved request")
         images, img_tokens, media_ms = media.groups()
         pp, cache, pp_rate, tg, tg_rate, acc, dl, ttft, hit = done.groups()
-        if (r["index"] != rows[0]["index"]+i or int(images) != 60 or int(pp) != r["input_tokens"]
+        if (r["index"] != rows[0]["index"]+i or int(images) != r.get("request_images", 60)
+                or int(pp) != r["input_tokens"]
                 or int(tg) != r["output_tokens"] or int(cache) or r["cached"] or r["thinking"]):
             raise ValueError("Check order, counts, reasoning and cache status")
         yield dict(r, images=int(images), image_tokens=int(img_tokens), media_ms=float(media_ms),

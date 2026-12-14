@@ -88,3 +88,23 @@ python3 -B tests/deploy/qwen4_video/summarize_responses.py "$WORK/result/metrics
 ```
 
 只在整批前后各测 4 秒空闲基线，首条记录前置基线，后续 `idle_bytes` 留空，后置基线见客户端末行。用最后的 `end` 减第一条的 `begin` 计算整批墙钟时间（秒），包含串行校验和读取下一份请求的间隔。分别统计首条、后 29 条和每 10 条的速度、延迟及 NFS 读取量，同时观察 GPUStack 的实例标识、重启计数和 worker 资源采样。发布结果前移除绝对时间与私有数据。
+
+### 连续测试 150 个不同窗口
+
+复用上面的可信复现包 `KIT` 和 GPUStack 逻辑入口。先检查单实例沿用方案 C，`--ram-reserve-mib 2048 --prefill 4096 --max-context 33792 --prompt-cache 0`。保留已有热实例，不单独发预热请求。使用 Python 3、FFmpeg 7.1、requests 和 jsonschema，准备约 3 GiB 的私有工作空间。
+
+将以下固定版本的 Hugging Face 文件放入 `SOURCE`，MP4 按原文件名平铺。两份清单均为同版 API 返回的 JSON，包含每条视频的 SHA-256。可先用 `prepare_150.plan(Path(...))` 查看所需文件名。保留来源说明和许可。
+
+- [WhissleAI](https://huggingface.co/datasets/WhissleAI/egocentric-activity-sample/tree/4069ed2f644c2cc7d244a6060829c7f7f9ae251b) 的 19 段第一人称视频和 [wh.json](https://huggingface.co/api/datasets/WhissleAI/egocentric-activity-sample/revision/4069ed2f644c2cc7d244a6060829c7f7f9ae251b?blobs=true)，遵循 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。
+- [Voxel51 选编的 Build AI Egocentric-10K](https://huggingface.co/datasets/Voxel51/Egocentric_10K_subset/tree/8a136de2d005a7041d80d2f78ac0478ce5f2fb54) 的 12 部工厂视频和 [vox.json](https://huggingface.co/api/datasets/Voxel51/Egocentric_10K_subset/revision/8a136de2d005a7041d80d2f78ac0478ce5f2fb54?blobs=true)，遵循 [Apache 2.0](https://www.apache.org/licenses/LICENSE-2.0)。
+
+```sh
+umask 077
+python3 -B tests/deploy/qwen4_video/prepare_150.py "$KIT" "$SOURCE" "$WORK/built"
+python3 -B tests/deploy/qwen4_video/measure_responses.py "$WORK/built/input" "$WORK/result" --count 150 --continuous
+python3 -B tests/deploy/qwen4_video/summarize_responses.py "$WORK/result/metrics.jsonl" "$WORK/events.txt" "$WORK/soak.csv"
+```
+
+从 19 部家务视频和 12 部工厂视频开头各取一段，另从前 10 部工厂视频第 90 秒起各取一段。41 段均不重叠，按 4 fps 抽帧，缩放、补边后编码为 768 × 504 JPEG。每 48 张目标帧切一窗，最后一窗按剩余长度切分。前后最多各 6 张辅助帧。为对齐参考组总数，第一段工厂视频在目标区间结束后多留 6 张后文。编号按 60 fps 的逻辑时间轴从 0 起，每张加 15。每窗都用原包的 `create_request` 构造提示词和约束。程序按视频散列与起点的组合、以及有序目标帧序列分别去重，允许相邻窗口复用辅助帧。分机传输时只需发送 input 和相应来源及许可文件。
+
+按上节方法导出 150 对日志。每条用请求中的实际图片数核对引擎日志，兼容旧版 60 图指标。复审时通过 `built/manifest.json` 中的 index 对应 `result/answer-{index}.txt` 和 `built/{clip}/{file}`，时间加 offset_s 对应原片时间，不同片段会出现相同帧号。仅私下留存选定的原始标注、对应帧和来源说明。
