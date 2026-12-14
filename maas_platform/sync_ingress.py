@@ -204,6 +204,8 @@ class SyncIngress:
             raise ServiceError('SYNC_UNSUPPORTED','This model does not support synchronous Chat Completions',422)
         self.service.auth.authorize(who,name,model)
         if text_chat:
+            if 'min_tokens' in body and name != 'qwen3.5-9b-fp8':
+                raise ServiceError('SYNC_INPUT', 'min_tokens is supported only for qwen3.5-9b-fp8 text chat', 422)
             body = chat_input(body)
         key=self.service.auth.key_for(who)
         runtime=min(model['max_runtime_s'],120)

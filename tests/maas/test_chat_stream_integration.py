@@ -56,11 +56,11 @@ def test_stream_rewrites_model_and_meters_only_once(chat_env, include_usage):
     def upstream(request):
         assert json.loads(request.content) == {
             **BODY, 'model': ROUTE, 'stream': True, 'stream_options': {'include_usage': True},
-            'max_tokens': 512, 'chat_template_kwargs': {'enable_thinking': False}}
+            'max_tokens': 512, 'min_tokens': 1, 'chat_template_kwargs': {'enable_thinking': False}}
         return response(stream)
 
     mock_upstream(client, upstream)
-    body = {**BODY, 'stream': True}
+    body = {**BODY, 'stream': True, 'min_tokens': 1}
     if include_usage:
         body['stream_options'] = {'include_usage': True}
     reply = client.post(CHAT, headers=headers(), json=body)

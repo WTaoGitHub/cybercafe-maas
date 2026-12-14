@@ -191,6 +191,9 @@ paths:
 
         - 文本请求通过 `max_tokens` 或 `max_completion_tokens` 指定输出上限，二选一，默认 512，最大 2048。
 
+        - Qwen 文本请求可选 `min_tokens`（整数 0–2048），不得超过有效输出上限。省略或 0 允许自然结束。该值控制引擎允许生成结束标记前的生成 token 数，包含思考 token。输入与输出上限合计须符合
+        2048 token 上下文。
+
         - 传输完成状态不明时请避免自动重发，同步请求的重发会被当作新请求处理。'
       tags:
       - 同步OCR
@@ -278,6 +281,7 @@ paths:
                   messages:
                   - role: user
                     content: 用一句话解释什么是显存。
+                  min_tokens: 8
                   max_tokens: 64
                   stream: false
               textChatStream:
@@ -3079,6 +3083,12 @@ components:
           - type: 'null'
           default: null
           title: Max Completion Tokens
+        min_tokens:
+          default: 0
+          maximum: 2048
+          minimum: 0
+          title: Min Tokens
+          type: integer
         temperature:
           anyOf:
           - maximum: 2
@@ -3102,6 +3112,13 @@ components:
       - messages
       title: ChatRequest
       type: object
+      if:
+        required:
+        - min_tokens
+      then:
+        properties:
+          model:
+            const: qwen3.5-9b-fp8
     ChatResponse:
       type: object
       properties:

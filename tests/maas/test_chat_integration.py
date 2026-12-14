@@ -11,6 +11,7 @@ import pytest
 from maas_platform.capacity import global_pool_limits, limits, ready_replica_budget
 from maas_platform.capacity_admission import configuration
 from maas_platform.capacity_observe import publish
+from maas_platform.chat_connector import chat_input
 from maas_platform.maintenance import Maintenance
 from maas_platform.recovery import probe_registered_models
 from test_integration import env, headers
@@ -86,10 +87,10 @@ def test_text_chat_contract_and_token_receipt(chat_env):
         return completion()
 
     mock_upstream(client, upstream)
-    reply = client.post(CHAT, headers=headers(), json={**BODY, 'max_completion_tokens': 12})
+    reply = client.post(CHAT, headers=headers(), json={**BODY, 'min_tokens': 1, 'max_completion_tokens': 12})
     assert reply.status_code == 200, reply.text
     assert reply.json()['model'] == MODEL
-    assert forwarded == [{**BODY, 'model': ROUTE, 'stream': False, 'max_tokens': 12,
+    assert forwarded == [{**BODY, 'model': ROUTE, 'stream': False, 'max_tokens': 12, 'min_tokens': 1,
                           'chat_template_kwargs': {'enable_thinking': False}}]
     usage_id = reply.headers['X-Usage-ID']
     receipt = client.get('/maas/v1/usages/' + usage_id, headers=headers()).json()
@@ -112,11 +113,45 @@ def test_text_chat_rejects_unsupported_calls_before_forwarding(chat_env):
     assert client.post(CHAT, headers=headers(), json={**BODY, 'model': ROUTE}).status_code == 404
     for extra in [{'stream': 'true'}, {'stream_options': {'include_usage': True}},
                   {'max_tokens': 2049}, {'max_tokens': 4, 'max_completion_tokens': 4},
+                  {'min_tokens': -1}, {'min_tokens': True}, {'min_tokens': 1.0},
+                  {'min_tokens': '1'}, {'min_tokens': None}, {'min_tokens': 513},
+                  {'min_tokens': 2049, 'max_tokens': 2048},
+                  {'min_tokens': 2, 'max_tokens': 1}, {'min_tokens': 2, 'max_completion_tokens': 1},
                   {'messages': [{'role': 'user', 'content': [{'type': 'image_url', 'image_url': {}}]}]}]:
         assert client.post(CHAT, headers=headers(), json={**BODY, **extra}).status_code == 422
     assert client.post('/gpustack/v1/chat/completions', headers=headers(), json=BODY).status_code == 422
     asynchronous = client.post('/maas/v1/tasks', headers=headers(idem='not-allowed'), json={'model': MODEL, 'input': {}})
     assert asynchronous.json()['error']['code'] == 'ASYNC_UNSUPPORTED'
+
+
+@pytest.mark.parametrize('options,expected_max', [
+    ({}, 512), ({'min_tokens': 0}, 512), ({'min_tokens': 512}, 512),
+    ({'min_tokens': 180, 'max_tokens': 180}, 180),
+    ({'min_tokens': 2048, 'max_completion_tokens': 2048}, 2048),
+])
+def test_min_tokens_boundaries(options, expected_max):
+    forwarded = chat_input({**BODY, **options})
+    assert forwarded['max_tokens'] == expected_max
+    assert 'max_completion_tokens' not in forwarded
+    if 'min_tokens' in options:
+        assert forwarded['min_tokens'] == options['min_tokens']
+    else:
+        assert 'min_tokens' not in forwarded
+
+
+def test_other_chat_models_reject_min_tokens_before_dispatch(chat_env):
+    client, service = chat_env
+    other = 'another-model'
+    settings = service.settings
+    catalog = json.loads(settings.catalog_file.read_text())
+    catalog[other] = catalog[MODEL]
+    settings.catalog_file.write_text(json.dumps(catalog))
+    bindings = json.loads(settings.bindings_file.read_text())
+    bindings['credentials'][0]['models'].append(other)
+    settings.bindings_file.write_text(json.dumps(bindings))
+    mock_upstream(client, lambda _: pytest.fail('Unsupported request was dispatched'))
+    response = client.post(CHAT, headers=headers(), json={**BODY, 'model': other, 'min_tokens': 0})
+    assert response.status_code == 422 and response.json()['error']['code'] == 'SYNC_INPUT'
 
 
 def test_text_chat_capacity_and_unknown(chat_env):

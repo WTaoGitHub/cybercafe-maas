@@ -187,7 +187,7 @@
       "post": {
         "operationId": "maasChatOCR",
         "summary": "同步文本或单图 OCR（Chat 格式）",
-        "description": "按模型执行同步推理。`qwen3.5-9b-fp8` 接收纯文本消息，返回文本和上游 token 用量。PP-OCRv4 接收单图，`choices[0].message.content` 为需要二次解析的 OCR JSON 字符串。\n\n- 纯文本 Chat 支持 `stream=true`，响应为 `text/event-stream`。单图 OCR 使用 `stream=false`。\n- `stream_options.include_usage=true` 时，`[DONE]` 前可收到最终上游用量分片。MaaS 先确认上游结束并写入成功用量，再发送 `[DONE]`。\n- 文本请求通过 `max_tokens` 或 `max_completion_tokens` 指定输出上限，二选一，默认 512，最大 2048。当前 Qwen 部署总上下文为 2048 token，输出预算须扣除聊天模板展开后的输入 token。\n- 传输完成状态不明时请避免自动重发，同步请求的重发会被当作新请求处理。",
+        "description": "按模型执行同步推理。`qwen3.5-9b-fp8` 接收纯文本消息，返回文本和上游 token 用量。PP-OCRv4 接收单图，`choices[0].message.content` 为需要二次解析的 OCR JSON 字符串。\n\n- 纯文本 Chat 支持 `stream=true`，响应为 `text/event-stream`。单图 OCR 使用 `stream=false`。\n- `stream_options.include_usage=true` 时，`[DONE]` 前可收到最终上游用量分片。MaaS 先确认上游结束并写入成功用量，再发送 `[DONE]`。\n- 文本请求通过 `max_tokens` 或 `max_completion_tokens` 指定输出上限，二选一，默认 512，最大 2048。\n- Qwen 文本请求可选 `min_tokens`（整数 0–2048），不得超过有效输出上限。省略或 0 允许自然结束。该值控制引擎允许生成结束标记前的生成 token 数，包含思考 token。输入与输出上限合计须符合 2048 token 上下文。\n- 传输完成状态不明时请避免自动重发，同步请求的重发会被当作新请求处理。",
         "tags": [
           "同步OCR"
         ],
@@ -298,6 +298,7 @@
                         "content": "用一句话解释什么是显存。"
                       }
                     ],
+                    "min_tokens": 8,
                     "max_tokens": 64,
                     "stream": false
                   }
@@ -4157,6 +4158,13 @@
             "default": null,
             "title": "Max Completion Tokens"
           },
+          "min_tokens": {
+            "default": 0,
+            "maximum": 2048,
+            "minimum": 0,
+            "title": "Min Tokens",
+            "type": "integer"
+          },
           "temperature": {
             "anyOf": [
               {
@@ -4194,7 +4202,19 @@
           "messages"
         ],
         "title": "ChatRequest",
-        "type": "object"
+        "type": "object",
+        "if": {
+          "required": [
+            "min_tokens"
+          ]
+        },
+        "then": {
+          "properties": {
+            "model": {
+              "const": "qwen3.5-9b-fp8"
+            }
+          }
+        }
       },
       "ChatResponse": {
         "type": "object",
