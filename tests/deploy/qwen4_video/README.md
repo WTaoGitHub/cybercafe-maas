@@ -17,6 +17,19 @@
 4. `backed_lendable X Y` 表示可借用的 Y 个显存槽位中，X 个在主机内存中也保存了专家权重。Y 大于零时覆盖率为 X/Y。`resident_pinned_GiB` 的两个数字分别为实际驻留和其中已锁页的容量，不能相加。`spares_count_sizes_MiB` 依次给出交换位置数、大小种类数和总 MiB，这部分已包含在驻留容量内。`resident_GiB_gpu_count` 最后一列是显存中的专家数。启动覆盖率和请求期间的专家缓存命中率分开统计。
 5. 每组独立启动，同一时刻只留一个副本。结束后通过 GPUStack 恢复原后端、参数及副本数，核验就绪和模型路由，再删除本轮临时后端。不要把模型私有日志或控制面配置加入仓库。
 
+### 同步采集 KV、Prefill 和 NFS 事件
+
+需要在同一实例运行请求时，用下列命令替换上节的生成器。版本、模型容器和恢复步骤相同，另需容器提供 `wc` 和支持 `+%s` 的 `date`。生成器输出不含凭据。只在临时诊断后端使用。
+
+```sh
+python3 -B tests/deploy/qwen4_video/dynamic_entrypoint.py "$CACHE_ID"
+```
+
+- 容器每秒检查一次本次引擎启动后追加的完整行，最多 1,500 次。适合短测，期间日志不能轮转。按 GPUStack 实例 ID 持续取日志，保留行首为 `Q4DYN` 的数字事件和 `Q4CLOCK` 时钟样本。不要匹配启动命令回显。按日志行号和事件类型去重。此模式会持续采样，等待 `backed_lendable` 和实例就绪即可开始，不产生 `Q4MEM complete`。
+- `Q4DYN` 后依次为引擎日志行号、容器时分秒（缺失为 `--`）、事件名和数值。`kv_plan` 给出每会话初始 cells、尚未分配的 GiB 和规划槽位数。`kv_grow` 给出扩容后的 cells、实际追加的 MiB、扩容前后专家槽位数和毫秒数。`kv_trim` 给出释放前后 cells、前后专家槽位数和毫秒数。用每次所报前后值，期间缓存可能重新增长。
+- `loan_tokens_chunk_need_free_floor` 给出待处理 token 数、分块大小、工作区所需 GiB、当前空闲 GiB 及独立分配后要求保留的 GiB。该行不含实际借用槽位数。`prompt_slots_GiB` 是启动规划。不要把缺少某个事件解释为计数为零。
+- 复用下方并发客户端，在同实例按预热串行、预热双路、正式双路的顺序执行。通过 GPUStack 对齐 `sN read`、`live`、`sN done` 和 HTTP 返回 token 数。用 `Q4CLOCK` 检查容器时间与采集端时间偏差，注明秒级时间精度。在已授权的 NFS 服务端按模型文件的设备与 inode 过滤 `nfsd_read_done`，只保留时间、偏移和长度。先用采集端的单调时钟和墙钟对齐，再截取正式批，按模型文件的 `experts.layout` 统计区间并集。服务端读量包括文件预读，无法据此识别每个调用栈。
+
 ## 准备
 
 - Python 3.10+、requests、FFmpeg 7.1。输入为项目 2026-12-10 的 H3 视频集 `h3-community-20261210-dacf/videos` 下的 25 个 MP4，视频未随代码分发。换素材时按各段可用帧数调整 `prepare.py` 中的文件名规则和裁剪。
