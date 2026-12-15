@@ -98,6 +98,21 @@ code{font:12px ui-monospace,SFMono-Regular,Consolas,monospace;color:#4d6277;lett
 .method b{color:var(--ink);padding-right:6px}
 .sup{font-size:12px;color:var(--soft)}
 .mobile-break{display:none}
+.sequence{display:flex;align-items:stretch;text-align:center;gap:3px;margin-top:14px;font-size:14px;font-weight:650}
+.sequence span{padding:10px 3px;background:#eaf0fc;color:var(--blue);border-radius:5px;flex:1}
+.sequence span:nth-child(2){flex:8;color:var(--mint);background:#def3ec}
+.steps{margin-top:14px;border-top:1px solid var(--line)}
+.steps>div{display:grid;grid-template-columns:165px 1fr;gap:12px;padding:13px 0;border-bottom:1px solid var(--line)}
+.steps dt{font-weight:650}
+.steps dd{color:#304e62;font-size:14px}
+.steps code{white-space:nowrap}
+.xref{color:var(--blue);text-decoration:underline;text-underline-offset:3px}
+#testing th:first-child{width:37%}
+@media screen and (max-width:760px){
+ .steps>div{grid-template-columns:1fr;gap:4px}.steps dd{font-size:13px}
+ .sequence{font-size:12px}.sequence span:nth-child(2){flex:2.5}
+}
+@media screen and (max-width:380px){.nav-inner .brand svg{display:none}.nav-inner .brand{font-size:12px}.nav-inner button#print{padding:4px}}
 @media(max-width:960px){
  .sheet{padding:28px 26px}.graphs{gap:18px}.barrow{grid-template-columns:102px 1fr 47px;gap:8px;font-size:13px}
  .graph-head small{display:block;margin-left:0}.banner>div{padding:0 20px}.graph-head{min-height:42px}
@@ -134,13 +149,16 @@ code{font:12px ui-monospace,SFMono-Regular,Consolas,monospace;color:#4d6277;lett
  code,.delta small,.param h3 small{font-size:8pt}.param h3,.delta,.delta strong{font-size:9.5pt}
  .caption,.note,.method,.foot{margin-top:9px}.foot{padding-top:7px}.method{gap:4px}
  #parameters .param{padding:6px 0}#parameters th,#parameters td{padding:4px 7px}#parameters .heading{margin:12px 0 6px}#parameters .method{line-height:1.35}
+ .steps,.sequence{margin-top:9px}.sequence{font-size:9pt}.sequence span{padding:7px 2px}
+ .steps>div{grid-template-columns:125px 1fr;padding:8px 0;gap:8px;break-inside:avoid}
+ .steps dt{font-size:9.5pt}.steps dd{font-size:9pt}.xref{color:inherit;text-decoration:none}
 }
 </style>
 </head>
 <body>
 <nav aria-label="报告导航"><div class="nav-inner">
  <div class="brand"><svg aria-hidden="true" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="#102e42"/><path d="M7 9h18M7 16h12M7 23h7" fill="none" stroke="#74e3c3" stroke-width="3.4" stroke-linecap="round"/></svg>Qwen4<span class="long">视频标注评估</span></div>
- <a href="#summary">方案对比</a><a href="#parameters">参数优化</a>
+ <a href="#summary">方案对比</a><a href="#parameters">参数优化</a><a href="#testing">测试方法</a>
  <button type="button" id="print" aria-label="打印或保存为 PDF"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M6 9V3h12v6M6 18H3V9h18v9h-3M6 14h12v7H6z"/><path d="M16 11.5h2"/></svg>打印<span class="printlabel"> / PDF</span></button>
 </div></nav>
 <main>
@@ -195,7 +213,7 @@ code{font:12px ui-monospace,SFMono-Regular,Consolas,monospace;color:#4d6277;lett
   <p><b>共同设置</b>Unsloth UD-Q4_K_XL · BF16 视觉 · 33,792 上下文 · INT8 KV · DFlash2 推测解码（spec 8）· 关闭思考和提示缓存。均使用 Responses API、结构化输出，每窗最多生成 8,192 个 token。</p>
   <p><b>比较口径</b>三组输入均为 3,122,594 个 token，平均每窗 49.87 张图片。4080S 两组窗口一致，双路输出多 4.3%。单路沿用在线实例，双路另预热 3 窗。整批用时不含模型加载和额外预热。</p>
  </div>
- <div class="foot"><span>视频标注　/　单卡部署评估</span><span>01　/　02</span></div>
+ <div class="foot"><span>视频标注　/　单卡部署评估</span><span>01　/　03</span></div>
 </section>
 <section class="sheet" id="parameters" aria-labelledby="configTitle">
  <div class="mast"><span class="kicker"><b>02</b>参数优化</span><span>4080S　/　Basalt-Ada v0.7.3-ada.2</span></div>
@@ -240,14 +258,44 @@ code{font:12px ui-monospace,SFMono-Regular,Consolas,monospace;color:#4d6277;lett
   <tr><th scope="row">输入分块 / 内存预留</th><td>均未记录</td><td>4096 / <br class="mobile-break">2048 MiB</td><td class="hi">5120 / <br class="mobile-break">768 MiB</td></tr>
   <tr><th scope="row">专家缓存命中率</th><td>88.67%</td><td>96.61%</td><td>96.22%</td></tr>
   <tr><th scope="row">草稿接受率</th><td>84.09%</td><td>86.83%</td><td>86.21%</td></tr>
-  <tr><th scope="row">NFS 服务端读量</th><td>本地 SSD</td><td>7.812 GB</td><td class="hi">0 B</td></tr>
+  <tr><th scope="row">NFS 服务端总读量</th><td>本地 SSD</td><td>7.812 GB</td><td class="hi">0 B</td></tr>
+  <tr><th scope="row"><a class="xref" href="#reads">其中模型文件读取</a></th><td>不适用</td><td>未单独采集</td><td class="hi">0 B</td></tr>
  </tbody></table></div>
  <p class="note"><strong>运行边界</strong>　4080S 两组均无失败、无重启。双路显存接近上限，整机可见内存约 31.16 GiB，峰值余量约 1.85 GiB。此次双路连续运行约 16 分钟，尚未验证数小时负载。两组有 64 窗标注段数不同，尚未逐帧验证两组的标注质量是否相当。</p>
  <div class="method">
-  <p><b>统计口径</b>单路 NFS 读量含其他客户端。双路另按模型文件核实零读取。两项比例均取逐窗均值。专家缓存命中率衡量生成时所需的专家权重有多少已在显存。草稿接受率表示小模型提前预测的内容中有多少被主模型采纳。</p>
+  <p><b>统计口径</b>7.812 GB 覆盖所有客户端，无法据此计算单路专家权重的重复读取量，详见第 3 页。专家缓存命中率衡量生成时所需的专家权重有多少已在显存。草稿接受率表示小模型预测的内容中有多少被主模型采纳。两项比例均取逐窗均值。</p>
   <p><b>数据来源</b>12 月 8 日 4070 Ti 外部复现记录，12 月 14 日 4080S 单路实测，12 月 15 日双路实测与参数对照。外部组缺少逐窗日志，采用原记录的延迟和阶段速率。参数对照各测一轮，整批增益由多项改动共同产生。</p>
  </div>
- <div class="foot"><span>视频标注　/　2026 年 12 月</span><span>02　/　02</span></div>
+ <div class="foot"><span>视频标注　/　2026 年 12 月</span><span>02　/　03</span></div>
+</section>
+<section class="sheet" id="testing" aria-labelledby="testTitle">
+ <div class="mast"><span class="kicker"><b>03</b>测试方法</span><span>4080 SUPER　/　单卡单实例</span></div>
+ <h2 class="h2page" id="testTitle">如何复现 150 个视频标注请求</h2>
+ <p class="lead">4070 Ti 采用外部实测汇总。原包提供了业务提示词和请求模板，未附原片。4080S 用公开第一人称视频重建等量输入，单路和双路使用相同的 150 个窗口。</p>
+ <div class="heading"><h2>一个完整窗口怎样组成</h2><span class="sub">每秒 4 帧　·　每张为 768 × 504 的 JPEG 图片</span></div>
+ <div class="sequence" role="img" aria-label="完整窗口共 60 张图片，前后各 6 张提供上下文，中间 48 张用于标注">
+  <span>前文 6 帧</span><span>标注目标　48 帧 · 12 秒</span><span>后文 6 帧</span>
+ </div>
+ <p class="caption">从 WhissleAI 的 19 部视频和 Voxel51 选编的 12 部 Build AI 工厂视频中截取 41 段。目标帧序列互不重复，辅助帧可复用。片段首尾按实际帧数切分，68 窗满 60 帧。共 6,166 张目标帧和 1,314 张辅助帧，平均每窗 49.87 张。</p>
+ <dl class="steps">
+  <div><dt>01　构造请求</dt><dd>把图片编码为 Base64，按时间顺序连同提示词经 GPUStack 发送到 <code>POST /v1/responses</code>。每窗请求一次，流式接收 JSON 分段标注。两组逐窗核对图片数和输入 token 数，思考和提示缓存命中计数均为零。</dd></div>
+  <div><dt>02　控制并发</dt><dd>单路沿用已运行的实例，上一窗完成后发下一窗。双路先用第 19、26、33 窗预热，再从第 1 窗开始按序分发，哪一路空闲就接下一窗。预热的三窗仍参加正式测试，视觉特征可能复用。</dd></div>
+  <div><dt>03　计算吞吐</dt><dd>从首条请求发出计到最后一条响应结束，不计抽帧、加载和额外预热。双路用时 981.06 秒，每分钟完成 150 × 60 ÷ 981.06 ≈ <strong>9.17 窗</strong>。并发请求有重叠，不能把各窗用时相加。</dd></div>
+  <div><dt>04　统计延迟</dt><dd>客户端从发出请求分别计到首段非空正文和响应结束，包含网关与引擎排队，不计窗口在客户端等候发送的时间。将每项的 150 条耗时从小到大排列，第 143 条为 P95。</dd></div>
+  <div><dt>05　核验结果</dt><dd>用输入和输出 token 数及其出现次数核对客户端与引擎记录，避免双路完成顺序不同造成错配。对引擎记录的逐窗 Prefill 和 Decode 速率分别取算术平均。两组均通过输出格式、分段起点与顺序、双语和证据字段检查。动作是否准确仍需对照画面判断。</dd></div>
+ </dl>
+ <div class="heading" id="reads"><h2>怎样判断模型是否重复读取 NFS</h2><span class="sub">加载、预热、正式批分开统计</span></div>
+ <p class="detail">读取 NFS 服务端的累计字节计数，覆盖全部客户端。单路将每次请求前后的差值相加。双路只取整批首尾差值，避免同一时段计入两次。两组均在正式批前后各观察 4 秒，空闲读量均为零。</p>
+ <div class="path">
+  <article><h3>单路 150 窗 · 只能核实总量</h3><p>逐窗合计 7,812,128,768 字节，约 7.812 GB。9 窗无新增读取。这批没有按文件采集，无法确定模型读取了多少，也无法判断相同权重读了几遍。</p></article>
+  <article><h3>双路 150 窗 · 按模型文件核实</h3><p>按设备号和文件编号筛选服务端读事件。预热时捕获 2,095 次，约 268 MB。正式批模型文件事件数和服务端新增读量均为零。客户端仍可能使用本地内存缓存。</p></article>
+ </div>
+ <p class="note"><strong>单路另测 30 窗，怎样算出重复量？</strong>　同一单路配置预热 3 窗后，记录模型文件每次读取的起点和长度。专家权重累计读取 1,875.39 MB，合并重叠区间后覆盖 1,860.84 MB。差值 <strong>14.55 MB（0.78%）</strong> 是重复读取量。该比例只适用于这 30 窗，不能据此推算 150 窗。</p>
+ <div class="method">
+  <p><b>资源采样</b>通过 GPUStack 观察实例、显存和整机内存。单路约每 8.5 秒一次，共 140 次。双路约每 2 秒一次，共 483 次。采样可能漏掉瞬时峰值。</p>
+  <p><b>复核记录</b>单路 150 窗见 STABILITY-150.md，双路 150 窗见 DUAL-150.md，单路文件读取另见 ELASTIC-30.md 的 A 组。GB、MB 均按十进制换算。</p>
+ </div>
+ <div class="foot"><span>视频标注　/　测试方法与数据核验</span><span>03　/　03</span></div>
 </section>
 </main>
 <script>
