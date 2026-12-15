@@ -9,7 +9,8 @@
 | 部署清单 | 源副本 | 目标环境需要准备 |
 |---|---|---|
 | [qwen4-35b-a3b-ud-q4-k-xl](models/qwen4-35b-a3b-ud-q4-k-xl.yaml) | 1/1 | [方案 C 配置与 4070 Ti 对照](../../results/qwen4-video-20261214/README.md)，Basalt-Ada，已合入 BF16 视觉投影和 DFlash2 的 [模型包](https://github.com/WTaoGitHub/cybercafe-maas/issues/130#issuecomment-7688159277) |
-| [qwen4-35b-a3b-compact-v3-strata](models/qwen4-35b-a3b-compact-v3-strata.yaml) | 1/1 | [Compact v3 的转换与验收](strata/COMPACT-V3.md)，主引擎、Q4 查找表、视觉和 DFlash2 |
+| [qwen4-35b-a3b-ud-iq4-xs](models/qwen4-35b-a3b-ud-iq4-xs.yaml) | 1/1 | [独立 Basalt-Ada v0.7.3-ada.5 后端](backends/basalt-ada-0735-custom.yaml)，[转换和复测](#iq4-xs) |
+| [qwen4-35b-a3b-compact-v3-strata](models/qwen4-35b-a3b-compact-v3-strata.yaml) | 0/0 | [Compact v3 的转换与验收](strata/COMPACT-V3.md)，主引擎、Q4 查找表、视觉和 DFlash2 |
 | [qwen4-35b-a3b-ud-q4-k-xl-strata](models/qwen4-35b-a3b-ud-q4-k-xl-strata.yaml) | 0/0 | [旧版 Strata 运行配置及文件准备](strata/README.md)，保留用于回退 |
 | [qwen3.5-9b-fp8](models/qwen3.5-9b-fp8.yaml) | 1/1 | ModelScope，vLLM 0.34.0-r2，MaaS 同步文本 |
 | [qwen3.5-4b](models/qwen3.5-4b.yaml) | 0/0 | 共享权重目录，vLLM 0.22.1-r1 |
@@ -70,10 +71,32 @@ cmd=(python3 -B deploy/gpustack-models/apply.py
 
 ## 归档与源环境的差异
 
-- 16 个模型共用 9 份后端配置。Qwen3.5 的两个后端版本均保留。模型明确选择版本。保留启动模板及追加参数的原顺序。9B 使用 2048 上下文、20 路、3072 token 批预算、1770 MiB FP8 KV 缓存，关闭前缀缓存。
-- Qwen4 的两个后端均为单路视频标注，33,792 上下文、4,096 分块，关闭思考与 Prompt Cache。Basalt-Ada 的方案 C 预留 2,048 MiB 主机内存。通过 GPUStack 的 Responses 接口执行[原始请求模板测试](../../tests/deploy/qwen4_video/README.md#用原始业务模板复测-responses-接口)。按 #130 补录 Basalt-Ada，按 [#131](https://github.com/WTaoGitHub/cybercafe-maas/issues/131) 停用 Ref2VA Pika 六步并新增独立的 Strata 路由。原版 FL2VA 的副本数仍反映早期归档时的状态，当前测试环境中它保持停用。
+- 17 个模型共用 10 份后端配置。Qwen3.5 的两个后端版本均保留。模型明确选择版本。保留启动模板及追加参数的原顺序。9B 使用 2048 上下文、20 路、3072 token 批预算、1770 MiB FP8 KV 缓存，关闭前缀缓存。
+- Qwen4 的两个在用 Basalt-Ada 路由均为单路视频标注，33,792 上下文、4,096 分块，关闭思考与 Prompt Cache。Basalt-Ada 的方案 C 预留 2,048 MiB 主机内存。通过 GPUStack 的 Responses 接口执行[原始请求模板测试](../../tests/deploy/qwen4_video/README.md#用原始业务模板复测-responses-接口)。按 #130 补录 Basalt-Ada，按 [#131](https://github.com/WTaoGitHub/cybercafe-maas/issues/131) 停用 Ref2VA Pika 六步并新增独立的 Strata 路由。原版 FL2VA 的副本数仍反映早期归档时的状态，当前测试环境中它保持停用。
 - 不迁移数字 ID、私有地址、凭据或运行状态。4B 在源环境指定过一张卡，共享目录版改为自动选择单卡。原版 FL2VA 以占位符代替固定卡。其旧 Model 的 access_policy 为 allowed_principals，实际路由为 authed，创建清单按有效路由设置。
 - MiniCPM 源后端为社区 llama.cpp 的 b13043-cuda-custom 版本。新环境用独立的 [llama.cpp-b13043-custom](backends/llama.cpp-b13043-custom.yaml) 保存选中版本的镜像、启动命令和参数格式，避免改写社区后端。以上差异在源集群预览时可能触发冲突保护。
 - 仅 4 个已接入 MaaS 的模型带 `maas` 段。应用后返回目录和容量池候选，自动填入目标模型、路由、归属及集群 ID。9B 源目录 revision 名仍含 0.22.1-r1，新环境示例按实际 0.34.0-r2 命名。按[接入手册](../maas/MODEL-ONBOARDING.md#接入步骤)确定发布版本、独立配置授权和计量。原并发为源配置，目标硬件未验收前先按每副本 1 路验证。脚本不写 MaaS。
 
 新增同类模型时，在 `models/` 复制一份同类清单，修改模型名、权重、参数、路由策略及副本数，引用已有后端或新增对应的 `backends/<backend>.yaml`。无 MaaS 接入时删除 `maas` 段。先离线渲染、再只读预览。使用 `python3 -B tests/test_gpustack_deployment.py -v` 做内存回归。当前归档已逐项核对脱敏源配置并模拟两轮应用，新环境下载、初始化、推理和容量仍待实机验收。
+
+<a id="iq4-xs"></a>
+## Qwen4 UD-IQ4_XS 单卡部署
+
+[跟踪 #132](https://github.com/WTaoGitHub/cybercafe-maas/issues/132)。先确认 Compact v3 无在途请求，通过 GPUStack 缩至零副本并等实例退出。保留 Strata 的文件和路由，以及 UD-Q4_K_XL 的独立服务。新模型使用不同后端，旧镜像不需要升级。
+
+- 使用 [Basalt-Ada v0.7.3-ada.5](https://github.com/KurrynDev13/Basalt-Ada/releases/tag/v0.7.3-ada.5) 的 Linux x64 发行包，SHA-256 为 `652a6680997431c723e04b92adf223da6c6fd5e2a84b17902ddae185a9549b95`。沿用旧镜像的 CUDA 13.0 及 Python 依赖层，替换发行包层，解包到 `/opt/basalt`，以 10001:10001 运行。重新构建时核对实际镜像摘要。
+- 准备 [Unsloth 两个分片](https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/tree/main/UD-IQ4_XS)。首片 SHA-256 为 `9ac1d6d207656af457571f7acd06896f0af1a71c40cd14ea1c99d2c1d2bd1832`，第二片为 `419b93856e79a6f2338160d98d3b6b75042c57786af92c3010405b7b808dc4b4`。第二片是与 Q4_K_XL 相同的 PLE 查找表。
+- 在同版本引擎源码根目录使用 Python 3.12、NumPy，准备可同时容纳输入和输出的工作盘。将 `FIRST` 指向第一片，`BASE` 指向 [#130 的 Q4_K_XL 包](https://github.com/WTaoGitHub/cybercafe-maas/issues/130#issuecomment-7688159277)，`OUT` 指向新的输出文件。转换器使用 IQ4_XS 主模型，复用 BASE 的 BF16 视觉投影和 DFlash2 草稿模型。
+
+```sh
+python3 -B tools/convert/convert.py --gguf "$FIRST" --compat-bf16 --sections-from "$BASE" --out "$OUT"
+PYTHONPATH=tools python3 -B - "$OUT" <<'PY'
+from model_file import ModelFile
+import sys
+pack = ModelFile(sys.argv[1])
+assert len(pack.names()) == 15 and all(pack.verify(name) for name in pack.names())
+assert pack.section("experts")[1] == 17448304640
+PY
+```
+
+本次模型包共 34,110,002,127 字节，SHA-256 为 `7425e08dc02574821b24fc5d593e942fa42e2d0458372dcc6cc8dd7f8d56ce13`。将通过校验的包按清单路径只读提供给 worker。按上文预览并应用 IQ4_XS 清单，复测时只改新模型的 `--max-running`，结束后恢复为 1。回退时排空并停用新模型，再按需恢复 Compact v3。

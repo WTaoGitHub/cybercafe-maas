@@ -1,0 +1,50 @@
+model:
+  name: qwen4-35b-a3b-ud-iq4-xs
+  source: local_path
+  local_path: /srv/maas/models/qwen4-35b-a3b-ud-iq4-xs/qwen4-35b-a3b-ud-iq4-xs.basalt
+  backend: basalt-ada-0735-custom
+  backend_version: v0.7.3-ada.5-cu130
+  categories:
+  - llm
+  replicas: 1
+  restart_on_error: false
+  placement_strategy: spread
+  worker_selector: {}
+  gpu_selector: null
+  cpu_offloading: false
+  distributed_inference_across_workers: false
+  generic_proxy: false
+  access_policy: authed
+  backend_parameters:
+  - --max-context
+  - '33792'
+  - --max-running
+  - '1'
+  - --kv
+  - int8
+  - --drafter
+  - dflash2
+  - --spec
+  - '8'
+  - --vision
+  - dynamic
+  - --reasoning-effort
+  - none
+  - --ple-io
+  - ram
+  - --ram-reserve-mib
+  - '2048'
+  - --vram-reserve-mib
+  - '700'
+  - --allowed-host
+  - api.openai.com
+  - --prefill
+  - '4096'
+  - --prompt-cache
+  - '0'
+  - --grammar
+  env:
+    GPUSTACK_MODEL_VRAM_CLAIM: '16106127360'
+    GPUSTACK_MODEL_RUNTIME_UID: '10001'
+    GPUSTACK_MODEL_RUNTIME_GID: '10001'
+  enable_model_route: true

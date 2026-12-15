@@ -6,7 +6,7 @@ model:
   backend_version: v0.1.79-cu130
   categories:
   - llm
-  replicas: 1
+  replicas: 0
   restart_on_error: false
   placement_strategy: spread
   worker_selector: {}

@@ -117,7 +117,7 @@ class DeploymentTest(unittest.TestCase):
 
     def test_all_manifests_share_backends_and_preserve_routes(self):
         configs = sorted((ROOT / "models").glob("*.yaml"))
-        self.assertEqual(len(configs), 16)
+        self.assertEqual(len(configs), 17)
         for action in ("created", "matched"):
             for config in configs:
                 with self.subTest(config=config.stem, action=action):
@@ -135,20 +135,33 @@ class DeploymentTest(unittest.TestCase):
                             self.assertNotIn("ready_slots_per_replica", pool)
                     else:
                         self.assertNotIn("maas_pool_candidate", result)
-        self.assertEqual(self.posts.count("/v2/inference-backends"), 9)
-        self.assertEqual(self.posts.count("/v2/models"), 16)
+        self.assertEqual(self.posts.count("/v2/inference-backends"), 10)
+        self.assertEqual(self.posts.count("/v2/models"), 17)
         self.assertEqual(sum(m["replicas"] for m in self.rows["models"]), 5)
         self.assertEqual(sum(r["generic_proxy"] for r in self.rows["model-routes"]), 7)
         for r in self.rows["model-routes"]:
             policy = "allowed_principals" if r["name"].startswith("phai-") else "authed"
             self.assertEqual(r["access_policy"], policy)
 
+    def test_iq4_uses_independent_backend_with_same_single_slot_parameters(self):
+        iq = ROOT / "models/qwen4-35b-a3b-ud-iq4-xs.yaml"
+        xl = ROOT / "models/qwen4-35b-a3b-ud-q4-k-xl.yaml"
+        backend, model, _ = render(iq, "registry.example", 47)
+        _, previous, _ = render(xl, "registry.example", 47)
+        self.assertNotEqual(model["backend"], previous["backend"])
+        self.assertEqual(model["backend_version"], "v0.7.3-ada.5-cu130")
+        self.assertEqual(backend["default_version"], model["backend_version"])
+        self.assertEqual(model["backend_parameters"], previous["backend_parameters"])
+        self.assertEqual(model["replicas"], 1)
+        self.assertIsNone(model["gpu_selector"])
+        self.assertEqual(Path(model["local_path"]).name, iq.stem + ".basalt")
+
     def test_compact_uses_main_engine_and_separate_files(self):
         compact = ROOT / "models/qwen4-35b-a3b-compact-v3-strata.yaml"
         old = ROOT / "models/qwen4-35b-a3b-ud-q4-k-xl-strata.yaml"
         _, model, _ = render(compact, "registry.example", 47)
         _, previous, _ = render(old, "registry.example", 47)
-        self.assertEqual((model["replicas"], previous["replicas"]), (1, 0))
+        self.assertEqual((model["replicas"], previous["replicas"]), (0, 0))
         self.assertEqual(model["backend"], previous["backend"])
         base = Path(model["local_path"]).parent
         self.assertEqual(base.name, compact.stem)
