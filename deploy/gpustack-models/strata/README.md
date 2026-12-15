@@ -1,5 +1,7 @@
 # Qwen4-35B-A3B UD-Q4_K_XL 的 Strata 部署
 
+2026-12-15 已切换到 [Compact v3](COMPACT-V3.md)。本页记录旧版的单副本运行方式。其清单现默认为零副本，回退时通过 GPUStack 恢复。
+
 [模型清单](../models/qwen4-35b-a3b-ud-q4-k-xl-strata.yaml)和[后端](../backends/strata-qwen4-custom.yaml)使用独立的 GPUStack 鉴权路由 `qwen4-35b-a3b-ud-q4-k-xl-strata`。单卡自动调度，单路，上下文 33,792，关闭思考和跨请求提示缓存。复现时保留本目录的 [run.json](run.json) 与准备好的权重在同一目录。已有完整文件集时可跳过转换。
 
 ## 准备文件

@@ -80,7 +80,21 @@ python3 -B tests/deploy/qwen4_video/summarize_responses.py "$WORK/result/metrics
 
 ### 用同一份输入验收 Strata
 
-沿用上面的输入目录和鉴权方式。确认 GPUStack 中 `qwen4-35b-a3b-ud-q4-k-xl-strata` 路由已就绪。三窗对照可用下节交错抽样的前 3 份请求。
+沿用上面的输入目录和鉴权方式。先确认待测的 GPUStack 路由已就绪。三窗对照可用下节交错抽样的前 3 份请求。
+
+对 [Compact v3](../../../deploy/gpustack-models/strata/COMPACT-V3.md)，在 `tests/deploy/qwen4_video` 下运行。同一进程内指定新路由，保留旧测试的默认值。两个命令分别使用上文的 50 帧聊天输入与 60 帧 Responses 输入。
+
+```sh
+python3 -B -c 'import bench
+bench.MODEL = "qwen4-35b-a3b-compact-v3-strata"
+bench.main()' "$WORK/frames" "$WORK/compact-chat.jsonl" --count 3
+
+python3 -B -c 'import measure_responses as m
+m.STRATA_MODEL = "qwen4-35b-a3b-compact-v3-strata"
+m.main()' "$WORK/input" "$WORK/compact-responses" --strata --count 3 --continuous
+```
+
+以下旧命令默认使用 `qwen4-35b-a3b-ud-q4-k-xl-strata`，仅适用于已恢复该单副本的环境。
 
 ```sh
 python3 -B tests/deploy/qwen4_video/measure_responses.py "$WORK/input" "$WORK/strata-result" --strata --count 3 --continuous

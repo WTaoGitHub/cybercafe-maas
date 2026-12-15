@@ -1,6 +1,7 @@
 """Offline GPUStack replay. Run with python3 -B tests/test_gpustack_deployment.py."""
 from copy import deepcopy
 from importlib.util import find_spec
+import json
 from pathlib import Path
 import runpy
 import unittest
@@ -116,7 +117,7 @@ class DeploymentTest(unittest.TestCase):
 
     def test_all_manifests_share_backends_and_preserve_routes(self):
         configs = sorted((ROOT / "models").glob("*.yaml"))
-        self.assertEqual(len(configs), 15)
+        self.assertEqual(len(configs), 16)
         for action in ("created", "matched"):
             for config in configs:
                 with self.subTest(config=config.stem, action=action):
@@ -135,12 +136,34 @@ class DeploymentTest(unittest.TestCase):
                     else:
                         self.assertNotIn("maas_pool_candidate", result)
         self.assertEqual(self.posts.count("/v2/inference-backends"), 9)
-        self.assertEqual(self.posts.count("/v2/models"), 15)
+        self.assertEqual(self.posts.count("/v2/models"), 16)
         self.assertEqual(sum(m["replicas"] for m in self.rows["models"]), 5)
         self.assertEqual(sum(r["generic_proxy"] for r in self.rows["model-routes"]), 7)
         for r in self.rows["model-routes"]:
             policy = "allowed_principals" if r["name"].startswith("phai-") else "authed"
             self.assertEqual(r["access_policy"], policy)
+
+    def test_compact_uses_main_engine_and_separate_files(self):
+        compact = ROOT / "models/qwen4-35b-a3b-compact-v3-strata.yaml"
+        old = ROOT / "models/qwen4-35b-a3b-ud-q4-k-xl-strata.yaml"
+        _, model, _ = render(compact, "registry.example", 47)
+        _, previous, _ = render(old, "registry.example", 47)
+        self.assertEqual((model["replicas"], previous["replicas"]), (1, 0))
+        self.assertEqual(model["backend"], previous["backend"])
+        base = Path(model["local_path"]).parent
+        self.assertEqual(base.name, compact.stem)
+        config = json.loads((ROOT / "strata/compact-v3.json").read_text())
+        self.assertEqual(config["exe"], "/opt/engine/strata")
+        args = config["args"]
+        for flag, relative in (("--native", "main/compact/Compact.gguf"),
+                               ("--pack", "main/compact/pack"),
+                               ("--ple-gguf", "Qwen4-35B-A3B-PLE-Q4.gguf"),
+                               ("--draft-model", "df2.pack")):
+            self.assertEqual(args[args.index(flag) + 1], str(base / relative))
+        self.assertEqual(config["vision"]["model"], args[args.index("--native") + 1])
+        self.assertIn("--vision", args)
+        self.assertIn("--kv-grow", args)
+        self.assertEqual(args.count("--spec"), 1)
 
     def test_local_gpu_and_parked_deployment(self):
         with self.assertRaises(ValueError):
