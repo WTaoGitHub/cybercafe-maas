@@ -31,6 +31,8 @@ OpenAI Python 3.69.1 经同一客户入口执行 14 次请求，未设置思考�
 
 24 次 HTTP 和 SDK 请求的思考用量均为零，各对应一笔成功收据。按客户请求 ID、准入时记录的执行标识摘要及模型逐笔关联，在核验后仅清理这 24 笔合成测试的收据、成功事件和执行行，三类剩余行数均为 0。保留正式维护及推理审计记录。
 
+后续 [Q4_K_XL 原生图片计数对照](COUNTING.md)已复现偏差，分别验证了图片相似度、提示词、帧标签和结构化约束。
+
 ## 发布前验证
 
 - [Responses 测试](../../tests/maas/test_responses_integration.py)和 [Chat 共用容量与断流测试](../../tests/maas/test_chat_stream_integration.py)覆盖权限、收据、错误终态、重复终态、跨项目隔离、流被中断和恢复探针。使用独立 PostgreSQL，相关回归 145 通过、1 跳过。全量 `tests/maas tests/test_gpustack_deployment.py` 为 1,257 通过、34 失败、10 跳过。相同环境的修改前版本 `e5e74e6a` 为 1,235 通过、34 失败、10 跳过，失败用例名集合完全一致。旧测试仍有失败，不能据此宣称全量回归通过。

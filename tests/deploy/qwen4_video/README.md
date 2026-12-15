@@ -78,6 +78,25 @@ python3 -B tests/deploy/qwen4_video/probe_responses.py --window "$WORK/input/0.j
 
 两种返回模式均校验模型名、正文或截断原因、输入输出用量、总量和明细。9B 单独验证 `reasoning.effort=none`，其他短请求用 `chat_template_kwargs.enable_thinking=false`。两款 Qwen4 额外检查两张图片的顺序、普通 JSON Schema 和与提示词冲突的严格枚举。流式还检查创建事件、唯一终态和正文拼接。脚本针对当前 GPUStack 每条事件单行 `data:` 的格式，输出逐请求 JSON 指标，不保存正文或图片。存在失败时以非零状态退出，网络异常立即停止且不重试。保留 60BASE 许可与署名，测试后清理临时素材和请求。
 
+## Q4_K_XL 原生图片计数对照
+
+[`probe_counts.py`](probe_counts.py) 是独立的串行测试，走 GPUStack 逻辑入口 `/v1/responses`，只调用 `qwen4-35b-a3b-ud-q4-k-xl`。需要 Python 3.10+、requests、Pillow、DejaVu Sans 和 FFmpeg 7.1。使用上文的 GPUStack 环境变量和已授权的推理凭据，确认该模型有就绪实例。每次运行会产生真实上游用量，不改部署，不重试。
+
+按下一节的 60BASE 许可及固定版本准备 `folding-clothes.mp4`，对照 `videos/metadata.jsonl` 核验 SHA-256，保留署名与许可。将 `WORK` 设为新建的私有工作目录，`SOURCE` 指向样本所在目录。按需执行各组，全部四组共 310 次推理。输出名必须唯一，文件名用作请求 ID 前缀。
+
+```sh
+umask 077
+mkdir "$WORK/frames"
+ffmpeg -nostdin -v error -ss 2.5 -i "$SOURCE/folding-clothes.mp4" -an \
+  -vf 'fps=4,scale=768:432,pad=768:504:0:36,setsar=1' -frames:v 60 -q:v 3 "$WORK/frames/%03d.jpg"
+for suite in base controls format schema; do
+  python3 -B tests/deploy/qwen4_video/probe_counts.py "$WORK/frames" \
+    "$WORK/$RUN_ID-$suite.jsonl" --suite "$suite" || break
+done
+```
+
+运行前设置本次专用的 `RUN_ID`。字体不在默认位置时传 `--font`。四组依次测试帧间距与重复请求、文字提示与固定种子、可见标签与自由文本、Schema 与 JSON 提示交叉对照。每组打乱顺序，覆盖流式和非流式。逐次查看 `raw_answer` 和 `status`，`count` 仅解析符合约定的裸 JSON，普通文本和代码块须另行复核。截断回答的计数与完成状态分开统计。仅在本地私有目录保存原答和流式片段，不向仓库提交样本、回答、私有日志或凭据。见[本次计数报告](../../../results/responses-20261215/COUNTING.md)。
+
 ## 用原始业务模板复测 Responses 接口
 
 适用于 [4070 Ti 业务参考组](../../../results/qwen4-video-20261214/REFERENCE-4070TI.md)的 60 图完整窗口。该流程与上面的固定十段聊天请求分开执行。只经 GPUStack 逻辑路由发请求。在同一实例上串行测量，排除其他流量和预热请求。
