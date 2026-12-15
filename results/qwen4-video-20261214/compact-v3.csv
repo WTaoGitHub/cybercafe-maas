@@ -1,0 +1,4 @@
+window,input_tokens,output_tokens,segments,first_s,client_s,prefill_ms,decode_ms,prefill_tps,decode_tps,draft_n,draft_accepted,nfs_bytes,before_first_bytes,idle_bytes,expert_hit_pct
+1,20540,756,10,8.25318,11.559115,5334.0,3299.6,3850.8,229.1,724,512,111226880,0,0,97.8
+2,20540,826,10,8.083868,11.473272,5111.3,3385.2,4018.5,244.0,799,554,21770240,0,0,99.4
+3,20540,833,10,7.764645,10.894209,5059.4,3123.2,4059.8,266.7,812,593,20480000,0,0,99.6
