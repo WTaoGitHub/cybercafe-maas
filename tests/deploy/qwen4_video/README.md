@@ -65,6 +65,19 @@ python3 -B tests/deploy/qwen4_video/summarize.py "$WORK/batch.jsonl" "$WORK/even
 python3 -B tests/deploy/qwen4_video/probe_nfs.py "$WORK/frames" "$WORK/nfs.csv" --index 23
 ```
 
+## 验证三款 Qwen 的原生 Responses 与用量
+
+[`probe_responses.py`](probe_responses.py) 用于 [#136](https://github.com/WTaoGitHub/cybercafe-maas/issues/136) 的 GPUStack 原生预检。它会串行提交真实推理并产生上游用量。确认测试时段后，使用 Python 3.10+、requests、Pillow 和支持 Draft 2020-12 的 jsonschema。按上文设置 `GPUSTACK_URL` 和 `GPUSTACK_KEY_FILE`，凭据须能访问待测路由。无需修改部署或读取实例日志。
+
+```sh
+# 三款模型的短请求共 38 次。仅测一个模型时传 --model 和完整路由名。
+python3 -B tests/deploy/qwen4_video/probe_responses.py
+# 完整矩阵共 42 次，包含短请求。使用下一节准备的私有 60 图模板，二选一运行。
+python3 -B tests/deploy/qwen4_video/probe_responses.py --window "$WORK/input/0.json"
+```
+
+两种返回模式均校验模型名、正文或截断原因、输入输出用量、总量和明细。9B 单独验证 `reasoning.effort=none`，其他短请求用 `chat_template_kwargs.enable_thinking=false`。两款 Qwen4 额外检查两张图片的顺序、普通 JSON Schema 和与提示词冲突的严格枚举。流式还检查创建事件、唯一终态和正文拼接。脚本针对当前 GPUStack 每条事件单行 `data:` 的格式，输出逐请求 JSON 指标，不保存正文或图片。存在失败时以非零状态退出，网络异常立即停止且不重试。保留 60BASE 许可与署名，测试后清理临时素材和请求。
+
 ## 用原始业务模板复测 Responses 接口
 
 适用于 [4070 Ti 业务参考组](../../../results/qwen4-video-20261214/REFERENCE-4070TI.md)的 60 图完整窗口。该流程与上面的固定十段聊天请求分开执行。只经 GPUStack 逻辑路由发请求。在同一实例上串行测量，排除其他流量和预热请求。
