@@ -31,7 +31,7 @@ PP、Ovis、Unlimited 以及后续 GPU 模型共用执行守卫和宿主机见�
 | PP-OCRv4 兼容服务 | `gpustack.ocr` | 支持原同步 Chat 入口和异步任务；成功按图片计量 |
 | 已固定版本的 Unlimited-OCR-2 文档服务 | `gpustack.document_ocr` | 异步 PDF/图片 artifact；成功按页计量；token 用量保持 unavailable |
 | OvisOCR3 单图多模态识别 | `gpustack.ovisocr3` | 异步单张 PNG/JPEG（`artifact_id`、`image_base64` 或 `image_url`）及可选 `prompt`；支持 `max_tokens`、`temperature`、`response_format`；结果为 `text`；成功按图片计量，token 取上游返回值 |
-| Qwen4 多图及结构化输出 | `gpustack.responses` | 仅同步 `/maas/v1/responses`，维护恢复走短文本 Responses 探针。每款独立容量池，试点每就绪副本一路。 |
+| Qwen4 多图及结构化输出 | `gpustack.responses` | 仅同步 `/maas/v1/responses`，维护恢复走短文本 Responses 探针。每款独立容量池，使用 `gpustack_ready` 和 `ready_slots_per_replica: 2`，每个就绪副本两路，与引擎 `--max-running 2` 一致。 |
 | 纯文本对话 | `gpustack.chat` | 同步 `/maas/v1/chat/completions`。成功收据记录上游 token 用量，维护恢复使用短文本探针。 |
 
 ## 接入步骤

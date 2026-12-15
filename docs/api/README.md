@@ -183,9 +183,10 @@ print(result.status, result.output_text, result.usage)
 | 模型 | 输入与输出 | 单副本试点并发 | 最大输出 token 参数上限 |
 |---|---|---:|---:|
 | `qwen3.5-9b-fp8` | 纯文本 | 与 Chat 共用 20 路 | 2,048 |
-| `qwen4-35b-a3b-ud-q4-k-xl` | 文本、多图、JSON Schema | 1 路 | 8,192 |
-| `qwen4-35b-a3b-ud-iq4-xs` | 文本、多图、JSON Schema | 1 路 | 8,192 |
+| `qwen4-35b-a3b-ud-q4-k-xl` | 文本、多图、JSON Schema | 2 路 | 8,192 |
+| `qwen4-35b-a3b-ud-iq4-xs` | 文本、多图、JSON Schema | 2 路 | 8,192 |
 
+- 两款 Qwen4 的并发分别计算，每款上限为对应就绪实例数 × 2。各有一个就绪实例时，可同时提交每款两笔。流式与非流式共享该模型的额度。额度用尽时可能返回 `429 SYNC_CAPACITY`。
 - **三款均由 MaaS 默认关闭思考**。9B 默认下发 `reasoning.effort=none`，可显式传 `reasoning={"effort": "low"}` 等开启。两款 Qwen4 下发 `chat_template_kwargs.enable_thinking=false`，当前部署拒绝开启。两种思考参数不能同时传。
 - `input` 可用文本或消息数组。可传 `instructions`、`temperature`、`top_p` 和 `stream`，Qwen4 还可传 `seed`。`max_output_tokens` 默认 512，输入和输出合计仍受模型上下文限制。仅支持 `store=false`，省略时自动补齐。不支持工具、后台执行或按响应 ID 续聊。
 - Qwen4 每次最多 60 张内嵌 JPEG 或 PNG，单张最多 2,000 万像素。解码后的文件合计最多 10 MiB，含编码开销的请求体最多 20 MiB。禁止远程取图。Schema 支持基本类型、对象属性、数组、枚举和长度等约束，限 64 KiB、12 层、512 个节点，不支持引用和正则。详见[字段校验](../../maas_platform/responses_connector.py)。
