@@ -2,6 +2,21 @@
 
 用于单路 OpenAI 兼容接口压测。运行会占用已部署的模型实例并产生推理计量。先确认测试时段和访问权限，使用独立的临时目录。脚本不会改模型配置。
 
+## 通过 GPUStack 查看 Basalt-Ada 启动时的专家副本
+
+适用 GPUStack 2.2.3 和 [Basalt-Ada v0.7.3-ada.2 自定义后端](../../../deploy/gpustack-models/backends/basalt-ada-custom.yaml)。模型容器内需有 `/bin/sh`、`awk`、`sleep`，且引擎日志位于当前用户的 `.cache/basalt` 目录。此方法需要重新加载模型，适合已安排的测试时段。无需提交推理请求。
+
+1. 在 GPUStack 当前实例日志的 `[server] engine log` 行找到 `engine.log` 的上级目录名，将这 16 位小写十六进制字符作为 `CACHE_ID`。模型包变化后重新核对。生成器只向标准输出写一条容器启动命令。
+
+   ```sh
+   python3 -B tests/deploy/qwen4_video/coverage_entrypoint.py "$CACHE_ID"
+   ```
+
+2. 通过 GPUStack 复制一份临时自定义后端，保留版本、镜像摘要、健康检查、环境和 `run_command`。仅将对应版本的 `entrypoint` 设置为生成器的完整输出，使用原始字符串，保留内嵌换行和引号。不要覆盖共享后端。入口以原参数执行 `basalt serve`，并在容器内短暂监听本次启动新增的日志行。只有指定分配项的数字会转发到标准输出。
+3. 备份模型配置并确认空闲，通过 GPUStack 将原模型缩至零副本，等实例退出，再使用临时后端启动一个副本，核对 worker、并发、分块和内存预留。读取 `GET /v2/model-instances/{id}/logs?follow=false&tail=5000`。等实例就绪并出现单独一行 `Q4MEM complete`，只取以 `Q4MEM ` 开头的行，排除启动命令回显。若出现 `missing_tools`、`timeout` 或缺字段，按缺测处理。实例删除前保存汇总，历史实例日志可能无法再取回。
+4. `backed_lendable X Y` 表示可借用的 Y 个显存槽位中，X 个在主机内存中也保存了专家权重。Y 大于零时覆盖率为 X/Y。`resident_pinned_GiB` 的两个数字分别为实际驻留和其中已锁页的容量，不能相加。`spares_count_sizes_MiB` 依次给出交换位置数、大小种类数和总 MiB，这部分已包含在驻留容量内。`resident_GiB_gpu_count` 最后一列是显存中的专家数。启动覆盖率和请求期间的专家缓存命中率分开统计。
+5. 每组独立启动，同一时刻只留一个副本。结束后通过 GPUStack 恢复原后端、参数及副本数，核验就绪和模型路由，再删除本轮临时后端。不要把模型私有日志或控制面配置加入仓库。
+
 ## 准备
 
 - Python 3.10+、requests、FFmpeg 7.1。输入为项目 2026-12-10 的 H3 视频集 `h3-community-20261210-dacf/videos` 下的 25 个 MP4，视频未随代码分发。换素材时按各段可用帧数调整 `prepare.py` 中的文件名规则和裁剪。
