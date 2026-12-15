@@ -109,17 +109,49 @@ tbody th{font-weight:490}
  table{margin-top:9px;font-size:9pt}th,td{padding:5px 8px}thead small{font-size:8pt}.callout{padding:10px 12px}
  .foot{margin-top:15px;padding-top:9px}.pairs{margin:12px 0;gap:4px 7px}.mem{margin-top:12px}
 }
+code{font: .95em ui-monospace,SFMono-Regular,Consolas,monospace}
+.flags{background:#11313a;color:#eff9f8;border-radius:10px;padding:2px 20px;margin-top:15px}
+.flag-row{display:grid;grid-template-columns:24% 1fr;align-items:center;gap:10px;padding:14px 0}
+.flag-row+.flag-row{border-top:1px solid #34515a}
+.flag-row h3{font-size:14px;color:#8cecd1}
+.flag-row small{display:block;font-weight:400;color:#d7e9e7;margin-top:4px}
+pre{font-size:14px;line-height:1.65;white-space:pre-wrap;overflow-wrap:anywhere;margin:0;min-width:0}
+.controls{flex-wrap:wrap}
+@media(max-width:900px){
+ #overview .section-head{align-items:flex-start;flex-direction:column;gap:10px}
+ .flag-row{grid-template-columns:1fr;gap:6px}
+ .flag-row small{display:inline;margin-left:10px}
+ .controls button{padding:5px 8px}
+ .plot{grid-template-columns:190px 1fr 80px}
+}
+@media(max-width:600px){
+ .controls button{padding:5px 6px;font-size:12px}
+ .plot{grid-template-columns:108px 1fr 63px}
+ .flags{padding:0 13px}pre{font-size:12px}
+ .params td{font-size:11px}
+}
+@media print{
+ #overview .group{margin-top:12px}
+ #overview th,#overview td,.params th,.params td{padding:4px 7px}
+ #overview .note,#overview .callout,.note{margin-top:8px}
+ #overview .section-head{flex-direction:row;align-items:center}
+ .plot{grid-template-columns:190px 1fr 75px}
+ .flags{padding:0 14px;margin-top:10px}
+ .flag-row{grid-template-columns:22% 1fr;gap:8px;padding:9px 0}
+ .flag-row h3{font-size:9pt}.flag-row small{display:block;margin-left:0}
+ pre{font-size:8.5pt}
+}
 </style>
 </head>
 <body>
 <header><nav aria-label="报告导航">
 <div class="brand"><svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#102f38"/><path d="M8 23V14M16 23V9M24 23V5" stroke="#83eed1" stroke-width="4"/></svg>Qwen4 视频标注</div>
-<a href="#overview">测试结果</a><a href="#stability">稳定性与资源</a>
+<a href="#overview">测试结果</a><a href="#stability">稳定性与资源</a><a href="#parameters">部署参数</a>
 <button class="print" onclick="window.print()"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M5 7V2h10v5M5 14H2V7h16v7h-3"/><path d="M5 11h10v7H5z"/></svg>打印 / PDF</button>
 </nav></header>
 <main>
 <section class="sheet" id="overview">
-<div class="row"><span class="eyebrow">QWEN4-35B-A3B　/　2026.12.15</span><span class="page">01 / 02</span></div>
+<div class="row"><span class="eyebrow">QWEN4-35B-A3B　/　2026.12.15</span><span class="page">01 / 03</span></div>
 <h1>视频标注推荐方案实测</h1>
 <p class="sub">每组单卡完成 150 个视频窗口，共 7,480 图次、3,122,594 个输入 token。双路表示一个模型实例同时处理两个请求。</p>
 <div class="hero">
@@ -129,7 +161,7 @@ tbody th{font-weight:490}
 </div>
 <figure class="group" aria-label="三套部署的性能比较">
 <div class="row section-head"><div><h2 id="metric">整卡吞吐</h2><div class="label" id="unit">窗 / 分钟 · 越高越好</div></div>
-<div class="controls" role="group" aria-label="选择比较指标"><button aria-pressed="true">吞吐</button><button aria-pressed="false">整批耗时</button><button aria-pressed="false">整窗 P95</button></div></div>
+<div class="controls" role="group" aria-label="选择比较指标"><button aria-pressed="true">吞吐</button><button aria-pressed="false">整批耗时</button><button aria-pressed="false">整窗 P95</button><button aria-pressed="false">Prefill</button><button aria-pressed="false">Decode</button></div></div>
 <div class="plot a"><div class="plot-name">4070 Ti 单路<small>UD-Q4_K_XL</small></div><div class="track"><i class="fill" style="width:59.27%"></i></div><strong>6.06</strong></div>
 <div class="plot b"><div class="plot-name">4080 SUPER 双路<small>UD-Q4_K_XL</small></div><div class="track"><i class="fill" style="width:89.68%"></i></div><strong>9.17</strong></div>
 <div class="plot c"><div class="plot-name">4080 SUPER 双路<small>UD-IQ4_XS</small></div><div class="track"><i class="fill" style="width:100%"></i></div><strong>10.23</strong></div>
@@ -143,17 +175,20 @@ tbody th{font-weight:490}
 <tr><th scope="row">吞吐（窗/分钟）</th><td>6.06</td><td>9.17</td><td>10.23</td></tr>
 <tr><th scope="row">首字平均 / P95（秒）</th><td>5.81 / 6.96</td><td>5.73 / 10.58</td><td>5.22 / 9.80</td></tr>
 <tr><th scope="row">整窗平均 / P95（秒）</th><td>9.85 / 13.67</td><td>13.05 / 21.08</td><td>11.72 / 17.62</td></tr>
+<tr><th scope="row">Prefill 均值（tokens/s）</th><td>5,688</td><td>7,299.3</td><td>8,148.4</td></tr>
+<tr><th scope="row">Decode 均值（tokens/s）</th><td>210</td><td>138.0</td><td>150.9</td></tr>
 <tr><th scope="row">全卡输入（tokens/s）</th><td>2,104.1</td><td>3,182.9</td><td>3,549.0</td></tr>
 <tr><th scope="row">全卡输出（tokens/s）</th><td>86.6</td><td>137.4</td><td>148.0</td></tr>
 <tr><th scope="row">输出总量（tokens）</th><td>128,522</td><td>134,786</td><td>130,235</td></tr>
 </tbody></table>
+<p class="note"><b>Prefill</b> 衡量引擎处理输入的速度，<b>Decode</b> 衡量逐步生成输出的速度。两个阶段都先统计每窗速率，再对 150 窗取算术平均。同卡双路下，IQ4_XS 两项分别快 11.6% 和 9.3%。</p>
 <p class="note">IQ4_XS 的整窗 P95 为 17.62 秒，表示约 95% 的请求在 17.62 秒内完成。客户端耗时包含排队。全卡速率用总 token 数除以首个请求发出至最后一个请求完成的时间。</p>
 <div class="callout"><b>如何选择</b>　双路让两个窗口的处理时间重叠，适合整批交付。IQ4_XS 在同卡对照中有 107 窗更快，输出总量少 3.4%，每秒实际输出仍高 7.7%。若只看单窗等待时间，4070 Ti 单路参考组的平均值和 P95 最低。</div>
 </div>
 <div class="foot"><span>4070 Ti 与 4080 SUPER 的视频素材和运行环境不同，跨机结果仅供参考。</span><span>01　性能</span></div>
 </section>
 <section class="sheet" id="stability">
-<div class="row"><span class="eyebrow">QWEN4-35B-A3B　/　150 窗持续测试</span><span class="page">02 / 02</span></div>
+<div class="row"><span class="eyebrow">QWEN4-35B-A3B　/　150 窗持续测试</span><span class="page">02 / 03</span></div>
 <h1>稳定性与专家权重读取</h1>
 <p class="sub">两套 4080 SUPER 双路均无失败、重试或实例重启。预热后 150 窗都没有从网络文件系统（NFS）读取模型文件。</p>
 <div class="duo group">
@@ -195,14 +230,55 @@ tbody th{font-weight:490}
 <p class="note"><b>跨机比较的限制</b>　12 月 8 日的 4070 Ti 参考组使用原业务视频、本地 SSD 和 64 GB 内存，作业限制为 32 GiB。12 月 15 日的 4080 SUPER 使用公开第一人称视频、无盘环境和 32 GB 整机内存。输入总量相同，不能把吞吐差异全部归因于显卡。</p>
 <p class="note"><b>验证范围</b>　双路连续运行约 15–16 分钟，约每 2 秒采集一次资源，可能漏掉瞬时峰值。两组有 71 窗分段数不同，尚未核验标注语义质量或数小时运行稳定性。</p>
 </div>
-<div class="foot"><div class="sources">原始记录　<a href="https://github.com/WTaoGitHub/cybercafe-maas/blob/360323d2aae42d347eb6b925e4f9d50f512e4675/results/qwen4-video-20261214/REFERENCE-4070TI.md">4070 Ti 单路</a><a href="https://github.com/WTaoGitHub/cybercafe-maas/blob/360323d2aae42d347eb6b925e4f9d50f512e4675/results/qwen4-video-20261214/DUAL-150.md">4080 SUPER 双路 Q4_K_XL</a><a href="https://github.com/WTaoGitHub/cybercafe-maas/blob/360323d2aae42d347eb6b925e4f9d50f512e4675/results/qwen4-video-20261214/IQ4-XS-150.md">4080 SUPER 双路 IQ4_XS</a></div><span>02　稳定性</span></div>
+<div class="foot"><div class="sources">原始记录　<a href="https://github.com/WTaoGitHub/cybercafe-maas/blob/0ea3c8df485987a1298676b2d820b28f97c03845/results/qwen4-video-20261214/REFERENCE-4070TI.md">4070 Ti 单路</a><a href="https://github.com/WTaoGitHub/cybercafe-maas/blob/0ea3c8df485987a1298676b2d820b28f97c03845/results/qwen4-video-20261214/DUAL-150.md">4080 SUPER 双路 Q4_K_XL</a><a href="https://github.com/WTaoGitHub/cybercafe-maas/blob/0ea3c8df485987a1298676b2d820b28f97c03845/results/qwen4-video-20261214/IQ4-XS-150.md">4080 SUPER 双路 IQ4_XS</a></div><span>02　稳定性</span></div>
+</section>
+<section class="sheet" id="parameters">
+<div class="row"><span class="eyebrow">QWEN4-35B-A3B　/　BASALT-ADA</span><span class="page">03 / 03</span></div>
+<h1>三套方案的部署参数</h1>
+<p class="sub">以下配置对应各自的 150 窗正式批。4070 Ti 沿用外部复现包的单路设置，4080 SUPER 两组均通过 GPUStack 运行单卡、单副本双路。</p>
+<div class="group">
+<div class="row section-head"><h2>硬件与引擎设置</h2><span class="label">两套双路的并发、分块和内存预留相同</span></div>
+<table class="params" aria-label="三组测试实际部署参数">
+<thead><tr><th scope="col">参数</th><th scope="col">4070 Ti<small>Q4_K_XL · 单路</small></th><th scope="col">4080 SUPER<small>Q4_K_XL · 双路</small></th><th scope="col">4080 SUPER<small>IQ4_XS · 双路</small></th></tr></thead>
+<tbody>
+<tr><th scope="row">Unsloth 量化版本</th><td>UD-Q4_K_XL</td><td>UD-Q4_K_XL</td><td>UD-IQ4_XS</td></tr>
+<tr><th scope="row">Basalt-Ada 构建</th><td><code>45fdef3656ee</code></td><td>v0.7.3-ada.2</td><td>v0.7.3-ada.5</td></tr>
+<tr><th scope="row">显存 / 物理内存</th><td>12 GB / 64 GB</td><td>16 GB / 32 GB</td><td>16 GB / 32 GB</td></tr>
+<tr><th scope="row">模型存储</th><td>本地 SATA SSD</td><td>无盘 NFS</td><td>无盘 NFS</td></tr>
+<tr><th scope="row">引擎 / 客户端并发</th><td>1 / 1</td><td>2 / 2</td><td>2 / 2</td></tr>
+<tr><th scope="row">每路上下文（tokens）</th><td>33,792</td><td>33,792</td><td>33,792</td></tr>
+<tr><th scope="row">输入分块上限（tokens）</th><td>未记录</td><td>5,120</td><td>5,120</td></tr>
+<tr><th scope="row">主机内存预留（MiB）</th><td>未指定</td><td>768</td><td>768</td></tr>
+<tr><th scope="row">显存预留（MiB）</th><td>320</td><td>700</td><td>700</td></tr>
+<tr><th scope="row">弹性显存 / 分段</th><td>未显式设置</td><td>开启 / 128 MiB</td><td>开启 / 128 MiB</td></tr>
+<tr><th scope="row">PLE 查找表</th><td>自动按需读盘</td><td>常驻内存</td><td>常驻内存</td></tr>
+</tbody></table>
+<p class="note">输入分块上限控制一次处理多少个输入 token。PLE 查找表为输入 token 提供向量。4070 Ti 的引擎自动选择了 <code>direct</code> 模式，作业内存上限为 32 GiB。两套双路均将查找表放入主机内存，减少通过网络按需读取的机会。</p>
+</div>
+<div class="group">
+<h2>Basalt-Ada 推理参数</h2>
+<p class="note">三组均用 BF16 动态视觉和 INT8 KV 缓存。KV 缓存保存历史注意力计算结果，避免生成时重复计算。DFlash2 先预测候选 token，再由主模型验证。三组均关闭思考和跨请求的提示缓存。</p>
+<div class="flags">
+<div class="flag-row"><h3>三组共用</h3><pre><code>--max-context 33792 --kv int8 --vision dynamic --grammar
+--drafter dflash2 --spec 8 --reasoning-effort none --prompt-cache 0</code></pre></div>
+<div class="flag-row"><h3>4070 Ti 单路</h3><pre><code>--parallel 1 --vram-reserve-mib 320</code></pre></div>
+<div class="flag-row"><h3>4080 SUPER 双路<small>两种量化版本共用</small></h3><pre><code>--max-running 2 --prefill 5120 --ple-io ram
+--ram-reserve-mib 768 --vram-reserve-mib 700
+--vram-elastic --vram-segment-mib 128</code></pre></div>
+</div>
+<p class="note">每套方案使用共用项和对应硬件的专用项。这里只列出影响推理的参数，省略文件路径、网络和路由设置。</p>
+</div>
+<div class="callout"><b>请求设置</b>　每窗一次 <code>POST /v1/responses</code>，流式返回结构化结果，单窗最多输出 8,192 个 token。两套 4080 SUPER 双路均先预热第 019、026、033 窗，再按 001–150 顺序分发。</div>
+<div class="foot"><span>参数取自 4070 Ti 复现记录和 4080 SUPER 双路测试记录，来源见第 2 页。</span><span>03　部署参数</span></div>
 </section>
 </main>
 <script>
 const metrics=[
  ['整卡吞吐','窗 / 分钟 · 越高越好',[6.06,9.17,10.23],document.querySelector('#insight').textContent],
  ['完成 150 窗的时间','分、秒 · 越短越好',[1484.03,981.06,879.85],'IQ4_XS 双路用时 14分39.85秒，较同卡 Q4_K_XL 双路节省 1 分 41 秒，较 4070 Ti 单路参考组节省约 10 分 04 秒。'],
- ['单窗耗时 P95','秒 · 越低越好',[13.67,21.08,17.62],'在 4080 SUPER 双路下，IQ4_XS 的整窗 P95 比 Q4_K_XL 低 3.46 秒。4070 Ti 单路参考组的整窗 P95 最低。']
+ ['单窗耗时 P95','秒 · 越低越好',[13.67,21.08,17.62],'在 4080 SUPER 双路下，IQ4_XS 的整窗 P95 比 Q4_K_XL 低 3.46 秒。4070 Ti 单路参考组的整窗 P95 最低。'],
+ ['Prefill · 处理输入','逐窗均值 · tokens/s · 越高越好',[5688,7299.3,8148.4],'Prefill 是引擎处理输入并为生成做准备的阶段。同卡双路下，IQ4_XS 的逐窗输入处理速度比 Q4_K_XL 高 11.6%。'],
+ ['Decode · 生成输出','逐窗均值 · tokens/s · 越高越好',[210,138,150.9],'Decode 是逐步生成输出的阶段。4070 Ti 单路在这个阶段最快。两路能同时推进两个窗口，所以 4080 SUPER 双路的整批吞吐更高。']
 ];
 const buttons=document.querySelectorAll('.controls button');
 function selectMetric(index){
@@ -214,7 +290,10 @@ function selectMetric(index){
  document.querySelectorAll('.plot').forEach((row,i)=>{
   const v=values[i];
   row.querySelector('.fill').style.width=100*v/Math.max(...values)+'%';
-  row.querySelector('strong').textContent=index===1?Math.floor(v/60)+':'+String(Math.round(v%60)).padStart(2,'0'):v.toFixed(2);
+  let label=v.toFixed(2);
+  if(index===1) label=Math.floor(v/60)+':'+String(Math.round(v%60)).padStart(2,'0');
+  if(index>=3) label=v.toLocaleString('en-US',{minimumFractionDigits:i===0?0:1,maximumFractionDigits:1});
+  row.querySelector('strong').textContent=label;
  });
 }
 buttons.forEach((b,i)=>b.addEventListener('click',()=>selectMetric(i)));
