@@ -60,4 +60,5 @@ maas:
       max_runtime_s: 120
   pool:
     slots_per_replica: 1
+    ready_slots_per_replica: 2
     queue_limit: 1

@@ -131,7 +131,12 @@ class DeploymentTest(unittest.TestCase):
                         pool = result["maas_pool_candidate"]
                         self.assertEqual(pool["model_id"], result["model_id"])
                         self.assertEqual(pool["routes"], {alias: result["route_id"]})
-                        if alias != "qwen3.5-9b-fp8":
+                        if alias in ("qwen4-35b-a3b-ud-iq4-xs", "qwen4-35b-a3b-ud-q4-k-xl"):
+                            self.assertEqual(pool["ready_slots_per_replica"], 2)
+                            params = args[1]["backend_parameters"]
+                            self.assertEqual(int(params[params.index("--max-running") + 1]),
+                                             pool["ready_slots_per_replica"])
+                        elif alias != "qwen3.5-9b-fp8":
                             self.assertNotIn("ready_slots_per_replica", pool)
                     else:
                         self.assertNotIn("maas_pool_candidate", result)
