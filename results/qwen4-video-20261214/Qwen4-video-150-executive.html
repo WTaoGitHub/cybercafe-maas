@@ -107,6 +107,7 @@ code{font:12px ui-monospace,SFMono-Regular,Consolas,monospace;color:#4d6277;lett
 .steps dd{color:#304e62;font-size:14px}
 .steps code{white-space:nowrap}
 .xref{color:var(--blue);text-decoration:underline;text-underline-offset:3px}
+.dataset-links{display:none}
 #testing th:first-child{width:37%}
 @media screen and (max-width:760px){
  .steps>div{grid-template-columns:1fr;gap:4px}.steps dd{font-size:13px}
@@ -152,6 +153,8 @@ code{font:12px ui-monospace,SFMono-Regular,Consolas,monospace;color:#4d6277;lett
  .steps,.sequence{margin-top:9px}.sequence{font-size:9pt}.sequence span{padding:7px 2px}
  .steps>div{grid-template-columns:125px 1fr;padding:8px 0;gap:8px;break-inside:avoid}
  .steps dt{font-size:9.5pt}.steps dd{font-size:9pt}.xref{color:inherit;text-decoration:none}
+ .dataset-links{display:grid;gap:3px;margin-top:9px;font:8pt/1.35 ui-monospace,monospace;color:var(--soft);overflow-wrap:anywhere}
+ .dataset-links a::after{content:attr(href)}
 }
 </style>
 </head>
@@ -276,7 +279,8 @@ code{font:12px ui-monospace,SFMono-Regular,Consolas,monospace;color:#4d6277;lett
  <div class="sequence" role="img" aria-label="完整窗口共 60 张图片，前后各 6 张提供上下文，中间 48 张用于标注">
   <span>前文 6 帧</span><span>标注目标　48 帧 · 12 秒</span><span>后文 6 帧</span>
  </div>
- <p class="caption">从 WhissleAI 的 19 部视频和 Voxel51 选编的 12 部 Build AI 工厂视频中截取 41 段。目标帧序列互不重复，辅助帧可复用。片段首尾按实际帧数切分，68 窗满 60 帧。共 6,166 张目标帧和 1,314 张辅助帧，平均每窗 49.87 张。</p>
+ <p class="caption">从 <a class="xref" href="https://huggingface.co/datasets/WhissleAI/egocentric-activity-sample/tree/4069ed2f644c2cc7d244a6060829c7f7f9ae251b" target="_blank" rel="noopener noreferrer">WhissleAI 第一人称活动数据集</a>选取 19 部视频，从 <a class="xref" href="https://huggingface.co/datasets/Voxel51/Egocentric_10K_subset/tree/8a136de2d005a7041d80d2f78ac0478ce5f2fb54" target="_blank" rel="noopener noreferrer">Voxel51 选编的 Build AI Egocentric-10K 子集</a>选取 12 部工厂视频，共截取 41 段。两个链接均指向测试时使用的版本。</p>
+ <p class="caption">目标帧序列互不重复，辅助帧可复用。片段首尾按实际帧数切分，68 窗满 60 帧。共 6,166 张目标帧和 1,314 张辅助帧，平均每窗 49.87 张。</p>
  <dl class="steps">
   <div><dt>01　构造请求</dt><dd>把图片编码为 Base64，按时间顺序连同提示词经 GPUStack 发送到 <code>POST /v1/responses</code>。每窗请求一次，流式接收 JSON 分段标注。两组逐窗核对图片数和输入 token 数，思考和提示缓存命中计数均为零。</dd></div>
   <div><dt>02　控制并发</dt><dd>单路沿用已运行的实例，上一窗完成后发下一窗。双路先用第 19、26、33 窗预热，再从第 1 窗开始按序分发，哪一路空闲就接下一窗。预热的三窗仍参加正式测试，视觉特征可能复用。</dd></div>
@@ -294,6 +298,10 @@ code{font:12px ui-monospace,SFMono-Regular,Consolas,monospace;color:#4d6277;lett
  <div class="method">
   <p><b>资源采样</b>通过 GPUStack 观察实例、显存和整机内存。单路约每 8.5 秒一次，共 140 次。双路约每 2 秒一次，共 483 次。采样可能漏掉瞬时峰值。</p>
   <p><b>复核记录</b>单路 150 窗见 STABILITY-150.md，双路 150 窗见 DUAL-150.md，单路文件读取另见 ELASTIC-30.md 的 A 组。GB、MB 均按十进制换算。</p>
+ </div>
+ <div class="dataset-links" aria-label="测试数据来源">
+  <a href="https://huggingface.co/datasets/WhissleAI/egocentric-activity-sample/tree/4069ed2f644c2cc7d244a6060829c7f7f9ae251b" aria-label="WhissleAI 测试版本"></a>
+  <a href="https://huggingface.co/datasets/Voxel51/Egocentric_10K_subset/tree/8a136de2d005a7041d80d2f78ac0478ce5f2fb54" aria-label="Voxel51 测试版本"></a>
  </div>
  <div class="foot"><span>视频标注　/　测试方法与数据核验</span><span>03　/　03</span></div>
 </section>
