@@ -1,5 +1,7 @@
 # Qwen4-35B-A3B 视频标注部署与性能对照
 
+[UD-IQ4_XS 单路和双路复测](IQ4-XS.md)已完成。新路由保留单路，061、072、086 三窗复测单路 7.09 窗/分钟，双路 5.64 窗/分钟，两组均未测到重复读取。Compact v3 已停用，原 Basalt-Ada Q4_K_XL 保留。
+
 [Strata Compact v3 单卡验收](COMPACT-V3.md)已完成。2026-12-15 切换 Strata 路由后，三组 50 帧平均端到端 11.31 秒，生成吞吐 246.2 tokens/s。下方 150 窗长期结果来自 Basalt-Ada。
 
 **[第一阶段 150 窗结果](STABILITY-150.md) · 4080 SUPER 继续使用方案 C 和 4096 分块。** 共 7,480 图次，150 窗全部完成，零重启。平均 Prefill 5,792 tokens/s、Decode 344.8 tokens/s，整窗均值 7.95 秒，P95 为 11.21 秒。整批 19 分 54.84 秒。下方保留最初 30 个完整窗的部署对照。
@@ -41,7 +43,7 @@
 
 速率、草稿接受率和专家缓存命中率均按逐窗算术平均。端到端从客户端发出请求到流结束，排除模型加载和预处理素材。P95 表示约 95% 请求不超过该耗时，4080 SUPER 取升序第 29 条。4070 Ti 的复现包未附逐窗计时，沿用原记录。30 窗不足以估计长期尾延迟。
 
-## 当前部署
+## 2026-12-14 的部署基线
 
 北京时间 2026-12-14 17:03 通过 GPUStack v2.2.3 只读预览核对。[模型清单](../../deploy/gpustack-models/models/qwen4-35b-a3b-ud-q4-k-xl.yaml)与[后端清单](../../deploy/gpustack-models/backends/basalt-ada-custom.yaml)均匹配。主用路由 `qwen4-35b-a3b-ud-q4-k-xl` 要求鉴权，自动调度，单副本 1/1，当前实例重启 0 次，`restart_on_error=false`。另有[独立 Strata 对照服务](STRATA.md) 1/1，数据单独统计。
 
