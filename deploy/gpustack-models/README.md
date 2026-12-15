@@ -12,7 +12,7 @@
 | [qwen4-35b-a3b-ud-iq4-xs](models/qwen4-35b-a3b-ud-iq4-xs.yaml) | 1/1 | [独立 Basalt-Ada v0.7.3-ada.5 后端](backends/basalt-ada-0735-custom.yaml)，[转换和复测](#iq4-xs) |
 | [qwen4-35b-a3b-compact-v3-strata](models/qwen4-35b-a3b-compact-v3-strata.yaml) | 0/0 | [Compact v3 的转换与验收](strata/COMPACT-V3.md)，主引擎、Q4 查找表、视觉和 DFlash2 |
 | [qwen4-35b-a3b-ud-q4-k-xl-strata](models/qwen4-35b-a3b-ud-q4-k-xl-strata.yaml) | 0/0 | [旧版 Strata 运行配置及文件准备](strata/README.md)，保留用于回退 |
-| [qwen3.5-9b-fp8](models/qwen3.5-9b-fp8.yaml) | 1/1 | ModelScope，vLLM 0.34.0-r2，MaaS 同步文本 |
+| [qwen3.5-9b-fp8](models/qwen3.5-9b-fp8.yaml) | 1/1 | ModelScope，vLLM 0.34.0-r2，MaaS Chat 与 Responses 文本 |
 | [qwen3.5-4b](models/qwen3.5-4b.yaml) | 0/0 | 共享权重目录，vLLM 0.22.1-r1 |
 | [minicpm5-15b-a2.5b-q4-k-m](models/minicpm5-15b-a2.5b-q4-k-m.yaml) | 0/0 | ModelScope 指定 GGUF 文件、GHCR 的 llama.cpp 镜像，[源验收](https://github.com/WTaoGitHub/cybercafe-maas/issues/106) |
 | [maas-ocr](models/maas-ocr.yaml) | 0/0 | 权重随镜像，须提供清单中 image-contained/model 标记，MaaS 别名 ocr.default |
@@ -75,7 +75,7 @@ cmd=(python3 -B deploy/gpustack-models/apply.py
 - Qwen4 的两个 Basalt-Ada 路由均使用每路 33,792 上下文，关闭思考和 Prompt Cache。Q4_K_XL 清单保留单路 4,096 分块、2,048 MiB 主机内存预留。IQ4_XS 清单采用双路 5,120 分块、768 MiB 主机内存预留。通过 GPUStack 的 Responses 接口执行[原始请求模板测试](../../tests/deploy/qwen4_video/README.md#用原始业务模板复测-responses-接口)。按 #130 补录 Basalt-Ada，按 [#131](https://github.com/WTaoGitHub/cybercafe-maas/issues/131) 停用 Ref2VA Pika 六步并新增独立的 Strata 路由。原版 FL2VA 的副本数仍反映早期归档时的状态，当前测试环境中它保持停用。
 - 不迁移数字 ID、私有地址、凭据或运行状态。4B 在源环境指定过一张卡，共享目录版改为自动选择单卡。原版 FL2VA 以占位符代替固定卡。其旧 Model 的 access_policy 为 allowed_principals，实际路由为 authed，创建清单按有效路由设置。
 - MiniCPM 源后端为社区 llama.cpp 的 b13043-cuda-custom 版本。新环境用独立的 [llama.cpp-b13043-custom](backends/llama.cpp-b13043-custom.yaml) 保存选中版本的镜像、启动命令和参数格式，避免改写社区后端。以上差异在源集群预览时可能触发冲突保护。
-- 仅 4 个已接入 MaaS 的模型带 `maas` 段。应用后返回目录和容量池候选，自动填入目标模型、路由、归属及集群 ID。9B 源目录 revision 名仍含 0.22.1-r1，新环境示例按实际 0.34.0-r2 命名。按[接入手册](../maas/MODEL-ONBOARDING.md#接入步骤)确定发布版本、独立配置授权和计量。原并发为源配置，目标硬件未验收前先按每副本 1 路验证。脚本不写 MaaS。
+- 6 个已接入 MaaS 的模型带 `maas` 段。应用后返回目录和容量池候选，自动填入目标模型、路由、归属及集群 ID。9B 源目录 revision 名仍含 0.22.1-r1，新环境示例按实际 0.34.0-r2 命名。按[接入手册](../maas/MODEL-ONBOARDING.md#接入步骤)确定发布版本、独立配置授权和计量。原并发为源配置，目标硬件未验收前先按每副本 1 路验证。脚本不写 MaaS。
 
 新增同类模型时，在 `models/` 复制一份同类清单，修改模型名、权重、参数、路由策略及副本数，引用已有后端或新增对应的 `backends/<backend>.yaml`。无 MaaS 接入时删除 `maas` 段。先离线渲染、再只读预览。使用 `python3 -B tests/test_gpustack_deployment.py -v` 做内存回归。当前归档已逐项核对脱敏源配置并模拟两轮应用，新环境下载、初始化、推理和容量仍待实机验收。
 

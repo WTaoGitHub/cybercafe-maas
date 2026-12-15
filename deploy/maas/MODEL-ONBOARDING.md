@@ -31,9 +31,12 @@ PP、Ovis、Unlimited 以及后续 GPU 模型共用执行守卫和宿主机见�
 | PP-OCRv4 兼容服务 | `gpustack.ocr` | 支持原同步 Chat 入口和异步任务；成功按图片计量 |
 | 已固定版本的 Unlimited-OCR-2 文档服务 | `gpustack.document_ocr` | 异步 PDF/图片 artifact；成功按页计量；token 用量保持 unavailable |
 | OvisOCR3 单图多模态识别 | `gpustack.ovisocr3` | 异步单张 PNG/JPEG（`artifact_id`、`image_base64` 或 `image_url`）及可选 `prompt`；支持 `max_tokens`、`temperature`、`response_format`；结果为 `text`；成功按图片计量，token 取上游返回值 |
+| Qwen4 多图及结构化输出 | `gpustack.responses` | 仅同步 `/maas/v1/responses`，维护恢复走短文本 Responses 探针。每款独立容量池，试点每就绪副本一路。 |
 | 纯文本对话 | `gpustack.chat` | 同步 `/maas/v1/chat/completions`。成功收据记录上游 token 用量，维护恢复使用短文本探针。 |
 
 ## 接入步骤
+
+[Responses](../../docs/api/README.md#34-responses) 仅对通过原生预检的三款模型开放。9B 与原 Chat 共用目录条目和容量池，两款 Qwen4 分别使用独立条目。三款默认关闭思考，成功时只计输入与输出 token。
 
 对于 `qwen3.5-9b-fp8`，以同名目录条目绑定 GPUStack 逻辑路由，登记实际发布的模型版本和执行期限。CPU/GPU 容量仍由 `gpustack_ready` 策略按实际就绪副本计额。纯文本池的全部额度用于同步请求，异步额度为零。原生路由授权和 MaaS 模型绑定均通过后才会派发。 [适配跟踪 #109](https://github.com/WTaoGitHub/cybercafe-maas/issues/109)
 

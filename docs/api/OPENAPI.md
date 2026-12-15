@@ -2,14 +2,15 @@
 
 批量下线 VPC 前，可用运维接口查询在途数、分档降低派发上限并排空。测试环境已于 2026-11-30 发布。[运维 API 手册](DISPATCH-LIMITS.md) · [独立 OpenAPI 3.1](dispatch-limits.openapi.yaml)
 
-本文于 2026-12-09 更新，对应 `info.version` 为 `2026-12-08` 的客户规范。两种格式均为 OpenAPI **3.1.0**，可导入支持 3.1 的 Swagger Editor 或 Swagger UI。 [openapi.yaml](openapi.yaml) · [openapi.json](openapi.json)
+本文于 2026-12-15 更新，对应 `info.version` 为 `2026-12-15` 的客户规范。两种格式均为 OpenAPI **3.1.0**，可导入支持 3.1 的 Swagger Editor 或 Swagger UI。 [openapi.yaml](openapi.yaml) · [openapi.json](openapi.json)
 
-规范覆盖 11 个客户操作，均使用 Bearer 推理 Key 鉴权。管理员在服务端将 Key 绑定到 `project`，任务、文件、幂等键空间和用量收据均按项目隔离。
+规范覆盖 12 个客户操作，均使用 Bearer 推理 Key 鉴权。管理员在服务端将 Key 绑定到 `project`，任务、文件、幂等键空间和用量收据均按项目隔离。
 
 | 方法 | 路径 | 用途 |
 | --- | --- | --- |
 | POST | `/maas/v1/ocr` | 异步提交 PP-OCRv4 单图任务，固定总期限 120 秒。`Idempotency-Key` 可选，新任务返回 `202`，幂等复用返回 `200`。 |
 | POST | `/maas/v1/chat/completions` | 同步文本 Chat 或单图 OCR，纯文本支持流式响应。 |
+| POST | `/maas/v1/responses` | [三款 Qwen 的无状态推理](README.md#34-responses)，支持流式、非流式及两款 Qwen4 多图和 JSON Schema。 |
 | POST | `/maas/v1/artifacts` | 上传文件原始字节，取得文件 ID。 |
 | GET | `/maas/v1/artifacts/{ident}` | 下载输入文件或任务结果。 |
 | POST | `/maas/v1/tasks` | 使用 `Idempotency-Key` 提交异步任务。 |

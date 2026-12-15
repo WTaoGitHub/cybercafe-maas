@@ -2,7 +2,7 @@
 
 2026-12-15 · [#136](https://github.com/WTaoGitHub/cybercafe-maas/issues/136) · [接入计划](../../docs/framework/RESPONSES-API-PLAN.md) · [42 次请求的指标](matrix.csv)
 
-**三款模型均可直接使用 GPUStack 的 `POST /v1/responses`。** 正式矩阵共 42 次，36 次正常完成，6 次按预期截断。全部返回 HTTP 200，输入、输出和总量校验均通过。9B 无需转换为 Chat。MaaS 客户入口、SDK、权限隔离、并发和收据落库留待后续验收。
+**三款模型均可直接使用 GPUStack 的 `POST /v1/responses`。** 正式矩阵共 42 次，36 次正常完成，6 次按预期截断。全部返回 HTTP 200，输入、输出和总量校验均通过。9B 无需转换为 Chat。后续 [MaaS 试点发布与验收](MAAS.md)单独记录客户入口与收据结果。
 
 | 模型 | 后端版本 | 非流式 | 流式 | 已测输入和输出 |
 |---|---|---:|---:|---|
@@ -14,7 +14,7 @@
 
 1. **按终态判断结果。** 21 次流式请求都有 `response.created` 和唯一的 `response.completed` 或 `response.incomplete`，均未发送 `[DONE]`。逐段拼接 `response.output_text.delta` 与同次终态正文一致。终态事件的 `response.usage` 和非流式的 `usage` 均含 `input_tokens`、`output_tokens`、`total_tokens`、缓存和思考明细。流中还可能有额外的耗时字段。以输入和输出两个计数入账，不按事件数计算。
 2. **截断可确认。** 要求列出 1 到 500，限 16 个输出 token。两种模式下三款模型均返回 `status=incomplete`、`incomplete_details.reason=max_output_tokens`，输出量均为 16。9B 输入 30，Qwen4 输入 41。按计划保留实际用量，截断不写完整成功收据。
-3. **9B 需明确思考选项。** 正式矩阵前另测 `17 + 25`，仅设置温度 0、`store=false` 和 128 的输出上限，省略思考参数。两种模式均输入 25、输出 128，其中思考 128，无正文并截断。思考 token 占用输出预算。相同问题传 `reasoning.effort=none` 或 `chat_template_kwargs.enable_thinking=false` 均得到 42，输入 27、输出 3、思考 0。建议 MaaS 对 9B 默认使用已验证的 `reasoning.effort=none`，在接口文档注明。该建议尚未部署。
+3. **9B 需明确思考选项。** 正式矩阵前另测 `17 + 25`，仅设置温度 0、`store=false` 和 128 的输出上限，省略思考参数。两种模式均输入 25、输出 128，其中思考 128，无正文并截断。思考 token 占用输出预算。相同问题传 `reasoning.effort=none` 或 `chat_template_kwargs.enable_thinking=false` 均得到 42，输入 27、输出 3、思考 0。建议 MaaS 对 9B 默认使用已验证的 `reasoning.effort=none`，在接口文档注明。后续 MaaS 试点已采用该默认值。
 4. **Qwen4 支持所测结构约束。** `strict=false` 的整数结果为 42。另设 `strict=true`，提示词要求红色而枚举仅允许蓝色，两款模型都返回了符合枚举的蓝色。这里只验证特定 Schema。双图顺序和 60 图模板另行验证，后者使用 `strict=false`。
 
 ## 60 图业务模板

@@ -8,13 +8,13 @@
 
 > **2026-11-02已部署并完成真实OCR验收**：异步input.image支持artifact_id、image_base64、image_url三选一，兼容旧data_url/url别名。成功图片计量、两个用量查询、同步X-Usage-ID及异步metering已上线；当前PP-OCRv4的tokens实际为null/unavailable，不可据此按token收费。[发布记录](../../results/maas-ocr-release-20261102/REPORT.md)。
 
-> **OpenAPI / Swagger 文档**覆盖 10 个客户操作，包括模型列表 `GET /maas/v1/models`。 [YAML](openapi.yaml) · [JSON](openapi.json) · [使用与校验说明](OPENAPI.md)
+> **OpenAPI / Swagger 文档**覆盖 12 个客户操作，包括 [Responses](#34-responses) 和模型列表 `GET /maas/v1/models`。 [YAML](openapi.yaml) · [JSON](openapi.json) · [使用与校验说明](OPENAPI.md)
 
-> 当前基线：API/执行器/Observer ocr-metering-r2、GPUStack v2.2.3。自建collector和动态preflight门禁已退役；推理复用GPUStack的服务管理能力，保留鉴权、配额、维护、UNKNOWN及成功计量。
+> 2026-12-15 新增三款 Qwen 的 Responses 试点，沿用已有项目凭据和用量查询。可调用的模型以该凭据的模型列表为准。
 
 文档更新：2026-11-02；已发布ocr-metering-r2，保留8执行器及8/8执行额度，新增计量查询路径，原监听/网络规则保持。消费者兼容契约见[OCR对接](CONSUMER-OCR.md)，容量验证见[E3试点报告](../../results/maas-e3-completion-20261029/REPORT.md)。
 
-**当前提供：消费者兼容同步OCR、原Chat同步OCR、异步OCR任务、输入/结果文件上传下载、任务查询/取消、模型列表。** 不包含E1候选接口；无文生图、音频、视频、批次或ZIP接口。
+**当前提供 Responses、文本 Chat、OCR、异步任务、文件、模型列表和用量查询。** 暂无文生图、音频、视频、批次或 ZIP 接口。
 
 ## 1. 接入信息
 
@@ -66,6 +66,7 @@ key须由管理员登记到MaaS credential/project/逻辑模型，并在GPUStack
 |---|---|---:|---|
 | POST | `/maas/v1/ocr` | 202/200 | 异步 OCR 任务提交；详见[契约](CONSUMER-OCR.md) |
 | POST | `/maas/v1/chat/completions` | 200 | 同步文本 Chat 或单图 OCR。文本 Chat 支持 SSE。 |
+| POST | `/maas/v1/responses` | 200 | 文本、Qwen4 多图及 JSON Schema 输出，支持流式返回。 |
 | POST | `/maas/v1/artifacts` | 201 | 上传输入文件 |
 | GET | `/maas/v1/artifacts/{ident}` | 200 | 下载同project的未过期输入或结果 |
 | POST | `/maas/v1/tasks` | 202 / 200 | 新建异步任务 / 幂等复用 |
@@ -84,10 +85,12 @@ OpenAI 客户端可将 `base_url` 设为 `<MaaS 入口>/maas/v1`，使用现有 
 | `Unlimited-OCR-2` | `document.unlimited-ocr-2` |
 | `OvisOCR3` | `ocr.ovisocr3` |
 | `qwen3.5-9b-fp8` | — |
+| `qwen4-35b-a3b-ud-q4-k-xl` | — |
+| `qwen4-35b-a3b-ud-iq4-xs` | — |
 
 名称区分大小写。两种写法共享原 Key 的授权、容量池和计量。异步任务及用量收据使用原逻辑 ID；同一异步请求换用另一种写法重试时，可沿用原幂等键。列表仅展示已授权且上游可用的模型。
 
-## 3. 同步OCR
+## 3. 同步推理与 OCR
 
 ### 3.1 异步 OCR 快捷入口
 
@@ -161,6 +164,62 @@ JPEG使用 `data:image/jpeg;base64,...`。`image_url.url`此处不支持远程HT
 给纯文本请求设置 `"stream": true`。响应类型是 `text/event-stream`。客户端按 SSE 记录读取 `choices[0].delta.content`，并以 `data: [DONE]` 确认正常结束。传 `"stream_options":{"include_usage":true}` 时，完成标记前会返回一条 `choices: []` 的上游 token 用量分片。
 
 MaaS 在收到上游结束标记后写入一笔最终用量收据，然后发送 `[DONE]`。流式响应头发出时收据尚未生成，用量核对可用 `GET /maas/v1/usages?source_type=sync&model=qwen3.5-9b-fp8` 配合时间范围。若结束标记前连接断开，MaaS 将未确认的尝试记录为 `UNKNOWN`。若连接仍可用，流中会返回 `error` 记录。出现断流后再次发送属于新请求。
+
+### 3.4 Responses
+
+`POST /maas/v1/responses` 支持无状态生成。使用 OpenAI Python SDK 时，把环境变量 `MAAS_URL` 设为入口根地址，`MAAS_API_KEY` 设为试点凭据。同步调用没有幂等保证，示例关闭自动重试以免断流后重复计量。
+
+```python
+import os
+from openai import OpenAI
+
+client = OpenAI(base_url=os.environ["MAAS_URL"].rstrip("/") + "/maas/v1",
+                api_key=os.environ["MAAS_API_KEY"], max_retries=0)
+args = dict(model="qwen3.5-9b-fp8", input="17 + 25 等于多少？只回答数字。", max_output_tokens=64)
+result = client.responses.create(**args)
+print(result.status, result.output_text, result.usage)
+```
+
+| 模型 | 输入与输出 | 单副本试点并发 | 最大输出 token 参数上限 |
+|---|---|---:|---:|
+| `qwen3.5-9b-fp8` | 纯文本 | 与 Chat 共用 20 路 | 2,048 |
+| `qwen4-35b-a3b-ud-q4-k-xl` | 文本、多图、JSON Schema | 1 路 | 8,192 |
+| `qwen4-35b-a3b-ud-iq4-xs` | 文本、多图、JSON Schema | 1 路 | 8,192 |
+
+- **三款均由 MaaS 默认关闭思考**。9B 默认下发 `reasoning.effort=none`，可显式传 `reasoning={"effort": "low"}` 等开启。两款 Qwen4 下发 `chat_template_kwargs.enable_thinking=false`，当前部署拒绝开启。两种思考参数不能同时传。
+- `input` 可用文本或消息数组。可传 `instructions`、`temperature`、`top_p` 和 `stream`，Qwen4 还可传 `seed`。`max_output_tokens` 默认 512，输入和输出合计仍受模型上下文限制。仅支持 `store=false`，省略时自动补齐。不支持工具、后台执行或按响应 ID 续聊。
+- Qwen4 每次最多 60 张内嵌 JPEG 或 PNG，单张最多 2,000 万像素。解码后的文件合计最多 10 MiB，含编码开销的请求体最多 20 MiB。禁止远程取图。Schema 支持基本类型、对象属性、数组、枚举和长度等约束，限 64 KiB、12 层、512 个节点，不支持引用和正则。详见[字段校验](../../maas_platform/responses_connector.py)。
+
+下面用两张本地 JPEG 请求结构化结果。设置 `stream=True` 后，按事件类型读正文与最终用量。
+
+```python
+import base64
+import json
+from pathlib import Path
+
+parts = [{"type": "input_text", "text": "用一句话描述两张图的差异。"}]
+for path in ("first.jpg", "second.jpg"):
+    data = base64.b64encode(Path(path).read_bytes()).decode("ascii")
+    parts.append({"type": "input_image", "image_url": "data:image/jpeg;base64," + data})
+fmt = {"type": "json_schema", "name": "comparison", "strict": True,
+       "schema": {"type": "object", "properties": {"difference": {"type": "string"}},
+                  "required": ["difference"], "additionalProperties": False}}
+with client.responses.create(model="qwen4-35b-a3b-ud-iq4-xs", stream=True,
+                             input=[{"role": "user", "content": parts}],
+                             text={"format": fmt}) as events:
+    for event in events:
+        if event.type == "response.output_text.delta":
+            print(event.delta, end="", flush=True)
+        elif event.type == "response.completed":
+            print(json.loads(event.response.output_text), event.response.usage)
+            break
+        elif event.type in ("response.failed", "response.incomplete", "error"):
+            raise RuntimeError(event.type)
+    else:
+        raise RuntimeError("未收到终态事件")
+```
+
+**收据与断流**　非流式只在 `status=completed` 时返回 `X-Usage-ID`，用 `GET /maas/v1/usages/{ident}` 查询。流式在发送 `response.completed` 前入账，不需等待 `[DONE]`。用 [用量列表](#用量列表分页与对账) 按 `source_type=sync`、模型和时间对账，按收据 ID 去重。9B 的 Chat 和 Responses 会同时出现。每次成功只记一笔输入与输出 token，图片、缓存和思考用量均已包含，不再累加。若上游用量缺失或无效，收据标为 `unavailable`。截断时可从 `incomplete` 响应查看实际用量，但没有成功收据。若终态前断流，先查收据确认是否已入账。
 
 ## 4. 文件上传与下载
 
@@ -355,7 +414,7 @@ confidence/polygon是兼容同步门面的转换字段，不会改变原Chat及�
 | 项目 | 当前值/行为 |
 |---|---|
 | 上传输入 | 默认10MiB；OCR只支持PNG/JPEG，后端解码上限2000万像素 |
-| 同步JSON | /ocr、/v1/ocr和Chat默认20MiB（含base64开销）；内嵌任务JSON默认20MiB，artifact引用及其他非上传POST默认64KiB |
+| 同步JSON | /ocr、/v1/ocr、Chat 和 Responses 默认 20 MiB（含 base64 开销）。内嵌任务 JSON 默认 20 MiB，artifact 引用及其他非上传 POST 默认 64 KiB |
 | Nginx请求体 | 20MiB；各层更小的有效限制优先 |
 | 上游输出/保存结果 | 默认20MiB |
 | 并发 | 当前全局8、每project8，同步/异步共享；当前8个单任务执行器。代码默认仍为全局2/项目1，不随执行器数自动调整 |
@@ -415,7 +474,7 @@ retryable表示错误类型的建议，不是无限重试许可。同步发送�
 
 ## 11. 计量及非客户接口
 
-异步每成功任务一个持久事件；受控同步每服务端成功请求一次事件，维护探针不计。同步客户端重发可能新增成功事件；服务端成功不代表客户端收到响应。无真实token计量、商业扣款或客户账单API。
+每个成功的异步任务或同步请求记录一次用量，维护探针不计。同步客户端重发可能新增成功事件。文本 Chat 和 Responses 按上游实际报告记录 token，MaaS 不执行商业扣款。
 
 以下不属于本文对外业务接口：
 
