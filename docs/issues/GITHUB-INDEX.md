@@ -41,7 +41,7 @@ Issue正文包含当前状态、既有优先级/排期、待办、验收条件�
 | 模型部署归档 | [#129 归档已部署模型并按清单在新环境创建 GPUStack 服务](https://github.com/WTaoGitHub/cybercafe-maas/issues/129#issuecomment-7686670208) | OPEN（[13 个部署、7 个后端及通用入口](../../deploy/gpustack-models/README.md)，新环境实机验收待执行） |
 | SGLang H3 | [#133 经 GPUStack 验证 SGLang Diffusion FL2VA 和 Pika 六步](https://github.com/WTaoGitHub/cybercafe-maas/issues/133) | OPEN（先验证纯 W4A8 基模） |
 | H3W4-INC-001 | [#135 加载 FL2VA ConvRot W4A8 时节点中断心跳](https://github.com/WTaoGitHub/cybercafe-maas/issues/135) | OPEN（[第 1 次处理及采样](../../tests/deploy/sglang_h3/README.md)，未生成视频） |
-| MaaS Responses | [#136 两款 Qwen4 多图与结构化输出及 Qwen3.5-9B 文本推理](https://github.com/WTaoGitHub/cybercafe-maas/issues/136) | OPEN（[接入计划与验收矩阵](../framework/RESPONSES-API-PLAN.md)，待开发及验收） |
+| MaaS Responses | [#136 两款 Qwen4 多图与结构化输出及 Qwen3.5-9B 文本推理](https://github.com/WTaoGitHub/cybercafe-maas/issues/136) | OPEN（[原生预检 42/42 通过](../../results/responses-20261215/README.md)，[MaaS 接入与验收](../framework/RESPONSES-API-PLAN.md)待实施） |
 
 ## 状态和职责
 
