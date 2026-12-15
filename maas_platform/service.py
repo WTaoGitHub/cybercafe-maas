@@ -87,7 +87,7 @@ class TaskService:
             raise ServiceError('IDEMPOTENCY_REQUIRED', 'Supply Idempotency-Key (1..128 characters)')
         model = self.model(body.model); self.auth.authorize(identity, body.model, model)
         if not supports_async(model['driver']):
-            raise ServiceError('ASYNC_UNSUPPORTED', 'Use the synchronous Chat Completions endpoint', 422)
+            raise ServiceError('ASYNC_UNSUPPORTED', 'Use a supported synchronous endpoint for this model', 422)
         if model['driver'] == 'gpustack.document_ocr' and 'timeout_seconds' not in body.model_fields_set:
             body = body.model_copy(update={'timeout_seconds': 900})
         try:

@@ -11,6 +11,7 @@ sys.path.insert(0, str(ROOT))
 from maas_platform.consumer_ocr import AsyncConsumerOCRRequest
 from maas_platform.chat_connector import ChatRequest as TextChatRequest
 from maas_platform.metering import UsageType
+from maas_platform.responses_connector import ResponsesRequest, TEXT_MODEL, VISION_MODELS
 from maas_platform.ocr_connector import OCRInput, OCRParameters, OCRResult
 from maas_platform.schemas import (
     DEFAULT_MAX_ATTEMPTS, MAX_ATTEMPTS, ApiError, ModelList, TaskArtifactSummary,
@@ -52,7 +53,7 @@ def json_response(description, schema, headers=None):
 
 
 S = {}
-for model in (ModelList, TaskCreate, TaskView, TaskResponse, TaskDetail, TaskArtifactSummary, ApiError,
+for model in (ResponsesRequest, ModelList, TaskCreate, TaskView, TaskResponse, TaskDetail, TaskArtifactSummary, ApiError,
               AsyncConsumerOCRRequest, OCRInput, OCRParameters, OCRResult):
     schema = model.model_json_schema(ref_template='#/components/schemas/{model}')
     S.update(schema.pop('$defs', {}))
@@ -294,6 +295,22 @@ S['TextChatRequest'] = text_chat
 S['TextChatRequest']['properties']['model']['examples'] = ['qwen3.5-9b-fp8']
 text_chat['if'] = {'required': ['min_tokens']}
 text_chat['then'] = {'properties': {'model': {'const': 'qwen3.5-9b-fp8'}}}
+
+S['ResponsesRequest']['properties']['model']['enum'] = [TEXT_MODEL, *VISION_MODELS]
+S['ResponsesRequest']['properties']['store']['const'] = False
+S['ResponsesRequest']['properties']['input']['description'] = (
+    '文本或消息数组。仅两款 Qwen4 接收 input_image，最多 60 张内嵌 JPEG/PNG。')
+S['ResponsesRequest']['properties']['reasoning']['description'] = (
+    'MaaS 默认关闭思考。9B 默认 effort=none，Qwen4 仅支持关闭。不能与 chat_template_kwargs 同传。')
+S['ResponsesRequest']['properties']['max_output_tokens']['description'] = (
+    '9B 上限 2048，Qwen4 上限 8192，输入和输出合计仍受模型上下文限制。')
+S['ModelResponse'] = obj({
+    'id': {'type': 'string'}, 'object': {'const': 'response'}, 'model': {'type': 'string'},
+    'status': {'enum': ['completed', 'incomplete', 'failed']},
+    'output': {'type': 'array', 'items': {'type': 'object'}},
+    'usage': {'type': ['object', 'null'], 'properties': {
+        k: {'type': 'integer', 'minimum': 0} for k in ('input_tokens', 'output_tokens', 'total_tokens')}},
+}, ['id', 'object', 'model', 'status', 'output'])
 
 S['ChatResponse'] = obj(
     {
@@ -640,6 +657,23 @@ P['/maas/v1/chat/completions']['post']['responses']['200']['content']['text/even
                'data: {"id":"chatcmpl-demo","object":"chat.completion.chunk","created":1,"model":"qwen3.5-9b-fp8","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}\n\n'
                'data: [DONE]\n\n',
 }
+
+add(
+    '/maas/v1/responses', 'post', 'createResponse', '文本与多图 Responses',
+    '三款 Qwen 均支持流式和非流式文本。两款 Qwen4 另支持多图和 text.format.type=json_schema。'
+    '只接受无状态调用，默认关闭思考。9B 与 Chat 共享授权和并发。'
+    '成功写入一笔同步 token 收据。非流式成功返回 X-Usage-ID，流式按时间和模型查询用量列表。'
+    '截断返回 incomplete 和实际用量，不生成成功收据。发送后不确定是否完成时避免自动重发。',
+    'Responses',
+    {200: json_response('非流式 Response 对象或流式 SSE。', ref('ModelResponse'), copy.deepcopy(sync_headers))},
+    {'required': True, 'content': {'application/json': {
+        'schema': ref('ResponsesRequest'),
+        'example': {'model': TEXT_MODEL, 'input': '17 + 25 = ?', 'max_output_tokens': 64, 'stream': False}}}},
+    codes=['400', '404', '409', '415', '429', '502'], overrides={'400': 'BadRequest'},
+)
+P['/maas/v1/responses']['post']['responses']['200']['content']['text/event-stream'] = {
+    'schema': {'type': 'string', 'description': '正文事件 response.output_text.delta，成功终态 response.completed。'
+               '单独处理 response.incomplete、response.failed、error 和断流，无需等待 [DONE]。'}}
 
 # 3. /maas/v1/artifacts POST
 upload_body = {
@@ -1042,14 +1076,15 @@ if real_file.exists():
 doc = {
     'openapi': '3.1.0',
     'info': {
-        'title': 'Cybercafe MaaS OCR 与文档推理 API',
-        'version': '2026-12-08',
+        'title': 'Cybercafe MaaS 推理 API',
+        'version': '2026-12-15',
         'description': (
             '## 概览与模型\n'
-            '本规范定义 Cybercafe MaaS 的 11 个客户操作。\n'
+            '本规范定义 Cybercafe MaaS 的 12 个客户操作。\n'
             '- **标准单图 OCR（`PP-OCRv4` / 兼容名 `ocr.default`）**支持同步 Chat `POST /maas/v1/chat/completions`、异步快捷入口 `POST /maas/v1/ocr`（总期限 120 秒）与统一任务入口 `POST /maas/v1/tasks`。\n'
             '- **多模态单图抽取与 OCR（`OvisOCR3` / 兼容名 `ocr.ovisocr3`）**：通过 `POST /maas/v1/tasks` 提交单图与可选 `prompt`，支持 `text`、`json_object` 和 `json_schema` 输出约束。\n'
             '- **多页文档解析（`Unlimited-OCR-2` / 兼容名 `document.unlimited-ocr-2`）**：通过 `POST /maas/v1/tasks` 提交 PDF、PNG 或 JPEG，支持 `artifact_id`、`document_base64` 和 `document_url` 三种输入方式，输出结构化版面与 Markdown。\n\n'
+            '- **Responses** 通过 `POST /maas/v1/responses` 提交文本和 Qwen4 多图结构化请求，按输入输出 token 计量。\n'
             '- **文本对话（`qwen3.5-9b-fp8`）**：通过 `POST /maas/v1/chat/completions` 发送纯文本消息，成功收据记录上游 token 用量。\n\n'
             '通过 `GET /maas/v1/models` 查询当前凭据可见的对外模型（仅返回新名，兼容别名沿用同一授权）。\n\n'
             '> **Batch 批处理状态提示**：Batch 批处理尚未实现，仅作参考；其独立草案维护在仓库 `docs/api/batch.openapi.yaml`（[E2 #3](https://github.com/WTaoGitHub/cybercafe-maas/issues/3)），不包含在本正式规范中。\n\n'
@@ -1088,6 +1123,7 @@ doc = {
     ],
     'security': [{'BearerAuth': []}],
     'tags': [
+        {'name': 'Responses', 'description': '无状态文本、多图和结构化输出。'},
         {'name': '同步OCR', 'description': '同步完成并返回 OCR 或文本生成结果。'},
         {'name': '文件', 'description': '上传和下载 project 隔离的输入与结果文件。'},
         {'name': '异步任务', 'description': '受理、查询和取消持久任务。'},

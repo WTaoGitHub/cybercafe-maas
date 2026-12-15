@@ -44,7 +44,7 @@ async def sse_data(response, byte_limit):
         del pending[:start]
 
 
-class ChatStreamResponse(StreamingResponse):
+class SyncStreamResponse(StreamingResponse):
     def __init__(self, upstream, stack, finish, token, name, revision, *, deadline,
                  max_bytes, include_usage, request_id):
         self.upstream, self.stack, self.finish = upstream, stack, finish
@@ -56,6 +56,35 @@ class ChatStreamResponse(StreamingResponse):
         super().__init__(self.events(), media_type='text/event-stream',
                          headers={'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no'})
 
+    async def stream_response(self, send):
+        async def send_before_deadline(message):
+            async with asyncio.timeout_at(self.deadline + 1):
+                await send(message)
+
+        await super().stream_response(send_before_deadline)
+
+    async def __call__(self, scope, receive, send):
+        try:
+            await super().__call__(scope, receive, send)
+        except (ClientDisconnect, TimeoutError):
+            pass
+        finally:
+            with CancelScope(shield=True):
+                try:
+                    try:
+                        await self.body_iterator.aclose()
+                    finally:
+                        await self.stack.aclose()
+                finally:
+                    try:
+                        if not self.settled:
+                            await run_in_threadpool(self.finish, self.token, False)
+                    finally:
+                        if self.release_slot is not None:
+                            self.release_slot()
+
+
+class ChatStreamResponse(SyncStreamResponse):
     async def events(self):
         terminal_choice = False
         usage_chunk = None
@@ -104,30 +133,3 @@ class ChatStreamResponse(StreamingResponse):
             await records.aclose()
         yield sse_event({'error': {'code': error, 'message': 'The completion stream ended without confirmation',
                                    'retryable': False, 'request_id': self.request_id}})
-
-    async def stream_response(self, send):
-        async def send_before_deadline(message):
-            async with asyncio.timeout_at(self.deadline + 1):
-                await send(message)
-
-        await super().stream_response(send_before_deadline)
-
-    async def __call__(self, scope, receive, send):
-        try:
-            await super().__call__(scope, receive, send)
-        except (ClientDisconnect, TimeoutError):
-            pass
-        finally:
-            with CancelScope(shield=True):
-                try:
-                    try:
-                        await self.body_iterator.aclose()
-                    finally:
-                        await self.stack.aclose()
-                finally:
-                    try:
-                        if not self.settled:
-                            await run_in_threadpool(self.finish, self.token, False)
-                    finally:
-                        if self.release_slot is not None:
-                            self.release_slot()

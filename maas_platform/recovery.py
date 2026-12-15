@@ -7,6 +7,7 @@ import time
 from types import SimpleNamespace
 from .capacity_admission import configuration, read_budget
 from .chat_connector import CHAT_DRIVER
+from .responses_connector import RESPONSES_DRIVER
 from .errors import ServiceError
 from .ocr_connector import OCRResult
 from .sync_ingress import SyncIngress
@@ -63,7 +64,7 @@ def probe_models(service):
 def probe_registered_models(service,credential_id,image_path):
     models = probe_models(service)
     if not models:return []
-    image_probe = any(model['driver'] != CHAT_DRIVER for model in models.values())
+    image_probe = any(model['driver'] not in (CHAT_DRIVER, RESPONSES_DRIVER) for model in models.values())
     if not credential_id or (image_probe and not image_path):
         raise ValueError('Recovery requires --credential-id and --probe-image for network models')
     binding=next((r for r in service.auth.bindings() if r['id']==credential_id),None)
@@ -75,6 +76,16 @@ def probe_registered_models(service,credential_id,image_path):
         if not media or len(data)>service.settings.max_input_bytes:raise ValueError('Probe must be a bounded PNG/JPEG file')
     outputs=[];ingress=SyncIngress(service)
     for name,model in models.items():
+        if model['driver'] == RESPONSES_DRIVER:
+            body = {'model': name, 'input': 'Reply with OK.', 'max_output_tokens': 16, 'temperature': 0}
+            response = asyncio.run(ingress.infer(who, body, probe=True, responses=True))
+            result = json.loads(response.body)
+            content = ''.join(part['text'] for item in result['output'] if item['type'] == 'message'
+                              for part in item['content'] if part['type'] == 'output_text')
+            if result['status'] != 'completed' or not content.strip():
+                raise ServiceError('RECOVERY_OUTPUT', 'Recovery response contains no answer', 502)
+            outputs.append({'model': name, 'revision': model['revision'], 'text_chars': len(content)})
+            continue
         if model['driver'] == CHAT_DRIVER:
             body = {'model': name, 'messages': [{'role': 'user', 'content': 'Reply with OK.'}],
                     'max_tokens': 8, 'temperature': 0}

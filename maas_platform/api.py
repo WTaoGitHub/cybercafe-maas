@@ -97,6 +97,12 @@ def create_app(settings=None, auth=None):
 
     @app.exception_handler(ServiceError)
     async def service_error(request, exc):
+        if request.url.path == '/maas/v1/responses':
+            kind = {401: 'authentication_error', 403: 'permission_error', 429: 'rate_limit_error'}.get(
+                exc.status, 'invalid_request_error' if exc.status < 500 else 'server_error')
+            return JSONResponse({'error': {'code': exc.code, 'type': kind, 'param': getattr(exc, 'param', None),
+                                           'message': exc.message, 'request_id': request.state.request_id,
+                                           'retryable': exc.retryable}}, status_code=exc.status)
         return JSONResponse({'error': {'code':exc.code,'message':exc.message,'retryable':exc.retryable,'request_id':request.state.request_id}},status_code=exc.status)
 
     @app.exception_handler(RequestValidationError)
@@ -129,6 +135,14 @@ def create_app(settings=None, auth=None):
         return await app.state.sync_ingress.infer(
             who, body, request_id=request.state.request_id,
             allow_text_chat=request.url.path == '/maas/v1/chat/completions')
+
+    @app.post('/maas/v1/responses')
+    async def responses(request: Request, who=Depends(identity)):
+        try:
+            body = await request.json()
+        except (ValueError, RecursionError):
+            raise ServiceError('SYNC_INPUT', 'Invalid JSON request', 422) from None
+        return await app.state.sync_ingress.infer(who, body, request_id=request.state.request_id, responses=True)
 
     @app.post('/maas/v1/artifacts', status_code=201)
     async def upload(request: Request, who=Depends(identity)):

@@ -1,0 +1,66 @@
+"""Responses streams terminate with a typed event, independently of [DONE]."""
+import asyncio
+import json
+import re
+
+import httpx
+from anyio import CancelScope
+from starlette.concurrency import run_in_threadpool
+
+from .chat_stream import SyncStreamResponse, sse_data, sse_event
+from .errors import ServiceError
+from .metering import receipt, tokens_from_response
+from .responses_connector import response_output
+
+
+def encode_event(frame):
+    return b'event: ' + frame['type'].encode('ascii') + b'\n' + sse_event(frame)
+
+
+class ResponsesStreamResponse(SyncStreamResponse):
+    async def events(self):
+        records = sse_data(self.upstream, self.max_bytes)
+        error = 'UNKNOWN_BACKEND_ACTIVITY'
+        response_id = None
+        try:
+            while True:
+                async with asyncio.timeout_at(self.deadline):
+                    data = await anext(records, None)
+                if data is None or data == b'[DONE]':
+                    break
+                frame = json.loads(data)
+                kind = frame.get('type')
+                if not isinstance(kind, str) or not re.fullmatch(r'response\.[a-z0-9_.]+', kind):
+                    break
+                obj = frame.get('response')
+                if obj is not None:
+                    if not isinstance(obj, dict) or not isinstance(obj.get('id'), str) or not obj['id']:
+                        break
+                    if response_id is not None and obj['id'] != response_id:
+                        break
+                    response_id = obj['id']
+                    obj['model'] = self.name
+                if kind in ('response.completed', 'response.incomplete', 'response.failed'):
+                    response_output(obj, self.name, kind.split('.')[1])
+                    success = kind == 'response.completed'
+                    usage = None
+                    if success:
+                        usage = receipt('sync', self.token, self.name, self.revision,
+                                        tokens_from_response(obj, responses=True), tokens_only=True)
+                    encoded = encode_event(frame)
+                    with CancelScope(shield=True):
+                        fenced = await run_in_threadpool(self.finish, self.token, True, success, usage)
+                        self.settled = True
+                    if fenced:
+                        raise ServiceError('EXECUTION_NOT_STARTED', 'Request closed before dispatch', 503)
+                    yield encoded
+                    return
+                yield encode_event(frame)
+        except ServiceError as exc:
+            error = exc.code
+        except (httpx.HTTPError, TimeoutError, ValueError, TypeError, AttributeError, RecursionError):
+            pass
+        finally:
+            await records.aclose()
+        yield encode_event({'type': 'error', 'code': error, 'param': None,
+                            'message': 'Response ended without confirmation', 'request_id': self.request_id})

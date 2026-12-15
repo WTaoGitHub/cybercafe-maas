@@ -84,14 +84,16 @@ def _reported_tokens(input_tokens, output_tokens):
             'source': 'upstream_reported', 'reason': None}
 
 
-def tokens_from_response(envelope):
+def tokens_from_response(envelope, *, responses=False):
     value=envelope.get('usage') if isinstance(envelope,dict) else None
     if value is None:
         return _unavailable_tokens('UPSTREAM_USAGE_ABSENT')
     if isinstance(value,dict):
-        a=value.get('prompt_tokens');b=value.get('completion_tokens');total=value.get('total_tokens')
+        a = value.get('input_tokens' if responses else 'prompt_tokens')
+        b = value.get('output_tokens' if responses else 'completion_tokens')
+        total = value.get('total_tokens')
         valid=all(_valid_token_count(n) for n in (a,b))
-        if valid and ('total_tokens' not in value or (type(total) is int and total==a+b)):
+        if valid and ('total_tokens' not in value or (_valid_token_count(total) and total==a+b)):
             return _reported_tokens(a, b)
     return _unavailable_tokens('UPSTREAM_USAGE_INVALID')
 

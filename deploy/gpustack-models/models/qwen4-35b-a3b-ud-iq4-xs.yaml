@@ -51,3 +51,13 @@ model:
     GPUSTACK_MODEL_RUNTIME_UID: '10001'
     GPUSTACK_MODEL_RUNTIME_GID: '10001'
   enable_model_route: true
+maas:
+  catalog:
+    qwen4-35b-a3b-ud-iq4-xs:
+      driver: gpustack.responses
+      upstream_model: qwen4-35b-a3b-ud-iq4-xs
+      revision: qwen4-35b-a3b-ud-iq4-xs-basalt-v0.7.3-ada.5
+      max_runtime_s: 120
+  pool:
+    slots_per_replica: 1
+    queue_limit: 1

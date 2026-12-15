@@ -100,9 +100,14 @@ def test_stream_open_error_preserves_http_status(chat_env):
             'state': 'COMPLETED', 'outcome': 'REJECTED'}
 
 
-def test_stream_disconnect_releases_controller_and_gpu_slot(chat_env):
+@pytest.mark.parametrize('path,request_body,first_chunk', [
+    (CHAT, BODY, WORD),
+    ('/maas/v1/responses', {'model': MODEL, 'input': 'Reply Beijing'},
+     'data: {"type":"response.output_text.delta","delta":"北京"}\n\n'.encode()),
+])
+def test_stream_disconnect_releases_controller_and_gpu_slot(chat_env, path, request_body, first_chunk):
     client, service = chat_env
-    stream = Upstream(WORD)
+    stream = Upstream(first_chunk)
     mock_upstream(client, lambda _: response(stream))
     api = client.app
     slots = api.state.sync_ingress.request_slots = BoundedSemaphore(2)
@@ -111,10 +116,10 @@ def test_stream_disconnect_releases_controller_and_gpu_slot(chat_env):
         stream.release = asyncio.Event()
         first_frame = asyncio.Event()
         disconnect = asyncio.Event()
-        body = json.dumps({**BODY, 'stream': True}).encode()
+        body = json.dumps({**request_body, 'stream': True}).encode()
         sent = False
         scope = {'type': 'http', 'asgi': {'version': '3.0', 'spec_version': '2.3'}, 'http_version': '1.1',
-                 'method': 'POST', 'scheme': 'http', 'path': CHAT, 'query_string': b'', 'root_path': '',
+                 'method': 'POST', 'scheme': 'http', 'path': path, 'query_string': b'', 'root_path': '',
                  'headers': [(b'authorization', b'Bearer gpustack_registered_a'),
                              (b'content-type', b'application/json')]}
 

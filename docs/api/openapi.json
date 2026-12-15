@@ -1,9 +1,9 @@
 {
   "openapi": "3.1.0",
   "info": {
-    "title": "Cybercafe MaaS OCR 与文档推理 API",
-    "version": "2026-12-08",
-    "description": "## 概览与模型\n本规范定义 Cybercafe MaaS 的 11 个客户操作。\n- **标准单图 OCR（`PP-OCRv4` / 兼容名 `ocr.default`）**支持同步 Chat `POST /maas/v1/chat/completions`、异步快捷入口 `POST /maas/v1/ocr`（总期限 120 秒）与统一任务入口 `POST /maas/v1/tasks`。\n- **多模态单图抽取与 OCR（`OvisOCR3` / 兼容名 `ocr.ovisocr3`）**：通过 `POST /maas/v1/tasks` 提交单图与可选 `prompt`，支持 `text`、`json_object` 和 `json_schema` 输出约束。\n- **多页文档解析（`Unlimited-OCR-2` / 兼容名 `document.unlimited-ocr-2`）**：通过 `POST /maas/v1/tasks` 提交 PDF、PNG 或 JPEG，支持 `artifact_id`、`document_base64` 和 `document_url` 三种输入方式，输出结构化版面与 Markdown。\n\n- **文本对话（`qwen3.5-9b-fp8`）**：通过 `POST /maas/v1/chat/completions` 发送纯文本消息，成功收据记录上游 token 用量。\n\n通过 `GET /maas/v1/models` 查询当前凭据可见的对外模型（仅返回新名，兼容别名沿用同一授权）。\n\n> **Batch 批处理状态提示**：Batch 批处理尚未实现，仅作参考；其独立草案维护在仓库 `docs/api/batch.openapi.yaml`（[E2 #3](https://github.com/WTaoGitHub/cybercafe-maas/issues/3)），不包含在本正式规范中。\n\n## 认证与隔离\n- 所有接口均使用管理员登记且已授权的 **Bearer 推理 Key**（非管理 Key）。\n- `project` 是 MaaS 的资源隔离与配额归属边界（不是 GPUStack cluster 或最终用户账号），由管理员在服务端绑定至 Bearer Key：一个 Key 唯一绑定一个 `project`，多个 Key 可共用同一 `project` 并共享其任务、文件、幂等空间及配额。\n- 调用方无需也不能在请求中指定或切换 `project`（`X-Project`、`X-User-ID` 等请求头不改变归属）；如需访问其他 `project`，请切换对应的 Bearer Key。跨 `project` 访问资源返回 `404`。\n\n## 输入与文档限额\n- **JSON 请求体**按整个请求体的字节数计量，包含 Base64 字符串和其他 JSON 字段。同步 Chat、`POST /maas/v1/ocr` 及内嵌 Base64 文件的 `POST /maas/v1/tasks` 默认最多 20 MiB。通过 `POST /maas/v1/tasks` 引用 `artifact_id` 或传入文件 URL 时，整个 JSON 请求体最多 64 KiB。\n- **文件上传**使用 `POST /maas/v1/artifacts`，请求体为文件原始字节。普通文件（包括图片和 `application/json` 文件）默认最多 10 MiB。对普通图片，上传阶段只检查文件字节数和声明的媒体类型。PDF 使用下方的独立上传上限。\n- **异步单图**使用内嵌 Base64 或 URL 时，从 Base64 还原或从 URL 下载的 PNG/JPEG 文件默认最多 10 MiB。解析图片时，宽 × 高最多 20,000,000 像素。\n- **异步文档**使用 `document_base64` 或 `document_url` 时，解码或下载得到的 PDF、PNG 或 JPEG 文件默认最多 10 MiB。\n- `Unlimited-OCR-2` 单请求 PDF 契约：1–10 页、≤ 90 MiB（94,371,840 字节），渲染 150/200 DPI（默认 150），单页 ≤ 10,000,000 像素、整份 ≤ 21,770,000 像素。单次尝试最多 600 秒，任务总期限默认 900 秒，可设为 1–3,600 秒。\n\n## 幂等、错误处理与计量\n- 异步任务创建使用 `Idempotency-Key` 保证项目内幂等；完成状态不明的推理不得换键重发。\n- 网关代理层在 `413`/`504` 等异常时可能返回 `text/html` 错误页，客户端应先校验 HTTP 状态码与 `Content-Type`。\n- 仅任务详情 `GET /maas/v1/tasks/{ident}` 支持 `usage_type` 筛选（`images` / `pages` / `tokens`），省略时返回完整最终收据（尚无最终收据时 `usage` 为 `null`）；三个专用用量接口 `/maas/v1/usages`、`/maas/v1/usages/{ident}` 与 `/maas/v1/tasks/{ident}/usage` 始终返回完整最终收据。部分示例响应取自脱敏历史验收数据，历史 ID 不可直接复用。"
+    "title": "Cybercafe MaaS 推理 API",
+    "version": "2026-12-15",
+    "description": "## 概览与模型\n本规范定义 Cybercafe MaaS 的 12 个客户操作。\n- **标准单图 OCR（`PP-OCRv4` / 兼容名 `ocr.default`）**支持同步 Chat `POST /maas/v1/chat/completions`、异步快捷入口 `POST /maas/v1/ocr`（总期限 120 秒）与统一任务入口 `POST /maas/v1/tasks`。\n- **多模态单图抽取与 OCR（`OvisOCR3` / 兼容名 `ocr.ovisocr3`）**：通过 `POST /maas/v1/tasks` 提交单图与可选 `prompt`，支持 `text`、`json_object` 和 `json_schema` 输出约束。\n- **多页文档解析（`Unlimited-OCR-2` / 兼容名 `document.unlimited-ocr-2`）**：通过 `POST /maas/v1/tasks` 提交 PDF、PNG 或 JPEG，支持 `artifact_id`、`document_base64` 和 `document_url` 三种输入方式，输出结构化版面与 Markdown。\n\n- **Responses** 通过 `POST /maas/v1/responses` 提交文本和 Qwen4 多图结构化请求，按输入输出 token 计量。\n- **文本对话（`qwen3.5-9b-fp8`）**：通过 `POST /maas/v1/chat/completions` 发送纯文本消息，成功收据记录上游 token 用量。\n\n通过 `GET /maas/v1/models` 查询当前凭据可见的对外模型（仅返回新名，兼容别名沿用同一授权）。\n\n> **Batch 批处理状态提示**：Batch 批处理尚未实现，仅作参考；其独立草案维护在仓库 `docs/api/batch.openapi.yaml`（[E2 #3](https://github.com/WTaoGitHub/cybercafe-maas/issues/3)），不包含在本正式规范中。\n\n## 认证与隔离\n- 所有接口均使用管理员登记且已授权的 **Bearer 推理 Key**（非管理 Key）。\n- `project` 是 MaaS 的资源隔离与配额归属边界（不是 GPUStack cluster 或最终用户账号），由管理员在服务端绑定至 Bearer Key：一个 Key 唯一绑定一个 `project`，多个 Key 可共用同一 `project` 并共享其任务、文件、幂等空间及配额。\n- 调用方无需也不能在请求中指定或切换 `project`（`X-Project`、`X-User-ID` 等请求头不改变归属）；如需访问其他 `project`，请切换对应的 Bearer Key。跨 `project` 访问资源返回 `404`。\n\n## 输入与文档限额\n- **JSON 请求体**按整个请求体的字节数计量，包含 Base64 字符串和其他 JSON 字段。同步 Chat、`POST /maas/v1/ocr` 及内嵌 Base64 文件的 `POST /maas/v1/tasks` 默认最多 20 MiB。通过 `POST /maas/v1/tasks` 引用 `artifact_id` 或传入文件 URL 时，整个 JSON 请求体最多 64 KiB。\n- **文件上传**使用 `POST /maas/v1/artifacts`，请求体为文件原始字节。普通文件（包括图片和 `application/json` 文件）默认最多 10 MiB。对普通图片，上传阶段只检查文件字节数和声明的媒体类型。PDF 使用下方的独立上传上限。\n- **异步单图**使用内嵌 Base64 或 URL 时，从 Base64 还原或从 URL 下载的 PNG/JPEG 文件默认最多 10 MiB。解析图片时，宽 × 高最多 20,000,000 像素。\n- **异步文档**使用 `document_base64` 或 `document_url` 时，解码或下载得到的 PDF、PNG 或 JPEG 文件默认最多 10 MiB。\n- `Unlimited-OCR-2` 单请求 PDF 契约：1–10 页、≤ 90 MiB（94,371,840 字节），渲染 150/200 DPI（默认 150），单页 ≤ 10,000,000 像素、整份 ≤ 21,770,000 像素。单次尝试最多 600 秒，任务总期限默认 900 秒，可设为 1–3,600 秒。\n\n## 幂等、错误处理与计量\n- 异步任务创建使用 `Idempotency-Key` 保证项目内幂等；完成状态不明的推理不得换键重发。\n- 网关代理层在 `413`/`504` 等异常时可能返回 `text/html` 错误页，客户端应先校验 HTTP 状态码与 `Content-Type`。\n- 仅任务详情 `GET /maas/v1/tasks/{ident}` 支持 `usage_type` 筛选（`images` / `pages` / `tokens`），省略时返回完整最终收据（尚无最终收据时 `usage` 为 `null`）；三个专用用量接口 `/maas/v1/usages`、`/maas/v1/usages/{ident}` 与 `/maas/v1/tasks/{ident}/usage` 始终返回完整最终收据。部分示例响应取自脱敏历史验收数据，历史 ID 不可直接复用。"
   },
   "servers": [
     {
@@ -37,6 +37,10 @@
     }
   ],
   "tags": [
+    {
+      "name": "Responses",
+      "description": "无状态文本、多图和结构化输出。"
+    },
     {
       "name": "同步OCR",
       "description": "同步完成并返回 OCR 或文本生成结果。"
@@ -319,6 +323,98 @@
                     }
                   }
                 }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/maas/v1/responses": {
+      "post": {
+        "operationId": "createResponse",
+        "summary": "文本与多图 Responses",
+        "description": "三款 Qwen 均支持流式和非流式文本。两款 Qwen4 另支持多图和 text.format.type=json_schema。只接受无状态调用，默认关闭思考。9B 与 Chat 共享授权和并发。成功写入一笔同步 token 收据。非流式成功返回 X-Usage-ID，流式按时间和模型查询用量列表。截断返回 incomplete 和实际用量，不生成成功收据。发送后不确定是否完成时避免自动重发。",
+        "tags": [
+          "Responses"
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "非流式 Response 对象或流式 SSE。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelResponse"
+                }
+              },
+              "text/event-stream": {
+                "schema": {
+                  "type": "string",
+                  "description": "正文事件 response.output_text.delta，成功终态 response.completed。单独处理 response.incomplete、response.failed、error 和断流，无需等待 [DONE]。"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "$ref": "#/components/headers/XRequestId"
+              },
+              "X-Usage-ID": {
+                "$ref": "#/components/headers/XUsageId"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControlNoStore"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/ConflictIdempotency"
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "502": {
+            "$ref": "#/components/responses/BadGateway"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          },
+          "504": {
+            "$ref": "#/components/responses/GatewayTimeout"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResponsesRequest"
+              },
+              "example": {
+                "model": "qwen3.5-9b-fp8",
+                "input": "17 + 25 = ?",
+                "max_output_tokens": 64,
+                "stream": false
               }
             }
           }
@@ -2640,6 +2736,425 @@
       }
     },
     "schemas": {
+      "InputImage": {
+        "additionalProperties": false,
+        "properties": {
+          "type": {
+            "const": "input_image",
+            "title": "Type",
+            "type": "string",
+            "description": "type 字段，约束见 schema。"
+          },
+          "image_url": {
+            "minLength": 1,
+            "title": "Image Url",
+            "type": "string",
+            "description": "image_url 字段，约束见 schema。"
+          },
+          "detail": {
+            "anyOf": [
+              {
+                "const": "auto",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Detail",
+            "description": "detail 字段，约束见 schema。"
+          }
+        },
+        "required": [
+          "type",
+          "image_url"
+        ],
+        "title": "InputImage",
+        "type": "object",
+        "description": "InputImage（与当前实现一致）"
+      },
+      "InputText": {
+        "additionalProperties": false,
+        "properties": {
+          "type": {
+            "const": "input_text",
+            "title": "Type",
+            "type": "string",
+            "description": "type 字段，约束见 schema。"
+          },
+          "text": {
+            "minLength": 1,
+            "title": "Text",
+            "type": "string",
+            "description": "text 字段，约束见 schema。"
+          }
+        },
+        "required": [
+          "type",
+          "text"
+        ],
+        "title": "InputText",
+        "type": "object",
+        "description": "InputText（与当前实现一致）"
+      },
+      "ResponseMessage": {
+        "additionalProperties": false,
+        "properties": {
+          "type": {
+            "anyOf": [
+              {
+                "const": "message",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Type",
+            "description": "type 字段，约束见 schema。"
+          },
+          "role": {
+            "enum": [
+              "user",
+              "system",
+              "developer",
+              "assistant"
+            ],
+            "title": "Role",
+            "type": "string",
+            "description": "role 字段，约束见 schema。"
+          },
+          "content": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "items": {
+                  "discriminator": {
+                    "mapping": {
+                      "input_image": "#/components/schemas/InputImage",
+                      "input_text": "#/components/schemas/InputText"
+                    },
+                    "propertyName": "type"
+                  },
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/InputText"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InputImage"
+                    }
+                  ]
+                },
+                "maxItems": 128,
+                "minItems": 1,
+                "type": "array"
+              }
+            ],
+            "title": "Content",
+            "description": "content 字段，约束见 schema。"
+          }
+        },
+        "required": [
+          "role",
+          "content"
+        ],
+        "title": "ResponseMessage",
+        "type": "object",
+        "description": "ResponseMessage（与当前实现一致）"
+      },
+      "ResponseReasoning": {
+        "additionalProperties": false,
+        "properties": {
+          "effort": {
+            "default": "none",
+            "enum": [
+              "none",
+              "low",
+              "medium",
+              "high"
+            ],
+            "title": "Effort",
+            "type": "string",
+            "description": "effort 字段，约束见 schema。"
+          }
+        },
+        "title": "ResponseReasoning",
+        "type": "object",
+        "description": "ResponseReasoning（与当前实现一致）"
+      },
+      "ResponseTemplate": {
+        "additionalProperties": false,
+        "properties": {
+          "enable_thinking": {
+            "default": false,
+            "title": "Enable Thinking",
+            "type": "boolean",
+            "description": "enable_thinking 字段，约束见 schema。"
+          }
+        },
+        "title": "ResponseTemplate",
+        "type": "object",
+        "description": "ResponseTemplate（与当前实现一致）"
+      },
+      "ResponseText": {
+        "additionalProperties": false,
+        "properties": {
+          "format": {
+            "discriminator": {
+              "mapping": {
+                "json_schema": "#/components/schemas/SchemaFormat",
+                "text": "#/components/schemas/TextFormat"
+              },
+              "propertyName": "type"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TextFormat"
+              },
+              {
+                "$ref": "#/components/schemas/SchemaFormat"
+              }
+            ],
+            "title": "Format",
+            "description": "format 字段，约束见 schema。"
+          }
+        },
+        "required": [
+          "format"
+        ],
+        "title": "ResponseText",
+        "type": "object",
+        "description": "ResponseText（与当前实现一致）"
+      },
+      "SchemaFormat": {
+        "additionalProperties": false,
+        "properties": {
+          "type": {
+            "const": "json_schema",
+            "title": "Type",
+            "type": "string",
+            "description": "type 字段，约束见 schema。"
+          },
+          "name": {
+            "pattern": "^[A-Za-z0-9_-]{1,64}$",
+            "title": "Name",
+            "type": "string",
+            "description": "name 字段，约束见 schema。"
+          },
+          "schema": {
+            "additionalProperties": true,
+            "title": "Schema",
+            "type": "object",
+            "description": "schema 字段，约束见 schema。"
+          },
+          "strict": {
+            "default": false,
+            "title": "Strict",
+            "type": "boolean",
+            "description": "strict 字段，约束见 schema。"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "maxLength": 1024,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Description",
+            "description": "description 字段，约束见 schema。"
+          }
+        },
+        "required": [
+          "type",
+          "name",
+          "schema"
+        ],
+        "title": "SchemaFormat",
+        "type": "object",
+        "description": "SchemaFormat（与当前实现一致）"
+      },
+      "TextFormat": {
+        "additionalProperties": false,
+        "properties": {
+          "type": {
+            "const": "text",
+            "title": "Type",
+            "type": "string",
+            "description": "type 字段，约束见 schema。"
+          }
+        },
+        "required": [
+          "type"
+        ],
+        "title": "TextFormat",
+        "type": "object",
+        "description": "TextFormat（与当前实现一致）"
+      },
+      "ResponsesRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "model": {
+            "title": "Model",
+            "type": "string",
+            "description": "model 字段，约束见 schema。",
+            "enum": [
+              "qwen3.5-9b-fp8",
+              "qwen4-35b-a3b-ud-q4-k-xl",
+              "qwen4-35b-a3b-ud-iq4-xs"
+            ]
+          },
+          "input": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ResponseMessage"
+                },
+                "maxItems": 128,
+                "minItems": 1,
+                "type": "array"
+              }
+            ],
+            "title": "Input",
+            "description": "文本或消息数组。仅两款 Qwen4 接收 input_image，最多 60 张内嵌 JPEG/PNG。"
+          },
+          "instructions": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Instructions",
+            "description": "instructions 字段，约束见 schema。"
+          },
+          "max_output_tokens": {
+            "default": 512,
+            "maximum": 8192,
+            "minimum": 1,
+            "title": "Max Output Tokens",
+            "type": "integer",
+            "description": "9B 上限 2048，Qwen4 上限 8192，输入和输出合计仍受模型上下文限制。"
+          },
+          "temperature": {
+            "anyOf": [
+              {
+                "maximum": 2,
+                "minimum": 0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Temperature",
+            "description": "temperature 字段，约束见 schema。"
+          },
+          "top_p": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0,
+                "maximum": 1,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Top P",
+            "description": "top_p 字段，约束见 schema。"
+          },
+          "stream": {
+            "default": false,
+            "title": "Stream",
+            "type": "boolean",
+            "description": "stream 字段，约束见 schema。"
+          },
+          "store": {
+            "default": false,
+            "title": "Store",
+            "type": "boolean",
+            "description": "store 字段，约束见 schema。",
+            "const": false
+          },
+          "text": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ResponseText"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "text 字段，约束见 schema。"
+          },
+          "reasoning": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ResponseReasoning"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "MaaS 默认关闭思考。9B 默认 effort=none，Qwen4 仅支持关闭。不能与 chat_template_kwargs 同传。"
+          },
+          "chat_template_kwargs": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ResponseTemplate"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "chat_template_kwargs 字段，约束见 schema。"
+          },
+          "seed": {
+            "anyOf": [
+              {
+                "maximum": 2147483647,
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Seed",
+            "description": "seed 字段，约束见 schema。"
+          }
+        },
+        "required": [
+          "model",
+          "input"
+        ],
+        "title": "ResponsesRequest",
+        "type": "object",
+        "description": "ResponsesRequest（与当前实现一致）"
+      },
       "ListedModel": {
         "properties": {
           "id": {
@@ -4215,6 +4730,60 @@
             }
           }
         }
+      },
+      "ModelResponse": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "object": {
+            "const": "response"
+          },
+          "model": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "completed",
+              "incomplete",
+              "failed"
+            ]
+          },
+          "output": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "usage": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "input_tokens": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "output_tokens": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "total_tokens": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          }
+        },
+        "required": [
+          "id",
+          "object",
+          "model",
+          "status",
+          "output"
+        ]
       },
       "ChatResponse": {
         "type": "object",

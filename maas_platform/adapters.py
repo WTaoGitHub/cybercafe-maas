@@ -97,18 +97,19 @@ from .ocr_connector import OCRAdapter
 from .document_ocr import DocumentOCRAdapter
 from .ovis_ocr import OvisOCRAdapter
 from .chat_connector import CHAT_DRIVER, ChatAdapter
+from .responses_connector import RESPONSES_DRIVER
 
 _REGISTRY = {'mock': EchoAdapter(), 'local.sha256': DigestAdapter(), 'gpustack.ocr': OCRAdapter(),
              'gpustack.document_ocr': DocumentOCRAdapter(), 'gpustack.ovisocr3': OvisOCRAdapter(),
-             CHAT_DRIVER: ChatAdapter()}
+             CHAT_DRIVER: ChatAdapter(), RESPONSES_DRIVER: ChatAdapter()}
 
 
 def supports_sync(driver):
-    return driver in ('gpustack.ocr', CHAT_DRIVER)
+    return driver in ('gpustack.ocr', CHAT_DRIVER, RESPONSES_DRIVER)
 
 
 def supports_async(driver):
-    return driver != CHAT_DRIVER
+    return driver not in (CHAT_DRIVER, RESPONSES_DRIVER)
 
 
 def adapter_for(driver):

@@ -14,7 +14,9 @@ from .adapters import supports_sync
 from .capacity_admission import Admission, follows_ready_capacity, unavailable
 from .capacity_trace import record_transport
 from .chat_connector import CHAT_DRIVER, chat_input, chat_output
-from .chat_stream import ChatStreamResponse
+from .chat_stream import ChatStreamResponse, SyncStreamResponse
+from .responses_connector import RESPONSES_DRIVER, TEXT_MODEL, VISION_MODELS, responses_input, response_output
+from .responses_stream import ResponsesStreamResponse
 from .controller_capacity import local_slots
 from .errors import ServiceError
 from .pp_ocr_execution import ATTEMPT_HEADER, check_success_headers, finished
@@ -176,37 +178,47 @@ class SyncIngress:
                     persist(c,row['project'],metering)
             return row and row['state'] == 'RESOLVED'
 
-    async def infer(self,who,body,probe=False,prepare_input=None,map_output=None,request_id=None,*,allow_text_chat=True):
+    async def infer(self,who,body,probe=False,prepare_input=None,map_output=None,request_id=None,*,allow_text_chat=True,responses=False):
         slots = self.request_slots
         if slots is None:
-            return await self._infer(who, body, probe, prepare_input, map_output, request_id, allow_text_chat)
+            return await self._infer(who, body, probe, prepare_input, map_output, request_id, allow_text_chat, responses)
         if not slots.acquire(blocking=False):
             raise ServiceError('SYNC_CONTROLLER_CAPACITY',
                                f'Synchronous controller capacity is full ({self.request_capacity_basis})',429,True)
         response = None
         try:
-            response = await self._infer(who, body, probe, prepare_input, map_output, request_id, allow_text_chat)
-            if isinstance(response, ChatStreamResponse):
+            response = await self._infer(who, body, probe, prepare_input, map_output, request_id, allow_text_chat, responses)
+            if isinstance(response, SyncStreamResponse):
                 response.release_slot = slots.release
             return response
         finally:
-            if not isinstance(response, ChatStreamResponse):
+            if not isinstance(response, SyncStreamResponse):
                 slots.release()
 
-    async def _infer(self,who,body,probe,prepare_input,map_output,request_id,allow_text_chat):
+    async def _infer(self,who,body,probe,prepare_input,map_output,request_id,allow_text_chat,responses):
         if not isinstance(body,dict) or not isinstance(body.get('model'),str) or type(body.get('stream',False)) is not bool:
             raise ServiceError('SYNC_INPUT', 'Use a registered logical model and a boolean stream value', 422)
         name=body['model'];model=self.service.model(name)
         text_chat = model['driver'] == CHAT_DRIVER
-        if body.get('stream') and (not text_chat or not allow_text_chat or probe):
+        if responses:
+            if not ((text_chat and name == TEXT_MODEL) or
+                    (model['driver'] == RESPONSES_DRIVER and name in VISION_MODELS)):
+                raise ServiceError('SYNC_UNSUPPORTED', 'Model does not support Responses', 422)
+            if probe and body.get('stream'):
+                raise ServiceError('SYNC_INPUT', 'Recovery requires a non-streaming response', 422)
+        elif (not supports_sync(model['driver']) or model['driver'] == RESPONSES_DRIVER
+              or (text_chat and not allow_text_chat)):
+            raise ServiceError('SYNC_UNSUPPORTED', 'Model does not support Chat Completions', 422)
+        elif body.get('stream') and (not text_chat or probe):
             raise ServiceError('SYNC_INPUT', 'Only text Chat Completions supports stream=true', 422)
-        if not supports_sync(model['driver']) or (text_chat and not allow_text_chat):
-            raise ServiceError('SYNC_UNSUPPORTED','This model does not support synchronous Chat Completions',422)
         self.service.auth.authorize(who,name,model)
-        if text_chat:
-            if 'min_tokens' in body and name != 'qwen3.5-9b-fp8':
+        if responses:
+            body = await run_in_threadpool(responses_input, body, self.service.settings.max_input_bytes)
+        elif text_chat:
+            if 'min_tokens' in body and name != TEXT_MODEL:
                 raise ServiceError('SYNC_INPUT', 'min_tokens is supported only for qwen3.5-9b-fp8 text chat', 422)
             body = chat_input(body)
+        endpoint = self.service.settings.gpustack_url + ('/v1/responses' if responses else '/v1/chat/completions')
         key=self.service.auth.key_for(who)
         runtime=min(model['max_runtime_s'],120)
         if prepare_input and getattr(self.service.settings, 'capacity_policy_file', None):
@@ -224,7 +236,7 @@ class SyncIngress:
             token, route = await self._admit(who, name, runtime + (10 if prepare_input else 0),
                                               probe, model, request_id)
         if body.get('stream'):
-            return await self._open_chat_stream(body, route, token, key, model, runtime, request_id)
+            return await self._open_stream(body, route, token, key, model, runtime, request_id, endpoint, responses)
         confirmed=True;successful=False;metering=None
         guarded=model.get('execution_guard',False)
         headers={'Authorization':'Bearer '+key,'Accept-Encoding':'identity'}
@@ -238,7 +250,7 @@ class SyncIngress:
                 async with self.client_factory(trust_env=False,follow_redirects=False,timeout=httpx.Timeout(runtime,connect=min(5,runtime))) as client:
                     if getattr(self.service.settings, 'capacity_policy_file', None):
                         record_transport('sync', token)
-                    async with client.stream('POST',self.service.settings.gpustack_url+'/v1/chat/completions',
+                    async with client.stream('POST',endpoint,
                         headers=headers,json={**body,'model':route}) as response:
                         gpu_ended = False
                         if guarded and 200 <= response.status_code < 300:
@@ -260,21 +272,31 @@ class SyncIngress:
                             raise ServiceError('UNKNOWN_BACKEND_ACTIVITY','Upstream completion is unconfirmed',503)
                         if response.status_code!=200:
                             raise ServiceError('UPSTREAM_REJECTED','Inference rejected by upstream',response.status_code)
-                        try:envelope=json.loads(raw)
-                        except ValueError:raise ServiceError('OUTPUT_INVALID','Upstream returned invalid JSON',502) from None
-                        if text_chat:
-                            envelope = chat_output(envelope)
-                            if envelope.get('model') != name:
-                                envelope['model'] = name
-                                raw = json.dumps(envelope, ensure_ascii=False).encode()
+                        if responses:
+                            confirmed = False  # HTTP 200 alone does not establish a terminal status.
+                        try:
+                            envelope = json.loads(raw)
+                        except (ValueError, RecursionError):
+                            raise ServiceError('OUTPUT_INVALID','Upstream returned invalid JSON',502) from None
+                        if responses:
+                            envelope = response_output(envelope, name)
+                            confirmed = True
+                            raw = json.dumps(envelope, ensure_ascii=False, allow_nan=False).encode()
+                        else:
+                            if text_chat:
+                                envelope = chat_output(envelope)
+                                if envelope.get('model') != name:
+                                    envelope['model'] = name
+                                    raw = json.dumps(envelope, ensure_ascii=False).encode()
                         output=map_output(bytes(raw)) if map_output else bytes(raw)
                         if len(output)>self.service.settings.max_output_bytes:
                             raise ServiceError('OUTPUT_SIZE','Converted inference output exceeds limit',502)
                         from .metering import receipt,tokens_from_response,single_image_ocr
-                        if not probe and (text_chat or single_image_ocr(body,envelope)):
-                            metering=receipt('sync',token,name,model['revision'],tokens_from_response(envelope),
-                                             tokens_only=text_chat)
-                        successful=True
+                        successful = not responses or envelope['status'] == 'completed'
+                        if successful and not probe and (responses or text_chat or single_image_ocr(body,envelope)):
+                            metering=receipt('sync',token,name,model['revision'],
+                                             tokens_from_response(envelope, responses=responses),
+                                             tokens_only=responses or text_chat)
                         response_headers={'Cache-Control':'no-store'}
                         if metering:response_headers['X-Usage-ID']=metering['id']
                         return Response(output,media_type='application/json',headers=response_headers)
@@ -285,14 +307,18 @@ class SyncIngress:
         finally:
             # A crashed process may not reach this write. Its expired DISPATCHING
             # record becomes UNKNOWN on the next admission/status inspection.
-            fenced = await run_in_threadpool(self.finish,token,confirmed,successful,metering=metering)
+            with CancelScope(shield=True):
+                fenced = await run_in_threadpool(self.finish,token,confirmed,successful,metering=metering)
             if fenced:
                 raise ServiceError('EXECUTION_NOT_STARTED','Request closed before any GPU obtained execution rights',503)
 
-    async def _open_chat_stream(self, body, route, token, key, model, runtime, request_id):
+    async def _open_stream(self, body, route, token, key, model, runtime, request_id, endpoint, responses):
         settings = self.service.settings
         deadline = asyncio.get_running_loop().time() + runtime
         include_usage = body.get('stream_options', {}).get('include_usage', False)
+        payload = {**body, 'model': route}
+        if not responses:
+            payload['stream_options'] = {'include_usage': True}
         stack = AsyncExitStack()
         confirmed = True
         try:
@@ -303,9 +329,9 @@ class SyncIngress:
                     record_transport('sync', token)
                 confirmed = False
                 upstream = await stack.enter_async_context(client.stream(
-                    'POST', settings.gpustack_url + '/v1/chat/completions',
+                    'POST', endpoint,
                     headers={'Authorization': 'Bearer ' + key, 'Accept-Encoding': 'identity'},
-                    json={**body, 'model': route, 'stream_options': {'include_usage': True}}))
+                    json=payload))
                 if upstream.status_code != 200:
                     confirmed = upstream.status_code in TERMINAL_HTTP_STATUSES
                     if confirmed:
@@ -314,7 +340,8 @@ class SyncIngress:
                 if (upstream.headers.get('content-encoding', 'identity') != 'identity'
                         or upstream.headers.get('content-type', '').split(';', 1)[0] != 'text/event-stream'):
                     raise ServiceError('OUTPUT_INVALID', 'GPUStack did not return uncompressed SSE', 502)
-            return ChatStreamResponse(upstream, stack, self.finish, token, body['model'], model['revision'],
+            stream_class = ResponsesStreamResponse if responses else ChatStreamResponse
+            return stream_class(upstream, stack, self.finish, token, body['model'], model['revision'],
                                       deadline=deadline, max_bytes=settings.max_output_bytes,
                                       include_usage=include_usage, request_id=request_id)
         except BaseException as exc:

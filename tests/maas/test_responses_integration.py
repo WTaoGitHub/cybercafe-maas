@@ -1,0 +1,220 @@
+import base64
+from io import BytesIO
+import json
+
+import httpx
+from PIL import Image
+import pytest
+
+from maas_platform.recovery import probe_registered_models
+from maas_platform.responses_connector import VISION_MODELS, responses_input
+from test_chat_integration import MODEL, ROUTE, CHAT, BODY, chat_env, apply_ready_capacity, mock_upstream
+from test_chat_stream_integration import Upstream, records, response
+from test_integration import env, headers
+
+
+PATH = '/maas/v1/responses'
+REQUEST = {'model': MODEL, 'input': 'Reply with OK.'}
+USAGE = {'input_tokens': 27, 'output_tokens': 3, 'total_tokens': 30,
+         'input_tokens_details': {'cached_tokens': 2}, 'output_tokens_details': {'reasoning_tokens': 1}}
+SCHEMA = {'type': 'json_schema', 'name': 'result', 'strict': True, 'schema': {
+    'type': 'object', 'properties': {'ok': {'type': 'boolean'}}, 'required': ['ok'], 'additionalProperties': False}}
+
+
+def result(status='completed', usage=USAGE, text='OK'):
+    return {'object': 'response', 'model': ROUTE, 'id': 'resp_test', 'status': status,
+            'output': [{'type': 'message', 'role': 'assistant', 'content': [{'type': 'output_text', 'text': text}]}],
+            'usage': usage}
+
+
+def event(kind, **data):
+    return ('event: ' + kind + '\r\ndata: ' + json.dumps({'type': kind, **data}, ensure_ascii=False) + '\r\n\r\n').encode()
+
+
+def reply(body, value):
+    if not body['stream']:
+        return httpx.Response(200, json=value)
+    final = event('response.' + value['status'], response=value)
+    first = event('response.created', response=result('in_progress'))
+    delta = event('response.output_text.delta', delta=value['output'][0]['content'][0]['text'])
+    return response(Upstream(first[:5], first[5:] + delta, final[:3], final[3:] + final))
+
+
+@pytest.fixture
+def models(chat_env):
+    client, service = chat_env
+    settings = service.settings
+    catalog = json.loads(settings.catalog_file.read_text())
+    policy = json.loads(settings.capacity_policy_file.read_text())
+    bindings = json.loads(settings.bindings_file.read_text())
+    for i, name in enumerate(VISION_MODELS, 12):
+        catalog[name] = {'driver': 'gpustack.responses', 'upstream_model': f'vision-{i}',
+                         'revision': 'r1', 'max_runtime_s': 10}
+        policy['pools'][name] = {'cluster_id': 2, 'model_id': i, 'owner_principal_id': 1,
+                                 'routes': {name: i + 100}, 'queue_limit': 1}
+        bindings['credentials'][0]['models'].append(name)
+    for file, obj in ((settings.catalog_file, catalog), (settings.capacity_policy_file, policy),
+                      (settings.bindings_file, bindings)):
+        file.write_text(json.dumps(obj))
+    budget = apply_ready_capacity(service, {i: {'cluster_id': 2, 'owner_principal_id': 1, 'ready_replicas': 1}
+                                            for i in (11, 12, 13)})
+    assert budget['global'] == {'total': 3, 'sync_reserved': 3, 'async_limit': 0}
+    service.pause(False)
+    return client, service
+
+
+def image():
+    buf = BytesIO()
+    Image.new('RGB', (128, 128), 'red').save(buf, format='JPEG')
+    return {'type': 'input_image', 'image_url': 'data:image/jpeg;base64,' + base64.b64encode(buf.getvalue()).decode()}
+
+
+@pytest.mark.parametrize('stream', [False, True])
+@pytest.mark.parametrize('name', [MODEL, *VISION_MODELS])
+def test_authorized_default_thinking_and_receipt(models, stream, name):
+    client, service = models
+    sent = []
+    payload = {**REQUEST, 'model': name, 'stream': stream}
+    if name != MODEL:
+        payload.update(input=[{'role': 'user', 'content': [{'type': 'input_text', 'text': 'Check.'}] + [image()] * 60}],
+                       text={'format': SCHEMA}, max_output_tokens=8192, seed=42)
+        assert len(json.dumps(payload)) > 65536
+
+    def upstream(req):
+        assert req.url.path == '/v1/responses' and req.headers['authorization'] == headers()['Authorization']
+        body = json.loads(req.content)
+        sent.append(body)
+        return reply(body, result(text='OK' if name == MODEL else '{"ok":true}'))
+
+    mock_upstream(client, upstream)
+    r = client.post(PATH, headers=headers(), json=payload)
+    assert r.status_code == 200, r.text
+    body, = sent
+    assert body['model'] == service.model(name)['upstream_model']
+    assert body['store'] is False and body['stream'] == stream and 'stream_options' not in body
+    if name == MODEL:
+        assert body['reasoning'] == {'effort': 'none'} and 'chat_template_kwargs' not in body
+    else:
+        assert body['chat_template_kwargs'] == {'enable_thinking': False}
+        assert body['input'] == payload['input'] and body['text'] == payload['text']
+    if stream:
+        assert 'x-usage-id' not in r.headers and r.headers['x-accel-buffering'] == 'no'
+        assert '[DONE]' not in r.text and 'event: response.completed' in r.text
+        created, delta, terminal = records(r)
+        assert created['response']['model'] == name and delta['type'] == 'response.output_text.delta'
+        value = terminal['response']
+    else:
+        value = r.json()
+    assert value['model'] == name and value['usage'] == USAGE
+    url = '/maas/v1/usages'
+    usage, = client.get(url, headers=headers(), params={'source_type': 'sync', 'model': name}).json()['items']
+    assert usage['model'] == name and usage['revision'] == service.model(name)['revision']
+    assert not {'successful_images','successful_pages'} & usage.keys()
+    assert usage['tokens'] == dict(status='available', source='upstream_reported', input_tokens=27,
+                                   output_tokens=3, reason=None)
+    if not stream:
+        assert r.headers['x-usage-id'] == usage['id']
+    assert client.get(url + '/' + usage['id'], headers=headers()).json() == usage
+    assert client.get(url + '/' + usage['id'], headers=headers('b')).status_code == 404
+
+
+def test_rejections_before_admission(models):
+    client, service = models
+    mock_upstream(client, lambda _: pytest.fail('Rejected input reached GPUStack'))
+    assert client.post(PATH, json=REQUEST).status_code == 401
+    assert client.post(PATH, json=REQUEST, headers=headers('b')).status_code == 403
+    assert client.post('/gpustack/v1/responses', json=REQUEST, headers=headers()).status_code == 404
+    vision = VISION_MODELS[0]
+    assert client.post(CHAT, json={**BODY, 'model': vision}, headers=headers()).status_code == 422
+    assert client.post('/maas/v1/tasks', json={'model': vision, 'input': {}},
+                       headers=headers(idem='reject')).json()['error']['code'] == 'ASYNC_UNSUPPORTED'
+    bad = [{'store': True}, {'background': True}, {'previous_response_id': 'resp_old'}, {'tools': []},
+           {'max_output_tokens': 2049}, {'stream': 1}, {'text': {'format': SCHEMA}},
+           {'input': [{'role': 'user', 'content': [image()]}]},
+           {'model': vision, 'text': {'format': {**SCHEMA, 'schema': {'$ref': 'https://example.org'}}}},
+           {'model': vision, 'input': [{'role': 'user', 'content': [image()] * 61}]},
+           {'model': vision, 'input': [{'role': 'user', 'content': [{'type': 'input_image',
+                                                                     'image_url': 'https://example.org/a.jpg'}]}]}]
+    for fields in bad:
+        r = client.post(PATH, json={**REQUEST, **fields}, headers=headers())
+        assert r.status_code == 422 and r.json()['error']['type'] == 'invalid_request_error'
+    with service.db.transaction() as db:
+        assert not db.execute('SELECT 1 FROM sync_activity').fetchone()
+
+
+@pytest.mark.parametrize('stream', [False, True])
+@pytest.mark.parametrize('status', ['failed', 'incomplete'])
+def test_terminal_non_success(chat_env, stream, status):
+    client, service = chat_env
+    obj = result(status)
+    obj['incomplete_details'] = {'reason': 'max_output_tokens'}
+    obj['error'] = {'message': 'private failure'} if status == 'failed' else None
+    mock_upstream(client, lambda req: reply(json.loads(req.content), obj))
+    r = client.post(PATH, json={**REQUEST, 'stream': stream}, headers=headers())
+    assert r.status_code == 200 and 'private failure' not in r.text
+    end = records(r)[-1]['response'] if stream else r.json()
+    assert end['status'] == status and end['usage'] == USAGE and 'x-usage-id' not in r.headers
+    assert not client.get('/maas/v1/usages', headers=headers()).json()['items']
+    with service.db.transaction() as db:
+        assert db.execute('SELECT state,outcome FROM sync_activity').fetchone() == {
+            'state': 'COMPLETED', 'outcome': 'REJECTED'}
+
+
+@pytest.mark.parametrize('usage', [None, {**USAGE, 'total_tokens': 31}, {**USAGE, 'output_tokens': True}])
+def test_unavailable_usage(chat_env, usage):
+    client, _ = chat_env
+    mock_upstream(client, lambda req: reply(json.loads(req.content), result(usage=usage)))
+    r = client.post(PATH, json=REQUEST, headers=headers())
+    item = client.get('/maas/v1/usages/' + r.headers['x-usage-id'], headers=headers()).json()
+    reason = 'UPSTREAM_USAGE_ABSENT' if usage is None else 'UPSTREAM_USAGE_INVALID'
+    assert item['tokens'] == dict(status='unavailable', source=None, input_tokens=None, output_tokens=None, reason=reason)
+
+
+@pytest.mark.parametrize('raw', [b'data: [DONE]\n\n', event('error', message='private'),
+                                  event('response.completed', response=result('incomplete'))])
+def test_unconfirmed_stream(chat_env, raw):
+    client, service = chat_env
+    mock_upstream(client, lambda req: response(Upstream(raw)))
+    r = client.post(PATH, json={**REQUEST, 'stream': True}, headers=headers())
+    assert records(r)[-1]['type'] == 'error' and 'private' not in r.text
+    with service.db.transaction() as db:
+        assert db.execute('SELECT state FROM sync_activity').fetchone()['state'] == 'UNKNOWN'
+        assert not db.execute('SELECT 1 FROM ocr_usage_records').fetchone()
+
+
+def test_recovery(models, monkeypatch):
+    client, service = models
+    from test_chat_integration import completion
+    mock_upstream(client, lambda req: completion() if req.url.path.endswith('/completions') else httpx.Response(200, json=result()))
+    monkeypatch.setattr('maas_platform.recovery.SyncIngress', lambda _: client.app.state.sync_ingress)
+    service.pause(True)
+    assert client.post(PATH, json=REQUEST, headers=headers()).status_code == 503
+    probes = probe_registered_models(service, 'a', None)
+    assert {r['model'] for r in probes} == {MODEL, *VISION_MODELS}
+    assert not client.get('/maas/v1/usages', headers=headers()).json()['items']
+
+
+def test_explicit_thinking():
+    assert responses_input({**REQUEST, 'chat_template_kwargs': {'enable_thinking': True}}, 1000)[
+        'chat_template_kwargs'] == {'enable_thinking': True}
+
+
+@pytest.mark.parametrize('stream', [False, True])
+def test_openai_sdk(chat_env, stream):
+    sdk = pytest.importorskip('openai')
+    transport = pytest.importorskip('httpx2') if int(sdk.__version__.split('.')[0]) >= 3 else httpx
+    client, _ = chat_env
+    mock_upstream(client, lambda req: reply(json.loads(req.content), result()))
+
+    def call(req):
+        r = client.post(req.url.path, headers={'Authorization': req.headers['authorization']}, content=req.content)
+        return transport.Response(r.status_code, headers=dict(r.headers), content=r.content)
+
+    with sdk.OpenAI(api_key='gpustack_registered_a', base_url='https://test.invalid/maas/v1', max_retries=0,
+                    http_client=transport.Client(transport=transport.MockTransport(call))) as api:
+        obj = api.responses.create(**REQUEST, stream=stream)
+        if stream:
+            created, delta, completed = list(obj)
+            assert created.type == 'response.created' and delta.delta == 'OK' and completed.type == 'response.completed'
+            obj = completed.response
+        assert obj.output_text == 'OK' and obj.usage.total_tokens == 30
