@@ -1,0 +1,269 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>Qwen4 视频标注｜三套单卡部署方案对比</title>
+<style>
+:root{--ink:#112c40;--soft:#50657a;--line:#d7e1e7;--mint:#007964;--teal:#008470;--pale:#e9f7f2;--blue:#305db4;--base:#728598;--navy:#0f2c41}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:74px}
+body{margin:0;background:#edf2f5;color:var(--ink);font:15px/1.6 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei","Noto Sans CJK SC",sans-serif;font-variant-numeric:tabular-nums}
+h1,h2,h3,p,dl,dd,figure{margin:0}
+h1,h2,h3{line-height:1.32;letter-spacing:-.015em}
+button,a{font:inherit;color:inherit}
+a{text-decoration:none}
+a:hover{color:var(--teal)}
+button{cursor:pointer;display:inline-flex;align-items:center;gap:6px;background:white;border:1px solid var(--line);padding:6px 12px;border-radius:6px;line-height:1.5}
+button:hover{border-color:var(--mint)}
+a:focus-visible,button:focus-visible{outline:3px solid #db8718;outline-offset:3px}
+nav{background:#fffffff7;border-bottom:1px solid var(--line);position:sticky;top:0;z-index:4}
+.nav-inner,.sheet{width:min(1100px,calc(100% - 48px));margin:auto}
+.nav-inner,.mast,.heading,.graph-head,.foot,.brand,.keys,.topmeta{display:flex;align-items:center;justify-content:space-between;gap:14px}
+.nav-inner{min-height:60px;font-size:14px;gap:24px}
+.brand{margin-right:auto;font-weight:700;gap:10px}
+.brand svg{width:29px;height:29px}
+main{padding:24px 0 40px}
+.sheet{padding:36px 50px;background:white;box-shadow:0 3px 16px #132c4009;border:1px solid #dfe7ec;border-radius:12px}
+.sheet+.sheet{margin-top:24px}
+.mast,.foot{color:var(--soft);font-size:13px}
+.mast{padding-bottom:14px;border-bottom:1px solid var(--line);flex-wrap:wrap;gap:5px}
+.kicker{font-weight:700;letter-spacing:.055em;color:var(--mint)}
+.kicker b{display:inline-block;margin-right:11px;font:700 13px/1.1 ui-monospace,monospace;border-right:1px solid #8fb2ad;padding-right:11px}
+h1{font-size:clamp(26px,3.5vw,38px);margin:23px 0 8px}
+.lead{font-size:16px;color:var(--soft)}
+.banner{display:grid;grid-template-columns:1fr 1fr;gap:0;padding:26px 0;margin-top:22px;border-radius:10px;color:white;background:var(--navy)}
+.banner>div{padding:0 30px}
+.banner>div+div{border-left:1px solid #486172}
+.banner h2{font-size:17px;color:#9ae9d2}
+.banner>div+div h2{color:#b9d3ff}
+.big{font-size:17px;font-weight:550;display:flex;align-items:baseline;gap:7px;line-height:1.2;margin:12px 0 9px}
+.big b{font:650 44px/1.12 Arial,sans-serif;letter-spacing:-.035em}
+.banner p{font-size:14px;color:#d7e4eb}
+.banner p strong{color:white}
+.heading{margin:27px 0 12px;flex-wrap:wrap;gap:6px}
+.heading h2{font-size:21px}
+.sub{font-size:13px;color:var(--soft)}
+.graphs{display:grid;grid-template-columns:1fr 1fr;gap:28px;margin-top:23px}
+figure{border-bottom:1px solid var(--line);padding:0 0 14px}
+.graph-head{margin-bottom:9px;gap:6px;min-height:32px}
+.graph-head h3{font-size:16px}
+.graph-head small{font-size:12px;font-weight:400;color:var(--soft);margin-left:5px;white-space:nowrap}
+.toggle{font-size:12px;color:var(--blue);padding:4px 9px;white-space:nowrap}
+.barrow{display:grid;grid-template-columns:110px 1fr 50px;gap:12px;align-items:center;padding:6px 0;font-size:14px}
+.barrow b{text-align:right;font:700 16px/1.3 Arial,sans-serif}
+.track{height:13px;border-radius:3px;background:#eff3f6;overflow:hidden}
+.fill{height:100%;background:var(--base);border-radius:3px;width:var(--w);transition:width .25s ease}
+.single .fill{background:var(--blue)}
+.dual .fill{background:var(--teal)}
+.single b,.single{color:var(--blue)}
+.dual b,.dual{color:var(--mint)}
+.caption,.note{font-size:14px;color:var(--soft);margin-top:12px}
+.caption strong,.note strong{color:var(--ink)}
+.tablebox{border-block:1px solid var(--line)}
+table{border-collapse:collapse;width:100%;font-size:14px;table-layout:fixed}
+th,td{text-align:right;padding:8px 13px;vertical-align:middle;line-height:1.45}
+th:first-child{text-align:left;width:31%}
+tbody th{font-weight:500}
+thead th{background:#f0f4f6;font-weight:650}
+thead .single{background:#eaf0fc}
+thead .dual{background:#def3ec}
+tbody tr+tr{border-top:1px solid #e6edf0}
+tbody td:last-child{background:#f2faf7}
+tbody tr:hover>*{background:#f0f5fa}
+.hi{color:var(--mint);font-weight:700}
+.lo{color:var(--blue);font-weight:700}
+.group{border-top:1px solid #c9d6e0}
+.foot{border-top:1px solid var(--line);margin-top:22px;padding-top:12px;gap:10px}
+.foot span:last-child{white-space:nowrap}
+.h2page{font-size:clamp(25px,3vw,32px);margin:20px 0 9px}
+.path{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-top:19px}
+.path article{background:#f1f5fa;padding:16px 19px;border-radius:8px;border-top:3px solid var(--blue)}
+.path article+article{background:var(--pale);border-color:var(--teal)}
+.path h3{font-size:16px;margin-bottom:6px}
+.path p,.detail{font-size:14px;color:#304e62}
+.params{border-top:1px solid var(--line)}
+.param{display:grid;grid-template-columns:30% 22% 1fr;align-items:center;gap:12px;border-bottom:1px solid var(--line);padding:14px 0}
+.param h3{font-size:15px}
+.param h3 small{display:block;font-size:12px;font-weight:500;color:var(--soft);margin-top:4px;line-height:1.45}
+code{font:12px ui-monospace,SFMono-Regular,Consolas,monospace;color:#4d6277;letter-spacing:-.03em;overflow-wrap:anywhere}
+.delta{line-height:1.55;font-size:14px}
+.delta strong{color:var(--mint);font-size:16px}
+.delta span{color:#617587}
+.delta i{font-style:normal;margin:0 .4em;color:var(--mint)}
+.delta small{display:block;font-size:12px;color:var(--soft)}
+.note{padding:13px 16px;background:#fbf6e9;border-left:3px solid #d69d37;border-radius:0 6px 6px 0;color:#594728}
+.method{margin-top:16px;display:grid;gap:6px;font-size:13px;color:var(--soft)}
+.method b{color:var(--ink);padding-right:6px}
+.sup{font-size:12px;color:var(--soft)}
+.mobile-break{display:none}
+@media(max-width:960px){
+ .sheet{padding:28px 26px}.graphs{gap:18px}.barrow{grid-template-columns:102px 1fr 47px;gap:8px;font-size:13px}
+ .graph-head small{display:block;margin-left:0}.banner>div{padding:0 20px}.graph-head{min-height:42px}
+}
+@media screen and (max-width:760px){
+ .nav-inner,.sheet{width:100%}.nav-inner{padding:0 15px;gap:15px;min-height:50px;font-size:13px}.brand svg{width:24px;height:24px}.nav-inner button{padding:5px 8px}
+ main{padding:0}.sheet{padding:23px 18px;border:0;border-radius:0;box-shadow:none}.sheet+.sheet{margin-top:10px}
+ .mast,.foot{font-size:11px}.banner,.path,.graphs{grid-template-columns:1fr}.banner{padding:0 19px}.banner>div{padding:17px 0}.banner>div+div{border-top:1px solid #486172;border-left:none}.banner p{font-size:13px}.big{font-size:15px;margin:7px 0}.big b{font-size:35px}
+ .heading h2{font-size:19px}.lead{font-size:15px}.graph-head{min-height:32px}.graph-head small{display:inline;margin-left:6px}
+ .barrow{grid-template-columns:104px 1fr 47px}.graphs{gap:12px}.heading{margin-top:22px}
+ .caption,.note,.detail,.path p{font-size:13px}.path{gap:10px}.param{grid-template-columns:1fr 1fr;gap:8px}.param p{grid-column:1/-1}.delta{text-align:right}
+ table{font-size:12px}th,td{padding:8px 4px;overflow-wrap:anywhere}th:first-child{width:29%}th:first-child{padding-left:0}
+ th span{display:block}.foot{align-items:flex-start}.method{font-size:12px}.brand{gap:6px}
+}
+@media screen and (max-width:505px){.printlabel,.brand .long,.nav-inner a:first-of-type{display:none}.nav-inner{gap:12px}.graph-head small{font-size:11px}.delta{font-size:13px}.delta strong{font-size:14px}code{font-size:11px}}
+@media screen and (max-width:480px){.mobile-break{display:block}.path code{white-space:nowrap}th,td{padding-inline:3px}td{word-break:keep-all}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}.fill{transition:none}}
+@page{size:A4;margin:12mm 13mm}
+@media print{
+ *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+ body{background:white;font-size:10pt;line-height:1.43}nav,.toggle,.screen-only{display:none!important}
+ main{padding:0}.sheet{width:100%;padding:0;border:0;box-shadow:none;margin:0;border-radius:0}
+ .sheet+.sheet{break-before:page;margin-top:0}
+ .mast,.foot,.sub,.sup,.method{font-size:8.5pt}.mast{padding-bottom:8px}h1{font-size:22pt;margin:13px 0 5px}
+ .lead{font-size:10pt}.banner{margin-top:14px;padding:17px 0}.banner>div{padding:0 16px}.banner h2{font-size:11pt}
+ .big{font-size:11pt;margin:6px 0}.big b{font-size:25pt}.banner p{font-size:9pt}
+ .graphs{gap:24px;margin-top:14px}.barrow{grid-template-columns:95px 1fr 42px;font-size:9pt;gap:7px;padding:4px 0}
+ .graph-head{min-height:0;margin-bottom:5px}.graph-head h3{font-size:10.5pt}.graph-head small{font-size:8pt;display:inline;margin-left:4px}
+ .barrow b{font-size:10pt}.track{height:9px}figure{padding-bottom:10px}
+ .caption,.note,.detail,.path p{font-size:9pt}.heading{margin:15px 0 8px}.heading h2{font-size:13pt}
+ table{font-size:9pt}th,td{padding:5px 7px}tr,.param,article,figure{break-inside:avoid}
+ .h2page{font-size:19pt;margin:12px 0 6px}.path{gap:12px;margin-top:12px}.path article,.note{padding:9px 12px}
+ .path h3{font-size:10pt}.param{padding:8px 0;grid-template-columns:29% 22% 1fr;gap:8px}
+ code,.delta small,.param h3 small{font-size:8pt}.param h3,.delta,.delta strong{font-size:9.5pt}
+ .caption,.note,.method,.foot{margin-top:9px}.foot{padding-top:7px}.method{gap:4px}
+ #parameters .param{padding:6px 0}#parameters th,#parameters td{padding:4px 7px}#parameters .heading{margin:12px 0 6px}#parameters .method{line-height:1.35}
+}
+</style>
+</head>
+<body>
+<nav aria-label="报告导航"><div class="nav-inner">
+ <div class="brand"><svg aria-hidden="true" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="#102e42"/><path d="M7 9h18M7 16h12M7 23h7" fill="none" stroke="#74e3c3" stroke-width="3.4" stroke-linecap="round"/></svg>Qwen4<span class="long">视频标注评估</span></div>
+ <a href="#summary">方案对比</a><a href="#parameters">参数优化</a>
+ <button type="button" id="print" aria-label="打印或保存为 PDF"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M6 9V3h12v6M6 18H3V9h18v9h-3M6 14h12v7H6z"/><path d="M16 11.5h2"/></svg>打印<span class="printlabel"> / PDF</span></button>
+</div></nav>
+<main>
+<section class="sheet" id="summary" aria-labelledby="title">
+ <div class="mast"><span class="kicker"><b>01</b>部署建议</span><span>Qwen4-35B-A3B　/　2026 年 12 月 15 日</span></div>
+ <h1 id="title">视频标注单卡部署方案对比</h1>
+ <p class="lead">每组完成 150 个窗口，共处理 7,480 张图片。每窗一次请求，单路逐个处理，双路可同时处理两窗。</p>
+ <div class="banner">
+  <div><h2>批量标注选 4080 SUPER 双路</h2>
+   <div class="big"><b>16</b>分<b>21</b>秒 <span>完成 150 窗</span></div>
+   <p>较同卡单路节省 <strong>3 分 34 秒</strong>，每分钟多完成 <strong>21.8%</strong> 的窗口。当前服务采用此配置。</p>
+  </div>
+  <div><h2>优先响应选 4080 SUPER 单路</h2>
+   <div class="big"><b>7.95</b>秒 <span>平均完成一窗</span></div>
+   <p>比同卡双路平均少等 <strong>5.10 秒</strong>。150 个窗口中，<strong>147 个</strong>在单路下耗时更短。</p>
+  </div>
+ </div>
+ <div class="graphs">
+  <figure aria-labelledby="rateTitle">
+   <div class="graph-head"><h3 id="rateTitle">批量吞吐<small>窗/分钟 · 越高越好</small></h3></div>
+   <div class="barrow"><span>4070 Ti 单路</span><div class="track"><div class="fill" style="--w:60.6%"></div></div><b>6.06</b></div>
+   <div class="barrow single"><span>4080S 单路</span><div class="track"><div class="fill" style="--w:75.3%"></div></div><b>7.53</b></div>
+   <div class="barrow dual"><span>4080S 双路</span><div class="track"><div class="fill" style="--w:91.7%"></div></div><b>9.17</b></div>
+  </figure>
+  <figure aria-labelledby="latTitle">
+   <div class="graph-head"><h3 id="latTitle">整窗耗时 <span id="mode">P95</span><small>秒 · 越低越好</small></h3><button type="button" class="toggle" id="change" aria-controls="durations">看平均值</button></div>
+   <div id="durations" aria-live="polite">
+    <div class="barrow" data-tail="13.67" data-avg="9.85"><span>4070 Ti 单路</span><div class="track"><div class="fill" style="--w:56.96%"></div></div><b>13.67</b></div>
+    <div class="barrow single" data-tail="11.21" data-avg="7.95"><span>4080S 单路</span><div class="track"><div class="fill" style="--w:46.71%"></div></div><b>11.21</b></div>
+    <div class="barrow dual" data-tail="21.08" data-avg="13.05"><span>4080S 双路</span><div class="track"><div class="fill" style="--w:87.83%"></div></div><b>21.08</b></div>
+   </div>
+  </figure>
+ </div>
+ <p class="caption"><strong>双路怎样缩短整批时间？</strong> 两个窗口的处理时间可以重叠，因此整卡每分钟完成更多窗口。两个请求共享一张卡，平均每窗等待完整结果的时间也会变长。P95 表示约 95% 的请求在该时间内完成。</p>
+ <div class="heading"><h2>150 窗实测</h2><span class="sub">4080S 即 RTX 4080 SUPER　·　均使用单张显卡</span></div>
+ <div class="tablebox"><table aria-label="三组业务与引擎指标">
+ <thead><tr><th scope="col">业务指标</th><th scope="col">4070 Ti <span>单路基线</span></th><th class="single" scope="col">4080S <span>单路推荐</span></th><th class="dual" scope="col">4080S <span>双路推荐</span></th></tr></thead>
+ <tbody>
+ <tr><th scope="row">整批耗时</th><td>24分<br class="mobile-break">44.03秒</td><td>19分<br class="mobile-break">54.84秒</td><td class="hi">16分<br class="mobile-break">21.06秒</td></tr>
+ <tr><th scope="row">吞吐较基线提升</th><td>基线</td><td>+24.2%</td><td class="hi">+51.3%</td></tr>
+ <tr><th scope="row">首字平均 / P95（秒）</th><td>5.81 / <br class="mobile-break">6.96</td><td class="lo">5.39 / <br class="mobile-break">6.58</td><td>5.73 / <br class="mobile-break">10.58</td></tr>
+ <tr><th scope="row">整窗平均 / P95（秒）</th><td>9.85 / <br class="mobile-break">13.67</td><td class="lo">7.95 / <br class="mobile-break">11.21</td><td>13.05 / <br class="mobile-break">21.08</td></tr>
+ <tr class="group"><th scope="row">总输出（token）</th><td>128,522</td><td>129,180</td><td>134,786</td></tr>
+ <tr><th scope="row">全卡输入速率</th><td>2,104.1</td><td>2,613.4</td><td class="hi">3,182.9</td></tr>
+ <tr><th scope="row">全卡输出速率</th><td>86.6</td><td>108.1</td><td class="hi">137.4</td></tr>
+ <tr><th scope="row">逐窗输入处理 · Prefill</th><td>5,688</td><td>5,792</td><td>7,299</td></tr>
+ <tr><th scope="row">逐窗输出生成 · Decode</th><td>210.0</td><td>344.8</td><td>138.0</td></tr>
+ </tbody></table></div>
+ <p class="caption">速率单位为 tokens/s。全卡速率以整批 token 数除以整批耗时，逐窗速率取引擎各请求相应阶段的平均值。首字和整窗延迟均从客户端发出请求算起，包含排队时间。</p>
+ <p class="note"><strong>如何解读 51.3% 的提升</strong>　这是两套部署在各自负载下的吞吐差异。4070 Ti 采用原业务视频和本地 SSD，4080S 使用公开第一人称视频与网络存储。两地模型包、引擎构建也有差异，无法将增益全部归因于显卡。</p>
+ <div class="method">
+  <p><b>共同设置</b>Unsloth UD-Q4_K_XL · BF16 视觉 · 33,792 上下文 · INT8 KV · DFlash2 推测解码（spec 8）· 关闭思考和提示缓存。均使用 Responses API、结构化输出，每窗最多生成 8,192 个 token。</p>
+  <p><b>比较口径</b>三组输入均为 3,122,594 个 token，平均每窗 49.87 张图片。4080S 两组窗口一致，双路输出多 4.3%。单路沿用在线实例，双路另预热 3 窗。整批用时不含模型加载和额外预热。</p>
+ </div>
+ <div class="foot"><span>视频标注　/　单卡部署评估</span><span>01　/　02</span></div>
+</section>
+<section class="sheet" id="parameters" aria-labelledby="configTitle">
+ <div class="mast"><span class="kicker"><b>02</b>参数优化</span><span>4080S　/　Basalt-Ada v0.7.3-ada.2</span></div>
+ <h2 class="h2page" id="configTitle">从本地磁盘到无盘部署</h2>
+ <p class="lead">4080S 通过网络文件系统（NFS）读取模型。处理输入时，引擎会临时借用存放部分模型权重（专家）的显存。主机内存中有副本，就能在归还显存时直接恢复权重。</p>
+ <div class="path">
+  <article><h3>4070 Ti 基线 → 4080S 单路</h3>
+   <p>约 10.7 GiB 的输入向量查找表（PLE）由按需读盘改为常驻内存（<code>--ple-io ram</code>）。显存预留 <code>--vram-reserve-mib</code> 从 320 增至 700 MiB。</p></article>
+  <article><h3>4080S 单路 → 4080S 双路</h3>
+   <p>启动时为两路分配完整上下文缓存。计划借出的 970 个显存槽位都有主机副本，覆盖率达 100%。预热后的 150 窗未从 NFS 读取模型文件。</p></article>
+ </div>
+ <div class="heading"><h2>4080S 的四项主要改动</h2><span class="sub">蓝色为单路，绿色为双路。小批对照均在双路下进行。</span></div>
+ <div class="params">
+  <div class="param">
+   <h3>并发上限<small><code>--max-running</code></small></h3>
+   <div class="delta"><b class="single">1 路</b><i>→</i><strong>2 路</strong><small>客户端并发同步调整</small></div>
+   <p class="detail">让两个请求重叠执行，仍只运行一个模型实例。双路适合批量处理，需接受更长的单窗等待。</p>
+  </div>
+  <div class="param">
+   <h3>输入分块上限<small><code>--prefill</code></small></h3>
+   <div class="delta"><b class="single">4096</b><i>→</i><strong>5120</strong><small>单位为 token</small></div>
+   <p class="detail">按分块上限计算，60 图完整窗从 7 块减至 5 块。30 窗对照中，6400 虽快 8.22 秒，却从 NFS 读取了 1.48 GB 专家权重，因此保留 5120。</p>
+  </div>
+  <div class="param">
+   <h3>显存与上下文分配<small><code>--vram-elastic</code><br><code>--vram-segment-mib</code></small></h3>
+   <div class="delta"><b class="single">默认</b><i>→</i><strong>启用</strong><small>分段设为 128 MiB</small></div>
+   <p class="detail">KV 缓存保存历史计算结果。双路 4096 的 3 窗对照中，每路初始容量从 4,096 增至 33,792，避免运行中扩容挤占专家显存。专家重复读取从 9.56 GB 降至 0。</p>
+  </div>
+  <div class="param">
+   <h3>主机内存预留<small><code>--ram-reserve-mib</code></small></h3>
+   <div class="delta"><b class="single">2048</b><i>→</i><strong>768</strong><small>单位为 MiB</small></div>
+   <p class="detail">双路 5120 的 30 窗对照中，预留从 1024 降至 768 MiB，副本覆盖从 921/970 升至 970/970。专家读取从 669 MB 降至 0，吞吐基本持平。</p>
+  </div>
+ </div>
+ <div class="heading"><h2>资源与运行环境</h2><span class="sub">150 窗正式批　·　内存与显存均为观测峰值</span></div>
+ <div class="tablebox"><table aria-label="三套部署的参数与运行资源">
+ <thead><tr><th scope="col">配置 / 资源</th><th scope="col">4070 Ti <span>单路基线</span></th><th scope="col" class="single">4080S <span>单路推荐</span></th><th scope="col" class="dual">4080S <span>双路推荐</span></th></tr></thead>
+ <tbody>
+  <tr><th scope="row">显存规格 / 峰值</th><td>12 GB / <br class="mobile-break">11.47 GiB</td><td>16 GB / <br class="mobile-break">15.20 GiB</td><td>16 GB / <br class="mobile-break">15.86 GiB</td></tr>
+  <tr><th scope="row">内存条件</th><td>64 GB <br class="mobile-break">限 32 GiB</td><td>整机 32 GB</td><td>整机 32 GB</td></tr>
+  <tr><th scope="row">内存峰值</th><td>作业 <br class="mobile-break">28.55 GiB</td><td>整机 <br class="mobile-break">27.77 GiB</td><td>整机 <br class="mobile-break">29.30 GiB</td></tr>
+  <tr><th scope="row">输入分块 / 内存预留</th><td>均未记录</td><td>4096 / <br class="mobile-break">2048 MiB</td><td class="hi">5120 / <br class="mobile-break">768 MiB</td></tr>
+  <tr><th scope="row">专家缓存命中率</th><td>88.67%</td><td>96.61%</td><td>96.22%</td></tr>
+  <tr><th scope="row">草稿接受率</th><td>84.09%</td><td>86.83%</td><td>86.21%</td></tr>
+  <tr><th scope="row">NFS 服务端读量</th><td>本地 SSD</td><td>7.812 GB</td><td class="hi">0 B</td></tr>
+ </tbody></table></div>
+ <p class="note"><strong>运行边界</strong>　4080S 两组均无失败、无重启。双路显存接近上限，整机可见内存约 31.16 GiB，峰值余量约 1.85 GiB。此次双路连续运行约 16 分钟，尚未验证数小时负载。两组有 64 窗标注段数不同，尚未逐帧验证两组的标注质量是否相当。</p>
+ <div class="method">
+  <p><b>统计口径</b>单路 NFS 读量含其他客户端。双路另按模型文件核实零读取。两项比例均取逐窗均值。专家缓存命中率衡量生成时所需的专家权重有多少已在显存。草稿接受率表示小模型提前预测的内容中有多少被主模型采纳。</p>
+  <p><b>数据来源</b>12 月 8 日 4070 Ti 外部复现记录，12 月 14 日 4080S 单路实测，12 月 15 日双路实测与参数对照。外部组缺少逐窗日志，采用原记录的延迟和阶段速率。参数对照各测一轮，整批增益由多项改动共同产生。</p>
+ </div>
+ <div class="foot"><span>视频标注　/　2026 年 12 月</span><span>02　/　02</span></div>
+</section>
+</main>
+<script>
+const button=document.getElementById("change");
+let avg=false;
+button.onclick=()=>{
+ avg=!avg;
+ document.getElementById("mode").textContent=avg?"平均":"P95";
+ button.textContent=avg?"看 P95":"看平均值";
+ for(const row of document.querySelectorAll("#durations .barrow")){
+  const value=avg?row.dataset.avg:row.dataset.tail;
+  row.querySelector("b").textContent=value;
+  row.querySelector(".fill").style.setProperty("--w",Number(value)*100/24+"%");
+ }
+};
+document.getElementById("print").onclick=()=>window.print();
+</script>
+</body>
+</html>
