@@ -179,3 +179,41 @@ python3 -B tests/deploy/qwen4_video/measure_concurrent.py "$WORK/replay" "$WORK/
 - 将完成窗数乘 60、输入总 tokens 和输出总 tokens 分别除以首条开始到末条完成的秒数，得到窗/分钟、全卡输入与输出 tokens/s。NFS 用同一批次服务端总增量，包含其他客户端。不要相加并发请求的读量。客户端首字与整窗 P95 取升序第 29 项。
 - GPUStack 采样整机及显卡已用内存。引擎 `sN done` 的完成顺序可与 HTTP 返回顺序不同，按输入输出 token 数组合及频次核对，再分别对专家命中率、草稿接受率取逐窗算术平均。保留实际槽位号分布。单路日志合并脚本不适用于并发组。
 - 请求出错会停止分发，等待在途请求返回。检查 `batch.json` 的完成数、失败编号和退出码，逐条检查 `metrics.jsonl` 与原始回答。不要发布请求、回答、绝对时间或私有日志。测试结束恢复原模型参数和副本数。
+
+### 按模型文件统计专家重复读取
+
+适用于单个 Basalt v2 文件，要求客户端与获授权的 Linux NFS 服务端同机，测试时仅一个实例读取这个文件。使用 Python 3.10+、bpftrace 0.20.2 和带 BTF 的 nfsd 模块。先用 `bpftrace -lv 'kfunc:nfsd:__traceiter_nfsd_read_done'` 核对内核参数。去掉第一个 `__data` 后的顺序须为 rqstp、fhp、offset、len。时间戳须与 Python 的单调时钟一致。采集前登记进程和临时目录，结束时停止探针。不要提交原始事件。
+
+在本目录运行。设 `PACK` 为 NFS 服务端的实际文件，`RUN` 为本轮独立工作目录。第一个终端启动采样并等到 READY。先在加载或预热期间确认有本模型事件，排除探针不生效。只记录设备号和 inode 均匹配的读操作。
+
+```sh
+umask 077
+set -- $(python3 -c 'import os,sys
+s=os.stat(sys.argv[1])
+print(s.st_ino, (os.major(s.st_dev)<<20) | os.minor(s.st_dev))' "$PACK")
+bpftrace -q -B line expert_reads.bt "$1" "$2" > "$RUN/events" 2> "$RUN/errors"
+```
+
+第二个终端使用前文的输入、环境变量和 GPUStack 逻辑入口。将 `INPUT` 指向按 061、072、086 顺序编号的三份请求，`MODEL` 与其 model 字段一致，`N` 为引擎并发。下例把整批计时放在两个时钟样本之间。
+
+```sh
+python3 -B - "$RUN" "$MODEL" "$INPUT" "$RUN/batch" --workers "$N" --count 3 <<'PY'
+import json, sys, time
+from pathlib import Path
+import measure_concurrent, measure_responses
+root = Path(sys.argv.pop(1))
+measure_responses.BASE_MODEL = sys.argv.pop(1)
+first = [time.monotonic_ns(), time.time_ns()]
+measure_concurrent.main()
+last = [time.monotonic_ns(), time.time_ns()]
+(root / "clock").write_text(json.dumps([first, last]))
+PY
+```
+
+回到第一个终端按 Ctrl+C 停止采样，检查标准错误及事件文件，存在丢事件、时钟异常或采样中断则重新测量。随后运行
+
+```sh
+python3 -B expert_reads.py "$PACK" "$RUN/batch" "$RUN/events" "$RUN/clock"
+```
+
+脚本从文件头读取 experts 段的起止偏移，按第一窗发出到最后一窗结束截取完成事件。每次读取只计与专家段相交的部分，累计字节减去这些区间的并集长度即为重复字节。统计按批次去重，包括跨窗重复及文件预读。对照 `file_bytes` 和 `server_bytes` 排查其他流量及漏采，后者覆盖整个 NFS 服务端。若没有事件且无法确认探针有效，应报告缺测。

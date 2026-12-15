@@ -1,0 +1,11 @@
+// Load the nfsd module's BTF for struct svc_fh. Record only reads of the selected file.
+// Requires nfsd_read_done(rqstp, fhp, offset, len). Check the kernel signature first.
+kfunc:nfsd:__traceiter_nfsd_read_done /0/ { exit(); }
+rawtracepoint:nfsd_read_done
+{
+    $i = ((struct svc_fh *)arg1)->fh_dentry->d_inode;
+    if ($i->i_ino == $1 && $i->i_sb->s_dev == $2 && arg3 > 0) {
+        printf("%llu %llu %u\n", nsecs, arg2, (uint32)arg3);
+    }
+}
+BEGIN { printf("READY\n"); }
