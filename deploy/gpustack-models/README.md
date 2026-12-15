@@ -72,7 +72,7 @@ cmd=(python3 -B deploy/gpustack-models/apply.py
 ## 归档与源环境的差异
 
 - 17 个模型共用 10 份后端配置。Qwen3.5 的两个后端版本均保留。模型明确选择版本。保留启动模板及追加参数的原顺序。9B 使用 2048 上下文、20 路、3072 token 批预算、1770 MiB FP8 KV 缓存，关闭前缀缓存。
-- Qwen4 的两个在用 Basalt-Ada 路由均为单路视频标注，33,792 上下文、4,096 分块，关闭思考与 Prompt Cache。Basalt-Ada 的方案 C 预留 2,048 MiB 主机内存。通过 GPUStack 的 Responses 接口执行[原始请求模板测试](../../tests/deploy/qwen4_video/README.md#用原始业务模板复测-responses-接口)。按 #130 补录 Basalt-Ada，按 [#131](https://github.com/WTaoGitHub/cybercafe-maas/issues/131) 停用 Ref2VA Pika 六步并新增独立的 Strata 路由。原版 FL2VA 的副本数仍反映早期归档时的状态，当前测试环境中它保持停用。
+- Qwen4 的两个 Basalt-Ada 路由均使用每路 33,792 上下文，关闭思考和 Prompt Cache。Q4_K_XL 清单保留单路 4,096 分块、2,048 MiB 主机内存预留。IQ4_XS 清单采用双路 5,120 分块、768 MiB 主机内存预留。通过 GPUStack 的 Responses 接口执行[原始请求模板测试](../../tests/deploy/qwen4_video/README.md#用原始业务模板复测-responses-接口)。按 #130 补录 Basalt-Ada，按 [#131](https://github.com/WTaoGitHub/cybercafe-maas/issues/131) 停用 Ref2VA Pika 六步并新增独立的 Strata 路由。原版 FL2VA 的副本数仍反映早期归档时的状态，当前测试环境中它保持停用。
 - 不迁移数字 ID、私有地址、凭据或运行状态。4B 在源环境指定过一张卡，共享目录版改为自动选择单卡。原版 FL2VA 以占位符代替固定卡。其旧 Model 的 access_policy 为 allowed_principals，实际路由为 authed，创建清单按有效路由设置。
 - MiniCPM 源后端为社区 llama.cpp 的 b13043-cuda-custom 版本。新环境用独立的 [llama.cpp-b13043-custom](backends/llama.cpp-b13043-custom.yaml) 保存选中版本的镜像、启动命令和参数格式，避免改写社区后端。以上差异在源集群预览时可能触发冲突保护。
 - 仅 4 个已接入 MaaS 的模型带 `maas` 段。应用后返回目录和容量池候选，自动填入目标模型、路由、归属及集群 ID。9B 源目录 revision 名仍含 0.22.1-r1，新环境示例按实际 0.34.0-r2 命名。按[接入手册](../maas/MODEL-ONBOARDING.md#接入步骤)确定发布版本、独立配置授权和计量。原并发为源配置，目标硬件未验收前先按每副本 1 路验证。脚本不写 MaaS。
@@ -99,4 +99,6 @@ assert pack.section("experts")[1] == 17448304640
 PY
 ```
 
-本次模型包共 34,110,002,127 字节，SHA-256 为 `7425e08dc02574821b24fc5d593e942fa42e2d0458372dcc6cc8dd7f8d56ce13`。将通过校验的包按清单路径只读提供给 worker。按上文预览并应用 IQ4_XS 清单，复测时只改新模型的 `--max-running`，结束后恢复为 1。回退时排空并停用新模型，再按需恢复 Compact v3。
+本次模型包共 34,110,002,127 字节，SHA-256 为 `7425e08dc02574821b24fc5d593e942fa42e2d0458372dcc6cc8dd7f8d56ce13`。将通过校验的包按清单路径只读提供给 worker。按上文预览并应用 IQ4_XS 清单，已存在的模型通过 GPUStack 排空并缩至零副本，按清单更新参数后恢复单副本。
+
+IQ4_XS 采用 [Q4_K_XL 批量标注推荐配置](../../results/qwen4-video-20261214/ELASTIC-6400-768.md)。同一副本允许两个请求并行，`--vram-elastic --vram-segment-mib 128` 配合双路预分配，减少长输入期间回收专家显存的需要。检查启动日志中两路合计 67,584 个位置及 KV 缓存的实际分配。需要回退到[原单路](../../results/qwen4-video-20261214/IQ4-XS.md)时，在 GPUStack 设回 `--max-running 1 --prefill 4096 --ram-reserve-mib 2048`，移除上述两个显存选项及分段值。

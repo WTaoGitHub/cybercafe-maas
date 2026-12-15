@@ -143,7 +143,7 @@ class DeploymentTest(unittest.TestCase):
             policy = "allowed_principals" if r["name"].startswith("phai-") else "authed"
             self.assertEqual(r["access_policy"], policy)
 
-    def test_iq4_uses_independent_backend_with_same_single_slot_parameters(self):
+    def test_iq4_uses_independent_backend_and_two_slots_on_one_replica(self):
         iq = ROOT / "models/qwen4-35b-a3b-ud-iq4-xs.yaml"
         xl = ROOT / "models/qwen4-35b-a3b-ud-q4-k-xl.yaml"
         backend, model, _ = render(iq, "registry.example", 47)
@@ -151,7 +151,13 @@ class DeploymentTest(unittest.TestCase):
         self.assertNotEqual(model["backend"], previous["backend"])
         self.assertEqual(model["backend_version"], "v0.7.3-ada.5-cu130")
         self.assertEqual(backend["default_version"], model["backend_version"])
-        self.assertEqual(model["backend_parameters"], previous["backend_parameters"])
+        args = model["backend_parameters"]
+        for flag, expected in (("--max-running", "2"), ("--prefill", "5120"),
+                               ("--ram-reserve-mib", "768"), ("--vram-reserve-mib", "700"),
+                               ("--vram-segment-mib", "128"), ("--max-context", "33792")):
+            self.assertEqual(args.count(flag), 1)
+            self.assertEqual(args[args.index(flag) + 1], expected)
+        self.assertEqual(args.count("--vram-elastic"), 1)
         self.assertEqual(model["replicas"], 1)
         self.assertIsNone(model["gpu_selector"])
         self.assertEqual(Path(model["local_path"]).name, iq.stem + ".basalt")
