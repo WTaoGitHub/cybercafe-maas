@@ -1,9 +1,13 @@
 """Export the customer OpenAPI 3.1 contract from implemented schemas and routes."""
+import base64
 import copy
+from io import BytesIO
 import json
 import sys
 from pathlib import Path
 from typing import get_args
+
+from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
@@ -169,6 +173,10 @@ for name, schema in S.items():
         prop_schema['description'] = notes.get(name, {}).get(prop, prop + ' 字段，约束见 schema。')
 
 S['ApiErrorDetail']['properties']['code']['example'] = 'INPUT_INVALID'
+S['ApiErrorDetail']['properties'].update({
+    'type': string('Responses 服务错误的类别，如 invalid_request_error。'),
+    'param': {'type': ['string', 'null'], 'description': 'Responses 错误关联的请求参数，无法定位时为 null。'},
+})
 S['TaskError']['properties']['code']['example'] = 'DEADLINE_EXCEEDED'
 S['TaskView']['properties']['error_code']['example'] = 'DEADLINE_EXCEEDED'
 
@@ -250,6 +258,7 @@ S['TextChatUsage'] = copy.deepcopy(S['OCRUsage'])
 S['TextChatUsage']['properties'].pop('successful_images')
 S['TextChatUsage']['required'].remove('successful_images')
 S['TextChatUsage']['properties']['source_type'] = {'const': 'sync'}
+S['TextChatUsage']['description'] = '文本 Chat 与 Responses 共用的同步收据。只计输入和输出 token，多图不另计张数。'
 S['TextChatUsage']['additionalProperties'] = False
 
 S['TaskResult']['properties']['metering'] = {
@@ -299,17 +308,47 @@ text_chat['then'] = {'properties': {'model': {'const': 'qwen3.5-9b-fp8'}}}
 S['ResponsesRequest']['properties']['model']['enum'] = [TEXT_MODEL, *VISION_MODELS]
 S['ResponsesRequest']['properties']['store']['const'] = False
 S['ResponsesRequest']['properties']['input']['description'] = (
-    '文本或消息数组。仅两款 Qwen4 接收 input_image，最多 60 张内嵌 JPEG/PNG。')
+    '文本或消息数组。仅两款 Qwen4 接收 input_image。最多 60 张内嵌 JPEG/PNG，每张最多 2,000 万像素，'
+    '文件合计最多 10 MiB，请求体默认最多 20 MiB。')
+S['InputImage']['properties']['image_url']['description'] = (
+    '直接传 data:image/jpeg;base64,... 或 data:image/png;base64,... 字符串，不支持远程图片和文件 ID。')
+S['SchemaFormat']['properties']['schema']['description'] = (
+    '仅 Qwen4。每个节点均须声明 type，支持对象、数组、枚举及长度和数值范围等约束。'
+    '上限 64 KiB、12 层、512 个节点。不支持引用、正则或递归定义。')
+S['ResponsesRequest']['properties']['seed']['description'] = '仅 Qwen4 支持。固定种子不保证逐字复现。'
 S['ResponsesRequest']['properties']['reasoning']['description'] = (
     'MaaS 默认关闭思考。9B 默认 effort=none，Qwen4 仅支持关闭。不能与 chat_template_kwargs 同传。')
 S['ResponsesRequest']['properties']['max_output_tokens']['description'] = (
     '9B 上限 2048，Qwen4 上限 8192，输入和输出合计仍受模型上下文限制。')
+S['ResponsesRequest']['allOf'] = [
+    {'not': {'required': ['reasoning', 'chat_template_kwargs'],
+             'properties': {key: {'type': 'object'} for key in ('reasoning', 'chat_template_kwargs')}}},
+    {'if': {'properties': {'model': {'const': TEXT_MODEL}}},
+     'then': {'properties': {
+         'max_output_tokens': {'maximum': 2048}, 'seed': {'type': 'null'},
+         'text': {'properties': {'format': {'properties': {'type': {'const': 'text'}}}}},
+         'input': {'items': {'properties': {'content': {'items': ref('InputText')}}}},
+     }},
+     'else': {'properties': {
+         'reasoning': {'properties': {'effort': {'const': 'none'}}},
+         'chat_template_kwargs': {'properties': {'enable_thinking': {'const': False}}},
+     }}},
+]
 S['ModelResponse'] = obj({
     'id': {'type': 'string'}, 'object': {'const': 'response'}, 'model': {'type': 'string'},
-    'status': {'enum': ['completed', 'incomplete', 'failed']},
-    'output': {'type': 'array', 'items': {'type': 'object'}},
+    'status': {'enum': ['completed', 'incomplete', 'failed'],
+               'description': 'HTTP 200 后仍需判断此字段。仅 completed 产生成功收据。'},
+    'incomplete_details': {'type': ['object', 'null'], 'properties': {'reason': {'type': 'string'}}},
+    'error': {'type': ['object', 'null']},
+    'output': {'type': 'array', 'description': '拼接 message 的 content 中各 output_text 项的 text。',
+               'items': obj({'type': string('输出项类型。'), 'role': {'type': 'string'},
+                             'content': {'type': 'array', 'items': obj({
+                                 'type': {'type': 'string'}, 'text': {'type': 'string'}})}})},
     'usage': {'type': ['object', 'null'], 'properties': {
-        k: {'type': 'integer', 'minimum': 0} for k in ('input_tokens', 'output_tokens', 'total_tokens')}},
+        **{k: {'type': 'integer', 'minimum': 0} for k in ('input_tokens', 'output_tokens', 'total_tokens')},
+        'input_tokens_details': obj({'cached_tokens': {'type': 'integer', 'minimum': 0}}),
+        'output_tokens_details': obj({'reasoning_tokens': {'type': 'integer', 'minimum': 0}}),
+    }, 'description': '上游用量。缓存与图片已计入输入，思考已计入输出。缺失或无效时收据标记 unavailable。'},
 }, ['id', 'object', 'model', 'status', 'output'])
 
 S['ChatResponse'] = obj(
@@ -357,7 +396,7 @@ HEADERS = {
         'schema': {'const': 'attachment'},
     },
     'XUsageId': {
-        'description': '非流式文本 Chat 或单图 OCR 成功时返回的用量 ID，可通过 GET /maas/v1/usages/{ident} 查询。流式用量通过列表按模型、时间与 source_type=sync 查询。',
+        'description': '非流式 Responses 完成、文本 Chat 或单图 OCR 成功时返回的收据 ID。通过 GET /maas/v1/usages/{ident} 查询。流式用量通过列表按模型、时间与 source_type=sync 查询。',
         'schema': {'type': 'string'},
     },
 }
@@ -630,13 +669,13 @@ add(
     'maasChatOCR',
     '同步文本或单图 OCR（Chat 格式）',
     '按模型执行同步推理。`qwen3.5-9b-fp8` 接收纯文本消息，返回文本和上游 token 用量。PP-OCRv4 接收单图，`choices[0].message.content` 为需要二次解析的 OCR JSON 字符串。\n\n'
-    '- 纯文本 Chat 支持 `stream=true`，响应为 `text/event-stream`。单图 OCR 使用 `stream=false`。\n'
+    '- 9B 默认关闭思考，与 Responses 共用每就绪实例 20 路。纯文本 Chat 支持 `stream=true`，响应为 `text/event-stream`。单图 OCR 使用 `stream=false`。\n'
     '- `stream_options.include_usage=true` 时，`[DONE]` 前可收到最终上游用量分片。MaaS 先确认上游结束并写入成功用量，再发送 `[DONE]`。\n'
     '- 文本请求通过 `max_tokens` 或 `max_completion_tokens` 指定输出上限，二选一，默认 512，最大 2048。\n'
     '- Qwen 文本请求可选 `min_tokens`（整数 0–2048），不得超过有效输出上限。省略或 0 允许自然结束。'
     '该值控制引擎允许生成结束标记前的生成 token 数，包含思考 token。输入与输出上限合计须符合 2048 token 上下文。\n'
     '- 传输完成状态不明时请避免自动重发，同步请求的重发会被当作新请求处理。',
-    '同步OCR',
+    'Chat Completions',
     {200: json_response('非流式 Chat JSON 或流式 SSE。', ref('ChatResponse'), copy.deepcopy(sync_headers))},
     {'required': True, 'content': {'application/json': {
         'schema': {'oneOf': [ref('ChatRequest'), ref('TextChatRequest')]},
@@ -658,22 +697,66 @@ P['/maas/v1/chat/completions']['post']['responses']['200']['content']['text/even
                'data: [DONE]\n\n',
 }
 
+
+def color_image(color):
+    """Small inline samples let Swagger clients submit a complete two-image request."""
+    buf = BytesIO()
+    Image.new('RGB', (224, 224), color).save(buf, format='PNG')
+    return {'type': 'input_image', 'image_url': 'data:image/png;base64,' + base64.b64encode(buf.getvalue()).decode()}
+
+
+response_examples = {
+    'text': {'summary': '9B 文本', 'value': {
+        'model': TEXT_MODEL, 'input': '17 + 25 等于多少？只回答数字。', 'max_output_tokens': 64}},
+    'stream': {'summary': 'Qwen4 流式文本', 'value': {
+        'model': VISION_MODELS[0], 'input': '17 + 25 等于多少？只回答数字。', 'stream': True}},
+    'visionSchema': {'summary': 'Qwen4 双图与 JSON Schema', 'value': {
+        'model': VISION_MODELS[1],
+        'input': [{'role': 'user', 'content': [
+            {'type': 'input_text', 'text': '按顺序填写两张图片的颜色。返回 JSON，字段为 first 和 second。'},
+            color_image('blue'), color_image('red')]}],
+        'text': {'format': {'type': 'json_schema', 'name': 'colors', 'strict': True,
+                            'schema': {'type': 'object', 'additionalProperties': False,
+                                       'properties': {'first': {'type': 'string'}, 'second': {'type': 'string'}},
+                                       'required': ['first', 'second']}}}}},
+}
 add(
     '/maas/v1/responses', 'post', 'createResponse', '文本与多图 Responses',
-    '三款 Qwen 均支持流式和非流式文本。两款 Qwen4 另支持多图和 text.format.type=json_schema。'
-    '只接受无状态调用，默认关闭思考。9B 与 Chat 共享授权和并发。'
-    '成功写入一笔同步 token 收据。非流式成功返回 X-Usage-ID，流式按时间和模型查询用量列表。'
-    '截断返回 incomplete 和实际用量，不生成成功收据。发送后不确定是否完成时避免自动重发。',
+    'OpenAI SDK 的 `base_url` 使用入口根地址加 `/maas/v1`。三款模型均默认关闭思考。\n\n'
+    '- `qwen3.5-9b-fp8` 仅支持文本，与 Chat 共享每就绪实例 20 路，总上下文 2,048 token。\n'
+    '- 两款 Qwen4 分别按每就绪实例 2 路接入，总上下文各 33,792 token。支持多图及 `text.format.type=json_schema`。\n'
+    '- 所有支持的输入均可流式或非流式返回。只支持无状态创建，不支持存储、按 ID 续聊、工具或后台执行。\n'
+    '- 成功时写入一笔同步 token 收据。非流式通过 `X-Usage-ID` 查询，流式按模型与入账时间查询用量列表。'
+    '截断保留实际用量，不生成成功收据。发送后不确定是否完成时避免自动重发。',
     'Responses',
     {200: json_response('非流式 Response 对象或流式 SSE。', ref('ModelResponse'), copy.deepcopy(sync_headers))},
     {'required': True, 'content': {'application/json': {
-        'schema': ref('ResponsesRequest'),
-        'example': {'model': TEXT_MODEL, 'input': '17 + 25 = ?', 'max_output_tokens': 64, 'stream': False}}}},
+        'schema': ref('ResponsesRequest'), 'examples': response_examples}}},
     codes=['400', '404', '409', '415', '429', '502'], overrides={'400': 'BadRequest'},
 )
-P['/maas/v1/responses']['post']['responses']['200']['content']['text/event-stream'] = {
-    'schema': {'type': 'string', 'description': '正文事件 response.output_text.delta，成功终态 response.completed。'
-               '单独处理 response.incomplete、response.failed、error 和断流，无需等待 [DONE]。'}}
+completed_response = {
+    'id': 'resp_example', 'object': 'response', 'model': TEXT_MODEL, 'status': 'completed',
+    'output': [{'type': 'message', 'role': 'assistant', 'content': [{'type': 'output_text', 'text': '42'}]}],
+    'usage': {'input_tokens': 27, 'output_tokens': 3, 'total_tokens': 30,
+              'input_tokens_details': {'cached_tokens': 0}, 'output_tokens_details': {'reasoning_tokens': 0}},
+}
+response_media = P['/maas/v1/responses']['post']['responses']['200']['content']
+response_media['application/json']['examples'] = {
+    'completed': {'summary': '文本生成完成，字段节选', 'value': completed_response},
+    'incomplete': {'summary': '达到输出上限，无成功收据', 'value': {
+        'id': 'resp_short', 'object': 'response', 'model': TEXT_MODEL, 'status': 'incomplete',
+        'output': [{'type': 'message', 'role': 'assistant', 'content': [{'type': 'output_text', 'text': '4'}]}],
+        'incomplete_details': {'reason': 'max_output_tokens'},
+        'usage': {'input_tokens': 27, 'output_tokens': 1, 'total_tokens': 28}}},
+}
+response_media['text/event-stream'] = {
+    'schema': {'type': 'string', 'description': '正文与完成事件节选。流式用量见 response.completed 中的 response.usage。'
+               '单独处理 response.incomplete、response.failed、error 和断流，无需等待 [DONE]。'},
+    'example': 'event: response.output_text.delta\ndata: {"type":"response.output_text.delta","delta":"42"}\n\n'
+               'event: response.completed\ndata: ' + json.dumps(
+                   {'type': 'response.completed', 'response': {**completed_response, 'model': VISION_MODELS[0]}},
+                   separators=(',', ':')) + '\n\n',
+}
 
 # 3. /maas/v1/artifacts POST
 upload_body = {
@@ -869,15 +952,17 @@ add(
     },
 )
 P['/maas/v1/models']['get']['responses']['200']['content']['application/json']['examples'] = {
-    'productionModelList': {
-        'summary': '现网返回的模型列表',
-        'description': '2026-12-08 查询现网 MaaS API 的响应。列表取决于调用凭据的授权范围和上游当时可见的模型。',
+    'authorizedModels': {
+        'summary': '六款模型均已授权时的示例',
+        'description': '示例 ID 和时间仅作说明。列表取决于调用凭据的授权范围和上游当时可见的模型。',
         'value': {
             'object': 'list',
             'data': [
                 {'id': 'OvisOCR3', 'object': 'model', 'created': 1796356588, 'owned_by': 'gpustack'},
                 {'id': 'PP-OCRv4', 'object': 'model', 'created': 1796356587, 'owned_by': 'gpustack'},
                 {'id': 'Unlimited-OCR-2', 'object': 'model', 'created': 1796356588, 'owned_by': 'gpustack'},
+                *[{'id': name, 'object': 'model', 'created': 1796356588, 'owned_by': 'gpustack'}
+                  for name in sorted((TEXT_MODEL, *VISION_MODELS))],
             ],
         },
     },
@@ -946,7 +1031,7 @@ add(
     'getUsage',
     '查询最终用量收据',
     '使用同步响应头 `X-Usage-ID` 或异步结果中的 `metering.id` 查询同 `project` 的唯一最终成功用量收据（独立于结果文件 TTL 长期保存）。\n\n'
-    '- 本接口返回完整最终收据。文本 Chat 使用 `TextChatUsage`，其用量只包含 `tokens`。`tokens.status` 区分上游已上报与用量不可用。\n'
+    '- 本接口返回完整最终收据。文本 Chat 与 Responses 共用 `TextChatUsage`，其用量只包含 `tokens`。`tokens.status` 区分上游已上报与用量不可用。\n'
     '- 不存在或跨 `project` 不可见时返回 `404/USAGE_NOT_AVAILABLE`。\n'
     '- 建议使用分工：已知收据 ID（特别是同步调用拿到的 `X-Usage-ID`）用本接口；已知任务 ID 直接取收据用 `GET /maas/v1/tasks/{ident}/usage`；轮询任务状态或需要 `usage_type` 单维度摘要时用 `GET /maas/v1/tasks/{ident}`；按时间窗口对账用 `GET /maas/v1/usages`。',
     '计量',
@@ -1073,6 +1158,16 @@ if real_file.exists():
         }
     }
 
+token_receipt_example = {
+    'id': 'usage_sync_example', 'source_type': 'sync', 'source_id': 'example', 'status': 'final',
+    'model': TEXT_MODEL, 'revision': 'example-revision', 'recorded_at': '2026-12-15T08:00:00Z',
+    'tokens': {'status': 'available', 'input_tokens': 27, 'output_tokens': 3,
+               'source': 'upstream_reported', 'reason': None},
+}
+usage_media = P['/maas/v1/usages/{ident}']['get']['responses']['200']['content']['application/json']
+usage_media.setdefault('examples', {})['syncTokens'] = {
+    'summary': 'Responses 或文本 Chat 的同步收据', 'value': token_receipt_example}
+
 doc = {
     'openapi': '3.1.0',
     'info': {
@@ -1094,7 +1189,7 @@ doc = {
             '- 调用方无需也不能在请求中指定或切换 `project`（`X-Project`、`X-User-ID` 等请求头不改变归属）；如需访问其他 `project`，请切换对应的 Bearer Key。跨 `project` 访问资源返回 `404`。\n\n'
             '## 输入与文档限额\n'
             '- **JSON 请求体**按整个请求体的字节数计量，包含 Base64 字符串和其他 JSON 字段。'
-            '同步 Chat、`POST /maas/v1/ocr` 及内嵌 Base64 文件的 `POST /maas/v1/tasks` 默认最多 20 MiB。'
+            '同步 Chat、Responses、`POST /maas/v1/ocr` 及内嵌 Base64 文件的 `POST /maas/v1/tasks` 默认最多 20 MiB。'
             '通过 `POST /maas/v1/tasks` 引用 `artifact_id` 或传入文件 URL 时，整个 JSON 请求体最多 64 KiB。\n'
             '- **文件上传**使用 `POST /maas/v1/artifacts`，请求体为文件原始字节。'
             '普通文件（包括图片和 `application/json` 文件）默认最多 10 MiB。'
@@ -1112,19 +1207,19 @@ doc = {
     'servers': [
         {
             'url': 'http://{host}:{port}',
-            'description': 'HTTP：本机/授权 SSH 转发或受控容器入口。localhost 仅指当前调用环境；跨容器须替换 host 为运维提供的宿主机地址。',
-            'variables': {'host': {'default': 'localhost'}, 'port': {'default': '18831'}},
+            'description': '受控 HTTP 业务入口，替换为管理员提供的主机名与端口。',
+            'variables': {'host': {'default': 'maas-service'}, 'port': {'default': '18831'}},
         },
         {
             'url': 'https://{host}:{port}',
-            'description': 'HTTPS：本机或授权 SSH 转发的私有 TLS 入口；须使用正确 host 并信任运维提供的证书，不默认绕过校验。',
-            'variables': {'host': {'default': 'localhost'}, 'port': {'default': '18832'}},
+            'description': '仅在管理员提供 HTTPS 业务地址时使用，填写实际主机名与端口并验证证书。',
+            'variables': {'host': {'default': 'maas.example.com'}, 'port': {'default': '443'}},
         },
     ],
     'security': [{'BearerAuth': []}],
     'tags': [
         {'name': 'Responses', 'description': '无状态文本、多图和结构化输出。'},
-        {'name': '同步OCR', 'description': '同步完成并返回 OCR 或文本生成结果。'},
+        {'name': 'Chat Completions', 'description': '9B 文本对话或 PP-OCRv4 单图识别。'},
         {'name': '文件', 'description': '上传和下载 project 隔离的输入与结果文件。'},
         {'name': '异步任务', 'description': '受理、查询和取消持久任务。'},
         {'name': '模型能力', 'description': '查询已登记及获授权能力（非实时 GPU 健康检查）。'},

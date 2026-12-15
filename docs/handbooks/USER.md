@@ -1,38 +1,27 @@
-# 普通用户手册
+# MaaS 调用方手册
 
-> **2026-10-29读者说明**：本手册中的调用方指持有MaaS接入凭据的下游服务/集成开发者；最终用户使用下游自身的账号、Key和业务入口。MaaS只校验已登记服务凭据及模型权限，并按项目共享容量保护。项目及额度由管理员交付，当前没有公开身份/额度查询接口；参见[接入约定](../framework/SERVICE-ACCESS-POLICY.md)及[最新API](../api/README.md)。
-
-> E6迁移说明（2026-10-22）：正式版本e6-r1已上线，已移除同步/异步推理的动态preflight门禁，改为静态模型/revision登记并复用GPUStack服务状态。下文collector、30秒证明与MAAS_TRUSTED_DIR相关说明属于旧P2–P4基线；新部署不安装collector、不挂载consumer导出，维护/备份恢复使用真实业务探针。当前正式发布状态及操作以 [E6执行记录](../framework/E6-RETIREMENT.md) 为准。鉴权、配额、UNKNOWN和成功计量规则保留。
-
-
-适用于当前私有OCR服务（2026-10-21），不需要GPUStack管理员账号。此服务做中英文普通文字提取，不提供对话、翻译、文档版式还原、图像/视频生成或批处理ZIP下载。
+调用 Qwen 请从 [Responses 指南](../api/RESPONSES.md) 或 [9B 文本 Chat](../api/README.md#33-同步文本-chat) 开始。下文展示 PP-OCRv4 同步与异步调用、任务轮询、文件下载和 OvisOCR3 结构化提取。文档解析请参考 [Unlimited-OCR-2](../../deploy/maas/DOCUMENT-OCR.md)。
 
 ## 1. 使用前准备
 
-向管理员取得：
+向管理员领取业务入口、受限推理凭据和项目额度。将环境变量 `MAAS_BASE_URL` 设为业务根地址，不含路径。示例从本地私有文件读取凭据，使用 HTTPS 私有证书时将 `MAAS_CA_FILE` 设为可信 CA 证书路径。保持证书验证开启。
 
-- 可访问的私有API地址（下例 `https://127.0.0.1:18832`；若是隧道，需先由管理员安排访问）。
-- 用于校验该服务的公共证书，以及受限推理API key和到期时间。
-- 允许的逻辑模型名，当前为 `ocr.default`；项目额度及维护时间。
+凭据决定项目和模型权限。同项目可按 ID 访问该项目任务与文件，请妥善保存密钥和业务数据。可通过 `GET /maas/v1/models` 查询可见模型。见[完整 API 手册](../api/README.md)。
 
-没有公开注册/登录门户。密钥标识你的project，不需要也不能用请求头自行指定project。同project成员可访问该project的已知任务/文件ID；不要把project当个人私有空间。
-
-把key单独保存在私有文件、权限600，不写进源码、命令行参数、Git或截图。公共证书不是TLS私钥。不要关闭证书验证；证书失配或过期联系管理员。
-
-图片要求：PNG/JPEG，单图不超过10MiB、解码不超过2000万像素（最终以上游校验为准）。建议清晰、文字完整、不过曝；PDF先在本地逐页渲染为图片。当前每任务一张图片，不支持一次上传100张形成批次；多文件需分别提交并自行记录ID。
+下列 PP-OCRv4 示例每次识别一张 PNG 或 JPEG，文件默认不超过 10 MiB，解码后不超过 2,000 万像素。
 
 方向保护会对部分文本行尝试180°识别纠正，不能保证任意旋转或模糊文本都正确；重要结果仍需人工复核。
 
-## 2. 两种调用方式
+## 2. PP-OCRv4 的两种调用方式
 
 | 方式 | 使用场景 | 返回内容 |
 |---|---|---|
 | 同步OCR | 单张图片，希望等待一次响应 | Chat completion中的OCR JSON |
 | 异步任务 | 需要任务ID、排队、重查与持久结果 | 先返回任务，再查状态并下载结果 |
 
-同步只支持 `stream=false`，没有自动幂等。异步提交使用Idempotency-Key，适合网络异常后重查同一请求。两种方式都受同一项目并发限制；异步被受理不代表立即推理。
+同步 OCR 只支持 `stream=false`，没有自动幂等。异步提交使用Idempotency-Key，适合网络异常后重查同一请求。两种方式都受同一项目并发限制；异步被受理不代表立即推理。
 
-示例使用Python3.11+与httpx。把证书、key和图片放在自己的私有工作目录，修改下面路径；**不要把真实key直接填进代码**。如需依赖，在自己的虚拟环境安装httpx。
+示例使用Python3.11+与httpx。把推理凭据和图片放在自己的私有工作目录，修改下面路径；**不要把真实key直接填进代码**。如需依赖，在自己的虚拟环境安装httpx。
 
 ## 3. 同步OCR示例
 
@@ -42,18 +31,19 @@
 from pathlib import Path
 import base64
 import json
+import os
 import ssl
 import httpx
 
-BASE_URL = "https://127.0.0.1:18832"
+BASE_URL = os.environ["MAAS_BASE_URL"].rstrip("/")
 KEY_FILE = Path("/private/path/inference-key")
-CERT_FILE = Path("/private/path/server.crt")
+CERT_FILE = os.environ.get("MAAS_CA_FILE")
 IMAGE_FILE = Path("/private/path/sample.png")
 media = "image/png"  # JPEG图片改为image/jpeg
 raw = IMAGE_FILE.read_bytes()
 if not raw or len(raw) > 10 * 1024 * 1024:
     raise ValueError("图片必须非空且不超过10MiB")
-context = ssl.create_default_context(cafile=str(CERT_FILE))
+context = ssl.create_default_context(cafile=CERT_FILE)
 headers = {"Authorization": "Bearer " + KEY_FILE.read_text().strip()}
 body = {
     "model": "ocr.default",
@@ -65,7 +55,7 @@ body = {
 }
 with httpx.Client(base_url=BASE_URL, verify=context, headers=headers,
                   timeout=40, trust_env=False, follow_redirects=False) as client:
-    response = client.post("/v1/chat/completions", json=body)
+    response = client.post("/maas/v1/chat/completions", json=body)
     response.raise_for_status()
     result = json.loads(response.json()["choices"][0]["message"]["content"])
     print(result["text"])
@@ -96,9 +86,9 @@ import time
 import uuid
 import httpx
 
-BASE_URL = "https://127.0.0.1:18832"
+BASE_URL = os.environ["MAAS_BASE_URL"].rstrip("/")
 KEY_FILE = Path("/private/path/inference-key")
-CERT_FILE = Path("/private/path/server.crt")
+CERT_FILE = os.environ.get("MAAS_CA_FILE")
 IMAGE_FILE = Path("/private/path/sample.png")
 MEDIA = "image/png"  # JPEG改为image/jpeg
 WORK = Path("/private/path/ocr-job-001")
@@ -120,7 +110,7 @@ raw = IMAGE_FILE.read_bytes()
 if not raw or len(raw) > 10 * 1024 * 1024:
     raise ValueError("图片必须非空且不超过10MiB")
 image_sha = hashlib.sha256(raw).hexdigest()
-context = ssl.create_default_context(cafile=str(CERT_FILE))
+context = ssl.create_default_context(cafile=CERT_FILE)
 headers = {"Authorization": "Bearer " + KEY_FILE.read_text().strip()}
 with httpx.Client(base_url=BASE_URL, verify=context, headers=headers,
                   timeout=40, trust_env=False, follow_redirects=False) as client:
@@ -214,7 +204,7 @@ with httpx.Client(base_url=BASE_URL, verify=context, headers=headers,
 
 ## 6. 配额、等待与保留
 
-默认每project同步/异步合计并发1、等待队列100；全局限制可能先达到。受理异步任务后会排队，默认总截止120秒，示例显式设为300秒；排队也计时。模型推理另有25秒预算，增加任务总截止不会无限延长单次OCR运行预算。
+实际并发受模型就绪实例数及项目额度限制。见[限制与保留](../api/README.md#9-限制保留与失败语义)。受理异步任务后会排队，默认总截止120秒，示例显式设为300秒；排队也计时。模型推理另有执行预算，增加任务总截止不会无限延长单次OCR运行预算。
 
 默认上传输入24小时保留，活动任务引用期间不会被清理；结果从创建起24小时。请及时下载到自己的安全存储。文件过期下载410，即使任务仍显示SUCCEEDED也不代表结果还可下载。已上传但没有提交任务的文件也会占用额度直至到期清理。
 
@@ -237,7 +227,7 @@ with httpx.Client(base_url=BASE_URL, verify=context, headers=headers,
 | 413 / INPUT_SIZE / REQUEST_SIZE | 缩小图片/请求体；不要把多图塞入单任务 |
 | 429 QUEUE_FULL / SYNC_CAPACITY / STORAGE_QUOTA | 有界退避或联系管理员；已知未受理请求与发送不明的情况分开处理 |
 | 410 RESULT_EXPIRED | 文件超过保留期；向管理员咨询，不能保证找回 |
-| MAINTENANCE_PAUSED / PREFLIGHT_* | 暂停提交新推理，等待管理员确认恢复 |
+| MAINTENANCE_PAUSED | 暂停提交新推理，等待管理员确认恢复 |
 | UNKNOWN_BACKEND_ACTIVITY / BACKEND_QUARANTINED | 后台可能仍在执行；不要自动重发，联系运维确认 |
 | FAILED / DEADLINE_EXCEEDED | 总等待/执行截止已到，查看原因；不要把所有失败都当作可安全重试 |
 
@@ -247,9 +237,9 @@ with httpx.Client(base_url=BASE_URL, verify=context, headers=headers,
 
 GPUStack Playground是管理员诊断工具，不能绕过暂停/额度作为普通用户的备用入口。正式服务异常由管理员与运维处理。
 
-## 消费者兼容同步OCR（2026-10-27）
+### 异步单图快捷入口
 
-新增POST /ocr（别名/v1/ocr），请求model=ocr.default及image_base64或image_url二选一，直接返回顶层lines；不需要先上传artifact。只接受PNG/JPEG，远程URL仅公开HTTP(S)80/443且无重定向；原Chat/异步方式保留。request_id只是关联字段，没有同步幂等；不要对未知完成直接重发。参数、示例和错误见[完整契约](../api/CONSUMER-OCR.md)。私有访问地址与受限key由管理员提供，不将001回环地址直接填给另一台机器。
+`POST /maas/v1/ocr` 仅供 PP-OCRv4 使用。顶层传 `image_base64` 或 `image_url`，受理后从 `Location` 查询任务。旧的同步 `/ocr` 已退役。见[快捷入口契约](../api/CONSUMER-OCR.md#当前异步接口)。
 
 ## 8. OvisOCR3 多模态异步任务示例（2026-12-02）
 
@@ -257,27 +247,28 @@ GPUStack Playground是管理员诊断工具，不能绕过暂停/额度作为普
 
 - **输入（`input`）**：`image` 支持 `artifact_id`、`image_base64`（严格 PNG/JPEG 裸 base64 或 data URL）或公开 `image_url` 三选一；可选 `prompt`（1–8000 字符，省略时默认输出纯文本 OCR）。
 - **生成参数（`parameters`）**：`max_tokens`（整数 `1..8192`，默认 `4096`）、`temperature`（`0.0..1.0`，默认 `0.0`）、`response_format`（`{"type": "text"}`、`{"type": "json_object"}` 或不超过 16384 字节的 `{"type": "json_schema", "json_schema": ...}`）。`enable_thinking` 固定关闭，不对外开放。
-- **结果与计量**：轮询 `GET /maas/v1/tasks/{task_id}` 至 `SUCCEEDED` 后，直接从 `result["text"]` 读取文本/JSON 结果；按任务查询真实 token 用量可调用 `GET /maas/v1/tasks/{task_id}/usage?usage_type=tokens`。
+- **结果与计量**：轮询 `GET /maas/v1/tasks/{task_id}` 至 `SUCCEEDED` 后，直接从 `result["text"]` 读取文本/JSON 结果；按任务查询真实 token 用量可调用 `GET /maas/v1/tasks/{task_id}/usage` 并读取 `tokens`。
 
 ```python
 from pathlib import Path
 import base64
 import json
+import os
 import ssl
 import time
 import uuid
 import httpx
 
-BASE_URL = "https://127.0.0.1:18832"
+BASE_URL = os.environ["MAAS_BASE_URL"].rstrip("/")
 KEY_FILE = Path("/private/path/inference-key")
-CERT_FILE = Path("/private/path/server.crt")
+CERT_FILE = os.environ.get("MAAS_CA_FILE")
 IMAGE_FILE = Path("/private/path/sample.png")
 
 raw = IMAGE_FILE.read_bytes()
 if not raw or len(raw) > 10 * 1024 * 1024:
     raise ValueError("图片必须非空且不超过10MiB")
 
-context = ssl.create_default_context(cafile=str(CERT_FILE))
+context = ssl.create_default_context(cafile=CERT_FILE)
 headers = {"Authorization": "Bearer " + KEY_FILE.read_text().strip()}
 idem_key = "ovis-" + uuid.uuid4().hex  # 重试同一请求时务必复用同一个 Idempotency-Key
 
@@ -320,10 +311,10 @@ with httpx.Client(base_url=BASE_URL, verify=context, headers=headers,
         raise RuntimeError((task["status"], task.get("error")))
 
     extracted = json.loads(task["result"]["text"])
-    tokens = client.get(f"/maas/v1/tasks/{task_id}/usage", params={"usage_type": "tokens"})
+    tokens = client.get(f"/maas/v1/tasks/{task_id}/usage")
     tokens.raise_for_status()
     print("extracted:", extracted)
-    print("tokens:", tokens.json())
+    print("tokens:", tokens.json()["tokens"])
 ```
 
 若图片位于公网，将 `input.image` 替换为 `{"image_url": "https://<图片站点>/<图片路径>"}`（提交时先抢下载槽并在 10 秒内完成下载，失败不建任务）；若本地已有上传文件，也可替换为 `{"artifact_id": "art_..."}`。

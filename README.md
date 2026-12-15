@@ -1,5 +1,7 @@
 # GPUStack + GPU OCR 两节点试验
 
+[MaaS 客户 API 手册](docs/api/README.md) · [Qwen Responses 接入指南](docs/api/RESPONSES.md) · [OpenAPI YAML](docs/api/openapi.yaml) · [OpenAPI JSON](docs/api/openapi.json)
+
 当前系统文档入口：[开发、运维及分角色用户手册](docs/handbooks/README.md)。以下保留早期试验说明；当前常驻部署与维护以新手册为准。
 
 在新环境复用已部署的模型服务，见 [GPUStack 模型清单与通用应用命令](deploy/gpustack-models/README.md)。
