@@ -1,0 +1,39 @@
+# MaaS Responses API 接入计划
+
+2026-12-15 · [#136](https://github.com/WTaoGitHub/cybercafe-maas/issues/136) · **采纳，待开发和验收**。客户端沿用 [MaaS 的模型列表和 Bearer 凭据](../api/README.md)，将 OpenAI SDK 的 `base_url` 设为 `<MaaS 入口>/maas/v1`，调用 `client.responses.create(...)`。对外路径为 `POST /maas/v1/responses`，对应 [OpenAI 创建接口](https://developers.openai.com/api/reference/resources/responses/methods/create/) 的 `POST /v1/responses`。以下为目标能力。
+
+| 对外模型名 | 文本 | 多图 | JSON Schema 结构化输出 | GPUStack 现场配置 |
+|---|---|---|---|---|
+| [qwen4-35b-a3b-ud-q4-k-xl](../../deploy/gpustack-models/models/qwen4-35b-a3b-ud-q4-k-xl.yaml) | 支持 | 支持 | 支持 | Basalt-Ada v0.7.3-ada.2，33,792 上下文，双路 |
+| [qwen4-35b-a3b-ud-iq4-xs](../../deploy/gpustack-models/models/qwen4-35b-a3b-ud-iq4-xs.yaml) | 支持 | 支持 | 支持 | Basalt-Ada v0.7.3-ada.5，33,792 上下文，双路 |
+| [qwen3.5-9b-fp8](../../deploy/gpustack-models/models/qwen3.5-9b-fp8.yaml) | 支持 | 拒绝 | 拒绝 | vLLM 0.34.0-r2，2,048 上下文，最多 20 条序列 |
+
+每个支持项都覆盖 `stream=false` 和 `stream=true`。上下文是单次请求可容纳的输入和生成内容总量，以模型处理的 token 为单位。双路表示一个副本允许同时执行两条请求。对外并发还要经过 MaaS 的容量检查。
+
+## 采纳依据与成本
+
+- **已有业务负载。** [Q4_K_XL 双路测试](../../results/qwen4-video-20261214/DUAL-150.md)在无盘 RTX 4080 SUPER 上完成 150/150 窗，[IQ4_XS 复测](../../results/qwen4-video-20261214/IQ4-XS.md)覆盖每窗 60 图和结构校验。这是批量标注实测，生产调用频率未知。[现有 Chat](../../maas_platform/chat_connector.py) 只接收文本消息，客户直接发 Responses 请求会被拒绝。仅改模型配置无法补齐协议。接入后两种负载可共用 MaaS 授权和用量查询。
+- **部署差距。** 12 月 15 日只读核对 GPUStack 2.2.3 的模型、路由和实例。三者均为 `authed`、1/1 就绪。两个 Qwen4 都是双路、分块 5,120、主机预留 768 MiB。Q4_K_XL 的仓库清单仍为单路，接入前复核差异，避免用归档覆盖现场。MaaS 目录中三者只有 9B 已接入，[现役后端](../../deploy/gpustack-models/backends/Qwen3.5-vLLM-custom.yaml)以纯文本模式启动。[#109](https://github.com/WTaoGitHub/cybercafe-maas/issues/109) 和 [#111](https://github.com/WTaoGitHub/cybercafe-maas/issues/111) 验证了 Chat，9B 的 Responses 仍须实测。
+- **首选原生转发，估计 4–6 人日。** 以三款模型原生接口通过预检为前提，协议预检 1 日，接入与计量 2–3 日，回归、文档与试点 1–2 日。复用[同步准入](../../maas_platform/sync_ingress.py)和[模型接入流程](../../deploy/maas/MODEL-ONBOARDING.md)，预计无需迁移客户数据或重部署模型。直接暴露 GPUStack 会绕开 MaaS 的凭据绑定和收据。
+- **备选协议转换，预计另需 2–4 人日。** 若仅 9B 原生接口缺失，评估在 MaaS 把限定的文本请求转换成 GPUStack Chat，再重建 Responses 对象、事件序号、截断原因和用量。需维护两套测试样例，[Chat 流](../../maas_platform/chat_stream.py)的结束标记无法直接表达 Responses 终态。仅在预检证实缺口后选择该路径。若 Qwen4 的多图或结构化能力缺失，记录上游缺口和复现条件，单独评估后端版本变更。估算不含上游改造或等待测试资源的时间。
+
+## 实施顺序
+
+1. **验证上游。** 遵循 [E8 交互边界](ENHANCEMENTS.md#e8-231-interaction-boundary)，仅通过 GPUStack 逻辑模型入口调用 `/v1/responses`。先用短文本和小图核对下表，再复用 [60 图业务模板](../../tests/deploy/qwen4_video/README.md#用原始业务模板复测-responses-接口)。记录各版本实际接受的字段、状态、事件顺序、用量及请求字节数。固定每个模型的协议路径，发送后禁止自动换协议重试。
+2. **确定首版字段。** 接受 `model`、字符串或消息数组形式的 `input`、`instructions`、`max_output_tokens`、`temperature`、`top_p` 和 `stream`。按无状态调用规划，省略 `store` 时显式下发 `false`。拒绝保存、按 ID 续聊、工具和后台执行，返回含参数名的 OpenAI 风格错误。Qwen4 增加 `input_text`、内嵌图片数据 URL 形式的 `input_image` 和 `text.format.type=json_schema`，限制图片数量、字节、解码尺寸和 Schema 复杂度，拒绝外部取图和远程引用。用[原模板](../../results/qwen4-video-20261214/README.md)核对 `strict=false`、8,192 输出上限和扩展参数 `seed`、`chat_template_kwargs.enable_thinking`。单测 `strict=true`，不支持时明确拒绝，禁止静默降级。
+3. **接通 MaaS。** 在[模型适配器](../../maas_platform/adapters.py)中按模型声明允许的协议。补齐两个 Qwen4 的目录、版本、容量池、凭据绑定和[维护恢复探针](../../maas_platform/recovery.py)，仅启用 Responses。9B 沿用现有逻辑模型，Chat 与 Responses 共用同一容量池。先按每个 Qwen4 副本一路试点，双路并发验收后再放宽。核对 `GET /maas/v1/models` 只显示获授权模型。
+4. **处理结果和用量。** 非流式校验响应对象的 `status`、`output` 与 `usage`。流式用 SSE（服务端发送事件，允许客户逐段读取）转发[标准事件](https://developers.openai.com/api/docs/guides/streaming-responses/)。逐段传递 `response.output_text.delta`，以 `response.completed` 确认成功。区分 `response.incomplete`、`response.failed`、`error` 和未确认结束的断流。为[现有计量](../../maas_platform/metering.py)增加 `input_tokens`、`output_tokens` 解析，成功仅记一笔 token 收据，缺失或非法用量标为不可用。明确截断单列状态并保留真实用量，禁止算作完整成功。结束未确认则记 `UNKNOWN`，不重发、不隔离整卡。
+5. **接通客户代理。** 同步修改 [API 路由](../../maas_platform/api.py)、[请求体限制](../../maas_platform/limits.py)和[边缘代理](../../deploy/maas/edge.nginx.conf)。现有未列入同步路径的请求默认限 64 KiB，先按同步入口的 20 MiB 与代理对齐，实测 60 图编码后大小和超限拒绝。按[现有超时](../../maas_platform/sync_ingress.py)验证长请求，检查代理不缓冲流、不重试。更新 [OpenAPI 生成脚本](../../scripts/api/export_openapi.py)、客户手册及调用示例。
+
+## 验收与回退
+
+| 用例 | 模型 | 两种返回模式都要验证的结果 |
+|---|---|---|
+| 纯文本 | 三款 | 字符串和消息数组均可调用，SDK 能提取正文，达到输出上限时能识别截断 |
+| 多图、普通文本输出 | 两款 Qwen4 | 用可区分的图片检查数量与顺序，拒绝超限图片 |
+| 文本、JSON Schema 输出 | 两款 Qwen4 | 解析 JSON 并按请求中的 Schema 校验，拒绝非法 Schema |
+| 多图、JSON Schema 输出 | 两款 Qwen4 | 60 图原模板逐窗校验结构、顺序、双语和证据，记录首段及总耗时 |
+| 权限与容量 | 三款 | 无凭据、越权、9B 图片或 Schema 请求在推理前被拒绝。9B 混合调用不超额，两个 Qwen4 分别验证单路和双路 |
+| 异常与计量 | 三款 | 超时、断流、重复终态、用量异常均无重复收据。通过 `/maas/v1/usages` 对账，验证维护和恢复 |
+
+先用本地模拟上游和独立测试库覆盖异常分支，回归原 Chat 和 OCR。再分别记录 GPUStack 原生入口、MaaS 客户入口的 HTTP 与 SDK 实测。流式额外检查首次正文到达时间、分段拼接与同次最终正文一致。仅向试点凭据开放，通过上述矩阵后再扩大授权。回退时关闭新增路径，排空在途请求，撤销新增绑定并恢复目录及代理配置，保留收据、9B Chat 和原 GPUStack 部署。
