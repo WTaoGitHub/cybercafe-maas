@@ -16,6 +16,8 @@
 
 [专家副本启动覆盖率复测](EXPERT-COVERAGE.md)通过 GPUStack 读取 Basalt-Ada 的分配数字，双路两档预留下分别覆盖 890/1,105 和 1,105/1,105 个可借用槽位。
 
+[同实例 KV、Prefill 与 NFS 联合采样](DYNAMIC-EXPERTS.md)确认启动时 1,105 个槽位都有副本，但两次 KV 扩容后，显存专家槽位较启动时减少 1,269 个，接下来 Prefill 又借用约 1.33 GiB。两个慢输入时段共出现 14 轮读取。
+
 ## 早期 30 窗与 4070 Ti 对照
 
 主表采用 [4080 SUPER 连续 30 窗实测](STABILITY-30.md)和 [4070 Ti 原始业务参考记录](REFERENCE-4070TI.md)。Prefill 衡量引擎每秒处理多少输入 token，Decode 衡量每秒生成多少输出 token。首字延迟（TTFT）表示从请求开始到首个文本片段的时间，引擎和客户端分别计时。
