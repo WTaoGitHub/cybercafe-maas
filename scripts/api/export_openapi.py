@@ -553,13 +553,91 @@ S['ChatResponse'] = obj({
 S['StreamOptions']['properties']['include_usage']['description'] = (
     '仅当 stream=true 时可用。设为 true 且上游提供用量时，MaaS 在 [DONE] 前发送一条 choices 为空数组的用量分片。'
     '省略或设为 false 时不发送该分片。此选项不影响 MaaS 计量。')
+stream_metrics = obj({
+    'time_to_first_token_ms': {'type': 'number', 'description': '首个 token 返回耗时（毫秒）。'},
+    'time_per_output_token_ms': {'type': 'number', 'description': '每个输出 token 的平均耗时（毫秒）。'},
+    'tokens_per_second': {'type': 'number', 'description': '每秒输出的 token 数。'},
+})
 S['ChatStreamUsage'] = {
     'description': '整次请求的累计用量。以下三个可选性能指标由上游统计，口径可能与 timings 不同，不代表客户端端到端耗时。',
-    'allOf': [ref('ChatCompletionUsage'), obj({
-        'time_to_first_token_ms': {'type': 'number', 'description': '首个 token 返回耗时（毫秒）。'},
-        'time_per_output_token_ms': {'type': 'number', 'description': '每个输出 token 的平均耗时（毫秒）。'},
-        'tokens_per_second': {'type': 'number', 'description': '每秒输出的 token 数。'},
-    })],
+    'allOf': [ref('ChatCompletionUsage'), stream_metrics],
+}
+S['ResponseStreamUsage'] = {
+    'description': '终态事件中的累计用量。三个可选性能指标来自上游，允许小数和零值，不代表客户端端到端耗时，也不参与计量。',
+    'allOf': [ref('ResponseUsage'), stream_metrics],
+}
+
+# Only terminal events use ModelResponse. Initial snapshots share its fields but
+# have their own status and do not carry a final token count.
+S['ResponseInProgressSnapshot'] = obj({
+    **S['ModelResponse']['properties'],
+    'id': string('本次响应的标识，在同一条流中保持不变。', minLength=1),
+    'status': {'const': 'in_progress'},
+    'usage': {'type': 'null', 'description': '生成中可省略或为 null。用量见终态事件。'},
+}, S['ModelResponse']['required'], additionalProperties=True,
+    description='响应创建或生成中的快照。此时 output 可以为空数组。')
+
+response_events = {}
+event_sequence = {'type': 'integer', 'minimum': 0, 'description': '本次响应中的事件序号，按发送顺序递增。'}
+
+
+def response_event(schema_name, kind, description, **fields):
+    """Register a typed Responses event with its required payload fields."""
+    properties = {'type': {'const': kind}, 'sequence_number': event_sequence, **fields}
+    S[schema_name] = obj(properties, required=properties.keys(), description=description, additionalProperties=True)
+    response_events[kind] = ref(schema_name)
+
+
+response_event('ResponseCreatedEvent', 'response.created', '响应已创建。', response=ref('ResponseInProgressSnapshot'))
+response_event('ResponseInProgressEvent', 'response.in_progress', '正在生成。', response=ref('ResponseInProgressSnapshot'))
+output_index = {'type': 'integer', 'minimum': 0, 'description': '输出项在 response.output 中的索引。'}
+part_location = {
+    'item_id': string('所属输出消息的 id。'),
+    'output_index': output_index,
+    'content_index': {'type': 'integer', 'minimum': 0, 'description': '内容项在消息 content 中的索引。'},
+}
+event_logprobs = {'type': 'array', 'items': {'type': 'object'}, 'description': '逐 token 对数概率，可为空数组。'}
+response_event('ResponseOutputItemAddedEvent', 'response.output_item.added', '新增输出消息，content 可以为空数组。',
+               output_index=output_index, item=ref('ResponseOutputMessage'))
+response_event('ResponseContentPartAddedEvent', 'response.content_part.added', '新增正文内容项。',
+               **part_location, part=ref('ResponseOutputText'))
+response_event('ResponseTextDeltaEvent', 'response.output_text.delta', '按消息和内容索引分别拼接增量。',
+               **part_location, delta=string('本次新增的正文。'), logprobs=event_logprobs)
+response_event('ResponseTextDoneEvent', 'response.output_text.done', '当前文本结束，整个响应仍可能截断。',
+               **part_location, text=string('当前内容项的完整文本，勿重复追加。'), logprobs=event_logprobs)
+response_event('ResponseContentPartDoneEvent', 'response.content_part.done', '当前内容项结束。',
+               **part_location, part=ref('ResponseOutputText'))
+response_event('ResponseOutputItemDoneEvent', 'response.output_item.done', '当前输出消息结束。',
+               output_index=output_index, item=ref('ResponseOutputMessage'))
+for status, description in (
+    ('completed', '生成成功。MaaS 在发送此事件前写入成功收据。'),
+    ('incomplete', '生成未完成。检查 incomplete_details.reason，保留上游用量，不产生成功收据。'),
+    ('failed', '上游已确认生成失败。检查 response.error，不产生成功收据。'),
+):
+    response_event('Response' + status.title() + 'Event', 'response.' + status, description, response={
+        'description': '终态响应。流式请求不返回 X-Usage-ID，按模型和时间查询收据列表。',
+        'allOf': [ref('ModelResponse'), {'properties': {
+            'status': {'const': status},
+            'usage': {'anyOf': [ref('ResponseStreamUsage'), {'type': 'null'}]},
+        }}],
+    })
+
+S['ResponseStreamErrorEvent'] = obj({
+    'type': {'const': 'error'},
+    'code': string('MaaS 错误码，例如 UNKNOWN_BACKEND_ACTIVITY 或 OUTPUT_INVALID。'),
+    'message': string('错误说明。'),
+    'param': {'type': ['string', 'null']},
+    'request_id': string('保留此请求标识用于排查。'),
+    'sequence_number': event_sequence,
+}, ['type', 'code', 'message', 'param', 'request_id'], additionalProperties=True,
+    description='开流后 MaaS 无法确认终态。此事件可省略序号。请核对收据，避免自动重发。')
+S['ResponseStreamEvent'] = {
+    'description': '每条 SSE 事件的 data 对象。type 与 event 名称一致。',
+    'oneOf': [
+        *response_events.values(), ref('ResponseStreamErrorEvent'),
+        obj({'type': {'type': 'string', 'pattern': r'^response\.[a-z0-9_.]+$', 'not': {'enum': list(response_events)}}},
+            ['type'], additionalProperties=True, description='其他上游扩展事件，可跳过并继续等待终态。'),
+    ],
 }
 S['ChatChunkDelta'] = obj({
     'role': {'const': 'assistant', 'description': '通常只在首个分片中出现。'},
@@ -1112,7 +1190,12 @@ add(
     '按顺序拼接 `content` 中各 `output_text` 项的 `text`。Qwen4 的结构化输出也需要先拼接，再解析 JSON。\n'
     '- `incomplete` 时检查 `incomplete_details.reason`，正文可能被截断。`failed` 时检查 `error`。'
     '这两种状态均不返回 `X-Usage-ID`。\n'
-    '- 成功时写入一笔同步 token 收据。非流式通过 `X-Usage-ID` 查询，流式按模型与入账时间查询用量列表。'
+    '- 流式以空行分隔 SSE 事件。按 `output_index` 和 `content_index` 分组，只追加 `response.output_text.delta` 的 `delta`。'
+    '即使收到 `response.output_text.done` 仍可能截断。仅在 `response.completed` 后解析完整 JSON。\n'
+    '- 流式从 `response.completed` 或 `response.incomplete` 的 `response.usage` 读取累计用量。'
+    '`response.failed` 表示生成失败。收到 `error` 或未收到终态就断流时，请保留请求 ID 并先核对收据。无需等待 `[DONE]`。\n'
+    '- 成功时写入一笔同步 token 收据。非流式通过 `X-Usage-ID` 查询。流式不返回此响应头，'
+    '通过 `GET /maas/v1/usages` 按 `source_type=sync`、模型与入账时间查询。'
     '截断时保留上游报告的用量，不生成成功收据。发送后不确定是否完成时避免自动重发。',
     'Responses',
     {200: json_response('非流式 Response 对象或流式 SSE。', ref('ModelResponse'), copy.deepcopy(sync_headers))},
@@ -1196,20 +1279,72 @@ response_media['application/json']['examples'] = {
     },
 }
 
-# The streaming example is a separate excerpt of the terminal event.
-stream_response_excerpt = {
-    'id': 'resp_example', 'object': 'response', 'model': TEXT_MODEL, 'status': 'completed',
-    'output': [{'type': 'message', 'role': 'assistant', 'content': [{'type': 'output_text', 'text': '42'}]}],
-    'usage': {'input_tokens': 27, 'output_tokens': 3, 'total_tokens': 30,
-              'input_tokens_details': {'cached_tokens': 0}, 'output_tokens_details': {'reasoning_tokens': 0}},
-}
+
+def response_stream_example(summary, description, source, deltas=(), *, metrics=None, error=False):
+    """Reuse the sampled terminal fields while keeping JSON and SSE examples independent."""
+    result = copy.deepcopy(response_media['application/json']['examples'][source]['value'])
+    snapshot = {**result, 'status': 'in_progress', 'output': [], 'usage': None, 'incomplete_details': None}
+    snapshot.pop('completed_at', None)
+    if snapshot.get('error'):
+        snapshot.pop('error')
+    frames = []
+
+    def emit(kind, **fields):
+        frames.append({'type': 'response.' + kind, 'sequence_number': len(frames), **fields})
+
+    emit('created', response=snapshot)
+    emit('in_progress', response=snapshot)
+    if error:
+        frames.append({'type': 'error', 'code': 'UNKNOWN_BACKEND_ACTIVITY', 'param': None,
+                       'message': 'Response ended without confirmation', 'request_id': 'req_example'})
+    else:
+        if deltas:
+            result['usage'].update(metrics)
+            item, = result['output']
+            part, = item['content']
+            location = {'item_id': item['id'], 'output_index': 0, 'content_index': 0}
+            emit('output_item.added', output_index=0, item={**item, 'status': 'in_progress', 'content': []})
+            emit('content_part.added', **location, part={**part, 'text': '', 'logprobs': []})
+            for delta in deltas:
+                emit('output_text.delta', **location, delta=delta, logprobs=[])
+            emit('output_text.done', **location, text=part['text'], logprobs=[])
+            emit('content_part.done', **location, part=part)
+            emit('output_item.done', output_index=0, item=item)
+        emit(result['status'], response=result)
+    value = ''.join('event: ' + f['type'] + '\ndata: ' + json.dumps(f, ensure_ascii=False, separators=(',', ':'))
+                    + '\n\n' for f in frames)
+    return {'summary': summary, 'description': description, 'value': value}
+
+
 response_media['text/event-stream'] = {
-    'schema': {'type': 'string', 'description': '正文与完成事件节选。流式用量见 response.completed 中的 response.usage。'
-               '单独处理 response.incomplete、response.failed、error 和断流，无需等待 [DONE]。'},
-    'example': 'event: response.output_text.delta\ndata: {"type":"response.output_text.delta","delta":"42"}\n\n'
-               'event: response.completed\ndata: ' + json.dumps(
-                   {'type': 'response.completed', 'response': {**stream_response_excerpt, 'model': LISTED_VISION_MODELS[0]}},
-                   separators=(',', ':')) + '\n\n',
+    'schema': {'type': 'string', 'description': (
+        'SSE 事件以空行分隔。event 为事件名，data 为 JSON 对象，其结构见 x-sse-data-schema。'
+        '只拼接 response.output_text.delta 的 delta。各级 .done 只表示局部结束，勿重复追加正文。'
+        '收到 response.completed、response.incomplete、response.failed 或 error 时停止读取。无需等待 [DONE]。'
+        '终态的 response.usage 可省略或为 null。Responses 请求不支持 Chat 的 stream_options 参数。')},
+    'x-sse-data-schema': ref('ResponseStreamEvent'),
+    'examples': {
+        'textCompletedStream': response_stream_example(
+            'Qwen3.5-9B 文本生成完成', '实测脱敏。拼接两次增量得到 42。终态的正文 logprobs 为 null。',
+            'textCompleted', ['4', '2'],
+            metrics={'time_to_first_token_ms': 10, 'time_per_output_token_ms': 39, 'tokens_per_second': 25.64}),
+        'visionCompletedStream': response_stream_example(
+            'Qwen4 文本生成完成', '实测脱敏。累计用量和性能指标见 response.completed 的 response.usage。',
+            'visionCompleted', ['4', '2'],
+            metrics={'time_to_first_token_ms': 9, 'time_per_output_token_ms': 57.5, 'tokens_per_second': 17.39}),
+        'visionJsonSchemaStream': response_stream_example(
+            'Qwen4 双图结构化输出完成', '实测脱敏。按顺序拼接 12 条增量，收到 response.completed 后再解析 JSON。',
+            'visionJsonSchemaCompleted', ['{"', 'first', '":', ' "', 'blue', '",', ' "', 'second', '":', ' "', 'red', '"}'],
+            metrics={'time_to_first_token_ms': 12, 'time_per_output_token_ms': 22.08, 'tokens_per_second': 45.28}),
+        'incompleteStream': response_stream_example(
+            'Qwen4 双图结构化输出截断', '实测脱敏。达到 1 token 上限后仍收到 .done，但最终为 response.incomplete，正文无法解析。',
+            'incomplete', ['{"'],
+            metrics={'time_to_first_token_ms': 7, 'time_per_output_token_ms': 0, 'tokens_per_second': 0}),
+        'failedStream': response_stream_example(
+            '上游确认生成失败', '模拟示例。HTTP 200 后以 response.failed 结束，错误详情见 response.error。', 'failed'),
+        'errorStream': response_stream_example(
+            '开流后无法确认终态', '模拟示例。上游提前断流，MaaS 返回带 request_id 的 error 事件。', 'textCompleted', error=True),
+    },
 }
 
 # 3. /maas/v1/artifacts POST

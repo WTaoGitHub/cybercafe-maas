@@ -10,7 +10,9 @@ from maas_platform.config import Settings
 from maas_platform.consumer_ocr import AsyncConsumerOCRRequest
 from maas_platform.metering import UsageType
 from maas_platform.schemas import TaskDetail
-from scripts.api.validate_openapi import check_schema_keywords, validate_chat_stream, validate_response_example
+from scripts.api.validate_openapi import (
+    check_schema_keywords, validate_chat_stream, validate_response_example, validate_response_stream,
+)
 
 
 def test_task_detail_schema_matches_runtime_envelope():
@@ -300,14 +302,133 @@ def test_non_streaming_chat_response_contract():
     assert set(report['timings']) == set(spec['components']['schemas']['ChatCompletionTimings']['properties'])
 
 
-@pytest.fixture
-def chat_sse():
+def sse_contract(path):
     spec = json.loads((Path(__file__).resolve().parents[2] / 'docs/api/openapi.json').read_text())
-    operation = spec['paths']['/maas/v1/chat/completions']['post']
+    operation = spec['paths'][path]['post']
     media = operation['responses']['200']['content']['text/event-stream']
     assert media['schema']['type'] == 'string'
     validator = Draft202012Validator({'components': spec['components'], **media['x-sse-data-schema']})
     return validator, {key: ex['value'] for key, ex in media['examples'].items()}
+
+
+@pytest.fixture
+def responses_sse():
+    return sse_contract('/maas/v1/responses')
+
+
+def response_frames(stream):
+    return [json.loads(line[6:]) for line in stream.splitlines() if line.startswith('data: ')]
+
+
+def test_response_stream_examples(responses_sse):
+    """After export, run python -m pytest tests/maas/test_openapi_examples.py from the repo root."""
+    validator, examples = responses_sse
+    expected = {
+        'textCompletedStream': ('response.completed', '42'),
+        'visionCompletedStream': ('response.completed', '42'),
+        'visionJsonSchemaStream': ('response.completed', '{"first": "blue", "second": "red"}'),
+        'incompleteStream': ('response.incomplete', '{"'),
+        'failedStream': ('response.failed', ''),
+        'errorStream': ('error', ''),
+    }
+    assert examples.keys() == expected.keys()
+    for name, (terminal, text) in expected.items():
+        stream = examples[name]
+        validate_response_stream(stream, validator)
+        assert '[DONE]' not in stream
+        frames = response_frames(stream)
+        assert frames[0]['response']['status'] == 'in_progress'
+        assert frames[0]['response']['usage'] is None and frames[0]['response']['output'] == []
+        assert ''.join(f['delta'] for f in frames if f['type'] == 'response.output_text.delta') == text
+        assert frames[-1]['type'] == terminal
+        if terminal == 'error':
+            assert frames[-1]['request_id'] and 'sequence_number' not in frames[-1]
+            continue
+        response = frames[-1]['response']
+        if terminal == 'response.failed':
+            assert response['error']['code'] == 'server_error'
+            continue
+        assert response['model'] == ('qwen3.5-9b-fp8' if name == 'textCompletedStream' else 'qwen4-35b-a3b-ud-q4-k-xl')
+        assert {'time_to_first_token_ms', 'time_per_output_token_ms', 'tokens_per_second'} <= response['usage'].keys()
+        if terminal == 'response.incomplete':
+            assert frames[-4]['type'] == 'response.output_text.done'
+            assert response['incomplete_details']['reason'] == 'max_output_tokens'
+            assert response['usage']['tokens_per_second'] == 0
+
+
+def test_response_event_constraints_and_extensions(responses_sse):
+    validator, examples = responses_sse
+    validator.validate({'type': 'response.future.event', 'extra': True})
+    assert not validator.is_valid({'type': 'unknown'})
+    # Every sampled outer field is required, except the absent sequence number on MaaS error.
+    events = {f['type']: f for stream in examples.values() for f in response_frames(stream)}
+    assert len(events) == 12
+    for kind, frame in events.items():
+        for key in frame:
+            assert not validator.is_valid({k: v for k, v in frame.items() if k != key}), (kind, key)
+    for kind in ('response.created', 'response.in_progress', 'response.completed', 'response.incomplete', 'response.failed'):
+        frame = events[kind]
+        wrong = 'incomplete' if kind == 'response.completed' else 'completed'
+        assert not validator.is_valid({**frame, 'response': {**frame['response'], 'status': wrong}})
+    for kind in ('response.output_text.delta', 'response.output_text.done'):
+        assert not validator.is_valid({**events[kind], 'logprobs': None})
+    assert not validator.is_valid({**events['response.created'], 'sequence_number': -1})
+    assert not validator.is_valid({**events['response.output_text.delta'], 'output_index': -1})
+
+
+def test_response_stream_usage(responses_sse):
+    validator, examples = responses_sse
+    frame = response_frames(examples['visionCompletedStream'])[-1]
+    response = frame['response']
+    metrics = ('time_to_first_token_ms', 'time_per_output_token_ms', 'tokens_per_second')
+    usage = {k: v for k, v in response['usage'].items() if k not in metrics}
+    validator.validate({**frame, 'response': {k: v for k, v in response.items() if k != 'usage'}})
+    for valid in (None, usage, {**usage, 'tokens_per_second': 0.25}):
+        validator.validate({**frame, 'response': {**response, 'usage': valid}})
+    for field in metrics:
+        invalid = {**response, 'usage': {**usage, field: 'fast'}}
+        assert not validator.is_valid({**frame, 'response': invalid})
+
+
+def test_response_stream_checks_terminal_output(responses_sse):
+    validator, examples = responses_sse
+    stream = examples['visionJsonSchemaStream']
+    prefix, last = stream.rsplit('data: ', 1)
+    frame = json.loads(last)
+    frame['response']['output'][0]['content'][0]['text'] = '{"first":"red","second":"blue"}'
+    with pytest.raises(AssertionError, match='Terminal output differs'):
+        validate_response_stream(prefix + 'data: ' + json.dumps(frame) + '\n\n', validator)
+
+
+def test_response_stream_rejects_bad_sequence_and_payloads(responses_sse):
+    validator, examples = responses_sse
+    stream = examples['textCompletedStream']
+    records = stream.rstrip().split('\n\n')
+    for invalid in (stream[:-1], '\n\n'.join(records[:-1]) + '\n\n', stream + 'data: [DONE]\n\n',
+                    stream + records[-1] + '\n\n', examples['errorStream'] + stream,
+                    stream.replace('event: response.created', 'event: response.in_progress')):
+        with pytest.raises(AssertionError):
+            validate_response_stream(invalid, validator)
+    for kind, key, value in [
+        ('response.in_progress', 'sequence_number', 0), ('response.output_text.delta', 'item_id', 'other'),
+        ('response.output_text.delta', 'content_index', 1), ('response.output_item.added', 'output_index', 1),
+        ('response.output_text.done', 'text', 'other'), ('response.output_item.done', 'item.id', 'other'),
+        ('response.completed', 'response.id', 'other'), ('response.completed', 'response.usage.total_tokens', 0),
+    ]:
+        frames = response_frames(stream)
+        target = next(f for f in frames if f['type'] == kind)
+        *path, field = key.split('.')
+        for part in path:
+            target = target[part]
+        target[field] = value
+        invalid = ''.join('event: ' + f['type'] + '\ndata: ' + json.dumps(f) + '\n\n' for f in frames)
+        with pytest.raises(AssertionError):
+            validate_response_stream(invalid, validator)
+
+
+@pytest.fixture
+def chat_sse():
+    return sse_contract('/maas/v1/chat/completions')
 
 
 def test_chat_stream_examples(chat_sse):

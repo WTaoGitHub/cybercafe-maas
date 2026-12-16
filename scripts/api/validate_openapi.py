@@ -132,7 +132,7 @@ class SpecDumper(yaml.SafeDumper):
 
 
 def represent_string(dumper, value):
-    style = '|' if value.startswith('data: ') and value.endswith('\n\n') else None
+    style = '|' if value.startswith(('data: ', 'event: ')) and value.endswith('\n\n') else None
     return dumper.represent_scalar('tag:yaml.org,2002:str', value, style=style)
 
 
@@ -171,7 +171,7 @@ def validate_chat_stream(value, validator):
 
 
 def validate_response_example(value):
-    """Check totals and structured text after validating the non-streaming Response schema."""
+    """Check totals and structured text for a terminal Response, streamed or not."""
     usage = value.get('usage')
     if usage is not None:
         assert usage['total_tokens'] == usage['input_tokens'] + usage['output_tokens'], 'Invalid Responses total'
@@ -184,6 +184,87 @@ def validate_response_example(value):
                        for part in item['content'] if part['type'] == 'output_text')
         Draft202012Validator.check_schema(fmt['schema'])
         Draft202012Validator(fmt['schema']).validate(json.loads(text))
+
+
+def validate_response_stream(value, validator):
+    """Check the order and references in complete Responses SSE examples, including truncated text."""
+    assert value.endswith('\n\n'), 'Missing final SSE blank line'
+    records = value[:-2].split('\n\n')
+    sequence = -1
+    identity = None
+    in_progress = False
+    output = []
+    message = part = None
+    text_done = False
+    for i, record in enumerate(records):
+        event, _, data = record.partition('\n')
+        assert data.startswith('data: '), 'Expected a Responses data line'
+        frame = json.loads(data[6:])
+        validator.validate(frame)
+        kind = frame['type']
+        assert event == 'event: ' + kind, 'SSE event and data.type differ'
+        if 'sequence_number' in frame:
+            assert frame['sequence_number'] > sequence, 'Responses sequence number did not increase'
+            sequence = frame['sequence_number']
+        if kind == 'error':
+            assert i == len(records) - 1, 'Unexpected event after error'
+            return
+        terminal = kind in ('response.completed', 'response.incomplete', 'response.failed')
+        if kind in ('response.created', 'response.in_progress') or terminal:
+            response = frame['response']
+            current = (response['id'], response['model'], response['created_at'])
+            if kind == 'response.created':
+                assert i == 0, 'Unexpected response.created'
+                identity = current
+            assert identity == current, 'Response identity changed'
+        assert identity is not None, 'Missing response.created'
+        if kind == 'response.created':
+            continue
+        if kind == 'response.in_progress':
+            assert not in_progress, 'Duplicate response.in_progress'
+            in_progress = True
+            continue
+        if terminal:
+            assert i == len(records) - 1, 'Unexpected event after terminal response'
+            if kind != 'response.failed':
+                assert in_progress and message is None, 'Unfinished message at terminal response'
+                assert response['output'] == output, 'Terminal output differs from streamed messages'
+            validate_response_example(response)
+            return
+        if kind not in ('response.output_item.added', 'response.output_item.done',
+                        'response.content_part.added', 'response.content_part.done',
+                        'response.output_text.delta', 'response.output_text.done'):
+            continue  # An extension event does not advance the text lifecycle.
+        assert in_progress, 'Expected response.in_progress before output'
+        assert frame['output_index'] == len(output), 'Wrong output_index'
+        if 'content_index' in frame:
+            assert message and frame['item_id'] == message['id'], 'Wrong item_id'
+            assert frame['content_index'] == len(message['content']), 'Wrong content_index'
+        if kind == 'response.output_item.added':
+            assert message is None and frame['item']['status'] == 'in_progress'
+            message = frame['item']
+            assert not message['content']
+        elif kind == 'response.content_part.added':
+            assert part is None and frame['part']['text'] == ''
+            part = frame['part']
+            text_done = False
+        elif kind == 'response.output_text.delta':
+            assert part is not None and not text_done, 'Text delta outside an open content part'
+            part['text'] += frame['delta']
+        elif kind == 'response.output_text.done':
+            assert part is not None and not text_done and part['text'] == frame['text'], 'Text differs from deltas'
+            text_done = True
+        elif kind == 'response.content_part.done':
+            assert part is not None and text_done and part['text'] == frame['part']['text']
+            message['content'].append(frame['part'])
+            part = None
+        elif kind == 'response.output_item.done':
+            assert message and part is None and frame['item']['id'] == message['id']
+            assert frame['item']['status'] in ('completed', 'incomplete')
+            assert frame['item']['content'] == message['content'], 'Message differs from streamed parts'
+            output.append(frame['item'])
+            message = None
+    raise AssertionError('Missing terminal Responses event')
 
 
 def main(argv=None):
@@ -280,11 +361,12 @@ def main(argv=None):
 
     # 3. Validate all examples (inline responses, components.responses, requestBodies, schemas).
     count = 0
-    stream = sync_op['responses']['200']['content']['text/event-stream']
-    chunk_validator = Draft202012Validator({'components': doc['components'], **stream['x-sse-data-schema']})
-    for example in stream['examples'].values():
-        validate_chat_stream(example['value'], chunk_validator)
-        count += 1
+    for path, check_stream in [(sync_path, validate_chat_stream), ('/maas/v1/responses', validate_response_stream)]:
+        stream = doc['paths'][path]['post']['responses']['200']['content']['text/event-stream']
+        validator = Draft202012Validator({'components': doc['components'], **stream['x-sse-data-schema']})
+        for example in stream['examples'].values():
+            check_stream(example['value'], validator)
+            count += 1
     for path_item in doc['paths'].values():
         for method, operation in path_item.items():
             if method not in ('get', 'post'):
