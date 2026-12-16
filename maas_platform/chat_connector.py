@@ -5,7 +5,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from .errors import ServiceError
-from .responses_connector import SchemaSpec, TextFormat, check_schema, validate_inline_images
+from .responses_connector import TEXT_MODEL, SchemaSpec, TextFormat, check_schema, validate_inline_images
 
 
 CHAT_DRIVER = 'gpustack.chat'
@@ -138,6 +138,8 @@ def chat_input(body):
         request = ChatRequest.model_validate(body)
     except ValidationError:
         raise ServiceError('SYNC_INPUT', 'Invalid text messages or generation options', 422) from None
+    if request.model == TEXT_MODEL and request.chat_template_kwargs.enable_thinking:
+        raise ServiceError('SYNC_INPUT', f'{TEXT_MODEL} only supports thinking disabled', 422)
     return forwarded_chat(request)
 
 

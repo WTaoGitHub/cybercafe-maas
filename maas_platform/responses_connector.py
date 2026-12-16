@@ -163,6 +163,10 @@ def responses_input(body, byte_limit):
         raise invalid('store', 'Only stateless responses are supported')
     if req.reasoning and req.chat_template_kwargs:
         raise invalid('reasoning', 'Specify only one thinking option')
+    if req.reasoning and req.reasoning.effort != 'none':
+        raise invalid('reasoning', 'Only reasoning.effort=none is supported')
+    if req.chat_template_kwargs and req.chat_template_kwargs.enable_thinking:
+        raise invalid('chat_template_kwargs', 'Only enable_thinking=false is supported')
     vision = req.model in VISION_MODELS
     if not vision and req.max_output_tokens > 2048:
         raise invalid('max_output_tokens', 'This model supports at most 2048 output tokens')
@@ -180,9 +184,6 @@ def responses_input(body, byte_limit):
         validate_inline_images([image.image_url for image in images], byte_limit, 'input')
     result = req.model_dump(by_alias=True, exclude_none=True)
     if vision:
-        if ((req.reasoning and req.reasoning.effort != 'none')
-                or (req.chat_template_kwargs and req.chat_template_kwargs.enable_thinking)):
-            raise invalid('reasoning', 'These Qwen4 deployments only support thinking disabled')
         result.pop('reasoning', None)
         result['chat_template_kwargs'] = {'enable_thinking': False}
     elif not req.chat_template_kwargs and not req.reasoning:

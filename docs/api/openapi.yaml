@@ -252,15 +252,15 @@ paths:
 
         - Qwen4 仅支持关闭思考，Chat 与 Responses 共享每就绪实例 2 路，总上下文 33,792 token。
 
-        - 9B 默认关闭思考，与 Responses 共用每就绪实例 20 路。Qwen 文本与多图 Chat 均支持 `stream=true`，响应为 `text/event-stream`。单图 OCR 使用
-        `stream=false`。
+        - 9B 仅支持关闭思考，开启时返回 422。与 Responses 共用每就绪实例 20 路。Qwen 文本与多图 Chat 均支持 `stream=true`，响应为 `text/event-stream`。单图
+        OCR 使用 `stream=false`。
 
         - `stream_options.include_usage=true` 时，`[DONE]` 前可收到最终上游用量分片。MaaS 先确认上游结束并写入成功用量，再发送 `[DONE]`。
 
         - 文本请求通过 `max_tokens` 或 `max_completion_tokens` 指定输出上限，二选一，默认 512，9B 最大 2048，Qwen4 最大 8192。
 
-        - 仅 9B 可选 `min_tokens`（整数 0–2048），不得超过有效输出上限。省略或 0 允许自然结束。该值控制引擎允许生成结束标记前的生成 token 数，包含思考 token。输入与输出上限合计须符合
-        2048 token 上下文。
+        - 仅 9B 可选 `min_tokens`（整数 0–2048），不得超过有效输出上限。省略或 0 允许自然结束。该值控制引擎允许生成结束标记前的生成 token 数。输入与输出上限合计须符合 2048 token
+        上下文。
 
         - 传输完成状态不明时请避免自动重发，同步请求的重发会被当作新请求处理。'
       tags:
@@ -449,7 +449,7 @@ paths:
     post:
       operationId: createResponse
       summary: 文本与多图 Responses
-      description: 'OpenAI SDK 的 `base_url` 使用入口根地址加 `/maas/v1`。默认关闭思考。
+      description: 'OpenAI SDK 的 `base_url` 使用入口根地址加 `/maas/v1`。思考模式固定关闭，开启时返回 422。
 
 
         - `qwen3.5-9b-fp8` 仅支持文本，与 Chat 共享每就绪实例 20 路，总上下文 2,048 token。
@@ -2069,12 +2069,9 @@ components:
           default: none
           enum:
           - none
-          - low
-          - medium
-          - high
           title: Effort
           type: string
-          description: effort 字段，约束见 schema。
+          description: 仅允许 none。
       title: ResponseReasoning
       type: object
       description: ResponseReasoning（与当前实现一致）
@@ -2085,7 +2082,8 @@ components:
           default: false
           title: Enable Thinking
           type: boolean
-          description: enable_thinking 字段，约束见 schema。
+          description: 仅允许 false。
+          const: false
       title: ResponseTemplate
       type: object
       description: ResponseTemplate（与当前实现一致）
@@ -2234,7 +2232,7 @@ components:
           - $ref: '#/components/schemas/ResponseReasoning'
           - type: 'null'
           default: null
-          description: MaaS 默认关闭思考。9B 默认 effort=none，Qwen4 仅支持关闭。不能与 chat_template_kwargs 同传。
+          description: 思考模式固定关闭。可省略或指定 effort=none，不能与 chat_template_kwargs 同传。
         chat_template_kwargs:
           anyOf:
           - $ref: '#/components/schemas/ResponseTemplate'
@@ -2288,16 +2286,6 @@ components:
                   content:
                     items:
                       $ref: '#/components/schemas/InputText'
-        else:
-          properties:
-            reasoning:
-              properties:
-                effort:
-                  const: none
-            chat_template_kwargs:
-              properties:
-                enable_thinking:
-                  const: false
     ListedModel:
       properties:
         id:
@@ -3253,6 +3241,7 @@ components:
           default: false
           title: Enable Thinking
           type: boolean
+          const: false
       title: TemplateOptions
       type: object
     TextPart:
@@ -3538,9 +3527,6 @@ components:
           title: Top P
         chat_template_kwargs:
           $ref: '#/components/schemas/TemplateOptions'
-          properties:
-            enable_thinking:
-              const: false
         response_format:
           anyOf:
           - discriminator:

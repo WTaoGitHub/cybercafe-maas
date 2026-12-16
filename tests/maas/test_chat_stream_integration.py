@@ -224,7 +224,7 @@ def test_chat_generation_limit_and_sync_deadline(chat_env, streaming, finishes):
     catalog = json.loads(catalog_file.read_text())
     catalog[MODEL]['max_runtime_s'] = 180 if finishes else 0.5
     catalog_file.write_text(json.dumps(catalog))
-    body = {**BODY, 'max_tokens': 2048, 'chat_template_kwargs': {'enable_thinking': True}, 'stream': streaming}
+    body = {**BODY, 'max_tokens': 2048, 'chat_template_kwargs': {'enable_thinking': False}, 'stream': streaming}
 
     async def upstream(request):
         sent = json.loads(request.content)

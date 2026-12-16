@@ -21,7 +21,7 @@
 
 ## 试点发布
 
-2026-12-15 已按[客户手册](../api/README.md#34-responses)开放三款模型。MaaS 在流式与非流式请求中都默认关闭思考，9B 默认补 `reasoning.effort=none`，两款 Qwen4 补 `chat_template_kwargs.enable_thinking=false`。9B 支持显式开启，Qwen4 当前只接受关闭。9B 沿用原 Chat 的 20 路共享额度，两个 Qwen4 首次试点各一路，现已按[双路并发验收](../../results/responses-20261215/MAAS.md#双路并发验收)将每个就绪实例开放为两路，未增加凭据。
+2026-12-15 已按[客户手册](../api/README.md#34-responses)开放三款模型。MaaS 在流式与非流式请求中都默认关闭思考，9B 默认补 `reasoning.effort=none`，两款 Qwen4 补 `chat_template_kwargs.enable_thinking=false`。首版允许 9B 显式开启，Qwen4 只接受关闭。2026-12-16 起，9B 的 Chat 和 Responses 也仅接受关闭，显式开启时在准入前返回 422。9B 沿用原 Chat 的 20 路共享额度，两个 Qwen4 首次试点各一路，现已按[双路并发验收](../../results/responses-20261215/MAAS.md#双路并发验收)将每个就绪实例开放为两路，未增加凭据。
 
 ## 实施顺序
 

@@ -4,7 +4,7 @@
 
 `POST /maas/v1/responses` · [客户手册](README.md) · [OpenAPI YAML](openapi.yaml) · [OpenAPI JSON](openapi.json)
 
-按任务选择[纯文本生成](TEXT.md)或[多模态生成](MULTIMODAL.md)。本页说明两组共用的请求格式、事件和收据。支持无状态文本生成，Qwen4 还支持多图、JSON Schema 以及两者组合。所有支持的输入都可选择流式或非流式。**两款模型均由 MaaS 默认关闭思考，无需额外传参。**
+按任务选择[纯文本生成](TEXT.md)或[多模态生成](MULTIMODAL.md)。本页说明两组共用的请求格式、事件和收据。支持无状态文本生成，Qwen4 还支持多图、JSON Schema 以及两者组合。所有支持的输入都可选择流式或非流式。**两款模型均固定关闭思考，无需额外传参。**
 
 ## 快速开始
 
@@ -101,12 +101,12 @@ with client.responses.create(
 | `max_output_tokens` | 正整数，默认 512，按上表限制。Chat 的 `max_tokens`、`min_tokens` 不适用 |
 | `temperature`、`top_p` | 可选，分别为 0–2 和大于 0 且不超过 1 |
 | `stream`、`store` | 均默认 `false`。`store` 仅允许 `false`。不支持按 ID 续聊、工具或后台任务 |
-| `reasoning.effort` | 9B 默认 `none`，可显式指定 `low`、`medium` 或 `high`。Qwen4 只支持关闭 |
-| `chat_template_kwargs.enable_thinking` | 布尔值，默认 `false`。不能与 `reasoning` 同传。Qwen4 显式开启会返回 422 |
+| `reasoning.effort` | 仅接受 `none`，传 `low`、`medium` 或 `high` 返回 422 |
+| `chat_template_kwargs.enable_thinking` | 仅接受 `false`。传 `true` 或与 `reasoning` 同传均返回 422 |
 | `seed` | 仅 Qwen4，整数 0–2,147,483,647。固定种子不保证重复请求逐字相同 |
 | `text.format` | 默认普通文本 `{"type":"text"}`。Qwen4 可传 `type=json_schema`、`name`、`schema`，另可选传 `strict`（默认 `false`）和 `description`（最多 1,024 字符） |
 
-SDK 传递扩展字段时使用 `extra_body`，例如 `extra_body={"seed": 42}`。9B 可直接传 `reasoning={"effort": "low"}`。仅传本页列出的字段。不要套用 Chat 的 `messages`、`response_format` 或 `stream_options`。
+SDK 传递扩展字段时使用 `extra_body`，例如 `extra_body={"seed": 42}`。仅传本页列出的字段。不要套用 Chat 的 `messages`、`response_format` 或 `stream_options`。
 
 多图数量、图片大小和 JSON Schema 支持范围见[多模态生成的限制](MULTIMODAL.md#限制与错误)。
 

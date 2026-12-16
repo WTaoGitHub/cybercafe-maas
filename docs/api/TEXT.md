@@ -4,7 +4,7 @@
 
 ## 支持的模型
 
-`qwen3.5-9b-fp8` 只接收文本。两种接口都支持流式和非流式，默认关闭思考，共用[并发和上下文额度](RESPONSES.md#模型与额度)。token 是模型处理文本的计量单位。需要图片或指定 JSON 结构时用[多模态生成](MULTIMODAL.md)。
+`qwen3.5-9b-fp8` 只接收文本。两种接口都支持流式和非流式，思考模式固定关闭，共用[并发和上下文额度](RESPONSES.md#模型与额度)。token 是模型处理文本的计量单位。需要图片或指定 JSON 结构时用[多模态生成](MULTIMODAL.md)。
 
 ## 快速开始
 
@@ -19,7 +19,7 @@ curl -sS -i "${MAAS_BASE_URL}/maas/v1/responses" \
   -d '{"model":"qwen3.5-9b-fp8","input":"17 + 25 等于多少？只回答数字。","max_output_tokens":64}'
 ```
 
-- `input` 可传字符串或纯文本消息数组。`max_output_tokens` 控制输出上限。可用 `reasoning.effort` 调整思考强度。不要传图片、`seed`、`min_tokens` 或 `text.format.type=json_schema`，会返回 422。见[完整参数表](RESPONSES.md#请求参数)。
+- `input` 可传字符串或纯文本消息数组。`max_output_tokens` 控制输出上限。省略思考参数即可，显式传参只接受 `reasoning.effort=none` 或 `chat_template_kwargs.enable_thinking=false`，二选一。不要传图片、`seed`、`min_tokens` 或 `text.format.type=json_schema`，会返回 422。见[完整参数表](RESPONSES.md#请求参数)。
 - 成功时检查 `status=completed`，读取 `output` 中的文本，或使用 [Python SDK](RESPONSES.md#python-sdk) 的 `result.output_text`。流式时读取 `response.output_text.delta`，以 `response.completed` 确认成功。见[响应示例](RESPONSES.md#快速开始)及[用量与截断](RESPONSES.md#用量截断与重试)。
 
 ## 文本 Chat
@@ -43,8 +43,8 @@ EOF
 ### 请求参数
 
 - `messages` 支持 `system`、`user`、`assistant` 角色，至少有一条 `user` 消息。内容可用字符串或 `{"type":"text","text":"..."}` 组成的数组。
-- `max_tokens` 或 `max_completion_tokens` 二选一。MaaS 接口接受 1–2048，默认 512。现役 9B 的总上下文为 2,048 token，展开聊天模板后的输入 token 与请求的输出上限之和须在此范围内。支持 `temperature`、`top_p` 和 `chat_template_kwargs.enable_thinking`，思考模式默认关闭。
-- `qwen3.5-9b-fp8` 的流式和非流式文本请求均可传 `min_tokens`，取 0–2048 的整数，且须小于等于有效输出上限。例如，`"min_tokens": 180, "max_tokens": 256` 让引擎至少生成 180 个 token 后才允许自然结束。省略或传 0 时允许随时自然结束。思考 token 也计入生成长度。超时或断流可中断响应。字段类型或取值不符合要求时返回 `422 SYNC_INPUT`。
+- `max_tokens` 或 `max_completion_tokens` 二选一。MaaS 接口接受 1–2048，默认 512。现役 9B 的总上下文为 2,048 token，展开聊天模板后的输入 token 与请求的输出上限之和须在此范围内。支持 `temperature` 和 `top_p`。`chat_template_kwargs.enable_thinking` 可省略或传 `false`，传 `true` 返回 422。
+- `qwen3.5-9b-fp8` 的流式和非流式文本请求均可传 `min_tokens`，取 0–2048 的整数，且须小于等于有效输出上限。例如，`"min_tokens": 180, "max_tokens": 256` 让引擎至少生成 180 个 token 后才允许自然结束。省略或传 0 时允许随时自然结束。超时或断流可中断响应。字段类型或取值不符合要求时返回 `422 SYNC_INPUT`。
 
 ### 响应与计量
 

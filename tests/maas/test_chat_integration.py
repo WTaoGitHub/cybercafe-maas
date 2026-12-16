@@ -111,7 +111,9 @@ def test_text_chat_rejects_unsupported_calls_before_forwarding(chat_env):
     mock_upstream(client, upstream)
     assert client.post(CHAT, headers=headers('b'), json=BODY).status_code == 403
     assert client.post(CHAT, headers=headers(), json={**BODY, 'model': ROUTE}).status_code == 404
-    for extra in [{'stream': 'true'}, {'stream_options': {'include_usage': True}},
+    for extra in [{'chat_template_kwargs': {'enable_thinking': True}},
+                  {'stream': True, 'chat_template_kwargs': {'enable_thinking': True}},
+                  {'stream': 'true'}, {'stream_options': {'include_usage': True}},
                   {'max_tokens': 2049}, {'max_tokens': 4, 'max_completion_tokens': 4},
                   {'min_tokens': -1}, {'min_tokens': True}, {'min_tokens': 1.0},
                   {'min_tokens': '1'}, {'min_tokens': None}, {'min_tokens': 513},

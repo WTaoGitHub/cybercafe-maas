@@ -307,7 +307,7 @@ vision_chat = VisionChatRequest.model_json_schema(ref_template='#/components/sch
 S.update(vision_chat.pop('$defs'))
 S['VisionChatRequest'] = vision_chat
 vision_chat['description'] = 'Qwen4 多图 Chat。图片只放在 user 消息中，最多 60 张。默认并且仅支持关闭思考。'
-vision_chat['properties']['chat_template_kwargs']['properties'] = {'enable_thinking': {'const': False}}
+S['TemplateOptions']['properties']['enable_thinking']['const'] = False
 vision_chat['properties']['response_format']['description'] = '普通文本、JSON 对象或带 json_schema 的结构化输出。'
 S['ChatImageURL']['properties']['url'].update(
     pattern='^data:image/(jpeg|png);base64,', description='内嵌 JPEG/PNG。每张最多 2,000 万像素，解码后合计最多 10 MiB。')
@@ -331,8 +331,10 @@ S['SchemaFormat']['properties']['schema']['description'] = (
     '上限 64 KiB、12 层、512 个节点。不支持引用、正则或递归定义。')
 S['SchemaSpec']['properties']['schema']['description'] = S['SchemaFormat']['properties']['schema']['description']
 S['ResponsesRequest']['properties']['seed']['description'] = '仅 Qwen4 支持。固定种子不保证逐字复现。'
+S['ResponseReasoning']['properties']['effort'].update(enum=['none'], description='仅允许 none。')
+S['ResponseTemplate']['properties']['enable_thinking'].update(const=False, description='仅允许 false。')
 S['ResponsesRequest']['properties']['reasoning']['description'] = (
-    'MaaS 默认关闭思考。9B 默认 effort=none，Qwen4 仅支持关闭。不能与 chat_template_kwargs 同传。')
+    '思考模式固定关闭。可省略或指定 effort=none，不能与 chat_template_kwargs 同传。')
 S['ResponsesRequest']['properties']['max_output_tokens']['description'] = (
     '9B 上限 2048，Qwen4 上限 8192，输入和输出合计仍受模型上下文限制。')
 S['ResponsesRequest']['allOf'] = [
@@ -343,10 +345,6 @@ S['ResponsesRequest']['allOf'] = [
          'max_output_tokens': {'maximum': 2048}, 'seed': {'type': 'null'},
          'text': {'properties': {'format': {'properties': {'type': {'const': 'text'}}}}},
          'input': {'items': {'properties': {'content': {'items': ref('InputText')}}}},
-     }},
-     'else': {'properties': {
-         'reasoning': {'properties': {'effort': {'const': 'none'}}},
-         'chat_template_kwargs': {'properties': {'enable_thinking': {'const': False}}},
      }}},
 ]
 S['ModelResponse'] = obj({
@@ -690,11 +688,11 @@ add(
     f'- `{VISION_CHAT_MODEL}` 支持文本或多图。`messages[].content` 中按顺序放 `text` 和 `image_url`，图片使用 `image_url.url` 内嵌 JPEG/PNG。每次最多 60 张，解码后合计 10 MiB，请求体默认 20 MiB。\n'
     '- Qwen4 的 `response_format.type` 可选 `text`、`json_object` 或 `json_schema`。结构定义放在 `response_format.json_schema.schema`。流式需拼接正文，在 `finish_reason=stop` 且收到 `[DONE]` 后再解析 JSON。\n'
     '- Qwen4 仅支持关闭思考，Chat 与 Responses 共享每就绪实例 2 路，总上下文 33,792 token。\n'
-    '- 9B 默认关闭思考，与 Responses 共用每就绪实例 20 路。Qwen 文本与多图 Chat 均支持 `stream=true`，响应为 `text/event-stream`。单图 OCR 使用 `stream=false`。\n'
+    '- 9B 仅支持关闭思考，开启时返回 422。与 Responses 共用每就绪实例 20 路。Qwen 文本与多图 Chat 均支持 `stream=true`，响应为 `text/event-stream`。单图 OCR 使用 `stream=false`。\n'
     '- `stream_options.include_usage=true` 时，`[DONE]` 前可收到最终上游用量分片。MaaS 先确认上游结束并写入成功用量，再发送 `[DONE]`。\n'
     '- 文本请求通过 `max_tokens` 或 `max_completion_tokens` 指定输出上限，二选一，默认 512，9B 最大 2048，Qwen4 最大 8192。\n'
     '- 仅 9B 可选 `min_tokens`（整数 0–2048），不得超过有效输出上限。省略或 0 允许自然结束。'
-    '该值控制引擎允许生成结束标记前的生成 token 数，包含思考 token。输入与输出上限合计须符合 2048 token 上下文。\n'
+    '该值控制引擎允许生成结束标记前的生成 token 数。输入与输出上限合计须符合 2048 token 上下文。\n'
     '- 传输完成状态不明时请避免自动重发，同步请求的重发会被当作新请求处理。',
     'Chat Completions',
     {200: json_response('非流式 Chat JSON 或流式 SSE。', ref('ChatResponse'), copy.deepcopy(sync_headers))},
@@ -774,7 +772,7 @@ chat_examples['visionChatStream'] = {
 }
 add(
     '/maas/v1/responses', 'post', 'createResponse', '文本与多图 Responses',
-    'OpenAI SDK 的 `base_url` 使用入口根地址加 `/maas/v1`。默认关闭思考。\n\n'
+    'OpenAI SDK 的 `base_url` 使用入口根地址加 `/maas/v1`。思考模式固定关闭，开启时返回 422。\n\n'
     '- `qwen3.5-9b-fp8` 仅支持文本，与 Chat 共享每就绪实例 20 路，总上下文 2,048 token。\n'
     f'- `{LISTED_VISION_MODELS[0]}` 每个就绪实例支持 2 路，总上下文为 33,792 token。支持多图及 `text.format.type=json_schema`。\n'
     '- 所有支持的输入均可流式或非流式返回。只支持无状态创建，不支持存储、按 ID 续聊、工具或后台执行。\n'

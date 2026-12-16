@@ -186,7 +186,7 @@
       "post": {
         "operationId": "maasChatOCR",
         "summary": "Qwen 文本、多图生成或单图 OCR（Chat 格式）",
-        "description": "按模型执行同步推理。`qwen3.5-9b-fp8` 接收纯文本消息，返回文本和上游 token 用量。PP-OCRv4 接收单图，`choices[0].message.content` 为需要二次解析的 OCR JSON 字符串。\n\n- `qwen4-35b-a3b-ud-q4-k-xl` 支持文本或多图。`messages[].content` 中按顺序放 `text` 和 `image_url`，图片使用 `image_url.url` 内嵌 JPEG/PNG。每次最多 60 张，解码后合计 10 MiB，请求体默认 20 MiB。\n- Qwen4 的 `response_format.type` 可选 `text`、`json_object` 或 `json_schema`。结构定义放在 `response_format.json_schema.schema`。流式需拼接正文，在 `finish_reason=stop` 且收到 `[DONE]` 后再解析 JSON。\n- Qwen4 仅支持关闭思考，Chat 与 Responses 共享每就绪实例 2 路，总上下文 33,792 token。\n- 9B 默认关闭思考，与 Responses 共用每就绪实例 20 路。Qwen 文本与多图 Chat 均支持 `stream=true`，响应为 `text/event-stream`。单图 OCR 使用 `stream=false`。\n- `stream_options.include_usage=true` 时，`[DONE]` 前可收到最终上游用量分片。MaaS 先确认上游结束并写入成功用量，再发送 `[DONE]`。\n- 文本请求通过 `max_tokens` 或 `max_completion_tokens` 指定输出上限，二选一，默认 512，9B 最大 2048，Qwen4 最大 8192。\n- 仅 9B 可选 `min_tokens`（整数 0–2048），不得超过有效输出上限。省略或 0 允许自然结束。该值控制引擎允许生成结束标记前的生成 token 数，包含思考 token。输入与输出上限合计须符合 2048 token 上下文。\n- 传输完成状态不明时请避免自动重发，同步请求的重发会被当作新请求处理。",
+        "description": "按模型执行同步推理。`qwen3.5-9b-fp8` 接收纯文本消息，返回文本和上游 token 用量。PP-OCRv4 接收单图，`choices[0].message.content` 为需要二次解析的 OCR JSON 字符串。\n\n- `qwen4-35b-a3b-ud-q4-k-xl` 支持文本或多图。`messages[].content` 中按顺序放 `text` 和 `image_url`，图片使用 `image_url.url` 内嵌 JPEG/PNG。每次最多 60 张，解码后合计 10 MiB，请求体默认 20 MiB。\n- Qwen4 的 `response_format.type` 可选 `text`、`json_object` 或 `json_schema`。结构定义放在 `response_format.json_schema.schema`。流式需拼接正文，在 `finish_reason=stop` 且收到 `[DONE]` 后再解析 JSON。\n- Qwen4 仅支持关闭思考，Chat 与 Responses 共享每就绪实例 2 路，总上下文 33,792 token。\n- 9B 仅支持关闭思考，开启时返回 422。与 Responses 共用每就绪实例 20 路。Qwen 文本与多图 Chat 均支持 `stream=true`，响应为 `text/event-stream`。单图 OCR 使用 `stream=false`。\n- `stream_options.include_usage=true` 时，`[DONE]` 前可收到最终上游用量分片。MaaS 先确认上游结束并写入成功用量，再发送 `[DONE]`。\n- 文本请求通过 `max_tokens` 或 `max_completion_tokens` 指定输出上限，二选一，默认 512，9B 最大 2048，Qwen4 最大 8192。\n- 仅 9B 可选 `min_tokens`（整数 0–2048），不得超过有效输出上限。省略或 0 允许自然结束。该值控制引擎允许生成结束标记前的生成 token 数。输入与输出上限合计须符合 2048 token 上下文。\n- 传输完成状态不明时请避免自动重发，同步请求的重发会被当作新请求处理。",
         "tags": [
           "Chat Completions"
         ],
@@ -465,7 +465,7 @@
       "post": {
         "operationId": "createResponse",
         "summary": "文本与多图 Responses",
-        "description": "OpenAI SDK 的 `base_url` 使用入口根地址加 `/maas/v1`。默认关闭思考。\n\n- `qwen3.5-9b-fp8` 仅支持文本，与 Chat 共享每就绪实例 20 路，总上下文 2,048 token。\n- `qwen4-35b-a3b-ud-q4-k-xl` 每个就绪实例支持 2 路，总上下文为 33,792 token。支持多图及 `text.format.type=json_schema`。\n- 所有支持的输入均可流式或非流式返回。只支持无状态创建，不支持存储、按 ID 续聊、工具或后台执行。\n- 成功时写入一笔同步 token 收据。非流式通过 `X-Usage-ID` 查询，流式按模型与入账时间查询用量列表。截断保留实际用量，不生成成功收据。发送后不确定是否完成时避免自动重发。",
+        "description": "OpenAI SDK 的 `base_url` 使用入口根地址加 `/maas/v1`。思考模式固定关闭，开启时返回 422。\n\n- `qwen3.5-9b-fp8` 仅支持文本，与 Chat 共享每就绪实例 20 路，总上下文 2,048 token。\n- `qwen4-35b-a3b-ud-q4-k-xl` 每个就绪实例支持 2 路，总上下文为 33,792 token。支持多图及 `text.format.type=json_schema`。\n- 所有支持的输入均可流式或非流式返回。只支持无状态创建，不支持存储、按 ID 续聊、工具或后台执行。\n- 成功时写入一笔同步 token 收据。非流式通过 `X-Usage-ID` 查询，流式按模型与入账时间查询用量列表。截断保留实际用量，不生成成功收据。发送后不确定是否完成时避免自动重发。",
         "tags": [
           "Responses"
         ],
@@ -2707,14 +2707,11 @@
           "effort": {
             "default": "none",
             "enum": [
-              "none",
-              "low",
-              "medium",
-              "high"
+              "none"
             ],
             "title": "Effort",
             "type": "string",
-            "description": "effort 字段，约束见 schema。"
+            "description": "仅允许 none。"
           }
         },
         "title": "ResponseReasoning",
@@ -2728,7 +2725,8 @@
             "default": false,
             "title": "Enable Thinking",
             "type": "boolean",
-            "description": "enable_thinking 字段，约束见 schema。"
+            "description": "仅允许 false。",
+            "const": false
           }
         },
         "title": "ResponseTemplate",
@@ -2948,7 +2946,7 @@
               }
             ],
             "default": null,
-            "description": "MaaS 默认关闭思考。9B 默认 effort=none，Qwen4 仅支持关闭。不能与 chat_template_kwargs 同传。"
+            "description": "思考模式固定关闭。可省略或指定 effort=none，不能与 chat_template_kwargs 同传。"
           },
           "chat_template_kwargs": {
             "anyOf": [
@@ -3037,24 +3035,6 @@
                           "$ref": "#/components/schemas/InputText"
                         }
                       }
-                    }
-                  }
-                }
-              }
-            },
-            "else": {
-              "properties": {
-                "reasoning": {
-                  "properties": {
-                    "effort": {
-                      "const": "none"
-                    }
-                  }
-                },
-                "chat_template_kwargs": {
-                  "properties": {
-                    "enable_thinking": {
-                      "const": false
                     }
                   }
                 }
@@ -4394,7 +4374,8 @@
           "enable_thinking": {
             "default": false,
             "title": "Enable Thinking",
-            "type": "boolean"
+            "type": "boolean",
+            "const": false
           }
         },
         "title": "TemplateOptions",
@@ -4834,12 +4815,7 @@
             "title": "Top P"
           },
           "chat_template_kwargs": {
-            "$ref": "#/components/schemas/TemplateOptions",
-            "properties": {
-              "enable_thinking": {
-                "const": false
-              }
-            }
+            "$ref": "#/components/schemas/TemplateOptions"
           },
           "response_format": {
             "anyOf": [

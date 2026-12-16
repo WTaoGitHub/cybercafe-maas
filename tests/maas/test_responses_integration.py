@@ -226,9 +226,25 @@ def test_recovery(models, monkeypatch):
     assert not client.get('/maas/v1/usages', headers=headers()).json()['items']
 
 
-def test_explicit_thinking():
-    assert responses_input({**REQUEST, 'chat_template_kwargs': {'enable_thinking': True}}, 1000)[
-        'chat_template_kwargs'] == {'enable_thinking': True}
+@pytest.mark.parametrize('stream', [False, True])
+def test_9b_rejects_thinking_before_admission(chat_env, stream):
+    client, service = chat_env
+    mock_upstream(client, lambda _: pytest.fail('Rejected input reached GPUStack'))
+    for options in [{'reasoning': {'effort': effort}} for effort in ('low', 'medium', 'high')] + [
+        {'chat_template_kwargs': {'enable_thinking': True}},
+        {'reasoning': {'effort': 'none'}, 'chat_template_kwargs': {'enable_thinking': False}},
+    ]:
+        response = client.post(PATH, json={**REQUEST, 'stream': stream, **options}, headers=headers())
+        assert response.status_code == 422 and response.json()['error']['code'] == 'SYNC_INPUT'
+    with service.db.transaction() as db:
+        assert not db.execute('SELECT 1 FROM sync_activity').fetchone()
+
+
+@pytest.mark.parametrize('field,value', [
+    ('reasoning', {'effort': 'none'}), ('chat_template_kwargs', {'enable_thinking': False}),
+])
+def test_9b_explicit_thinking_disabled(field, value):
+    assert responses_input({**REQUEST, field: value}, 1000)[field] == value
 
 
 @pytest.mark.parametrize('stream', [False, True])
