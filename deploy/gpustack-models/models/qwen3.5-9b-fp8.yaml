@@ -26,6 +26,8 @@ model:
   - --no-enable-prefix-caching
   - --kv-cache-memory-bytes=1855979520
   - --kv-cache-dtype=fp8
+  - --default-chat-template-kwargs
+  - '{"enable_thinking":false}'
   env:
     GPUSTACK_MODEL_VRAM_CLAIM: '16106127360'
   enable_model_route: true

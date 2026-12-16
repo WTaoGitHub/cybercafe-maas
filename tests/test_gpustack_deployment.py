@@ -69,6 +69,10 @@ class DeploymentTest(unittest.TestCase):
         self.assertEqual((pool["model_id"], pool["owner_principal_id"]), (101, 9))
         self.assertEqual(pool["ready_slots_per_replica"], 20)
         self.assertIn("--max-num-seqs=20", self.model["backend_parameters"])
+        args = self.rows["models"][0]["backend_parameters"]
+        self.assertEqual(args.count("--default-chat-template-kwargs"), 1)
+        self.assertEqual(json.loads(args[args.index("--default-chat-template-kwargs") + 1]),
+                         {"enable_thinking": False})
         self.assertEqual(self.apply()["action"], "matched")
         self.assertEqual(self.posts, ["/v2/inference-backends", "/v2/models"])
 
