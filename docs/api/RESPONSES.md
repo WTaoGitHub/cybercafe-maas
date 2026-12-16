@@ -4,7 +4,7 @@
 
 `POST /maas/v1/responses` · [客户手册](README.md) · [OpenAPI YAML](openapi.yaml) · [OpenAPI JSON](openapi.json)
 
-按任务选择[纯文本生成](TEXT.md)或[多模态生成](MULTIMODAL.md)。本页说明两组共用的请求格式、事件和收据。支持无状态文本生成，两款 Qwen4 还支持多图、JSON Schema 以及两者组合。所有支持的输入都可选择流式或非流式。**三款模型均由 MaaS 默认关闭思考，无需额外传参。**
+按任务选择[纯文本生成](TEXT.md)或[多模态生成](MULTIMODAL.md)。本页说明两组共用的请求格式、事件和收据。支持无状态文本生成，Qwen4 还支持多图、JSON Schema 以及两者组合。所有支持的输入都可选择流式或非流式。**两款模型均由 MaaS 默认关闭思考，无需额外传参。**
 
 ## 快速开始
 
@@ -33,11 +33,10 @@
 |---|---|---|---|---:|---:|
 | `qwen3.5-9b-fp8` | 支持 | 不支持 | 与 Chat 共用 20 路 | 2,048 | 2,048 |
 | `qwen4-35b-a3b-ud-q4-k-xl` | 支持 | 支持 | 2 路 | 33,792 | 8,192 |
-| `qwen4-35b-a3b-ud-iq4-xs` | 支持 | 支持 | 2 路 | 33,792 | 8,192 |
 
-- 就绪实例是已加载模型、可以接单的推理服务。两款 Qwen4 分开计算。各有一个就绪实例时，每款可同时处理两笔请求，合计四笔。流式和非流式共用各自的额度，满载时可能返回 `429 SYNC_CAPACITY`。
+- 就绪实例是已加载模型、可以接单的推理服务。Qwen4 有一个就绪实例时可同时处理两笔请求。同一模型的流式和非流式请求共享额度，满载时可能返回 `429 SYNC_CAPACITY`。
 - token 是模型处理文本和图片时使用的计量单位。总上下文限制了输入与生成内容合计的 token 数。设置输出上限时，需要给输入、图片和消息模板预留空间。表中是当前部署参数，实际容量随实例就绪状态和运维设置变化。
-- 只使用 `GET /maas/v1/models` 返回的授权名称。Qwen4 走 Responses，9B 也可使用 [Chat](TEXT.md#文本-chat)。这三款模型均不通过异步任务接口提交。
+- 只使用 `GET /maas/v1/models` 返回的授权名称。Qwen4 走 Responses，9B 也可使用 [Chat](TEXT.md#文本-chat)。这两款模型均不通过异步任务接口提交。
 
 ## Python SDK
 
@@ -67,7 +66,7 @@ else:
 
 ### 多图与 JSON Schema
 
-见[多模态生成的完整 Python 示例](MULTIMODAL.md#多图与-json-schema)，两款 Qwen4 只需替换 `model`。
+见[多模态生成的完整 Python 示例](MULTIMODAL.md#多图与-json-schema)。
 
 ### 流式生成
 
@@ -102,7 +101,7 @@ with client.responses.create(
 | `max_output_tokens` | 正整数，默认 512，按上表限制。Chat 的 `max_tokens`、`min_tokens` 不适用 |
 | `temperature`、`top_p` | 可选，分别为 0–2 和大于 0 且不超过 1 |
 | `stream`、`store` | 均默认 `false`。`store` 仅允许 `false`。不支持按 ID 续聊、工具或后台任务 |
-| `reasoning.effort` | 9B 默认 `none`，可显式指定 `low`、`medium` 或 `high`。两款 Qwen4 只支持关闭 |
+| `reasoning.effort` | 9B 默认 `none`，可显式指定 `low`、`medium` 或 `high`。Qwen4 只支持关闭 |
 | `chat_template_kwargs.enable_thinking` | 布尔值，默认 `false`。不能与 `reasoning` 同传。Qwen4 显式开启会返回 422 |
 | `seed` | 仅 Qwen4，整数 0–2,147,483,647。固定种子不保证重复请求逐字相同 |
 | `text.format` | 默认普通文本 `{"type":"text"}`。Qwen4 可传 `type=json_schema`、`name`、`schema`，另可选传 `strict`（默认 `false`）和 `description`（最多 1,024 字符） |

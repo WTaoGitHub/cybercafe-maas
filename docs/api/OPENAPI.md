@@ -12,7 +12,7 @@
 
 | 模型组 | 操作与示例 | 成功后读取 |
 |---|---|---|
-| [多模态生成](MULTIMODAL.md) | `/responses` 的 `visionSchema` 或 `stream`，两款 Qwen4 共用 | `output` 中的文本或完成事件 |
+| [多模态生成](MULTIMODAL.md) | `/responses` 的 `visionSchema` 或 `stream` | `output` 中的文本或完成事件 |
 | [纯文本生成](TEXT.md) | `/responses` 的 `text`，`/chat/completions` 的 `textChat` 或 `textChatStream` | Responses 取 `output`，Chat 取 `choices` |
 | [通用文字识别](CONSUMER-OCR.md) | `/chat/completions` 的 `chatOCR`，`/ocr` 的 `base64`，`/tasks` 的 `inlineBase64` | 同步二次解析 `choices[0].message.content`，异步取 `result.lines` |
 | [单图信息提取](EXTRACTION.md) | `/tasks` 的 `ovisJsonObject` 或 `ovisJsonSchema` | `result.text` |
@@ -26,7 +26,7 @@
 | --- | --- | --- |
 | POST | `/maas/v1/ocr` | 异步提交 PP-OCRv4 单图任务，固定总期限 120 秒。`Idempotency-Key` 可选，新任务返回 `202`，幂等复用返回 `200`。 |
 | POST | `/maas/v1/chat/completions` | 同步文本 Chat 或单图 OCR，纯文本支持流式响应。 |
-| POST | `/maas/v1/responses` | [三款 Qwen 的无状态推理](RESPONSES.md)，支持流式、非流式及两款 Qwen4 多图和 JSON Schema。 |
+| POST | `/maas/v1/responses` | [Qwen 无状态推理](RESPONSES.md)，支持流式、非流式及 Qwen4 多图和 JSON Schema。 |
 | POST | `/maas/v1/artifacts` | 上传文件原始字节，取得文件 ID。 |
 | GET | `/maas/v1/artifacts/{ident}` | 下载输入文件或任务结果。 |
 | POST | `/maas/v1/tasks` | 使用 `Idempotency-Key` 提交异步任务。 |

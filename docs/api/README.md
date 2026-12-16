@@ -7,11 +7,11 @@
 
 ## 按模型组接入
 
-先用 [`GET /maas/v1/models`](#base-url) 查当前凭据可用的模型，再按下表选一份指南。组内使用相同的请求格式和结果解析方法。切换两款 Qwen4 时，只需替换 `model`。
+先用 [`GET /maas/v1/models`](#base-url) 查当前凭据可见的公开模型，再按下表选一份指南。组内使用相同的请求格式和结果解析方法。
 
 | 模型组与调用示例 | `model` 完整名称 | 推理接口 | 输入与结果 |
 |---|---|---|---|
-| [多模态生成](MULTIMODAL.md) | `qwen4-35b-a3b-ud-q4-k-xl`、`qwen4-35b-a3b-ud-iq4-xs` | Responses | 文本可附图，返回文本或符合指定结构的 JSON |
+| [多模态生成](MULTIMODAL.md) | `qwen4-35b-a3b-ud-q4-k-xl` | Responses | 文本可附图，返回文本或符合指定结构的 JSON |
 | [纯文本生成](TEXT.md) | `qwen3.5-9b-fp8` | Responses、Chat | 纯文本，支持流式和非流式 |
 | [通用文字识别](CONSUMER-OCR.md) | `PP-OCRv4` | Chat、`/maas/v1/ocr`、`/maas/v1/tasks` | 单张图片，返回文字、行坐标和置信度 |
 | [单图信息提取](EXTRACTION.md) | `OvisOCR3` | `/maas/v1/tasks` | 单张图片和可选提示词，返回文本或 JSON 字符串 |
@@ -106,7 +106,7 @@ Authorization: Bearer <MAAS_API_KEY>
 | POST | `/maas/v1/tasks` | 202 / 200 | [通用文字识别](CONSUMER-OCR.md#标准任务)、[单图信息提取](EXTRACTION.md)、[文档解析](DOCUMENT.md) |
 | GET | `/maas/v1/tasks/{ident}` | 200 | 查询已知任务 |
 | POST | `/maas/v1/tasks/{ident}/cancel` | 200 | 取消或请求取消 |
-| GET | `/maas/v1/models` | 200 | OpenAI 兼容的已授权模型列表 |
+| GET | `/maas/v1/models` | 200 | 列出凭据可见的公开模型（OpenAI 兼容） |
 | GET | `/maas/v1/usages` | 200 | 按时间范围与游标分页查询最终用量收据 |
 | GET | `/maas/v1/usages/{ident}` | 200 | 按计量 ID 查询单条最终用量收据 |
 | GET | `/maas/v1/tasks/{ident}/usage` | 200 | 按任务 ID 查询单条最终用量收据 |

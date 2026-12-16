@@ -11,8 +11,8 @@ info:
     ### 多模态生成
 
 
-    `qwen4-35b-a3b-ud-q4-k-xl` 和 `qwen4-35b-a3b-ud-iq4-xs` 共用 `POST /responses`。切换模型只需修改 `model`。选择 `visionSchema`
-    发送两张图片并指定 JSON 输出结构，或选择 `stream` 流式返回文本。
+    `qwen4-35b-a3b-ud-q4-k-xl` 使用 `POST /responses`，支持文本、单图和多图输入。选择 `visionSchema` 发送两张图片并指定 JSON 输出结构，或选择 `stream`
+    流式返回文本。
 
 
     ### 纯文本生成
@@ -191,7 +191,7 @@ tags:
 - name: 异步任务
   description: 受理、查询和取消持久任务。
 - name: 模型能力
-  description: 查询已授权的模型名称，实际并发取决于可用容量。
+  description: 查询已授权的公开模型名称，实际并发取决于可用容量。
 - name: 计量
   description: 最终成功图片/页数与上游真实 token 用量事实，价格与计费归下游。
 paths:
@@ -419,12 +419,12 @@ paths:
     post:
       operationId: createResponse
       summary: 文本与多图 Responses
-      description: 'OpenAI SDK 的 `base_url` 使用入口根地址加 `/maas/v1`。三款模型均默认关闭思考。
+      description: 'OpenAI SDK 的 `base_url` 使用入口根地址加 `/maas/v1`。默认关闭思考。
 
 
         - `qwen3.5-9b-fp8` 仅支持文本，与 Chat 共享每就绪实例 20 路，总上下文 2,048 token。
 
-        - 两款 Qwen4 分别按每就绪实例 2 路接入，总上下文各 33,792 token。支持多图及 `text.format.type=json_schema`。
+        - Qwen4 每个就绪实例支持 2 路，总上下文为 33,792 token。支持多图及 `text.format.type=json_schema`。
 
         - 所有支持的输入均可流式或非流式返回。只支持无状态创建，不支持存储、按 ID 续聊、工具或后台执行。
 
@@ -549,7 +549,7 @@ paths:
               visionSchema:
                 summary: 多模态生成 · Qwen4 双图与 JSON Schema
                 value:
-                  model: qwen4-35b-a3b-ud-iq4-xs
+                  model: qwen4-35b-a3b-ud-q4-k-xl
                   input:
                   - role: user
                     content:
@@ -1622,7 +1622,7 @@ paths:
     get:
       operationId: listModels
       summary: 列出可用模型
-      description: '返回当前凭据有权使用且上游当前可见的模型列表（按对外模型 ID 排序，如 `PP-OCRv4`、`OvisOCR3`、`Unlimited-OCR-2`）；无匹配项时 `data` 为空数组。
+      description: '返回当前凭据已获授权且上游可见的公开模型列表（按对外模型 ID 排序，如 `PP-OCRv4`、`OvisOCR3`、`Unlimited-OCR-2`）；无匹配项时 `data` 为空数组。
 
 
         兼容请求别名 `ocr.default`、`ocr.ovisocr3`、`document.unlimited-ocr-2` 沿用对应授权，列表中仅展示对外模型 ID。'
@@ -1638,7 +1638,7 @@ paths:
                 $ref: '#/components/schemas/ModelList'
               examples:
                 authorizedModels:
-                  summary: 六款模型均已授权时的示例
+                  summary: 已获授权的公开模型示例
                   description: 示例 ID 和时间仅作说明。列表取决于调用凭据的授权范围和上游当时可见的模型。
                   value:
                     object: list
@@ -1656,10 +1656,6 @@ paths:
                       created: 1796356588
                       owned_by: gpustack
                     - id: qwen3.5-9b-fp8
-                      object: model
-                      created: 1796356588
-                      owned_by: gpustack
-                    - id: qwen4-35b-a3b-ud-iq4-xs
                       object: model
                       created: 1796356588
                       owned_by: gpustack
@@ -2520,7 +2516,6 @@ components:
           enum:
           - qwen3.5-9b-fp8
           - qwen4-35b-a3b-ud-q4-k-xl
-          - qwen4-35b-a3b-ud-iq4-xs
         input:
           anyOf:
           - minLength: 1
@@ -2531,8 +2526,8 @@ components:
             minItems: 1
             type: array
           title: Input
-          description: 文本或消息数组。仅两款 Qwen4 接收 input_image。最多 60 张内嵌 JPEG/PNG，每张最多 2,000 万像素，文件合计最多 10 MiB，请求体默认最多
-            20 MiB。
+          description: 文本或消息数组。仅 Qwen4 接收 input_image。最多 60 张内嵌 JPEG/PNG，每张最多 2,000 万像素，文件合计最多 10 MiB，请求体默认最多 20
+            MiB。
         instructions:
           anyOf:
           - minLength: 1

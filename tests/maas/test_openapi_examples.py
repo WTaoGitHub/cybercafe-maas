@@ -147,3 +147,14 @@ def test_openapi_enum_and_open_string_contracts():
     assert 'prompt' in schemas['OvisOCRInput']['properties']
     assert {'max_tokens', 'temperature', 'response_format'} <= schemas['OvisOCRParameters']['properties'].keys()
     assert 'schema' in schemas['JsonSchemaSpec']['properties'] and 'schema_' not in schemas['JsonSchemaSpec']['properties']
+
+
+def test_customer_docs_only_advertise_listed_qwen_models():
+    docs = Path(__file__).resolve().parents[2] / 'docs/api'
+    for name in ('openapi.json', 'openapi.yaml', 'README.md', 'RESPONSES.md', 'MULTIMODAL.md', 'OPENAPI.md', 'TEXT.md'):
+        assert 'qwen4-35b-a3b-ud-iq4-xs' not in (docs / name).read_text(), name
+    spec = json.loads((docs / 'openapi.json').read_text())
+    expected = {'qwen3.5-9b-fp8', 'qwen4-35b-a3b-ud-q4-k-xl'}
+    assert set(spec['components']['schemas']['ResponsesRequest']['properties']['model']['enum']) == expected
+    examples = spec['paths']['/maas/v1/responses']['post']['requestBody']['content']['application/json']['examples']
+    assert {e['value']['model'] for e in examples.values()} == expected

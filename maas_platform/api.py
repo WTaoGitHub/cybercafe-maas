@@ -19,7 +19,7 @@ from .service import TaskService
 from .sync_ingress import SyncIngress
 from .consumer_ocr import AsyncConsumerOCRRequest
 from .metering import UsageType, select_usage
-from .model_ids import CATALOG_MODEL_IDS, PUBLIC_MODEL_IDS, catalog_model_id
+from .model_ids import CATALOG_MODEL_IDS, PUBLIC_MODEL_IDS, UNLISTED_MODELS, catalog_model_id
 from .gpu_time_web import router as gpu_time_router
 from .gpu_daily import router as gpu_daily_router
 from .replica_control_web import router as replica_control_router
@@ -286,7 +286,7 @@ def create_app(settings=None, auth=None):
         catalog = settings.catalog()
         visible = []
         # Public aliases always resolve to their canonical catalog entry on invocation.
-        for name in (catalog.keys() & who.models) - CATALOG_MODEL_IDS.keys():
+        for name in (catalog.keys() & who.models) - CATALOG_MODEL_IDS.keys() - UNLISTED_MODELS:
             model = catalog[name]
             route = routes.get(model.get('upstream_model'))
             if route is None:

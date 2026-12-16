@@ -15,6 +15,7 @@ sys.path.insert(0, str(ROOT))
 from maas_platform.consumer_ocr import AsyncConsumerOCRRequest
 from maas_platform.chat_connector import ChatRequest as TextChatRequest
 from maas_platform.metering import UsageType
+from maas_platform.model_ids import UNLISTED_MODELS
 from maas_platform.responses_connector import ResponsesRequest, TEXT_MODEL, VISION_MODELS
 from maas_platform.ocr_connector import OCRInput, OCRParameters, OCRResult
 from maas_platform.schemas import (
@@ -23,6 +24,7 @@ from maas_platform.schemas import (
 )
 
 USAGE_TYPES = list(get_args(UsageType))
+LISTED_VISION_MODELS = [name for name in VISION_MODELS if name not in UNLISTED_MODELS]
 HTTP_SERVER_URL = 'http://maas-service:18831'
 
 
@@ -306,10 +308,10 @@ S['TextChatRequest']['properties']['model']['examples'] = ['qwen3.5-9b-fp8']
 text_chat['if'] = {'required': ['min_tokens']}
 text_chat['then'] = {'properties': {'model': {'const': 'qwen3.5-9b-fp8'}}}
 
-S['ResponsesRequest']['properties']['model']['enum'] = [TEXT_MODEL, *VISION_MODELS]
+S['ResponsesRequest']['properties']['model']['enum'] = [TEXT_MODEL, *LISTED_VISION_MODELS]
 S['ResponsesRequest']['properties']['store']['const'] = False
 S['ResponsesRequest']['properties']['input']['description'] = (
-    '文本或消息数组。仅两款 Qwen4 接收 input_image。最多 60 张内嵌 JPEG/PNG，每张最多 2,000 万像素，'
+    '文本或消息数组。仅 Qwen4 接收 input_image。最多 60 张内嵌 JPEG/PNG，每张最多 2,000 万像素，'
     '文件合计最多 10 MiB，请求体默认最多 20 MiB。')
 S['InputImage']['properties']['image_url']['description'] = (
     '直接传 data:image/jpeg;base64,... 或 data:image/png;base64,... 字符串，不支持远程图片和文件 ID。')
@@ -726,9 +728,9 @@ response_examples = {
     'text': {'summary': '纯文本生成 · 9B 文本', 'value': {
         'model': TEXT_MODEL, 'input': '17 + 25 等于多少？只回答数字。', 'max_output_tokens': 64}},
     'stream': {'summary': '多模态生成 · Qwen4 流式文本', 'value': {
-        'model': VISION_MODELS[0], 'input': '17 + 25 等于多少？只回答数字。', 'stream': True}},
+        'model': LISTED_VISION_MODELS[0], 'input': '17 + 25 等于多少？只回答数字。', 'stream': True}},
     'visionSchema': {'summary': '多模态生成 · Qwen4 双图与 JSON Schema', 'value': {
-        'model': VISION_MODELS[1],
+        'model': LISTED_VISION_MODELS[0],
         'input': [{'role': 'user', 'content': [
             {'type': 'input_text', 'text': '按顺序填写两张图片的颜色。返回 JSON，字段为 first 和 second。'},
             color_image('blue'), color_image('red')]}],
@@ -739,9 +741,9 @@ response_examples = {
 }
 add(
     '/maas/v1/responses', 'post', 'createResponse', '文本与多图 Responses',
-    'OpenAI SDK 的 `base_url` 使用入口根地址加 `/maas/v1`。三款模型均默认关闭思考。\n\n'
+    'OpenAI SDK 的 `base_url` 使用入口根地址加 `/maas/v1`。默认关闭思考。\n\n'
     '- `qwen3.5-9b-fp8` 仅支持文本，与 Chat 共享每就绪实例 20 路，总上下文 2,048 token。\n'
-    '- 两款 Qwen4 分别按每就绪实例 2 路接入，总上下文各 33,792 token。支持多图及 `text.format.type=json_schema`。\n'
+    '- Qwen4 每个就绪实例支持 2 路，总上下文为 33,792 token。支持多图及 `text.format.type=json_schema`。\n'
     '- 所有支持的输入均可流式或非流式返回。只支持无状态创建，不支持存储、按 ID 续聊、工具或后台执行。\n'
     '- 成功时写入一笔同步 token 收据。非流式通过 `X-Usage-ID` 查询，流式按模型与入账时间查询用量列表。'
     '截断保留实际用量，不生成成功收据。发送后不确定是否完成时避免自动重发。',
@@ -771,7 +773,7 @@ response_media['text/event-stream'] = {
                '单独处理 response.incomplete、response.failed、error 和断流，无需等待 [DONE]。'},
     'example': 'event: response.output_text.delta\ndata: {"type":"response.output_text.delta","delta":"42"}\n\n'
                'event: response.completed\ndata: ' + json.dumps(
-                   {'type': 'response.completed', 'response': {**completed_response, 'model': VISION_MODELS[0]}},
+                   {'type': 'response.completed', 'response': {**completed_response, 'model': LISTED_VISION_MODELS[0]}},
                    separators=(',', ':')) + '\n\n',
 }
 
@@ -957,7 +959,7 @@ add(
     'get',
     'listModels',
     '列出可用模型',
-    '返回当前凭据有权使用且上游当前可见的模型列表（按对外模型 ID 排序，如 `PP-OCRv4`、`OvisOCR3`、`Unlimited-OCR-2`）；无匹配项时 `data` 为空数组。\n\n'
+    '返回当前凭据已获授权且上游可见的公开模型列表（按对外模型 ID 排序，如 `PP-OCRv4`、`OvisOCR3`、`Unlimited-OCR-2`）；无匹配项时 `data` 为空数组。\n\n'
     '兼容请求别名 `ocr.default`、`ocr.ovisocr3`、`document.unlimited-ocr-2` 沿用对应授权，列表中仅展示对外模型 ID。',
     '模型能力',
     {
@@ -970,7 +972,7 @@ add(
 )
 P['/maas/v1/models']['get']['responses']['200']['content']['application/json']['examples'] = {
     'authorizedModels': {
-        'summary': '六款模型均已授权时的示例',
+        'summary': '已获授权的公开模型示例',
         'description': '示例 ID 和时间仅作说明。列表取决于调用凭据的授权范围和上游当时可见的模型。',
         'value': {
             'object': 'list',
@@ -979,7 +981,7 @@ P['/maas/v1/models']['get']['responses']['200']['content']['application/json']['
                 {'id': 'PP-OCRv4', 'object': 'model', 'created': 1796356587, 'owned_by': 'gpustack'},
                 {'id': 'Unlimited-OCR-2', 'object': 'model', 'created': 1796356588, 'owned_by': 'gpustack'},
                 *[{'id': name, 'object': 'model', 'created': 1796356588, 'owned_by': 'gpustack'}
-                  for name in sorted((TEXT_MODEL, *VISION_MODELS))],
+                  for name in sorted((TEXT_MODEL, *LISTED_VISION_MODELS))],
             ],
         },
     },
@@ -1194,7 +1196,7 @@ doc = {
             '## 概览与模型组\n\n'
             '本规范定义 Cybercafe MaaS 的 12 个客户操作。先用 `GET /maas/v1/models` 查询已授权的模型名，再按组选择请求示例。下列路径均相对于 `/maas/v1`。兼容名沿用同一授权。\n\n'
             '### 多模态生成\n\n'
-            f'`{VISION_MODELS[0]}` 和 `{VISION_MODELS[1]}` 共用 `POST /responses`。切换模型只需修改 `model`。'
+            f'`{LISTED_VISION_MODELS[0]}` 使用 `POST /responses`，支持文本、单图和多图输入。'
             '选择 `visionSchema` 发送两张图片并指定 JSON 输出结构，或选择 `stream` 流式返回文本。\n\n'
             '### 纯文本生成\n\n'
             f'`{TEXT_MODEL}` 支持 `POST /responses`（`text`）和 `POST /chat/completions`（`textChat`、`textChatStream`）。'
@@ -1254,7 +1256,7 @@ doc = {
         {'name': 'Chat Completions', 'description': '9B 文本对话或 PP-OCRv4 单图识别。'},
         {'name': '文件', 'description': '上传和下载 project 隔离的输入与结果文件。'},
         {'name': '异步任务', 'description': '受理、查询和取消持久任务。'},
-        {'name': '模型能力', 'description': '查询已授权的模型名称，实际并发取决于可用容量。'},
+        {'name': '模型能力', 'description': '查询已授权的公开模型名称，实际并发取决于可用容量。'},
         {'name': '计量', 'description': '最终成功图片/页数与上游真实 token 用量事实，价格与计费归下游。'},
     ],
     'paths': P,

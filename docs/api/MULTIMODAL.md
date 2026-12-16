@@ -4,12 +4,11 @@
 
 ## 支持的模型
 
-通过 `POST /maas/v1/responses` 发送文字、一张或多张图片。两款模型共用下面的代码，可将 `model` 替换为表中任一已授权名称。需要按页解析 PDF 时用[文档解析](DOCUMENT.md)。
+通过 `POST /maas/v1/responses` 发送文字、一张或多张图片。请使用下表中的完整模型名。需要按页解析 PDF 时用[文档解析](DOCUMENT.md)。
 
 | `model` | 输入 | 输出 |
 |---|---|---|
 | `qwen4-35b-a3b-ud-q4-k-xl` | 文本、JPEG、PNG | 文本或 JSON，可流式 |
-| `qwen4-35b-a3b-ud-iq4-xs` | 文本、JPEG、PNG | 文本或 JSON，可流式 |
 
 ## 快速开始
 
@@ -56,7 +55,7 @@ fmt = {
     },
 }
 args = {
-    "model": "qwen4-35b-a3b-ud-iq4-xs",
+    "model": "qwen4-35b-a3b-ud-q4-k-xl",
     "input": [{"role": "user", "content": parts}],
     "text": {"format": fmt},
     "max_output_tokens": 512,
@@ -88,4 +87,4 @@ else:
 
 **Schema 限制**　名称由 1–64 个英文字母、数字、下划线或连字符组成。每个节点都要声明 `type`。支持对象属性与必填项、数组、枚举、数值范围和长度约束等子集，最多 64 KiB、12 层、512 个节点。不支持 `$ref`、正则和递归定义。详见[字段校验](../../maas_platform/responses_connector.py)。
 
-超出请求大小限制时先缩小图片或拆分请求。返回 422 时检查图片来源、Schema 和思考开关。两款模型的并发额度各自计算，遇到 `429 SYNC_CAPACITY` 时降低并发并退避。
+超出请求大小限制时先缩小图片或拆分请求。返回 422 时检查图片来源、Schema 和思考开关。遇到 `429 SYNC_CAPACITY` 时降低并发并退避。

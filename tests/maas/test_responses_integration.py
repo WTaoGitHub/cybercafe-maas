@@ -69,6 +69,38 @@ def image():
     return {'type': 'input_image', 'image_url': 'data:image/jpeg;base64,' + base64.b64encode(buf.getvalue()).decode()}
 
 
+def test_unlisted_model_remains_callable_only_when_authorized(models, monkeypatch):
+    client, service = models
+    unlisted = 'qwen4-35b-a3b-ud-iq4-xs'
+    listed = 'qwen4-35b-a3b-ud-q4-k-xl'
+    routes = [{'id': service.model(name)['upstream_model'], 'object': 'model',
+               'created': 1700000000, 'owned_by': 'gpustack'} for name in (MODEL, listed, unlisted)]
+
+    def auth(req):
+        if req.url.path == '/v1/models':
+            return httpx.Response(200, json={'object': 'list', 'data': routes})
+        assert req.url.path == '/token-auth'
+        return httpx.Response(200)
+
+    monkeypatch.setattr(service.auth, 'client', httpx.Client(transport=httpx.MockTransport(auth)))
+    listing = client.get('/maas/v1/models', headers=headers())
+    assert listing.status_code == 200
+    assert [item['id'] for item in listing.json()['data']] == [MODEL, listed]
+
+    sent = []
+
+    def upstream(req):
+        body = json.loads(req.content)
+        sent.append(body['model'])
+        return reply(body, result())
+
+    mock_upstream(client, upstream)
+    payload = {**REQUEST, 'model': unlisted}
+    assert client.post(PATH, headers=headers('b'), json=payload).status_code == 403
+    assert client.post(PATH, headers=headers(), json=payload).status_code == 200
+    assert sent == [service.model(unlisted)['upstream_model']]
+
+
 @pytest.mark.parametrize('stream', [False, True])
 @pytest.mark.parametrize('name', [MODEL, *VISION_MODELS])
 def test_authorized_default_thinking_and_receipt(models, stream, name):

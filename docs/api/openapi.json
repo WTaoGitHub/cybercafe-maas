@@ -3,7 +3,7 @@
   "info": {
     "title": "Cybercafe MaaS 推理 API",
     "version": "2026-12-16",
-    "description": "## 概览与模型组\n\n本规范定义 Cybercafe MaaS 的 12 个客户操作。先用 `GET /maas/v1/models` 查询已授权的模型名，再按组选择请求示例。下列路径均相对于 `/maas/v1`。兼容名沿用同一授权。\n\n### 多模态生成\n\n`qwen4-35b-a3b-ud-q4-k-xl` 和 `qwen4-35b-a3b-ud-iq4-xs` 共用 `POST /responses`。切换模型只需修改 `model`。选择 `visionSchema` 发送两张图片并指定 JSON 输出结构，或选择 `stream` 流式返回文本。\n\n### 纯文本生成\n\n`qwen3.5-9b-fp8` 支持 `POST /responses`（`text`）和 `POST /chat/completions`（`textChat`、`textChatStream`）。两种协议都按输入和输出 token 计量，流式成功标记分别为 `response.completed` 和 `[DONE]`。\n\n### 通用文字识别\n\n`PP-OCRv4`（兼容名 `ocr.default`）用 `POST /chat/completions`（`chatOCR`）同步识别单图，二次解析 `choices[0].message.content`。异步用 `POST /ocr`（总期限 120 秒）或 `POST /tasks`（`inlineBase64`），成功后读取 `result.lines`。\n\n### 单图信息提取\n\n`OvisOCR3`（兼容名 `ocr.ovisocr3`）用 `POST /tasks`（`ovisJsonObject`、`ovisJsonSchema`）提交 `input.image` 和可选 `input.prompt`。支持文本和结构化输出，`result.text` 始终是字符串。\n\n### 文档解析\n\n`Unlimited-OCR-2`（兼容名 `document.unlimited-ocr-2`）用 `POST /tasks`（`documentReference`、`documentBase64`、`documentUrl`）在 `input.document` 中提交 PDF、PNG 或 JPEG。逐页读取 `result.pages`，全文读取 `result.markdown`。\n\n### 公共接口\n\n异步任务共用 `GET /tasks/{ident}` 查询状态和结果。文件、取消和用量收据按公共接口处理。\n\n文档中的示例 ID 仅用于展示接口格式。实际调用时，请使用接口返回的真实 ID。\n\n> **Batch 批处理状态提示**：Batch 批处理尚未实现，仅作参考；其独立草案维护在仓库 `docs/api/batch.openapi.yaml`（[E2 #3](https://github.com/WTaoGitHub/cybercafe-maas/issues/3)），不包含在本正式规范中。\n\n## 服务地址（Server）\n\n```\nhttp://maas-service:18831\n```\n\n## 认证与隔离\n- 所有接口均使用管理员登记且已授权的 **Bearer 推理 Key**（非管理 Key）。\n- `project` 是 MaaS 的资源隔离与配额归属边界（不是 GPUStack cluster 或最终用户账号），由管理员在服务端绑定至 Bearer Key：一个 Key 唯一绑定一个 `project`，多个 Key 可共用同一 `project` 并共享其任务、文件、幂等空间及配额。\n- 调用方无需也不能在请求中指定或切换 `project`（`X-Project`、`X-User-ID` 等请求头不改变归属）；如需访问其他 `project`，请切换对应的 Bearer Key。跨 `project` 访问资源返回 `404`。\n\n## 输入与文档限额\n\n### 1. JSON 请求体大小限制\n\n以下接口均接收 JSON，请求体默认最多 `20 MiB`（20,971,520 字节）。按整个请求体计量，包括 Base64 字符串及其他字段。\n\n```\nPOST /maas/v1/chat/completions\nPOST /maas/v1/responses\nPOST /maas/v1/ocr\nPOST /maas/v1/tasks\n```\n\n创建任务时，内嵌 Base64、传入文件 URL 或引用 `artifact_id` 均适用同一上限。通过 URL 下载或通过 ID 引用的文件另按下方文件大小限制计算。\n\n### 2. 文件大小限制\n\n按原始文件的字节数计算。异步任务使用 Base64 时按解码后的大小计算，使用 URL 时按实际下载的大小计算。\n\n```\n提交方式              PNG / JPEG    PDF\n内嵌文件  Base64      10 MiB        10 MiB\n远程下载  URL         10 MiB        90 MiB\n文件上传  artifact    10 MiB        90 MiB\n```\n\n提交 `Base64` 文件须同时满足 JSON 请求体和文件大小限制。\n\nURL 下载总时限为 `10 秒`。若无法在时限内下载完成，建议先上传文件，再通过 `artifact_id` 提交任务。\n\n使用 `POST /maas/v1/artifacts` 上传文件时，请求体为文件原始字节。\n\n### 3. 图片处理限制\n\nPNG、JPEG 图片的宽 × 高不得超过 `20,000,000` 像素（2,000 万像素）。\n\n### 4. PDF 处理限制（`Unlimited-OCR-2`）\n\n```\n文档页数　　　    1–10 页\n渲染分辨率　　    150 或 200 DPI，默认 150 DPI\n单页渲染像素　    最多 10,000,000 像素\n整份渲染总像素    最多 21,770,000 像素\n单次尝试超时　    600 秒\n任务总期限　　    默认 900 秒，可设为 1–3,600 秒\n```\n\nPDF 须同时满足文件大小、页数和像素限制。若渲染总像素超限，可降低渲染分辨率或减少文档页数。\n\n1 MiB = 1,048,576 字节，90 MiB = 94,371,840 字节。以上请求体和文件大小限制为服务默认配置。\n\n## 幂等、错误处理与计量\n- 异步任务创建使用 `Idempotency-Key` 保证项目内幂等；完成状态不明的推理不得换键重发。\n- 网关代理层在 `413`/`504` 等异常时可能返回 `text/html` 错误页，客户端应先校验 HTTP 状态码与 `Content-Type`。\n- 仅任务详情 `GET /maas/v1/tasks/{ident}` 支持 `usage_type` 筛选（`images` / `pages` / `tokens`），省略时返回完整最终收据（尚无最终收据时 `usage` 为 `null`）；三个专用用量接口 `/maas/v1/usages`、`/maas/v1/usages/{ident}` 与 `/maas/v1/tasks/{ident}/usage` 始终返回完整最终收据。"
+    "description": "## 概览与模型组\n\n本规范定义 Cybercafe MaaS 的 12 个客户操作。先用 `GET /maas/v1/models` 查询已授权的模型名，再按组选择请求示例。下列路径均相对于 `/maas/v1`。兼容名沿用同一授权。\n\n### 多模态生成\n\n`qwen4-35b-a3b-ud-q4-k-xl` 使用 `POST /responses`，支持文本、单图和多图输入。选择 `visionSchema` 发送两张图片并指定 JSON 输出结构，或选择 `stream` 流式返回文本。\n\n### 纯文本生成\n\n`qwen3.5-9b-fp8` 支持 `POST /responses`（`text`）和 `POST /chat/completions`（`textChat`、`textChatStream`）。两种协议都按输入和输出 token 计量，流式成功标记分别为 `response.completed` 和 `[DONE]`。\n\n### 通用文字识别\n\n`PP-OCRv4`（兼容名 `ocr.default`）用 `POST /chat/completions`（`chatOCR`）同步识别单图，二次解析 `choices[0].message.content`。异步用 `POST /ocr`（总期限 120 秒）或 `POST /tasks`（`inlineBase64`），成功后读取 `result.lines`。\n\n### 单图信息提取\n\n`OvisOCR3`（兼容名 `ocr.ovisocr3`）用 `POST /tasks`（`ovisJsonObject`、`ovisJsonSchema`）提交 `input.image` 和可选 `input.prompt`。支持文本和结构化输出，`result.text` 始终是字符串。\n\n### 文档解析\n\n`Unlimited-OCR-2`（兼容名 `document.unlimited-ocr-2`）用 `POST /tasks`（`documentReference`、`documentBase64`、`documentUrl`）在 `input.document` 中提交 PDF、PNG 或 JPEG。逐页读取 `result.pages`，全文读取 `result.markdown`。\n\n### 公共接口\n\n异步任务共用 `GET /tasks/{ident}` 查询状态和结果。文件、取消和用量收据按公共接口处理。\n\n文档中的示例 ID 仅用于展示接口格式。实际调用时，请使用接口返回的真实 ID。\n\n> **Batch 批处理状态提示**：Batch 批处理尚未实现，仅作参考；其独立草案维护在仓库 `docs/api/batch.openapi.yaml`（[E2 #3](https://github.com/WTaoGitHub/cybercafe-maas/issues/3)），不包含在本正式规范中。\n\n## 服务地址（Server）\n\n```\nhttp://maas-service:18831\n```\n\n## 认证与隔离\n- 所有接口均使用管理员登记且已授权的 **Bearer 推理 Key**（非管理 Key）。\n- `project` 是 MaaS 的资源隔离与配额归属边界（不是 GPUStack cluster 或最终用户账号），由管理员在服务端绑定至 Bearer Key：一个 Key 唯一绑定一个 `project`，多个 Key 可共用同一 `project` 并共享其任务、文件、幂等空间及配额。\n- 调用方无需也不能在请求中指定或切换 `project`（`X-Project`、`X-User-ID` 等请求头不改变归属）；如需访问其他 `project`，请切换对应的 Bearer Key。跨 `project` 访问资源返回 `404`。\n\n## 输入与文档限额\n\n### 1. JSON 请求体大小限制\n\n以下接口均接收 JSON，请求体默认最多 `20 MiB`（20,971,520 字节）。按整个请求体计量，包括 Base64 字符串及其他字段。\n\n```\nPOST /maas/v1/chat/completions\nPOST /maas/v1/responses\nPOST /maas/v1/ocr\nPOST /maas/v1/tasks\n```\n\n创建任务时，内嵌 Base64、传入文件 URL 或引用 `artifact_id` 均适用同一上限。通过 URL 下载或通过 ID 引用的文件另按下方文件大小限制计算。\n\n### 2. 文件大小限制\n\n按原始文件的字节数计算。异步任务使用 Base64 时按解码后的大小计算，使用 URL 时按实际下载的大小计算。\n\n```\n提交方式              PNG / JPEG    PDF\n内嵌文件  Base64      10 MiB        10 MiB\n远程下载  URL         10 MiB        90 MiB\n文件上传  artifact    10 MiB        90 MiB\n```\n\n提交 `Base64` 文件须同时满足 JSON 请求体和文件大小限制。\n\nURL 下载总时限为 `10 秒`。若无法在时限内下载完成，建议先上传文件，再通过 `artifact_id` 提交任务。\n\n使用 `POST /maas/v1/artifacts` 上传文件时，请求体为文件原始字节。\n\n### 3. 图片处理限制\n\nPNG、JPEG 图片的宽 × 高不得超过 `20,000,000` 像素（2,000 万像素）。\n\n### 4. PDF 处理限制（`Unlimited-OCR-2`）\n\n```\n文档页数　　　    1–10 页\n渲染分辨率　　    150 或 200 DPI，默认 150 DPI\n单页渲染像素　    最多 10,000,000 像素\n整份渲染总像素    最多 21,770,000 像素\n单次尝试超时　    600 秒\n任务总期限　　    默认 900 秒，可设为 1–3,600 秒\n```\n\nPDF 须同时满足文件大小、页数和像素限制。若渲染总像素超限，可降低渲染分辨率或减少文档页数。\n\n1 MiB = 1,048,576 字节，90 MiB = 94,371,840 字节。以上请求体和文件大小限制为服务默认配置。\n\n## 幂等、错误处理与计量\n- 异步任务创建使用 `Idempotency-Key` 保证项目内幂等；完成状态不明的推理不得换键重发。\n- 网关代理层在 `413`/`504` 等异常时可能返回 `text/html` 错误页，客户端应先校验 HTTP 状态码与 `Content-Type`。\n- 仅任务详情 `GET /maas/v1/tasks/{ident}` 支持 `usage_type` 筛选（`images` / `pages` / `tokens`），省略时返回完整最终收据（尚无最终收据时 `usage` 为 `null`）；三个专用用量接口 `/maas/v1/usages`、`/maas/v1/usages/{ident}` 与 `/maas/v1/tasks/{ident}/usage` 始终返回完整最终收据。"
   },
   "servers": [
     {
@@ -47,7 +47,7 @@
     },
     {
       "name": "模型能力",
-      "description": "查询已授权的模型名称，实际并发取决于可用容量。"
+      "description": "查询已授权的公开模型名称，实际并发取决于可用容量。"
     },
     {
       "name": "计量",
@@ -350,7 +350,7 @@
       "post": {
         "operationId": "createResponse",
         "summary": "文本与多图 Responses",
-        "description": "OpenAI SDK 的 `base_url` 使用入口根地址加 `/maas/v1`。三款模型均默认关闭思考。\n\n- `qwen3.5-9b-fp8` 仅支持文本，与 Chat 共享每就绪实例 20 路，总上下文 2,048 token。\n- 两款 Qwen4 分别按每就绪实例 2 路接入，总上下文各 33,792 token。支持多图及 `text.format.type=json_schema`。\n- 所有支持的输入均可流式或非流式返回。只支持无状态创建，不支持存储、按 ID 续聊、工具或后台执行。\n- 成功时写入一笔同步 token 收据。非流式通过 `X-Usage-ID` 查询，流式按模型与入账时间查询用量列表。截断保留实际用量，不生成成功收据。发送后不确定是否完成时避免自动重发。",
+        "description": "OpenAI SDK 的 `base_url` 使用入口根地址加 `/maas/v1`。默认关闭思考。\n\n- `qwen3.5-9b-fp8` 仅支持文本，与 Chat 共享每就绪实例 20 路，总上下文 2,048 token。\n- Qwen4 每个就绪实例支持 2 路，总上下文为 33,792 token。支持多图及 `text.format.type=json_schema`。\n- 所有支持的输入均可流式或非流式返回。只支持无状态创建，不支持存储、按 ID 续聊、工具或后台执行。\n- 成功时写入一笔同步 token 收据。非流式通过 `X-Usage-ID` 查询，流式按模型与入账时间查询用量列表。截断保留实际用量，不生成成功收据。发送后不确定是否完成时避免自动重发。",
         "tags": [
           "Responses"
         ],
@@ -511,7 +511,7 @@
                 "visionSchema": {
                   "summary": "多模态生成 · Qwen4 双图与 JSON Schema",
                   "value": {
-                    "model": "qwen4-35b-a3b-ud-iq4-xs",
+                    "model": "qwen4-35b-a3b-ud-q4-k-xl",
                     "input": [
                       {
                         "role": "user",
@@ -1925,7 +1925,7 @@
       "get": {
         "operationId": "listModels",
         "summary": "列出可用模型",
-        "description": "返回当前凭据有权使用且上游当前可见的模型列表（按对外模型 ID 排序，如 `PP-OCRv4`、`OvisOCR3`、`Unlimited-OCR-2`）；无匹配项时 `data` 为空数组。\n\n兼容请求别名 `ocr.default`、`ocr.ovisocr3`、`document.unlimited-ocr-2` 沿用对应授权，列表中仅展示对外模型 ID。",
+        "description": "返回当前凭据已获授权且上游可见的公开模型列表（按对外模型 ID 排序，如 `PP-OCRv4`、`OvisOCR3`、`Unlimited-OCR-2`）；无匹配项时 `data` 为空数组。\n\n兼容请求别名 `ocr.default`、`ocr.ovisocr3`、`document.unlimited-ocr-2` 沿用对应授权，列表中仅展示对外模型 ID。",
         "tags": [
           "模型能力"
         ],
@@ -1940,7 +1940,7 @@
                 },
                 "examples": {
                   "authorizedModels": {
-                    "summary": "六款模型均已授权时的示例",
+                    "summary": "已获授权的公开模型示例",
                     "description": "示例 ID 和时间仅作说明。列表取决于调用凭据的授权范围和上游当时可见的模型。",
                     "value": {
                       "object": "list",
@@ -1965,12 +1965,6 @@
                         },
                         {
                           "id": "qwen3.5-9b-fp8",
-                          "object": "model",
-                          "created": 1796356588,
-                          "owned_by": "gpustack"
-                        },
-                        {
-                          "id": "qwen4-35b-a3b-ud-iq4-xs",
                           "object": "model",
                           "created": 1796356588,
                           "owned_by": "gpustack"
@@ -3186,8 +3180,7 @@
             "description": "model 字段，约束见 schema。",
             "enum": [
               "qwen3.5-9b-fp8",
-              "qwen4-35b-a3b-ud-q4-k-xl",
-              "qwen4-35b-a3b-ud-iq4-xs"
+              "qwen4-35b-a3b-ud-q4-k-xl"
             ]
           },
           "input": {
@@ -3206,7 +3199,7 @@
               }
             ],
             "title": "Input",
-            "description": "文本或消息数组。仅两款 Qwen4 接收 input_image。最多 60 张内嵌 JPEG/PNG，每张最多 2,000 万像素，文件合计最多 10 MiB，请求体默认最多 20 MiB。"
+            "description": "文本或消息数组。仅 Qwen4 接收 input_image。最多 60 张内嵌 JPEG/PNG，每张最多 2,000 万像素，文件合计最多 10 MiB，请求体默认最多 20 MiB。"
           },
           "instructions": {
             "anyOf": [

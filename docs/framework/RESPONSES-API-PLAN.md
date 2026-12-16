@@ -1,5 +1,7 @@
 # MaaS Responses API 接入计划
 
+**2026-12-16 试点调整**　[按 #136 的测试范围](https://github.com/WTaoGitHub/cybercafe-maas/issues/136#issuecomment-7758992593)，IQ4_XS 暂时不在 MaaS 的 `GET /maas/v1/models`、客户指南及 OpenAPI 中列出。已授权的测试调用仍可在 `POST /maas/v1/responses` 中显式指定完整模型名。该规则只影响展示，不改变授权、容量、恢复探针或历史收据。下文保留原试点记录。
+
 2026-12-15 · [#136](https://github.com/WTaoGitHub/cybercafe-maas/issues/136) · **[GPUStack 原生预检 42/42 通过](../../results/responses-20261215/README.md)，[MaaS 已向现有试点凭据发布](../../results/responses-20261215/MAAS.md)**。客户端沿用 [MaaS 的模型列表和 Bearer 凭据](../api/README.md)，将 OpenAI SDK 的 `base_url` 设为 `<MaaS 入口>/maas/v1`，调用 `client.responses.create(...)`。对外路径为 `POST /maas/v1/responses`，对应 [OpenAI 创建接口](https://developers.openai.com/api/reference/resources/responses/methods/create/) 的 `POST /v1/responses`。以下为试点能力。
 
 | 对外模型名 | 文本 | 多图 | JSON Schema 结构化输出 | GPUStack 现场配置 |
