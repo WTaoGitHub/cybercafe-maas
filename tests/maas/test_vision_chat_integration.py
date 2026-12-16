@@ -89,6 +89,7 @@ def test_reject_before_dispatch(models):
     img = photo()
     for extra in [
         {'min_tokens': 0}, {'max_tokens': 8193}, {'max_completion_tokens': 1, 'max_tokens': 2},
+        {'seed': 42}, {'seed': 42, 'stream': True},
         {'stream_options': {'include_usage': True}}, {'chat_template_kwargs': {'enable_thinking': True}},
         {'messages': [message([img] * 61)]}, {'messages': [message([image()])]},
         {'messages': [message('hi'), {'role': 'system', 'content': [img]}]},
