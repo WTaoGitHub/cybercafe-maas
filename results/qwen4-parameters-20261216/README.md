@@ -2,6 +2,8 @@
 
 2026-12-16，现役 `qwen4-35b-a3b-ud-q4-k-xl`。固定 `seed` 能影响首次采样，但重复请求仍可能生成不同正文。首次测试时 MaaS Chat 尚未开放 `seed`。后续双接口对照结果支持在 [Qwen4 Chat](../../docs/api/MULTIMODAL.md#chat-参数) 中开放相同参数。Responses 支持 `text.format.type=json_object`，输出达到上限时可能只得到部分 JSON。
 
+后续已完成 [MaaS 发布及客户入口验收](MAAS.md)，覆盖两个接口的流式和非流式请求。下文记录发布前的 GPUStack 逻辑路由实测。
+
 ## 验证范围
 
 使用授权测试凭据，按 MaaS 的 `vision_chat_input` 或 `responses_input` 生成请求，再分别补入待测的 `seed` 或 `text.format`。保持关闭思考，串行调用 GPUStack 的 `/v1/chat/completions` 和 `/v1/responses` 逻辑路由。未通过线上 MaaS 客户入口，未在现役 MaaS 写入收据。以下结果只反映本次部署和输入。
