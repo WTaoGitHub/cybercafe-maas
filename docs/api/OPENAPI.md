@@ -39,8 +39,10 @@
 
 1. 用 Swagger UI 或支持 OpenAPI 3.1 的客户端导入 YAML 或 JSON。把服务器地址替换成管理员提供的业务根地址。规范路径已含 `/maas/v1`。
 2. 在 Authorize 中输入推理凭据，不要把真实密钥写入文件。先调用 `GET /maas/v1/models`，选择授权的模型。模型可见时仍可能因没有空闲名额返回 429。
-3. 展开 `POST /maas/v1/responses`，选择 9B 文本、Qwen4 流式文本或 Qwen4 多图输入示例。要按指定格式生成 JSON，选择 `visionSchema`。示例内嵌两张纯色 PNG，Qwen4 每次请求最多支持 60 张图片。每次执行都会发起真实推理。
+3. 展开 `POST /maas/v1/responses`，选择 9B 文本、Qwen4 流式文本或 Qwen4 多图输入示例。要按指定格式生成 JSON，选择 `visionSchema`。示例内嵌两张纯色 PNG。每次执行都会发起真实推理。
 4. “Try it out” 要求浏览器能访问目标地址并信任证书。若受跨域策略限制，用 [curl 或 Python](RESPONSES.md#快速开始)。遇到代理错误先检查 HTTP 状态和 `Content-Type`，部分错误页可能为 HTML。
+
+**Qwen4 图片限制**　Responses 和 Chat 每次请求最多支持 60 张图片，所有图片经 Base64 解码后的文件大小合计不能超过 10 MiB。
 
 在 `POST /maas/v1/chat/completions` 下选 `visionChat`，可直接提交蓝、红两张内嵌图片。预期 `choices[0].message.content` 是包含 `first` 和 `second` 的 JSON 字符串。`visionChatStream` 使用相同输入并请求用量分片。见[双图示例](MULTIMODAL.md#chat-completions)。
 
