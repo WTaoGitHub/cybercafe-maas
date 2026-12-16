@@ -395,7 +395,7 @@ S['ChatCompletionUsage'] = obj({
         'reasoning_tokens': {'type': 'integer', 'minimum': 0, 'description': '思考 token 数，已计入 completion_tokens。'},
     }),
 }, ['prompt_tokens', 'completion_tokens', 'total_tokens'],
-    description='上游报告的用量，可整体省略。缺失不代表零消耗。用响应头 X-Usage-ID 查询 GET /maas/v1/usages/{ident} 核对最终收据。')
+    description='上游报告的用量，缺失不代表零消耗。非流式请求可用响应头 X-Usage-ID 查询 GET /maas/v1/usages/{ident} 核对最终收据。')
 
 S['ChatCompletionTimings'] = obj({
     name: {'type': kind, 'description': description}
@@ -431,6 +431,52 @@ S['ChatResponse'] = obj({
 }, ['id', 'object', 'created', 'model', 'choices'], additionalProperties=True,
     description='Qwen 非流式成功响应。MaaS 保留上游扩展字段。上游响应异常时，MaaS 不补齐缺失的 id、created、'
                 'index、content 或 usage.total_tokens。客户端应检查正文和用量是否完整。')
+
+S['StreamOptions']['properties']['include_usage']['description'] = (
+    '仅当 stream=true 时可用。设为 true 且上游提供用量时，MaaS 在 [DONE] 前发送一条 choices 为空数组的用量分片。'
+    '省略或设为 false 时不发送该分片。此选项不影响 MaaS 计量。')
+S['ChatStreamUsage'] = {
+    'description': '整次请求的累计用量。以下三个可选性能指标由上游统计，口径可能与 timings 不同，不代表客户端端到端耗时。',
+    'allOf': [ref('ChatCompletionUsage'), obj({
+        'time_to_first_token_ms': {'type': 'number', 'description': '首个 token 返回耗时（毫秒）。'},
+        'time_per_output_token_ms': {'type': 'number', 'description': '每个输出 token 的平均耗时（毫秒）。'},
+        'tokens_per_second': {'type': 'number', 'description': '每秒输出的 token 数。'},
+    })],
+}
+S['ChatChunkDelta'] = obj({
+    'role': {'const': 'assistant', 'description': '通常只在首个分片中出现。'},
+    'content': {'type': ['string', 'null'], 'description': '本次新增的正文。按顺序拼接非空字符串，结束分片也可能携带正文。'},
+    'refusal': {'type': ['string', 'null'], 'description': '本次新增的拒绝说明。'},
+}, description='单次增量，允许空对象。', additionalProperties=True)
+S['ChatChunkChoice'] = obj({
+    'index': {'type': 'integer', 'minimum': 0, 'description': '生成结果的序号，同一结果的分片共用该序号。'},
+    'delta': ref('ChatChunkDelta'),
+    'finish_reason': {'type': ['string', 'null'], 'enum': ['stop', 'length', None],
+                      'description': '省略或 null 表示仍在生成。stop 表示正常结束，length 表示达到长度上限，正文可能被截断。'},
+    'logprobs': {'type': ['object', 'null'], 'description': '对数概率信息。9B 可返回 null，Qwen4 可省略。'},
+}, ['index', 'delta'], additionalProperties=True)
+S['ChatCompletionChunk'] = obj({
+    'id': string('生成标识，同一次请求的所有生成和用量分片共用。'),
+    'object': {'const': 'chat.completion.chunk'},
+    'created': {'type': 'integer', 'description': '生成的创建时间（Unix 秒），同一条流中保持不变。'},
+    'model': string('MaaS 逻辑模型名。', enum=chat_models),
+    'choices': {'type': 'array', 'maxItems': 1, 'items': ref('ChatChunkChoice'),
+                'description': '生成分片只有一项，用量分片为空数组。先检查数组长度再读取第一项。'},
+    'usage': {'anyOf': [ref('ChatStreamUsage'), {'type': 'null'}],
+              'description': '生成分片可省略或返回 null。用量分片中为整次请求的用量对象。'},
+    'timings': {**ref('ChatCompletionTimings'), 'description': 'Qwen4 可在生成结束分片顶层返回，与 include_usage 无关。'},
+    'service_tier': {'type': ['string', 'null'], 'description': '上游报告的服务等级。'},
+    'system_fingerprint': string('上游推理后端配置的指纹。', deprecated=True),
+}, ['id', 'object', 'created', 'model', 'choices'], additionalProperties=True,
+    description='单条 SSE 事件中 data 的 JSON 对象，保留上游扩展字段。')
+S['ChatCompletionChunk'].update({
+    'if': {'properties': {'choices': {'maxItems': 0}}},
+    'then': {'required': ['usage'], 'properties': {'usage': {'type': 'object'}}},
+    'else': {'properties': {'usage': {'type': 'null'}}},
+})
+S['ChatStreamError'] = obj({
+    'error': {**ref('ApiErrorDetail'), 'properties': {'retryable': {'const': False}}},
+}, ['error'], description='HTTP 200 已发出后流内报告的错误。保留 request_id 核对请求，勿自动重发。')
 
 # Keep the historical OCR shape without letting it accept malformed Qwen responses.
 S['OCRChatResponse'] = obj(
@@ -760,7 +806,11 @@ add(
     '- Qwen4 的 `response_format.type` 可选 `text`、`json_object` 或 `json_schema`。结构定义放在 `response_format.json_schema.schema`。流式需拼接正文，在 `finish_reason=stop` 且收到 `[DONE]` 后再解析 JSON。\n'
     '- Qwen4 仅支持关闭思考，Chat 与 Responses 共享每就绪实例 2 路，总上下文 33,792 token。\n'
     '- 9B 仅支持关闭思考，开启时返回 422。与 Responses 共用每就绪实例 20 路。Qwen 文本与多图 Chat 均支持 `stream=true`，响应为 `text/event-stream`。单图 OCR 使用 `stream=false`。\n'
-    '- `stream_options.include_usage=true` 时，`[DONE]` 前可收到最终上游用量分片。MaaS 先确认上游结束并写入成功用量，再发送 `[DONE]`。\n'
+    '- 流式按空行分隔 SSE 事件。对 `choices` 非空的分片，先拼接 `choices[0].delta.content`，再看 `finish_reason`。生成结束后继续读取，直到收到 `data: [DONE]`。\n'
+    '- `stream_options.include_usage=true` 且上游提供用量时，`[DONE]` 前会收到 `choices=[]` 的用量分片。不要对空数组取第一项。'
+    '省略或设为 false 只影响该分片的返回，MaaS 仍在发送 `[DONE]` 前写入成功收据。流式响应不带 `X-Usage-ID`，'
+    '请通过 `GET /maas/v1/usages` 按 `model`、时间范围和 `source_type=sync` 核对。\n'
+    '- 开流前的错误使用 HTTP 错误状态码。开流后若收到 `error` 或连接关闭前未收到 `[DONE]`，无法确认完整结束，请先核对收据。\n'
     '- 文本请求通过 `max_tokens` 或 `max_completion_tokens` 指定输出上限，二选一，默认 512，9B 最大 2048，Qwen4 最大 8192。\n'
     '- 仅 9B 可选 `min_tokens`（整数 0–2048），不得超过有效输出上限。省略或 0 允许自然结束。'
     '该值控制引擎允许生成结束标记前的生成 token 数。输入与输出上限合计须符合 2048 token 上下文。\n'
@@ -825,11 +875,72 @@ chat_media['application/json']['examples'] = {
         },
     },
 }
+
+
+def chat_chunk(model, ident, delta=None, finish=None, **extra):
+    """Use the same envelope for every event of a completion, including its usage."""
+    choices = [] if delta is None else [{'index': 0, 'delta': delta, 'finish_reason': finish}]
+    if choices and model == TEXT_MODEL:
+        choices[0]['logprobs'] = None
+    return {'id': ident, 'object': 'chat.completion.chunk', 'created': 1797414728,
+            'model': model, 'choices': choices, **extra}
+
+
+def chat_stream_example(summary, frames, description):
+    data = ''.join('data: ' + json.dumps(frame, ensure_ascii=False, separators=(',', ':')) + '\n\n'
+                   for frame in frames)
+    if 'error' not in frames[-1]:
+        data += 'data: [DONE]\n\n'
+    return {'summary': summary, 'description': description, 'value': data}
+
+
+start_delta = {'role': 'assistant', 'content': ''}
 chat_media['text/event-stream'] = {
-    'schema': {'type': 'string', 'description': '每条记录以 data: 开头，以空行分隔。普通分片遵循 OpenAI Chat Completions chunk 格式。正常结束时最后一条为 data: [DONE]。'},
-    'example': 'data: {"id":"chatcmpl-demo","object":"chat.completion.chunk","created":1,"model":"qwen3.5-9b-fp8","choices":[{"index":0,"delta":{"content":"北京"},"finish_reason":null}]}\n\n'
-               'data: {"id":"chatcmpl-demo","object":"chat.completion.chunk","created":1,"model":"qwen3.5-9b-fp8","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}\n\n'
-               'data: [DONE]\n\n',
+    'schema': {'type': 'string', 'description': (
+        '每个 SSE 事件以 data: 开头，以空行分隔。x-sse-data-schema 描述两种 JSON 事件，分别见 ChatCompletionChunk 和 ChatStreamError。'
+        '先检查 error，再区分生成和用量分片。末尾的 [DONE] 是纯文本标记，不能作为 JSON 解析。'
+        '仅收到 stop 和 [DONE] 时才将拼接的结构化正文作为完整 JSON 解析。length 后也可收到 [DONE]。'
+        '若上游未报告用量，生成结束后会直接发送 [DONE]，收据的 tokens.status 为 unavailable。')},
+    'x-sse-data-schema': {'oneOf': [ref('ChatCompletionChunk'), ref('ChatStreamError')]},
+    'examples': {
+        'textChatStream': chat_stream_example('Qwen3.5-9B 文本生成与用量', [
+            chat_chunk(TEXT_MODEL, 'chatcmpl-text', start_delta),
+            chat_chunk(TEXT_MODEL, 'chatcmpl-text', {'content': '4'}),
+            chat_chunk(TEXT_MODEL, 'chatcmpl-text', {'content': '2'}),
+            chat_chunk(TEXT_MODEL, 'chatcmpl-text', {'content': ''}, 'stop'),
+            chat_chunk(TEXT_MODEL, 'chatcmpl-text', usage={
+                'prompt_tokens': 26, 'completion_tokens': 3, 'total_tokens': 29,
+                'completion_tokens_details': {'reasoning_tokens': 0},
+                'time_to_first_token_ms': 61, 'time_per_output_token_ms': 13, 'tokens_per_second': 76.92,
+            }),
+        ], '开启 include_usage。拼接两段正文得到 42，读取用量后等待 [DONE]。'),
+        'visionChatStream': chat_stream_example('Qwen4 双图 JSON 输出、引擎耗时与用量', [
+            chat_chunk(VISION_CHAT_MODEL, 'chatcmpl-vision', start_delta),
+            chat_chunk(VISION_CHAT_MODEL, 'chatcmpl-vision', {'content': '{"first":"blue",'}),
+            chat_chunk(VISION_CHAT_MODEL, 'chatcmpl-vision', {'content': '"second":"red"}'}),
+            chat_chunk(VISION_CHAT_MODEL, 'chatcmpl-vision', {}, 'stop', usage=None, timings={
+                'cache_n': 0, 'prompt_n': 171, 'prompt_ms': 197.7, 'prompt_per_token_ms': 1.156,
+                'prompt_per_second': 864.9, 'predicted_n': 20, 'predicted_ms': 70.4,
+                'predicted_per_token_ms': 3.52, 'predicted_per_second': 284.1,
+                'decode_windows': 4, 'decode_window_tokens': 20, 'draft_n': 17, 'draft_n_accepted': 17,
+            }),
+            chat_chunk(VISION_CHAT_MODEL, 'chatcmpl-vision', usage={
+                'prompt_tokens': 171, 'completion_tokens': 20, 'total_tokens': 191,
+                'prompt_tokens_details': {'cached_tokens': 0}, 'completion_tokens_details': {'reasoning_tokens': 0},
+                'time_to_first_token_ms': 108, 'time_per_output_token_ms': 14.26, 'tokens_per_second': 70.11,
+            }),
+        ], '开启 include_usage。为便于阅读，合并了正文分片。timings 在 stop 分片中，累计用量在下一条分片中。'),
+        'truncatedChatStream': chat_stream_example('Qwen3.5-9B 达到输出上限', [
+            chat_chunk(TEXT_MODEL, 'chatcmpl-short', start_delta),
+            chat_chunk(TEXT_MODEL, 'chatcmpl-short', {'content': '1'}, 'length'),
+        ], '未请求用量分片。最后一条生成分片仍有正文，收到 [DONE] 也不表示正文完整。'),
+        'failedChatStream': chat_stream_example('流开始后上游未确认结束', [
+            chat_chunk(TEXT_MODEL, 'chatcmpl-failed', start_delta),
+            chat_chunk(TEXT_MODEL, 'chatcmpl-failed', {'content': '4'}),
+            {'error': {'code': 'UNKNOWN_BACKEND_ACTIVITY', 'message': 'The completion stream ended without confirmation',
+                       'retryable': False, 'request_id': 'req_example'}},
+        ], 'HTTP 状态码已为 200。流内错误后没有 [DONE]，请保留 request_id 核对请求。'),
+    },
 }
 
 

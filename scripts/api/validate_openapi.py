@@ -127,6 +127,49 @@ def resolve(doc, obj):
     return obj
 
 
+class SpecDumper(yaml.SafeDumper):
+    """Keep SSE event separators visible in the published YAML."""
+
+
+def represent_string(dumper, value):
+    style = '|' if value.startswith('data: ') and value.endswith('\n\n') else None
+    return dumper.represent_scalar('tag:yaml.org,2002:str', value, style=style)
+
+
+SpecDumper.add_representer(str, represent_string)
+
+
+def validate_chat_stream(value, validator):
+    """Check complete Chat SSE examples, including the non-JSON end marker."""
+    assert value.endswith('\n\n'), 'Missing final SSE blank line'
+    records = value[:-2].split('\n\n')
+    identity = None
+    finished = False
+    for i, record in enumerate(records):
+        assert record.startswith('data: '), 'Expected a Chat data event'
+        data = record[6:]
+        if data == '[DONE]':
+            assert finished and i == len(records) - 1, 'Unexpected [DONE]'
+            return
+        frame = json.loads(data)
+        validator.validate(frame)
+        if 'error' in frame:
+            assert i == len(records) - 1, 'Stream must end on error'
+            return
+        current = (frame['id'], frame['created'], frame['model'])
+        if identity is None:
+            identity = current
+        assert current == identity, 'Chunk identity changed'
+        if frame['choices']:
+            assert not finished, 'Generation continued after finish_reason'
+            finished = frame['choices'][0].get('finish_reason') is not None
+        else:
+            assert finished and records[i + 1:] == ['data: [DONE]'], 'Misplaced usage chunk'
+            usage = frame['usage']
+            assert usage['total_tokens'] == usage['prompt_tokens'] + usage['completion_tokens']
+    raise AssertionError('Stream did not end with [DONE] or error')
+
+
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
     doc = json.loads((ROOT / 'docs/api/openapi.json').read_text())
@@ -134,7 +177,7 @@ def main(argv=None):
 
     if '--write-yaml' in argv:
         (ROOT / 'docs/api/openapi.yaml').write_text(
-            yaml.safe_dump(doc, allow_unicode=True, sort_keys=False, width=110)
+            yaml.dump(doc, Dumper=SpecDumper, allow_unicode=True, sort_keys=False, width=110)
         )
     assert yaml.safe_load((ROOT / 'docs/api/openapi.yaml').read_text()) == doc
 
@@ -221,6 +264,11 @@ def main(argv=None):
 
     # 3. Validate all examples (inline responses, components.responses, requestBodies, schemas).
     count = 0
+    stream = sync_op['responses']['200']['content']['text/event-stream']
+    chunk_validator = Draft202012Validator({'components': doc['components'], **stream['x-sse-data-schema']})
+    for example in stream['examples'].values():
+        validate_chat_stream(example['value'], chunk_validator)
+        count += 1
     for path_item in doc['paths'].values():
         for method, operation in path_item.items():
             if method not in ('get', 'post'):

@@ -1,4 +1,3 @@
-import importlib.util
 import json
 from pathlib import Path
 from typing import get_args
@@ -11,6 +10,7 @@ from maas_platform.config import Settings
 from maas_platform.consumer_ocr import AsyncConsumerOCRRequest
 from maas_platform.metering import UsageType
 from maas_platform.schemas import TaskDetail
+from scripts.api.validate_openapi import check_schema_keywords, validate_chat_stream
 
 
 def test_task_detail_schema_matches_runtime_envelope():
@@ -39,8 +39,6 @@ def test_removed_capabilities_route_is_absent_from_specs_and_returns_404(tmp_pat
 
 
 def test_schema_keyword_check_allows_property_names_and_examples_named_ge():
-    validator_spec=importlib.util.spec_from_file_location('validate_openapi',Path(__file__).resolve().parents[2]/'scripts/api/validate_openapi.py')
-    validator=importlib.util.module_from_spec(validator_spec);validator_spec.loader.exec_module(validator)
     valid_doc={
         'components':{
             'schemas':{
@@ -83,11 +81,11 @@ def test_schema_keyword_check_allows_property_names_and_examples_named_ge():
             }
         },
     }
-    validator.check_schema_keywords(valid_doc)
+    check_schema_keywords(valid_doc)
 
     invalid_doc={'components':{'schemas':{'Bad':{'type':'object','properties':{'x':{'type':'number','ge':0}}}}},'paths':{}}
     with pytest.raises(AssertionError):
-        validator.check_schema_keywords(invalid_doc)
+        check_schema_keywords(invalid_doc)
 
 
 def test_openapi_enum_and_open_string_contracts():
@@ -212,3 +210,73 @@ def test_non_streaming_chat_response_contract():
         'report_id': 'QSR-2026-0410', 'ticket_count': 128, 'average_minutes': 12, 'status': 'Complete',
     }
     assert set(report['timings']) == set(spec['components']['schemas']['ChatCompletionTimings']['properties'])
+
+
+@pytest.fixture
+def chat_sse():
+    spec = json.loads((Path(__file__).resolve().parents[2] / 'docs/api/openapi.json').read_text())
+    operation = spec['paths']['/maas/v1/chat/completions']['post']
+    media = operation['responses']['200']['content']['text/event-stream']
+    assert media['schema']['type'] == 'string'
+    validator = Draft202012Validator({'components': spec['components'], **media['x-sse-data-schema']})
+    return validator, {key: ex['value'] for key, ex in media['examples'].items()}
+
+
+def test_chat_stream_examples(chat_sse):
+    """After export, run python -m pytest tests/maas/test_openapi_examples.py from the repo root."""
+    validator, examples = chat_sse
+    assert set(examples) == {'textChatStream', 'visionChatStream', 'truncatedChatStream', 'failedChatStream'}
+    for key, stream in examples.items():
+        validate_chat_stream(stream, validator)
+        frames = [json.loads(line[6:]) for line in stream.splitlines() if line and line != 'data: [DONE]']
+        assert stream.endswith('data: [DONE]\n\n') == (key != 'failedChatStream')
+        if key == 'failedChatStream':
+            assert frames[-1]['error']['retryable'] is False
+            continue
+        choices = [f['choices'][0] for f in frames if f['choices']]
+        assert choices[0]['delta']['role'] == 'assistant'
+        text = ''.join(c['delta'].get('content') or '' for c in choices)
+        if key == 'truncatedChatStream':
+            assert choices[-1]['finish_reason'] == 'length' and choices[-1]['delta']['content']
+            assert all(f['choices'] for f in frames)
+            continue
+        assert choices[-1]['finish_reason'] == 'stop'
+        assert frames[-1]['choices'] == []
+        assert {'time_to_first_token_ms', 'time_per_output_token_ms', 'tokens_per_second'} <= frames[-1]['usage'].keys()
+        if key == 'visionChatStream':
+            assert frames[0]['model'] == 'qwen4-35b-a3b-ud-q4-k-xl'
+            assert json.loads(text) == {'first': 'blue', 'second': 'red'}
+            assert frames[-2]['usage'] is None and 'timings' in frames[-2]
+        else:
+            assert frames[0]['model'] == 'qwen3.5-9b-fp8' and text == '42'
+
+
+def test_chat_stream_chunk_constraints(chat_sse):
+    validator, examples = chat_sse
+    chunk = json.loads(examples['textChatStream'].splitlines()[0][6:])
+    for field in ('id', 'object', 'created', 'model', 'choices'):
+        assert not validator.is_valid({k: v for k, v in chunk.items() if k != field}), field
+    error = json.loads(examples['failedChatStream'].rstrip().splitlines()[-1][6:])
+    error['error']['retryable'] = True
+    assert not validator.is_valid(error)
+    choice = {'index': 0, 'delta': {}}
+    validator.validate({**chunk, 'choices': [choice], 'usage': None})
+    usage = {'prompt_tokens': 1, 'completion_tokens': 2, 'total_tokens': 3}
+    validator.validate({**chunk, 'choices': [], 'usage': usage})
+    for fields in [
+        {'choices': []}, {'choices': [], 'usage': None}, {'choices': [], 'usage': {'total_tokens': 3}},
+        {'choices': [choice, choice]}, {'choices': [{'index': 0}]}, {'choices': [{'delta': {}}]},
+        {'choices': [{**choice, 'finish_reason': 'unknown'}]}, {'usage': usage},
+        {'choices': [], 'usage': {**usage, 'tokens_per_second': 'fast'}}, {'object': 'chat.completion'},
+    ]:
+        assert not validator.is_valid({**chunk, **fields}), fields
+
+
+def test_chat_stream_rejects_incomplete_or_out_of_order_events(chat_sse):
+    validator, examples = chat_sse
+    start, *_, stop, usage, done = examples['textChatStream'].rstrip().split('\n\n')
+    error = examples['failedChatStream'].rstrip().split('\n\n')[-1]
+    for records in [(start, done), (start, stop), (start, usage, done), (start, stop, start, done),
+                    (start, stop, usage, usage, done), (start, stop, done, usage), (start, error, done)]:
+        with pytest.raises(AssertionError):
+            validate_chat_stream('\n\n'.join(records) + '\n\n', validator)
