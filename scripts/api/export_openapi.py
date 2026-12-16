@@ -364,8 +364,78 @@ S['ModelResponse'] = obj({
     }, 'description': '上游用量。缓存与图片已计入输入，思考已计入输出。缺失或无效时收据标记 unavailable。'},
 }, ['id', 'object', 'model', 'status', 'output'])
 
-S['ChatResponse'] = obj(
+S['ChatCompletionMessage'] = obj({
+    'role': {'const': 'assistant'},
+    'content': {
+        'type': ['string', 'null'],
+        'description': '普通文本为字符串。Qwen4 使用 json_object 或 json_schema 时，正文为 JSON 字符串。'
+                       '仅在 finish_reason=stop 且正文非空时解析，length 表示内容可能被截断。',
+    },
+    'refusal': {'type': ['string', 'null'], 'description': '拒绝回答时的说明。'},
+    'audio': {'type': ['object', 'null'], 'description': '上游兼容字段，当前不提供音频输出。'},
+    'function_call': {'type': ['object', 'null'], 'deprecated': True,
+                      'description': '旧版兼容字段，当前不支持函数调用。'},
+}, ['role', 'content'], additionalProperties=True)
+
+S['ChatChoice'] = obj({
+    'index': {'type': 'integer', 'minimum': 0, 'description': '结果在 choices 数组中的序号，从 0 开始。'},
+    'message': ref('ChatCompletionMessage'),
+    'finish_reason': string('stop 表示正常结束，length 表示达到生成长度上限。', enum=['stop', 'length']),
+    'logprobs': {'type': ['object', 'null'], 'description': '生成 token 的对数概率信息。9B 可返回 null，Qwen4 可省略此字段。'},
+}, ['index', 'message', 'finish_reason'], additionalProperties=True)
+
+S['ChatCompletionUsage'] = obj({
+    'prompt_tokens': {'type': 'integer', 'minimum': 0, 'description': '输入 token 数，含图片输入。'},
+    'completion_tokens': {'type': 'integer', 'minimum': 0, 'description': '输出 token 数。'},
+    'total_tokens': {'type': 'integer', 'minimum': 0, 'description': '输入与输出 token 数之和。'},
+    'prompt_tokens_details': obj({
+        'cached_tokens': {'type': 'integer', 'minimum': 0, 'description': '缓存命中的 token 数，已计入 prompt_tokens。'},
+    }),
+    'completion_tokens_details': obj({
+        'reasoning_tokens': {'type': 'integer', 'minimum': 0, 'description': '思考 token 数，已计入 completion_tokens。'},
+    }),
+}, ['prompt_tokens', 'completion_tokens', 'total_tokens'],
+    description='上游报告的用量，可整体省略。缺失不代表零消耗。用响应头 X-Usage-ID 查询 GET /maas/v1/usages/{ident} 核对最终收据。')
+
+S['ChatCompletionTimings'] = obj({
+    name: {'type': kind, 'description': description}
+    for name, kind, description in (
+        ('cache_n', 'integer', '缓存命中的 token 数。'),
+        ('prompt_n', 'integer', '处理的输入 token 数。'),
+        ('prompt_ms', 'number', '输入处理耗时（毫秒）。'),
+        ('prompt_per_token_ms', 'number', '每个输入 token 的平均处理耗时（毫秒）。'),
+        ('prompt_per_second', 'number', '每秒处理的输入 token 数。'),
+        ('predicted_n', 'integer', '生成的 token 数。'),
+        ('predicted_ms', 'number', '生成耗时（毫秒）。'),
+        ('predicted_per_token_ms', 'number', '每个输出 token 的平均生成耗时（毫秒）。'),
+        ('predicted_per_second', 'number', '每秒生成的 token 数。'),
+        ('decode_windows', 'integer', '解码窗口数量。'),
+        ('decode_window_tokens', 'integer', '解码窗口内的 token 数。'),
+        ('draft_n', 'integer', '推理引擎提出的候选 token 数。'),
+        ('draft_n_accepted', 'integer', '模型接受的候选 token 数。'),
+    )
+}, additionalProperties=True, description='Qwen4 推理引擎的可选性能统计，字段随引擎和版本变化。'
+                                          '仅供性能分析，不用于计费，也不代表端到端请求耗时。')
+
+chat_models = [TEXT_MODEL, VISION_CHAT_MODEL]
+S['ChatResponse'] = obj({
+    'id': string('本次生成的唯一标识。'),
+    'object': {'const': 'chat.completion'},
+    'created': {'type': 'integer', 'description': '生成响应的创建时间（Unix 秒）。'},
+    'model': string('MaaS 逻辑模型名。', enum=chat_models),
+    'choices': {'type': 'array', 'minItems': 1, 'maxItems': 1, 'items': ref('ChatChoice')},
+    'usage': ref('ChatCompletionUsage'),
+    'service_tier': {'type': ['string', 'null'], 'description': '上游报告的服务等级。'},
+    'system_fingerprint': string('上游推理后端配置的指纹。', deprecated=True),
+    'timings': ref('ChatCompletionTimings'),
+}, ['id', 'object', 'created', 'model', 'choices'], additionalProperties=True,
+    description='Qwen 非流式成功响应。MaaS 保留上游扩展字段。上游响应异常时，MaaS 不补齐缺失的 id、created、'
+                'index、content 或 usage.total_tokens。客户端应检查正文和用量是否完整。')
+
+# Keep the historical OCR shape without letting it accept malformed Qwen responses.
+S['OCRChatResponse'] = obj(
     {
+        'model': {'not': {'enum': chat_models}},
         'choices': {
             'type': 'array',
             'description': '上游 Chat 响应；通常读取首个 choice。',
@@ -373,7 +443,7 @@ S['ChatResponse'] = obj(
                 {
                     'message': obj(
                         {
-                            'content': {'type': ['string', 'null'], 'description': 'Qwen 返回文本，结构化输出时为 JSON 字符串。PP-OCRv4 返回 JSON 编码的 OCRResult 字符串。'},
+                            'content': {'type': ['string', 'null'], 'description': 'PP-OCRv4 返回 JSON 编码的 OCRResult 字符串。'},
                             'role': string('通常为 assistant。'),
                         },
                         ['content'],
@@ -684,7 +754,8 @@ add(
     'post',
     'maasChatOCR',
     'Qwen 文本、多图生成或单图 OCR（Chat 格式）',
-    '按模型执行同步推理。`qwen3.5-9b-fp8` 接收纯文本消息，返回文本和上游 token 用量。PP-OCRv4 接收单图，`choices[0].message.content` 为需要二次解析的 OCR JSON 字符串。\n\n'
+    '按模型执行同步推理。`qwen3.5-9b-fp8` 接收纯文本消息，返回文本。PP-OCRv4 接收单图，`choices[0].message.content` 为需要二次解析的 OCR JSON 字符串。\n\n'
+    '- Qwen 非流式响应从 `choices[0].message.content` 读取正文。`usage` 可省略，提供时包含输入、输出和总 token 数。用响应头 `X-Usage-ID` 查询最终收据。\n'
     f'- `{VISION_CHAT_MODEL}` 支持文本或多图。`messages[].content` 中按顺序放 `text` 和 `image_url`，图片使用 `image_url.url` 内嵌 JPEG/PNG。每次最多 60 张，解码后合计 10 MiB，请求体默认 20 MiB。\n'
     '- Qwen4 的 `response_format.type` 可选 `text`、`json_object` 或 `json_schema`。结构定义放在 `response_format.json_schema.schema`。流式需拼接正文，在 `finish_reason=stop` 且收到 `[DONE]` 后再解析 JSON。\n'
     '- Qwen4 仅支持关闭思考，Chat 与 Responses 共享每就绪实例 2 路，总上下文 33,792 token。\n'
@@ -695,7 +766,8 @@ add(
     '该值控制引擎允许生成结束标记前的生成 token 数。输入与输出上限合计须符合 2048 token 上下文。\n'
     '- 传输完成状态不明时请避免自动重发，同步请求的重发会被当作新请求处理。',
     'Chat Completions',
-    {200: json_response('非流式 Chat JSON 或流式 SSE。', ref('ChatResponse'), copy.deepcopy(sync_headers))},
+    {200: json_response('非流式 Chat JSON 或流式 SSE。', {'oneOf': [ref('ChatResponse'), ref('OCRChatResponse')]},
+                        copy.deepcopy(sync_headers))},
     {'required': True, 'content': {'application/json': {
         'schema': {'oneOf': [ref('ChatRequest'), ref('TextChatRequest'), ref('VisionChatRequest')]},
         'examples': {
@@ -722,7 +794,38 @@ add(
     codes=['400', '404', '429', '502'],
     overrides={'400': 'BadRequest'},
 )
-P['/maas/v1/chat/completions']['post']['responses']['200']['content']['text/event-stream'] = {
+chat_media = P['/maas/v1/chat/completions']['post']['responses']['200']['content']
+chat_media['application/json']['examples'] = {
+    'textChat': {
+        'summary': 'Qwen3.5-9B 纯文本回复',
+        'description': '以 17 + 25 为例。标识、时间和用量为示意值，省略部分上游扩展字段。',
+        'value': {
+            'id': 'chatcmpl-example-001', 'object': 'chat.completion', 'created': 1797414728, 'model': TEXT_MODEL,
+            'choices': [{'index': 0, 'message': {'role': 'assistant', 'content': '42', 'refusal': None,
+                                                'audio': None, 'function_call': None, 'reasoning': None},
+                         'logprobs': None, 'finish_reason': 'stop'}],
+            'usage': {'prompt_tokens': 27, 'completion_tokens': 3, 'total_tokens': 30,
+                      'completion_tokens_details': {'reasoning_tokens': 0}},
+        },
+    },
+    'visionReport': {
+        'summary': 'Qwen4 单图报表提取，按指定格式生成 JSON',
+        'description': '季度服务报告样例的实测响应，已替换生成标识。解析 message.content 后可读取四个报表字段。',
+        'value': {
+            'id': 'chatcmpl-example-002', 'object': 'chat.completion', 'created': 1797414728, 'model': VISION_CHAT_MODEL,
+            'choices': [{'index': 0, 'message': {'role': 'assistant', 'content': json.dumps({
+                'report_id': 'QSR-2026-0410', 'ticket_count': 128, 'average_minutes': 12, 'status': 'Complete',
+            })}, 'finish_reason': 'stop'}],
+            'usage': {'prompt_tokens': 1185, 'completion_tokens': 42, 'total_tokens': 1227,
+                      'prompt_tokens_details': {'cached_tokens': 0}, 'completion_tokens_details': {'reasoning_tokens': 0}},
+            'timings': {'cache_n': 0, 'prompt_n': 1185, 'prompt_ms': 454.9, 'prompt_per_token_ms': 0.384,
+                        'prompt_per_second': 2605.0, 'predicted_n': 42, 'predicted_ms': 155.6,
+                        'predicted_per_token_ms': 3.705, 'predicted_per_second': 269.9, 'decode_windows': 7,
+                        'decode_window_tokens': 42, 'draft_n': 37, 'draft_n_accepted': 35},
+        },
+    },
+}
+chat_media['text/event-stream'] = {
     'schema': {'type': 'string', 'description': '每条记录以 data: 开头，以空行分隔。普通分片遵循 OpenAI Chat Completions chunk 格式。正常结束时最后一条为 data: [DONE]。'},
     'example': 'data: {"id":"chatcmpl-demo","object":"chat.completion.chunk","created":1,"model":"qwen3.5-9b-fp8","choices":[{"index":0,"delta":{"content":"北京"},"finish_reason":null}]}\n\n'
                'data: {"id":"chatcmpl-demo","object":"chat.completion.chunk","created":1,"model":"qwen3.5-9b-fp8","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}\n\n'

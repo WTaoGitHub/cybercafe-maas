@@ -240,9 +240,11 @@ paths:
     post:
       operationId: maasChatOCR
       summary: Qwen 文本、多图生成或单图 OCR（Chat 格式）
-      description: '按模型执行同步推理。`qwen3.5-9b-fp8` 接收纯文本消息，返回文本和上游 token 用量。PP-OCRv4 接收单图，`choices[0].message.content`
-        为需要二次解析的 OCR JSON 字符串。
+      description: '按模型执行同步推理。`qwen3.5-9b-fp8` 接收纯文本消息，返回文本。PP-OCRv4 接收单图，`choices[0].message.content` 为需要二次解析的
+        OCR JSON 字符串。
 
+
+        - Qwen 非流式响应从 `choices[0].message.content` 读取正文。`usage` 可省略，提供时包含输入、输出和总 token 数。用响应头 `X-Usage-ID` 查询最终收据。
 
         - `qwen4-35b-a3b-ud-q4-k-xl` 支持文本或多图。`messages[].content` 中按顺序放 `text` 和 `image_url`，图片使用 `image_url.url`
         内嵌 JPEG/PNG。每次最多 60 张，解码后合计 10 MiB，请求体默认 20 MiB。
@@ -272,8 +274,72 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ChatResponse'
+                oneOf:
+                - $ref: '#/components/schemas/ChatResponse'
+                - $ref: '#/components/schemas/OCRChatResponse'
               examples:
+                textChat:
+                  summary: Qwen3.5-9B 纯文本回复
+                  description: 以 17 + 25 为例。标识、时间和用量为示意值，省略部分上游扩展字段。
+                  value:
+                    id: chatcmpl-example-001
+                    object: chat.completion
+                    created: 1797414728
+                    model: qwen3.5-9b-fp8
+                    choices:
+                    - index: 0
+                      message:
+                        role: assistant
+                        content: '42'
+                        refusal: null
+                        audio: null
+                        function_call: null
+                        reasoning: null
+                      logprobs: null
+                      finish_reason: stop
+                    usage:
+                      prompt_tokens: 27
+                      completion_tokens: 3
+                      total_tokens: 30
+                      completion_tokens_details:
+                        reasoning_tokens: 0
+                visionReport:
+                  summary: Qwen4 单图报表提取，按指定格式生成 JSON
+                  description: 季度服务报告样例的实测响应，已替换生成标识。解析 message.content 后可读取四个报表字段。
+                  value:
+                    id: chatcmpl-example-002
+                    object: chat.completion
+                    created: 1797414728
+                    model: qwen4-35b-a3b-ud-q4-k-xl
+                    choices:
+                    - index: 0
+                      message:
+                        role: assistant
+                        content: '{"report_id": "QSR-2026-0410", "ticket_count": 128, "average_minutes": 12, "status":
+                          "Complete"}'
+                      finish_reason: stop
+                    usage:
+                      prompt_tokens: 1185
+                      completion_tokens: 42
+                      total_tokens: 1227
+                      prompt_tokens_details:
+                        cached_tokens: 0
+                      completion_tokens_details:
+                        reasoning_tokens: 0
+                    timings:
+                      cache_n: 0
+                      prompt_n: 1185
+                      prompt_ms: 454.9
+                      prompt_per_token_ms: 0.384
+                      prompt_per_second: 2605.0
+                      predicted_n: 42
+                      predicted_ms: 155.6
+                      predicted_per_token_ms: 3.705
+                      predicted_per_second: 269.9
+                      decode_windows: 7
+                      decode_window_tokens: 42
+                      draft_n: 37
+                      draft_n_accepted: 35
                 realChatOCR:
                   summary: 真实 Chat OCR 成功（content 为 JSON 字符串）
                   description: 脱敏真实验收响应（节点标识已脱敏；ID 与时间为历史测试值，不可直接复用）。
@@ -3654,9 +3720,195 @@ components:
       - model
       - status
       - output
+    ChatCompletionMessage:
+      type: object
+      properties:
+        role:
+          const: assistant
+        content:
+          type:
+          - string
+          - 'null'
+          description: 普通文本为字符串。Qwen4 使用 json_object 或 json_schema 时，正文为 JSON 字符串。仅在 finish_reason=stop 且正文非空时解析，length
+            表示内容可能被截断。
+        refusal:
+          type:
+          - string
+          - 'null'
+          description: 拒绝回答时的说明。
+        audio:
+          type:
+          - object
+          - 'null'
+          description: 上游兼容字段，当前不提供音频输出。
+        function_call:
+          type:
+          - object
+          - 'null'
+          deprecated: true
+          description: 旧版兼容字段，当前不支持函数调用。
+      required:
+      - role
+      - content
+      additionalProperties: true
+    ChatChoice:
+      type: object
+      properties:
+        index:
+          type: integer
+          minimum: 0
+          description: 结果在 choices 数组中的序号，从 0 开始。
+        message:
+          $ref: '#/components/schemas/ChatCompletionMessage'
+        finish_reason:
+          type: string
+          description: stop 表示正常结束，length 表示达到生成长度上限。
+          enum:
+          - stop
+          - length
+        logprobs:
+          type:
+          - object
+          - 'null'
+          description: 生成 token 的对数概率信息。9B 可返回 null，Qwen4 可省略此字段。
+      required:
+      - index
+      - message
+      - finish_reason
+      additionalProperties: true
+    ChatCompletionUsage:
+      type: object
+      properties:
+        prompt_tokens:
+          type: integer
+          minimum: 0
+          description: 输入 token 数，含图片输入。
+        completion_tokens:
+          type: integer
+          minimum: 0
+          description: 输出 token 数。
+        total_tokens:
+          type: integer
+          minimum: 0
+          description: 输入与输出 token 数之和。
+        prompt_tokens_details:
+          type: object
+          properties:
+            cached_tokens:
+              type: integer
+              minimum: 0
+              description: 缓存命中的 token 数，已计入 prompt_tokens。
+          required: []
+        completion_tokens_details:
+          type: object
+          properties:
+            reasoning_tokens:
+              type: integer
+              minimum: 0
+              description: 思考 token 数，已计入 completion_tokens。
+          required: []
+      required:
+      - prompt_tokens
+      - completion_tokens
+      - total_tokens
+      description: 上游报告的用量，可整体省略。缺失不代表零消耗。用响应头 X-Usage-ID 查询 GET /maas/v1/usages/{ident} 核对最终收据。
+    ChatCompletionTimings:
+      type: object
+      properties:
+        cache_n:
+          type: integer
+          description: 缓存命中的 token 数。
+        prompt_n:
+          type: integer
+          description: 处理的输入 token 数。
+        prompt_ms:
+          type: number
+          description: 输入处理耗时（毫秒）。
+        prompt_per_token_ms:
+          type: number
+          description: 每个输入 token 的平均处理耗时（毫秒）。
+        prompt_per_second:
+          type: number
+          description: 每秒处理的输入 token 数。
+        predicted_n:
+          type: integer
+          description: 生成的 token 数。
+        predicted_ms:
+          type: number
+          description: 生成耗时（毫秒）。
+        predicted_per_token_ms:
+          type: number
+          description: 每个输出 token 的平均生成耗时（毫秒）。
+        predicted_per_second:
+          type: number
+          description: 每秒生成的 token 数。
+        decode_windows:
+          type: integer
+          description: 解码窗口数量。
+        decode_window_tokens:
+          type: integer
+          description: 解码窗口内的 token 数。
+        draft_n:
+          type: integer
+          description: 推理引擎提出的候选 token 数。
+        draft_n_accepted:
+          type: integer
+          description: 模型接受的候选 token 数。
+      required: []
+      additionalProperties: true
+      description: Qwen4 推理引擎的可选性能统计，字段随引擎和版本变化。仅供性能分析，不用于计费，也不代表端到端请求耗时。
     ChatResponse:
       type: object
       properties:
+        id:
+          type: string
+          description: 本次生成的唯一标识。
+        object:
+          const: chat.completion
+        created:
+          type: integer
+          description: 生成响应的创建时间（Unix 秒）。
+        model:
+          type: string
+          description: MaaS 逻辑模型名。
+          enum:
+          - qwen3.5-9b-fp8
+          - qwen4-35b-a3b-ud-q4-k-xl
+        choices:
+          type: array
+          minItems: 1
+          maxItems: 1
+          items:
+            $ref: '#/components/schemas/ChatChoice'
+        usage:
+          $ref: '#/components/schemas/ChatCompletionUsage'
+        service_tier:
+          type:
+          - string
+          - 'null'
+          description: 上游报告的服务等级。
+        system_fingerprint:
+          type: string
+          description: 上游推理后端配置的指纹。
+          deprecated: true
+        timings:
+          $ref: '#/components/schemas/ChatCompletionTimings'
+      required:
+      - id
+      - object
+      - created
+      - model
+      - choices
+      additionalProperties: true
+      description: Qwen 非流式成功响应。MaaS 保留上游扩展字段。上游响应异常时，MaaS 不补齐缺失的 id、created、index、content 或 usage.total_tokens。客户端应检查正文和用量是否完整。
+    OCRChatResponse:
+      type: object
+      properties:
+        model:
+          not:
+            enum:
+            - qwen3.5-9b-fp8
+            - qwen4-35b-a3b-ud-q4-k-xl
         choices:
           type: array
           description: 上游 Chat 响应；通常读取首个 choice。
@@ -3670,7 +3922,7 @@ components:
                     type:
                     - string
                     - 'null'
-                    description: Qwen 返回文本，结构化输出时为 JSON 字符串。PP-OCRv4 返回 JSON 编码的 OCRResult 字符串。
+                    description: PP-OCRv4 返回 JSON 编码的 OCRResult 字符串。
                   role:
                     type: string
                     description: 通常为 assistant。

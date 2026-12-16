@@ -5,6 +5,7 @@ from typing import get_args
 from unittest.mock import Mock
 import pytest
 from fastapi.testclient import TestClient
+from jsonschema import Draft202012Validator
 from maas_platform.api import create_app
 from maas_platform.config import Settings
 from maas_platform.consumer_ocr import AsyncConsumerOCRRequest
@@ -179,3 +180,35 @@ def test_customer_docs_only_advertise_listed_qwen_models():
     assert set(spec['components']['schemas']['ResponsesRequest']['properties']['model']['enum']) == expected
     examples = spec['paths']['/maas/v1/responses']['post']['requestBody']['content']['application/json']['examples']
     assert {e['value']['model'] for e in examples.values()} == expected
+
+
+def test_non_streaming_chat_response_contract():
+    """Validate the published Chat examples and optional usage offline with pytest."""
+    spec = json.loads((Path(__file__).resolve().parents[2] / 'docs/api/openapi.json').read_text())
+    media = spec['paths']['/maas/v1/chat/completions']['post']['responses']['200']['content']['application/json']
+    validator = Draft202012Validator({'components': spec['components'], **media['schema']})
+    examples = media['examples']
+    validator.validate(examples['realChatOCR']['value'])
+    for key, model in [('textChat', 'qwen3.5-9b-fp8'), ('visionReport', 'qwen4-35b-a3b-ud-q4-k-xl')]:
+        body = examples[key]['value']
+        assert body['model'] == model
+        validator.validate(body)
+        choice, = body['choices']
+        usage = body['usage']
+        assert usage['total_tokens'] == usage['prompt_tokens'] + usage['completion_tokens']
+        minimal = {k: v for k, v in body.items() if k not in ('usage', 'timings')}
+        validator.validate(minimal)
+        validator.validate({**minimal, 'choices': [{**choice, 'finish_reason': 'length', 'logprobs': None}]})
+        for field in ('prompt_tokens', 'completion_tokens', 'total_tokens'):
+            partial = {k: v for k, v in usage.items() if k != field}
+            assert not validator.is_valid({**body, 'usage': partial})
+        for invalid in ({'usage': None}, {'choices': []}, {'choices': [choice, choice]},
+                        {'choices': [{**choice, 'finish_reason': 'unknown'}]}):
+            assert not validator.is_valid({**body, **invalid})
+
+    report = examples['visionReport']['value']
+    assert 'logprobs' not in report['choices'][0]
+    assert json.loads(report['choices'][0]['message']['content']) == {
+        'report_id': 'QSR-2026-0410', 'ticket_count': 128, 'average_minutes': 12, 'status': 'Complete',
+    }
+    assert set(report['timings']) == set(spec['components']['schemas']['ChatCompletionTimings']['properties'])
