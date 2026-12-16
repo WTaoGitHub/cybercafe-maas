@@ -181,8 +181,8 @@ else:
 
 ### 请求参数
 
-- `input` 可直接传字符串。附图时用消息数组，将 `input_text` 和 `input_image` 按顺序放入 `content`。一张图只需保留一个图片项并调整提示词。
-- `text.format` 约束输出结构。省略时返回普通文本。`seed` 可选，SDK 用 `extra_body={"seed": 42}` 传入。思考模式固定关闭。
+- `input` 可直接传字符串。附图时用消息数组，将 `input_text` 和 `input_image` 按顺序放入 `user` 或 `assistant` 的 `content`。`system` 和 `developer` 仅接受文本。
+- 省略 `text` 时返回普通文本。只需 JSON 对象可用 `text={"format":{"type":"json_object"}}`，在提示词中说明所需字段。需要固定结构时用上例的 `json_schema`。`seed` 可选，SDK 用 `extra_body={"seed": 42}` 传入。思考模式固定关闭。
 - 默认非流式。流式调用用 `client.responses.create(**args, stream=True)`。输出上限、并发和其他选项见[模型与额度](RESPONSES.md#模型与额度)和[参数表](RESPONSES.md#请求参数)。
 
 ### 响应与计量

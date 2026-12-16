@@ -183,12 +183,16 @@ def validate_response_example(value):
     if value['status'] != 'completed':
         return
     fmt = (value.get('text') or {}).get('format', {})
-    if fmt.get('type') == 'json_schema':
-        assert 'schema' in fmt, 'Structured Responses example must include the schema used for validation'
+    if fmt.get('type') in ('json_object', 'json_schema'):
         text = ''.join(part['text'] for item in value['output'] if item['type'] == 'message'
                        for part in item['content'] if part['type'] == 'output_text')
+        parsed = json.loads(text)
+        if fmt['type'] == 'json_object':
+            assert isinstance(parsed, dict), 'Expected a JSON object in the completed response'
+            return
+        assert 'schema' in fmt, 'Structured Responses example must include the schema used for validation'
         Draft202012Validator.check_schema(fmt['schema'])
-        Draft202012Validator(fmt['schema']).validate(json.loads(text))
+        Draft202012Validator(fmt['schema']).validate(parsed)
 
 
 def validate_response_stream(value, validator):

@@ -106,11 +106,11 @@ with client.responses.create(
 | `reasoning.effort` | 仅接受 `none`，传 `low`、`medium` 或 `high` 返回 422 |
 | `chat_template_kwargs.enable_thinking` | 仅接受 `false`。传 `true` 或与 `reasoning` 同传均返回 422 |
 | `seed` | 仅 Qwen4，整数 0–2,147,483,647。固定种子不保证重复请求逐字相同 |
-| `text.format` | 默认普通文本 `{"type":"text"}`。Qwen4 可传 `type=json_schema`、`name`、`schema`，另可选传 `strict`（默认 `false`）和 `description`（最多 1,024 字符） |
+| `text.format` | 默认普通文本 `{"type":"text"}`。仅 Qwen4 支持 `{"type":"json_object"}` 和 `type=json_schema`。只有 `json_schema` 需要 `name`、`schema`，另可选传 `strict`（默认 `false`）和 `description`（最多 1,024 字符） |
 
 SDK 传递扩展字段时使用 `extra_body`，例如 `extra_body={"seed": 42}`。仅传本页列出的字段。不要套用 Chat 的 `messages`、`response_format` 或 `stream_options`。
 
-多图数量、图片大小和 JSON Schema 支持范围见[多模态生成的限制](MULTIMODAL.md#限制与错误)。
+只需 JSON 对象时，传 `"text":{"format":{"type":"json_object"}}`，在提示词中说明期望的字段。非流式检查 `status=completed`，流式等到 `response.completed`，再解析拼接后的正文。截断时正文可能只有半个对象。多图数量、图片大小和 JSON Schema 支持范围见[多模态生成的限制](MULTIMODAL.md#限制与错误)。
 
 ## 用量、截断与重试
 

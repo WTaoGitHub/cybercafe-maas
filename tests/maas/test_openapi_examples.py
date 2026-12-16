@@ -311,7 +311,7 @@ def qwen_requests():
 
 def test_qwen_request_examples(qwen_requests):
     for path, (validator, examples) in qwen_requests.items():
-        assert len(examples) == (8 if path == CHAT else 9)
+        assert len(examples) == (8 if path == CHAT else 10)
         for name, body in examples.items():
             validator.validate(body)
             forwarded = validate_qwen_request(path, body)
@@ -415,11 +415,14 @@ def test_qwen_request_options(qwen_requests, path, model, limit):
         invalid += [{'store': True}, {'store': None}, {'reasoning': {'effort': 'low'}},
                     {'reasoning': {}, 'chat_template_kwargs': {}}, {'stream': True, 'stream_options': {}},
                     {'max_tokens': 1}, {'min_tokens': 0}, {'previous_response_id': 'resp'}, {'background': False},
-                    {'text': {'format': {'type': 'json_object'}}}, {'response_format': {'type': 'text'}}]
+                    {'response_format': {'type': 'text'}}]
+        object_mode = {'text': {'format': {'type': 'json_object'}}}
         if model == TEXT_MODEL:
-            invalid += [{'seed': 0}, {'text': qwen_requests[path][1]['visionSchema']['text']}]
+            invalid += [object_mode, {'seed': 0}, {'text': qwen_requests[path][1]['visionSchema']['text']}]
         else:
-            valid += [{'seed': 0}, {'seed': 2147483647}]
+            valid += [object_mode, {**object_mode, 'stream': True}, {'seed': 0}, {'seed': 2147483647}]
+            for extra in ({'name': 'test'}, {'strict': True}, {'schema': {'type': 'object'}}):
+                invalid.append({'text': {'format': {'type': 'json_object', **extra}}})
             invalid += [{'seed': -1}, {'seed': 2147483648}]
             check_request(validator, path, {**base, 'seed': 1.0}, runtime_ok=False)
     for options in valid:
@@ -506,7 +509,8 @@ def responses_json():
 
 def test_non_streaming_response_examples(responses_json):
     validator, examples = responses_json
-    assert set(examples) == {'textCompleted', 'visionCompleted', 'visionJsonSchemaCompleted', 'incomplete', 'failed'}
+    assert set(examples) == {'textCompleted', 'visionCompleted', 'visionJsonObjectCompleted',
+                             'visionJsonSchemaCompleted', 'incomplete', 'failed'}
     for name, body in examples.items():
         validator.validate(body)
         validate_response_example(body)
@@ -569,6 +573,22 @@ def test_response_usage_constraints(responses_json):
         assert not validator.is_valid({**body, 'usage': {**usage, **invalid}}), invalid
     with pytest.raises(AssertionError, match='Invalid Responses total'):
         validate_response_example({**body, 'usage': {**usage, 'total_tokens': 0}})
+
+
+def test_response_json_object_requires_an_object_only_on_completion(responses_json):
+    _, examples = responses_json
+    body = examples['visionJsonObjectCompleted']
+    assert body['text'] == {'format': {'type': 'json_object'}}
+    msg, = body['output']
+    part, = msg['content']
+    assert json.loads(part['text']) == {'first': 'blue', 'second': 'red'}
+    msg['content'] = [{**part, 'text': '{"ok":'}, {**part, 'text': 'true}'}]
+    validate_response_example(body)
+    msg['content'] = [{**part, 'text': '[]'}]
+    with pytest.raises(AssertionError, match='JSON object'):
+        validate_response_example(body)
+    msg['content'] = [{**part, 'text': '{"'}]
+    validate_response_example({**body, 'status': 'incomplete'})
 
 
 def test_response_json_schema_text_is_assembled_before_validation(responses_json):
@@ -642,6 +662,7 @@ def test_response_stream_examples(responses_sse):
     expected = {
         'textCompletedStream': ('response.completed', '42'),
         'visionCompletedStream': ('response.completed', '42'),
+        'visionJsonObjectStream': ('response.completed', '{"first":"blue","second":"red"}'),
         'visionJsonSchemaStream': ('response.completed', '{"first": "blue", "second": "red"}'),
         'incompleteStream': ('response.incomplete', '{"'),
         'failedStream': ('response.failed', ''),

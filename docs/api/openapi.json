@@ -657,7 +657,7 @@
       "post": {
         "operationId": "createResponse",
         "summary": "文本与多图 Responses",
-        "description": "OpenAI SDK 的 `base_url` 使用入口根地址加 `/maas/v1`。思考模式固定关闭，开启时返回 422。\n\n- `qwen3.5-9b-fp8` 仅支持文本，与 Chat 共享每就绪实例 20 路。通过 `max_output_tokens` 指定请求上限。\n- 9B 每个请求的上下文上限为 2048 token。输入 token 数包含指令、历史消息和聊天模板。输入不足 2048 token 时，引擎自动按剩余空间调整，`有效输出上限 = min(请求上限, 2048 - 输入 token 数)`。模型可以提前结束。流式和非流式请求规则相同。\n- 9B 请求上限为 1–2048，默认 512。输入 1800 token 时，默认最多生成 248 token。输入 31 token 时，即使请求 2048，也最多生成 2017 token。\n- 9B 请求上限超过 2048 时，MaaS 返回 `422 SYNC_INPUT`。输入本身达到或超过 2048 token 时，已无生成空间，返回 `400 UPSTREAM_REJECTED`，请缩短输入。\n- 9B 的响应字段 `max_output_tokens` 可回显有效上限。实测输入 2047 token，默认上限缩至 1，生成 1 个 token 后返回 `incomplete`，原因为 `max_output_tokens`。实际生成量见 `usage.output_tokens`。\n- Qwen4（`qwen4-35b-a3b-ud-q4-k-xl`）支持多图及 `text.format.type=json_schema`。\n- Qwen4 的 Chat 与 Responses 在每个就绪实例上共享 2 路并发。Qwen4 每个请求的上下文上限为 33,792 token，输入（含图片和消息模板）与输出合计不能超过此值。\n- Qwen4 输出上限默认为 512，最多可设为 8,192。要留足 8,192 token，输入最多可占 25,600。例如，若 60 张图连同文字和模板共占 26,820 token，最多还剩 6,972。图片张数相同，输入量也可能不同。\n- 所有支持的输入均可流式或非流式返回。只支持无状态创建，不支持存储、按 ID 续聊、工具或后台执行。\n- `input` 可传非空字符串。传消息数组时，9B 至少需要一条 `user` 消息，Qwen4 无此要求。Qwen4 只有 `user` 和 `assistant` 消息可含图片，`system` 和 `developer` 仅接受文本。违反角色限制时 MaaS 在派发前返回 `422 SYNC_INPUT`，`error.param=input`。\n- 默认关闭思考。显式配置时只传 `reasoning.effort=none` 或 `chat_template_kwargs.enable_thinking=false` 中的一种。OpenAI Python SDK 通过 `extra_body` 传递扩展参数 `chat_template_kwargs` 和 Qwen4 的 `seed`。普通文本可省略 `text`。Qwen4 结构化输出将定义放在 `text.format.schema`，不支持 `json_object`。\n- 只接受列出的字段。不要传 `messages`、`response_format`、`stream_options`、`max_tokens`、`max_completion_tokens`、`min_tokens`、`reasoning_effort`、`tools`、`previous_response_id` 或 `background`。整数传 `1` 等 JSON 整数，传 `1.0` 会返回 422。\n- 非流式收到 HTTP 200 后先检查 `status`。当状态为 `completed` 时，遍历 `output` 中的 `message`，按顺序拼接 `content` 中各 `output_text` 项的 `text`。Qwen4 的结构化输出也需要先拼接，再解析 JSON。\n- `incomplete` 时检查 `incomplete_details.reason`，正文可能被截断，不要当作完整 JSON 解析。`failed` 时检查 `error`。\n- 流式以空行分隔 SSE 事件。按 `output_index` 和 `content_index` 分组，只追加 `response.output_text.delta` 的 `delta`。即使收到 `response.output_text.done` 仍可能截断。仅在 `response.completed` 后解析完整 JSON。\n- 流式从 `response.completed` 或 `response.incomplete` 的 `response.usage` 读取累计用量。`response.failed` 表示生成失败。收到 `error` 或未收到终态就断流时，请保留请求 ID 并先核对收据。无需等待 `[DONE]`。\n- `completed` 和 `incomplete` 且 `incomplete_details.reason=max_output_tokens` 的请求均按上游实际输入、输出用量写入一笔同步收据。达到上限时仍保留 `incomplete` 状态。其他未完成原因、原因缺失或 `failed` 均不生成成功收据。\n- 非流式生成收据时返回 `X-Usage-ID`。流式在发送对应终态事件前入账，不返回此响应头，通过 `GET /maas/v1/usages` 按 `source_type=sync`、模型与入账时间查询。\n- HTTP 服务错误通常带 `error.type` 和 `error.param`（可为 null）。请求体超限、框架校验或内部异常时可能省略这两个字段。\n\n### 两款 Qwen 的同步超时与重试\n\n- MaaS 调用 GPUStack 的总时限为 `min(max_runtime_s, 120)` 秒，当前 9B 为 60 秒，Qwen4 为 120 秒。流式分片不会重置计时。客户端总超时应另留上传、等待准入和网络传输时间。长请求可减少输入或调低输出上限。\n- 超时且无法确认推理结果时，非流式或开流前返回 HTTP 503 `UNKNOWN_BACKEND_ACTIVITY`。开流后 HTTP 状态仍为 200，连接可写时发送错误事件。Chat 读取 `error.code`，Responses 读取 `type=error` 事件的 `code`，错误码相同。\n- 同步请求没有幂等去重。OpenAI Python SDK 默认可能对连接错误、408、409、429 和 5xx 自动重试两次。建议设置 `max_retries=0`，由业务端决定是否重试。重复提交可能重复执行并产生多笔用量。\n- 先检查 HTTP 状态码和 `Content-Type`。MaaS 的 HTTP 错误以 JSON 返回时，`error` 对象包含 `code`、`message`、`retryable` 和 `request_id`。入口可能返回 HTML 或空响应，`X-Request-ID` 也可能缺失。开流后请按 HTTP 200 下的 SSE 事件判断结果。\n- 仅当 `retryable=true` 且命中以下未派发错误时，建议自动重试。429 限于 `SYNC_CAPACITY`、`SYNC_CONTROLLER_CAPACITY`，503 限于 `AUTH_UNAVAILABLE`、`CAPACITY_UNAVAILABLE`。在业务总时限内最多重试 3 次，例如依次等待 1、2、4 秒并加入随机抖动。若收到 `Retry-After`，至少等待指定时间。服务不保证返回该头。\n- 推理上游明确拒绝时，`UPSTREAM_REJECTED` 可保留 400、401、403、404、413、415、422。上游推理返回 429 或 5xx 时，MaaS 通常返回 503 `UNKNOWN_BACKEND_ACTIVITY`。\n- 其他错误、请求发出后超时、断流或结果不明时禁止自动重发。保留请求 ID、模型和时间，通过 `GET /maas/v1/usages` 核对同步收据。未查到收据也无法证明请求未执行。",
+        "description": "OpenAI SDK 的 `base_url` 使用入口根地址加 `/maas/v1`。思考模式固定关闭，开启时返回 422。\n\n- `qwen3.5-9b-fp8` 仅支持文本，与 Chat 共享每就绪实例 20 路。通过 `max_output_tokens` 指定请求上限。\n- 9B 每个请求的上下文上限为 2048 token。输入 token 数包含指令、历史消息和聊天模板。输入不足 2048 token 时，引擎自动按剩余空间调整，`有效输出上限 = min(请求上限, 2048 - 输入 token 数)`。模型可以提前结束。流式和非流式请求规则相同。\n- 9B 请求上限为 1–2048，默认 512。输入 1800 token 时，默认最多生成 248 token。输入 31 token 时，即使请求 2048，也最多生成 2017 token。\n- 9B 请求上限超过 2048 时，MaaS 返回 `422 SYNC_INPUT`。输入本身达到或超过 2048 token 时，已无生成空间，返回 `400 UPSTREAM_REJECTED`，请缩短输入。\n- 9B 的响应字段 `max_output_tokens` 可回显有效上限。实测输入 2047 token，默认上限缩至 1，生成 1 个 token 后返回 `incomplete`，原因为 `max_output_tokens`。实际生成量见 `usage.output_tokens`。\n- Qwen4（`qwen4-35b-a3b-ud-q4-k-xl`）支持多图及 JSON 对象和 JSON Schema 输出。\n- Qwen4 的 Chat 与 Responses 在每个就绪实例上共享 2 路并发。Qwen4 每个请求的上下文上限为 33,792 token，输入（含图片和消息模板）与输出合计不能超过此值。\n- Qwen4 输出上限默认为 512，最多可设为 8,192。要留足 8,192 token，输入最多可占 25,600。例如，若 60 张图连同文字和模板共占 26,820 token，最多还剩 6,972。图片张数相同，输入量也可能不同。\n- 所有支持的输入均可流式或非流式返回。只支持无状态创建，不支持存储、按 ID 续聊、工具或后台执行。\n- `input` 可传非空字符串。传消息数组时，9B 至少需要一条 `user` 消息，Qwen4 无此要求。Qwen4 只有 `user` 和 `assistant` 消息可含图片，`system` 和 `developer` 仅接受文本。违反角色限制时 MaaS 在派发前返回 `422 SYNC_INPUT`，`error.param=input`。\n- 默认关闭思考。显式配置时只传 `reasoning.effort=none` 或 `chat_template_kwargs.enable_thinking=false` 中的一种。OpenAI Python SDK 通过 `extra_body` 传递扩展参数 `chat_template_kwargs` 和 Qwen4 的 `seed`。普通文本可省略 `text`。\n- Qwen4 只要求 JSON 对象时传 `\"text\":{\"format\":{\"type\":\"json_object\"}}`，在提示词中要求 JSON。此模式不接受 `schema`、`name` 或 `strict`。需要约束字段时使用 `text.format.type=json_schema`，结构定义放在 `text.format.schema`。9B 不支持这两种格式，传入时返回 `422 SYNC_INPUT`。\n- 只接受列出的字段。不要传 `messages`、`response_format`、`stream_options`、`max_tokens`、`max_completion_tokens`、`min_tokens`、`reasoning_effort`、`tools`、`previous_response_id` 或 `background`。整数传 `1` 等 JSON 整数，传 `1.0` 会返回 422。\n- 非流式收到 HTTP 200 后先检查 `status`。当状态为 `completed` 时，遍历 `output` 中的 `message`，按顺序拼接 `content` 中各 `output_text` 项的 `text`。Qwen4 的结构化输出也需要先拼接，再解析 JSON。\n- `incomplete` 时检查 `incomplete_details.reason`，正文可能被截断，不要当作完整 JSON 解析。`failed` 时检查 `error`。\n- 流式以空行分隔 SSE 事件。按 `output_index` 和 `content_index` 分组，只追加 `response.output_text.delta` 的 `delta`。即使收到 `response.output_text.done` 仍可能截断。仅在 `response.completed` 后解析完整 JSON。\n- 流式从 `response.completed` 或 `response.incomplete` 的 `response.usage` 读取累计用量。`response.failed` 表示生成失败。收到 `error` 或未收到终态就断流时，请保留请求 ID 并先核对收据。无需等待 `[DONE]`。\n- `completed` 和 `incomplete` 且 `incomplete_details.reason=max_output_tokens` 的请求均按上游实际输入、输出用量写入一笔同步收据。达到上限时仍保留 `incomplete` 状态。其他未完成原因、原因缺失或 `failed` 均不生成成功收据。\n- 非流式生成收据时返回 `X-Usage-ID`。流式在发送对应终态事件前入账，不返回此响应头，通过 `GET /maas/v1/usages` 按 `source_type=sync`、模型与入账时间查询。\n- HTTP 服务错误通常带 `error.type` 和 `error.param`（可为 null）。请求体超限、框架校验或内部异常时可能省略这两个字段。\n\n### 两款 Qwen 的同步超时与重试\n\n- MaaS 调用 GPUStack 的总时限为 `min(max_runtime_s, 120)` 秒，当前 9B 为 60 秒，Qwen4 为 120 秒。流式分片不会重置计时。客户端总超时应另留上传、等待准入和网络传输时间。长请求可减少输入或调低输出上限。\n- 超时且无法确认推理结果时，非流式或开流前返回 HTTP 503 `UNKNOWN_BACKEND_ACTIVITY`。开流后 HTTP 状态仍为 200，连接可写时发送错误事件。Chat 读取 `error.code`，Responses 读取 `type=error` 事件的 `code`，错误码相同。\n- 同步请求没有幂等去重。OpenAI Python SDK 默认可能对连接错误、408、409、429 和 5xx 自动重试两次。建议设置 `max_retries=0`，由业务端决定是否重试。重复提交可能重复执行并产生多笔用量。\n- 先检查 HTTP 状态码和 `Content-Type`。MaaS 的 HTTP 错误以 JSON 返回时，`error` 对象包含 `code`、`message`、`retryable` 和 `request_id`。入口可能返回 HTML 或空响应，`X-Request-ID` 也可能缺失。开流后请按 HTTP 200 下的 SSE 事件判断结果。\n- 仅当 `retryable=true` 且命中以下未派发错误时，建议自动重试。429 限于 `SYNC_CAPACITY`、`SYNC_CONTROLLER_CAPACITY`，503 限于 `AUTH_UNAVAILABLE`、`CAPACITY_UNAVAILABLE`。在业务总时限内最多重试 3 次，例如依次等待 1、2、4 秒并加入随机抖动。若收到 `Retry-After`，至少等待指定时间。服务不保证返回该头。\n- 推理上游明确拒绝时，`UPSTREAM_REJECTED` 可保留 400、401、403、404、413、415、422。上游推理返回 429 或 5xx 时，MaaS 通常返回 503 `UNKNOWN_BACKEND_ACTIVITY`。\n- 其他错误、请求发出后超时、断流或结果不明时禁止自动重发。保留请求 ID、模型和时间，通过 `GET /maas/v1/usages` 核对同步收据。未查到收据也无法证明请求未执行。",
         "tags": [
           "Responses"
         ],
@@ -809,6 +809,70 @@
                       "text": {
                         "format": {
                           "type": "text"
+                        }
+                      },
+                      "completed_at": 1797414728
+                    }
+                  },
+                  "visionJsonObjectCompleted": {
+                    "summary": "Qwen4 双图输入，生成 JSON 对象",
+                    "description": "拼接 output_text 后解析对象，字段由提示词指定，调用方需检查字段内容。",
+                    "value": {
+                      "id": "resp_object",
+                      "object": "response",
+                      "created_at": 1797414728,
+                      "model": "qwen4-35b-a3b-ud-q4-k-xl",
+                      "status": "completed",
+                      "incomplete_details": null,
+                      "output": [
+                        {
+                          "id": "msg_object",
+                          "type": "message",
+                          "role": "assistant",
+                          "status": "completed",
+                          "content": [
+                            {
+                              "type": "output_text",
+                              "text": "{\"first\":\"blue\",\"second\":\"red\"}",
+                              "annotations": [],
+                              "logprobs": []
+                            }
+                          ]
+                        }
+                      ],
+                      "usage": {
+                        "input_tokens": 176,
+                        "input_tokens_details": {
+                          "cached_tokens": 0
+                        },
+                        "output_tokens": 10,
+                        "output_tokens_details": {
+                          "reasoning_tokens": 0
+                        },
+                        "total_tokens": 186
+                      },
+                      "background": false,
+                      "instructions": null,
+                      "max_output_tokens": 64,
+                      "parallel_tool_calls": true,
+                      "previous_response_id": null,
+                      "temperature": 0.0,
+                      "tools": [],
+                      "top_logprobs": null,
+                      "truncation": "disabled",
+                      "user": null,
+                      "error": null,
+                      "metadata": {},
+                      "tool_choice": "auto",
+                      "top_p": null,
+                      "store": false,
+                      "reasoning": {
+                        "effort": null,
+                        "summary": null
+                      },
+                      "text": {
+                        "format": {
+                          "type": "json_object"
                         }
                       },
                       "completed_at": 1797414728
@@ -1016,6 +1080,11 @@
                     "description": "实测脱敏。累计用量和性能指标见 response.completed 的 response.usage。",
                     "value": "event: response.created\ndata: {\"type\":\"response.created\",\"sequence_number\":0,\"response\":{\"id\":\"resp_vision\",\"object\":\"response\",\"created_at\":1797414728,\"model\":\"qwen4-35b-a3b-ud-q4-k-xl\",\"status\":\"in_progress\",\"incomplete_details\":null,\"output\":[],\"usage\":null,\"background\":false,\"instructions\":null,\"max_output_tokens\":32,\"parallel_tool_calls\":true,\"previous_response_id\":null,\"temperature\":0.0,\"tools\":[],\"top_logprobs\":null,\"truncation\":\"disabled\",\"user\":null,\"error\":null,\"metadata\":{},\"tool_choice\":\"auto\",\"top_p\":null,\"store\":false,\"reasoning\":{\"effort\":null,\"summary\":null},\"text\":{\"format\":{\"type\":\"text\"}}}}\n\nevent: response.in_progress\ndata: {\"type\":\"response.in_progress\",\"sequence_number\":1,\"response\":{\"id\":\"resp_vision\",\"object\":\"response\",\"created_at\":1797414728,\"model\":\"qwen4-35b-a3b-ud-q4-k-xl\",\"status\":\"in_progress\",\"incomplete_details\":null,\"output\":[],\"usage\":null,\"background\":false,\"instructions\":null,\"max_output_tokens\":32,\"parallel_tool_calls\":true,\"previous_response_id\":null,\"temperature\":0.0,\"tools\":[],\"top_logprobs\":null,\"truncation\":\"disabled\",\"user\":null,\"error\":null,\"metadata\":{},\"tool_choice\":\"auto\",\"top_p\":null,\"store\":false,\"reasoning\":{\"effort\":null,\"summary\":null},\"text\":{\"format\":{\"type\":\"text\"}}}}\n\nevent: response.output_item.added\ndata: {\"type\":\"response.output_item.added\",\"sequence_number\":2,\"output_index\":0,\"item\":{\"id\":\"msg_vision\",\"type\":\"message\",\"role\":\"assistant\",\"status\":\"in_progress\",\"content\":[]}}\n\nevent: response.content_part.added\ndata: {\"type\":\"response.content_part.added\",\"sequence_number\":3,\"item_id\":\"msg_vision\",\"output_index\":0,\"content_index\":0,\"part\":{\"type\":\"output_text\",\"text\":\"\",\"annotations\":[],\"logprobs\":[]}}\n\nevent: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"sequence_number\":4,\"item_id\":\"msg_vision\",\"output_index\":0,\"content_index\":0,\"delta\":\"4\",\"logprobs\":[]}\n\nevent: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"sequence_number\":5,\"item_id\":\"msg_vision\",\"output_index\":0,\"content_index\":0,\"delta\":\"2\",\"logprobs\":[]}\n\nevent: response.output_text.done\ndata: {\"type\":\"response.output_text.done\",\"sequence_number\":6,\"item_id\":\"msg_vision\",\"output_index\":0,\"content_index\":0,\"text\":\"42\",\"logprobs\":[]}\n\nevent: response.content_part.done\ndata: {\"type\":\"response.content_part.done\",\"sequence_number\":7,\"item_id\":\"msg_vision\",\"output_index\":0,\"content_index\":0,\"part\":{\"type\":\"output_text\",\"text\":\"42\",\"annotations\":[],\"logprobs\":[]}}\n\nevent: response.output_item.done\ndata: {\"type\":\"response.output_item.done\",\"sequence_number\":8,\"output_index\":0,\"item\":{\"id\":\"msg_vision\",\"type\":\"message\",\"role\":\"assistant\",\"status\":\"completed\",\"content\":[{\"type\":\"output_text\",\"text\":\"42\",\"annotations\":[],\"logprobs\":[]}]}}\n\nevent: response.completed\ndata: {\"type\":\"response.completed\",\"sequence_number\":9,\"response\":{\"id\":\"resp_vision\",\"object\":\"response\",\"created_at\":1797414728,\"model\":\"qwen4-35b-a3b-ud-q4-k-xl\",\"status\":\"completed\",\"incomplete_details\":null,\"output\":[{\"id\":\"msg_vision\",\"type\":\"message\",\"role\":\"assistant\",\"status\":\"completed\",\"content\":[{\"type\":\"output_text\",\"text\":\"42\",\"annotations\":[],\"logprobs\":[]}]}],\"usage\":{\"input_tokens\":35,\"input_tokens_details\":{\"cached_tokens\":0},\"output_tokens\":3,\"output_tokens_details\":{\"reasoning_tokens\":0},\"total_tokens\":38,\"time_to_first_token_ms\":9,\"time_per_output_token_ms\":57.5,\"tokens_per_second\":17.39},\"background\":false,\"instructions\":null,\"max_output_tokens\":32,\"parallel_tool_calls\":true,\"previous_response_id\":null,\"temperature\":0.0,\"tools\":[],\"top_logprobs\":null,\"truncation\":\"disabled\",\"user\":null,\"error\":null,\"metadata\":{},\"tool_choice\":\"auto\",\"top_p\":null,\"store\":false,\"reasoning\":{\"effort\":null,\"summary\":null},\"text\":{\"format\":{\"type\":\"text\"}},\"completed_at\":1797414728}}\n\n"
                   },
+                  "visionJsonObjectStream": {
+                    "summary": "Qwen4 双图输入，流式返回 JSON 对象",
+                    "description": "使用 visionJsonObject 请求并添加 stream=true。收到 response.completed 后解析拼接的正文。",
+                    "value": "event: response.created\ndata: {\"type\":\"response.created\",\"sequence_number\":0,\"response\":{\"id\":\"resp_object\",\"object\":\"response\",\"created_at\":1797414728,\"model\":\"qwen4-35b-a3b-ud-q4-k-xl\",\"status\":\"in_progress\",\"incomplete_details\":null,\"output\":[],\"usage\":null,\"background\":false,\"instructions\":null,\"max_output_tokens\":64,\"parallel_tool_calls\":true,\"previous_response_id\":null,\"temperature\":0.0,\"tools\":[],\"top_logprobs\":null,\"truncation\":\"disabled\",\"user\":null,\"error\":null,\"metadata\":{},\"tool_choice\":\"auto\",\"top_p\":null,\"store\":false,\"reasoning\":{\"effort\":null,\"summary\":null},\"text\":{\"format\":{\"type\":\"json_object\"}}}}\n\nevent: response.in_progress\ndata: {\"type\":\"response.in_progress\",\"sequence_number\":1,\"response\":{\"id\":\"resp_object\",\"object\":\"response\",\"created_at\":1797414728,\"model\":\"qwen4-35b-a3b-ud-q4-k-xl\",\"status\":\"in_progress\",\"incomplete_details\":null,\"output\":[],\"usage\":null,\"background\":false,\"instructions\":null,\"max_output_tokens\":64,\"parallel_tool_calls\":true,\"previous_response_id\":null,\"temperature\":0.0,\"tools\":[],\"top_logprobs\":null,\"truncation\":\"disabled\",\"user\":null,\"error\":null,\"metadata\":{},\"tool_choice\":\"auto\",\"top_p\":null,\"store\":false,\"reasoning\":{\"effort\":null,\"summary\":null},\"text\":{\"format\":{\"type\":\"json_object\"}}}}\n\nevent: response.output_item.added\ndata: {\"type\":\"response.output_item.added\",\"sequence_number\":2,\"output_index\":0,\"item\":{\"id\":\"msg_object\",\"type\":\"message\",\"role\":\"assistant\",\"status\":\"in_progress\",\"content\":[]}}\n\nevent: response.content_part.added\ndata: {\"type\":\"response.content_part.added\",\"sequence_number\":3,\"item_id\":\"msg_object\",\"output_index\":0,\"content_index\":0,\"part\":{\"type\":\"output_text\",\"text\":\"\",\"annotations\":[],\"logprobs\":[]}}\n\nevent: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"sequence_number\":4,\"item_id\":\"msg_object\",\"output_index\":0,\"content_index\":0,\"delta\":\"{\\\"\",\"logprobs\":[]}\n\nevent: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"sequence_number\":5,\"item_id\":\"msg_object\",\"output_index\":0,\"content_index\":0,\"delta\":\"first\",\"logprobs\":[]}\n\nevent: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"sequence_number\":6,\"item_id\":\"msg_object\",\"output_index\":0,\"content_index\":0,\"delta\":\"\\\":\\\"\",\"logprobs\":[]}\n\nevent: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"sequence_number\":7,\"item_id\":\"msg_object\",\"output_index\":0,\"content_index\":0,\"delta\":\"blue\",\"logprobs\":[]}\n\nevent: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"sequence_number\":8,\"item_id\":\"msg_object\",\"output_index\":0,\"content_index\":0,\"delta\":\"\\\",\\\"\",\"logprobs\":[]}\n\nevent: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"sequence_number\":9,\"item_id\":\"msg_object\",\"output_index\":0,\"content_index\":0,\"delta\":\"second\",\"logprobs\":[]}\n\nevent: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"sequence_number\":10,\"item_id\":\"msg_object\",\"output_index\":0,\"content_index\":0,\"delta\":\"\\\":\\\"\",\"logprobs\":[]}\n\nevent: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"sequence_number\":11,\"item_id\":\"msg_object\",\"output_index\":0,\"content_index\":0,\"delta\":\"red\",\"logprobs\":[]}\n\nevent: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"sequence_number\":12,\"item_id\":\"msg_object\",\"output_index\":0,\"content_index\":0,\"delta\":\"\\\"}\",\"logprobs\":[]}\n\nevent: response.output_text.done\ndata: {\"type\":\"response.output_text.done\",\"sequence_number\":13,\"item_id\":\"msg_object\",\"output_index\":0,\"content_index\":0,\"text\":\"{\\\"first\\\":\\\"blue\\\",\\\"second\\\":\\\"red\\\"}\",\"logprobs\":[]}\n\nevent: response.content_part.done\ndata: {\"type\":\"response.content_part.done\",\"sequence_number\":14,\"item_id\":\"msg_object\",\"output_index\":0,\"content_index\":0,\"part\":{\"type\":\"output_text\",\"text\":\"{\\\"first\\\":\\\"blue\\\",\\\"second\\\":\\\"red\\\"}\",\"annotations\":[],\"logprobs\":[]}}\n\nevent: response.output_item.done\ndata: {\"type\":\"response.output_item.done\",\"sequence_number\":15,\"output_index\":0,\"item\":{\"id\":\"msg_object\",\"type\":\"message\",\"role\":\"assistant\",\"status\":\"completed\",\"content\":[{\"type\":\"output_text\",\"text\":\"{\\\"first\\\":\\\"blue\\\",\\\"second\\\":\\\"red\\\"}\",\"annotations\":[],\"logprobs\":[]}]}}\n\nevent: response.completed\ndata: {\"type\":\"response.completed\",\"sequence_number\":16,\"response\":{\"id\":\"resp_object\",\"object\":\"response\",\"created_at\":1797414728,\"model\":\"qwen4-35b-a3b-ud-q4-k-xl\",\"status\":\"completed\",\"incomplete_details\":null,\"output\":[{\"id\":\"msg_object\",\"type\":\"message\",\"role\":\"assistant\",\"status\":\"completed\",\"content\":[{\"type\":\"output_text\",\"text\":\"{\\\"first\\\":\\\"blue\\\",\\\"second\\\":\\\"red\\\"}\",\"annotations\":[],\"logprobs\":[]}]}],\"usage\":{\"input_tokens\":176,\"input_tokens_details\":{\"cached_tokens\":0},\"output_tokens\":10,\"output_tokens_details\":{\"reasoning_tokens\":0},\"total_tokens\":186,\"time_to_first_token_ms\":9,\"time_per_output_token_ms\":24.44,\"tokens_per_second\":40.91},\"background\":false,\"instructions\":null,\"max_output_tokens\":64,\"parallel_tool_calls\":true,\"previous_response_id\":null,\"temperature\":0.0,\"tools\":[],\"top_logprobs\":null,\"truncation\":\"disabled\",\"user\":null,\"error\":null,\"metadata\":{},\"tool_choice\":\"auto\",\"top_p\":null,\"store\":false,\"reasoning\":{\"effort\":null,\"summary\":null},\"text\":{\"format\":{\"type\":\"json_object\"}},\"completed_at\":1797414728}}\n\n"
+                  },
                   "visionJsonSchemaStream": {
                     "summary": "Qwen4 双图结构化输出完成",
                     "description": "实测脱敏。按顺序拼接 12 条增量，收到 response.completed 后再解析 JSON。",
@@ -1180,6 +1249,38 @@
                         ]
                       }
                     ]
+                  }
+                },
+                "visionJsonObject": {
+                  "summary": "Qwen4 双图输入，返回 JSON 对象",
+                  "value": {
+                    "model": "qwen4-35b-a3b-ud-q4-k-xl",
+                    "input": [
+                      {
+                        "role": "user",
+                        "content": [
+                          {
+                            "type": "input_text",
+                            "text": "Return a JSON object with string fields first and second for these colors in order. Use lowercase English names."
+                          },
+                          {
+                            "type": "input_image",
+                            "image_url": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAOAAAADgCAIAAACVT/22AAACaklEQVR4nO3SMQEAIAzAsIF/z+CAlx6Jgh5dM2egav8OgBeDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBmXKLmGzAr8aMSKyAAAAAElFTkSuQmCC"
+                          },
+                          {
+                            "type": "input_image",
+                            "image_url": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAOAAAADgCAIAAACVT/22AAACaUlEQVR4nO3SMQEAIAzAsIF/z+CAlx6Jgh5dZ6Br/w6AF4OSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGZcouY7ECvxTQrjoAAAAASUVORK5CYII="
+                          }
+                        ]
+                      }
+                    ],
+                    "text": {
+                      "format": {
+                        "type": "json_object"
+                      }
+                    },
+                    "max_output_tokens": 64,
+                    "temperature": 0
                   }
                 },
                 "stream": {
@@ -4252,6 +4353,22 @@
         "type": "object",
         "description": "Responses 文本项。"
       },
+      "JsonObjectFormat": {
+        "additionalProperties": false,
+        "properties": {
+          "type": {
+            "const": "json_object",
+            "title": "Type",
+            "type": "string",
+            "description": "固定为 json_object。请在提示词中说明需要的 JSON 字段，完整生成后再解析。"
+          }
+        },
+        "required": [
+          "type"
+        ],
+        "title": "JsonObjectFormat",
+        "type": "object"
+      },
       "ResponseMessage": {
         "additionalProperties": false,
         "properties": {
@@ -4390,6 +4507,7 @@
           "format": {
             "discriminator": {
               "mapping": {
+                "json_object": "#/components/schemas/JsonObjectFormat",
                 "json_schema": "#/components/schemas/SchemaFormat",
                 "text": "#/components/schemas/TextFormat"
               },
@@ -4400,11 +4518,14 @@
                 "$ref": "#/components/schemas/TextFormat"
               },
               {
+                "$ref": "#/components/schemas/JsonObjectFormat"
+              },
+              {
                 "$ref": "#/components/schemas/SchemaFormat"
               }
             ],
             "title": "Format",
-            "description": "普通文本使用 text。Qwen4 结构化输出使用 json_schema，结构定义放在 text.format.schema。"
+            "description": "普通文本使用 text。Qwen4 只要求 JSON 对象时传 {\"type\":\"json_object\"}。要求固定字段时使用 json_schema，结构定义放在 text.format.schema。"
           }
         },
         "required": [
@@ -4583,7 +4704,7 @@
               }
             ],
             "default": null,
-            "description": "默认普通文本。9B 仅支持 text.format.type=text，Qwen4 还支持 json_schema。均不支持 json_object。"
+            "description": "默认普通文本。9B 仅支持 text.format.type=text，Qwen4 还支持 json_object 和 json_schema。"
           },
           "reasoning": {
             "anyOf": [
@@ -6330,21 +6451,6 @@
         "title": "ChatSchemaFormat",
         "type": "object"
       },
-      "JsonObjectFormat": {
-        "additionalProperties": false,
-        "properties": {
-          "type": {
-            "const": "json_object",
-            "title": "Type",
-            "type": "string"
-          }
-        },
-        "required": [
-          "type"
-        ],
-        "title": "JsonObjectFormat",
-        "type": "object"
-      },
       "SchemaSpec": {
         "additionalProperties": false,
         "properties": {
@@ -7037,6 +7143,7 @@
               "type": {
                 "enum": [
                   "text",
+                  "json_object",
                   "json_schema"
                 ]
               },

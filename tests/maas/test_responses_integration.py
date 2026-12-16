@@ -175,6 +175,47 @@ def test_rejections_before_admission(models):
 
 
 @pytest.mark.parametrize('stream', [False, True])
+@pytest.mark.parametrize('truncated', [False, True])
+def test_json_object_vision_responses(models, stream, truncated):
+    client, _ = models
+    fmt = {'format': {'type': 'json_object'}}
+    messages = [{'role': 'assistant', 'content': [image()]},
+                {'role': 'user', 'content': [{'type': 'input_text', 'text': 'Compare both in JSON.'}, image()]}]
+    obj = result('incomplete' if truncated else 'completed', text='{"' if truncated else '{"ok":true}')
+    obj['text'] = fmt
+    if truncated:
+        obj['incomplete_details'] = {'reason': 'max_output_tokens'}
+
+    def upstream(req):
+        body = json.loads(req.content)
+        assert body['text'] == fmt and body['input'] == messages and body['stream'] == stream
+        assert 'response_format' not in body
+        return reply(body, obj)
+
+    mock_upstream(client, upstream)
+    payload = {'model': VISION_CHAT_MODEL, 'input': messages, 'stream': stream, 'text': fmt}
+    r = client.post(PATH, json=payload, headers=headers())
+    assert r.status_code == 200
+    end = records(r)[-1]['response'] if stream else r.json()
+    assert end == {**obj, 'model': VISION_CHAT_MODEL}
+    item, = client.get('/maas/v1/usages', headers=headers()).json()['items']
+    assert item['tokens']['output_tokens'] == USAGE['output_tokens']
+    assert r.headers.get('x-usage-id') == (None if stream else item['id'])
+
+
+@pytest.mark.parametrize('stream', [False, True])
+def test_json_object_restricted_to_public_vision_model(models, stream):
+    client, service = models
+    mock_upstream(client, lambda _: pytest.fail('Invalid format reached GPUStack'))
+    for model in (MODEL, VISION_MODELS[1]):
+        payload = {**REQUEST, 'model': model, 'stream': stream, 'text': {'format': {'type': 'json_object'}}}
+        r = client.post(PATH, json=payload, headers=headers())
+        assert r.status_code == 422 and r.json()['error']['param'] == 'text.format'
+    with service.db.transaction() as db:
+        assert not db.execute('SELECT 1 FROM sync_activity').fetchone()
+
+
+@pytest.mark.parametrize('stream', [False, True])
 def test_message_roles_checked_before_admission(models, stream):
     client, service = models
     mock_upstream(client, lambda _: pytest.fail('Invalid roles reached GPUStack'))
@@ -317,11 +358,19 @@ def test_9b_explicit_thinking_disabled(field, value):
 
 @pytest.mark.parametrize('stream', [False, True])
 @pytest.mark.parametrize('status', ['completed', 'incomplete'])
-def test_openai_sdk(chat_env, stream, status):
+@pytest.mark.parametrize('name', [MODEL, VISION_CHAT_MODEL])
+def test_openai_sdk(models, stream, status, name):
     sdk = pytest.importorskip('openai')
     transport = pytest.importorskip('httpx2') if int(sdk.__version__.split('.')[0]) >= 3 else httpx
-    client, _ = chat_env
-    value = result(status)
+    client, _ = models
+    payload = {**REQUEST, 'model': name}
+    text = 'OK'
+    if name == VISION_CHAT_MODEL:
+        payload.update(input='Reply with JSON.', text={'format': {'type': 'json_object'}})
+        text = '{"ok":true}' if status == 'completed' else '{"'
+    value = result(status, text=text)
+    if 'text' in payload:
+        value['text'] = payload['text']
     if status == 'incomplete':
         value['incomplete_details'] = {'reason': 'max_output_tokens'}
     mock_upstream(client, lambda req: reply(json.loads(req.content), value))
@@ -332,11 +381,13 @@ def test_openai_sdk(chat_env, stream, status):
 
     with sdk.OpenAI(api_key='gpustack_registered_a', base_url='https://test.invalid/maas/v1', max_retries=0,
                     http_client=transport.Client(transport=transport.MockTransport(call))) as api:
-        obj = api.responses.create(**REQUEST, stream=stream)
+        obj = api.responses.create(**payload, stream=stream)
         if stream:
             created, delta, terminal = list(obj)
-            assert created.type == 'response.created' and delta.delta == 'OK' and terminal.type == 'response.' + status
+            assert created.type == 'response.created' and delta.delta == text and terminal.type == 'response.' + status
             obj = terminal.response
-        assert obj.status == status and obj.output_text == 'OK' and obj.usage.total_tokens == 30
+        assert obj.status == status and obj.output_text == text and obj.usage.total_tokens == 30
+        if name == VISION_CHAT_MODEL:
+            assert obj.text.format.type == 'json_object'
         if status == 'incomplete':
             assert obj.incomplete_details.reason == 'max_output_tokens'

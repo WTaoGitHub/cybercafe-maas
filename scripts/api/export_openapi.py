@@ -448,12 +448,14 @@ describe_fields(responses_request,
     instructions='可选的非空指令字符串，用于指定本次回复的要求。',
     max_output_tokens='请求上限为正整数，默认 512。Qwen4 最大 8192，9B 最大 2048。' + QWEN4_BUDGET + QWEN_9B_BUDGET,
     store='仅允许 false（默认值），不保存响应，不支持按 ID 续聊。',
-    text='默认普通文本。9B 仅支持 text.format.type=text，Qwen4 还支持 json_schema。均不支持 json_object。',
+    text='默认普通文本。9B 仅支持 text.format.type=text，Qwen4 还支持 json_object 和 json_schema。',
     reasoning='默认关闭思考，仅支持 effort=none。不能与 chat_template_kwargs 同时传入对象，空对象也算已传入。',
     chat_template_kwargs='MaaS 扩展，仅支持 enable_thinking=false。不能与 reasoning 同时传入对象。',
     seed='仅 Qwen4 Responses 支持的扩展参数，整数 0–2147483647。固定种子不保证逐字复现。')
 S['ResponseText']['description'] = 'Responses 输出格式配置。'
-describe_fields(S['ResponseText'], format='普通文本使用 text。Qwen4 结构化输出使用 json_schema，结构定义放在 text.format.schema。')
+describe_fields(S['ResponseText'], format='普通文本使用 text。Qwen4 只要求 JSON 对象时传 {"type":"json_object"}。'
+                '要求固定字段时使用 json_schema，结构定义放在 text.format.schema。')
+describe_fields(S['JsonObjectFormat'], type='固定为 json_object。请在提示词中说明需要的 JSON 字段，完整生成后再解析。')
 S['ResponseReasoning']['description'] = 'Responses 思考配置。'
 S['ResponseReasoning']['properties']['effort'].update(enum=['none'], description='仅允许 none，默认关闭思考。')
 responses_request['allOf'] = [
@@ -539,7 +541,7 @@ S['ResponseReasoningConfig'] = obj({
 }, additionalProperties=True)
 S['ResponseTextConfig'] = obj({
     'format': obj({
-        'type': {'enum': ['text', 'json_schema']},
+        'type': {'enum': ['text', 'json_object', 'json_schema']},
         'name': {'type': 'string'},
         'schema': {'type': 'object', 'description': 'Qwen4 回显的 JSON Schema。'},
         'strict': {'type': 'boolean'},
@@ -1415,6 +1417,11 @@ response_examples = {
     'visionImages': {'summary': 'Qwen4 多图输入，输出普通文本', 'value': {
         'model': LISTED_VISION_MODELS[0], 'input': [{'role': 'user', 'content': [
             {'type': 'input_text', 'text': '按顺序说出两张图片的颜色。'}, color_image('blue'), color_image('red')]}]}},
+    'visionJsonObject': {'summary': 'Qwen4 双图输入，返回 JSON 对象', 'value': {
+        'model': VISION_CHAT_MODEL, 'input': [{'role': 'user', 'content': [
+            {'type': 'input_text', 'text': 'Return a JSON object with string fields first and second for these colors in order. Use lowercase English names.'},
+            color_image('blue'), color_image('red')]}],
+        'text': {'format': {'type': 'json_object'}}, 'max_output_tokens': 64, 'temperature': 0}},
     'stream': {'summary': '多模态生成 · Qwen4 流式文本', 'value': {
         'model': LISTED_VISION_MODELS[0], 'input': '17 + 25 等于多少？只回答数字。', 'stream': True}},
     'visionSchema': {'summary': '多模态生成 · Qwen4 多图输入，按指定格式生成 JSON', 'value': {
@@ -1456,7 +1463,7 @@ add(
     f'{QWEN_9B_LIMITS}'
     '- 9B 的响应字段 `max_output_tokens` 可回显有效上限。实测输入 2047 token，默认上限缩至 1，'
     '生成 1 个 token 后返回 `incomplete`，原因为 `max_output_tokens`。实际生成量见 `usage.output_tokens`。\n'
-    f'- Qwen4（`{LISTED_VISION_MODELS[0]}`）支持多图及 `text.format.type=json_schema`。\n'
+    f'- Qwen4（`{LISTED_VISION_MODELS[0]}`）支持多图及 JSON 对象和 JSON Schema 输出。\n'
     f'{QWEN4_LIMITS}'
     '- 所有支持的输入均可流式或非流式返回。只支持无状态创建，不支持存储、按 ID 续聊、工具或后台执行。\n'
     '- `input` 可传非空字符串。传消息数组时，9B 至少需要一条 `user` 消息，Qwen4 无此要求。'
@@ -1464,7 +1471,10 @@ add(
     '违反角色限制时 MaaS 在派发前返回 `422 SYNC_INPUT`，`error.param=input`。\n'
     '- 默认关闭思考。显式配置时只传 `reasoning.effort=none` 或 `chat_template_kwargs.enable_thinking=false` 中的一种。'
     'OpenAI Python SDK 通过 `extra_body` 传递扩展参数 `chat_template_kwargs` 和 Qwen4 的 `seed`。'
-    '普通文本可省略 `text`。Qwen4 结构化输出将定义放在 `text.format.schema`，不支持 `json_object`。\n'
+    '普通文本可省略 `text`。\n'
+    '- Qwen4 只要求 JSON 对象时传 `"text":{"format":{"type":"json_object"}}`，在提示词中要求 JSON。'
+    '此模式不接受 `schema`、`name` 或 `strict`。需要约束字段时使用 `text.format.type=json_schema`，'
+    '结构定义放在 `text.format.schema`。9B 不支持这两种格式，传入时返回 `422 SYNC_INPUT`。\n'
     '- 只接受列出的字段。不要传 `messages`、`response_format`、`stream_options`、`max_tokens`、`max_completion_tokens`、'
     '`min_tokens`、`reasoning_effort`、`tools`、`previous_response_id` 或 `background`。整数传 `1` 等 JSON 整数，传 `1.0` 会返回 422。\n'
     '- 非流式收到 HTTP 200 后先检查 `status`。当状态为 `completed` 时，遍历 `output` 中的 `message`，'
@@ -1539,6 +1549,12 @@ response_media['application/json']['examples'] = {
     'visionCompleted': {
         'summary': 'Qwen4 文本生成完成',
         'value': response_example('vision', LISTED_VISION_MODELS[0], '42', 35, 3, 32),
+    },
+    'visionJsonObjectCompleted': {
+        'summary': 'Qwen4 双图输入，生成 JSON 对象',
+        'description': '拼接 output_text 后解析对象，字段由提示词指定，调用方需检查字段内容。',
+        'value': response_example('object', VISION_CHAT_MODEL, '{"first":"blue","second":"red"}',
+                                  176, 10, 64, config=response_examples['visionJsonObject']['value']['text']),
     },
     'visionJsonSchemaCompleted': {
         'summary': 'Qwen4 双图输入，按 JSON Schema 输出两种颜色',
@@ -1615,6 +1631,10 @@ response_media['text/event-stream'] = {
             'Qwen4 文本生成完成', '实测脱敏。累计用量和性能指标见 response.completed 的 response.usage。',
             'visionCompleted', ['4', '2'],
             metrics={'time_to_first_token_ms': 9, 'time_per_output_token_ms': 57.5, 'tokens_per_second': 17.39}),
+        'visionJsonObjectStream': response_stream_example(
+            'Qwen4 双图输入，流式返回 JSON 对象', '使用 visionJsonObject 请求并添加 stream=true。收到 response.completed 后解析拼接的正文。',
+            'visionJsonObjectCompleted', ['{"', 'first', '":"', 'blue', '","', 'second', '":"', 'red', '"}'],
+            metrics={'time_to_first_token_ms': 9, 'time_per_output_token_ms': 24.44, 'tokens_per_second': 40.91}),
         'visionJsonSchemaStream': response_stream_example(
             'Qwen4 双图结构化输出完成', '实测脱敏。按顺序拼接 12 条增量，收到 response.completed 后再解析 JSON。',
             'visionJsonSchemaCompleted', ['{"', 'first', '":', ' "', 'blue', '",', ' "', 'second', '":', ' "', 'red', '"}'],

@@ -12,6 +12,8 @@
 
 导入统一规范后，在对应的 POST 操作下选择请求示例。下表列出示例键，预览工具也可能显示中文标题。表中路径相对于 `/maas/v1`。
 
+Qwen4 的 `/responses` 双图示例中，`visionJsonObject` 只要求 JSON 对象，`visionSchema` 还约束字段。给 `visionJsonObject` 加上 `"stream": true` 可对照 `visionJsonObjectStream` 查看流式结果。
+
 | 模型组 | 操作与示例 | 成功后读取 |
 |---|---|---|
 | [多模态生成](MULTIMODAL.md) | `/responses` 的 `visionSchema` 或 `stream`，`/chat/completions` 的 `visionChat` 或 `visionChatStream` | Responses 取 `output`，Chat 取 `choices` |

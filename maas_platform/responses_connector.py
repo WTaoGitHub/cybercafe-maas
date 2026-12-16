@@ -48,6 +48,10 @@ class TextFormat(StrictModel):
     type: Literal['text']
 
 
+class JsonObjectFormat(StrictModel):
+    type: Literal['json_object']
+
+
 class SchemaSpec(StrictModel):
     name: str = Field(pattern=r'^[A-Za-z0-9_-]{1,64}$')
     definition: dict = Field(alias='schema')
@@ -60,7 +64,7 @@ class SchemaFormat(SchemaSpec):
 
 
 class ResponseText(StrictModel):
-    format: Annotated[TextFormat | SchemaFormat, Field(discriminator='type')]
+    format: Annotated[TextFormat | JsonObjectFormat | SchemaFormat, Field(discriminator='type')]
 
 
 class ResponsesRequest(StrictModel):
@@ -173,6 +177,8 @@ def responses_input(body, byte_limit):
         raise invalid('max_output_tokens', 'This model supports at most 2048 output tokens')
     if req.seed is not None and not vision:
         raise invalid('seed', 'Seed is supported only on Qwen4')
+    if req.text and isinstance(req.text.format, JsonObjectFormat) and req.model != VISION_CHAT_MODEL:
+        raise invalid('text.format', f'JSON object mode requires {VISION_CHAT_MODEL}')
     if req.text and isinstance(req.text.format, SchemaFormat):
         if not vision:
             raise invalid('text.format', 'JSON Schema requires a Qwen4 model')
