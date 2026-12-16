@@ -308,10 +308,12 @@ UNKNOWN不是任务查询的 status，而是内部远端活动状态；任务可
 | 401 UNAUTHENTICATED | 缺少或未登记key |
 | 403 AUTH_DENIED / AUTH_REVOKED / MODEL_FORBIDDEN | 上游拒绝、撤销或模型无权限 |
 | 404 NOT_FOUND / INPUT_NOT_FOUND / MODEL_NOT_FOUND | 资源/有效输入/模型不存在或不可访问 |
-| 409 IDEMPOTENCY_CONFLICT / MODEL_REVISION_CHANGED | 幂等内容冲突或固定版本变更 |
+| 409 IDEMPOTENCY_CONFLICT | 异步提交时，同一幂等键对应的请求内容不同 |
+| 409 MODEL_REVISION_CHANGED | 模型配置发生变化。Chat 和 Responses 在参数校验后、派发前检查配置，异步任务也可能在准备图片时发现变化 |
 | 410 RESULT_EXPIRED | 输入/结果已到期或删除 |
 | 413 INPUT_SIZE / REQUEST_SIZE / IMAGE_PIXELS | 上传、JSON、解码字节或兼容OCR像素超限 |
-| 415 MEDIA_TYPE / IMAGE_FORMAT | 上传媒体类型不允许或兼容OCR格式不支持 |
+| 415 MEDIA_TYPE / IMAGE_FORMAT | 上传媒体类型不允许或图片格式不支持 |
+| 415 UPSTREAM_REJECTED | Chat 或 Responses 的推理上游返回 415，MaaS 保留该状态码并返回统一错误体 |
 | 422 INPUT_INVALID / SYNC_INPUT / SYNC_UNSUPPORTED | schema错误、同步格式或模型不支持 |
 | 422 IMAGE_BASE64 / IMAGE_INVALID | 兼容OCR的base64或PNG/JPEG内容无效 |
 | 422 IMAGE_URL_NOT_ALLOWED / IMAGE_URL_REDIRECT / IMAGE_FETCH_FAILED / IMAGE_ENCODING | 图片URL受限、重定向、下载失败或HTTP压缩不支持 |

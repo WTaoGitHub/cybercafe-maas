@@ -283,8 +283,9 @@ def test_sync_upstream_http_errors(sync_http, model, stream):
     _, body, check, ingress, upstream = sync_http
     body.update(model=model, stream=stream)
     ingress._admit = AsyncMock(return_value=('token', model))
-    upstream.return_value = httpx.Response(400)
-    check(body, 400, 'UPSTREAM_REJECTED')
+    for status in (400, 415):
+        upstream.return_value = httpx.Response(status)
+        check(body, status, 'UPSTREAM_REJECTED')
     for status in (429, 500, 503, 504):
         upstream.return_value = httpx.Response(status)
         check(body, 503, 'UNKNOWN_BACKEND_ACTIVITY')

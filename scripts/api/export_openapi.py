@@ -1035,7 +1035,8 @@ SYNC_ERRORS = {
         ('MODEL_NOT_FOUND', '模型未登记', 'Model capability not registered'),
     ]),
     '408': ('RequestTimeout', '入口读取请求超时。检查上传连接，可能没有响应体。', []),
-    '409': ('ModelRevisionChanged', '从参数校验到派发之间模型配置发生变化。请重新确认模型配置，禁止自动重发。', [
+    '409': ('ModelRevisionChanged', '`MODEL_REVISION_CHANGED` 表示模型配置在参数校验后、派发前发生变化。'
+            '请重新确认模型配置，禁止自动重发。', [
         ('MODEL_REVISION_CHANGED', '模型配置已变化', 'Registered model configuration changed'),
     ]),
     '413': ('PayloadTooLarge', '缩小请求体（默认 20 MiB）。Qwen4 图片解码后合计最多 10 MiB，每张最多 2000 万像素。', [
@@ -1043,8 +1044,11 @@ SYNC_ERRORS = {
         ('INPUT_SIZE', '图片解码后总大小超限', 'Image exceeds decoded byte limit'),
         ('IMAGE_PIXELS', '图片像素超限', 'Image exceeds 20 million pixels'),
     ]),
-    '415': ('UnsupportedMediaType', 'Qwen4 请使用静态 JPEG 或 PNG，确保 data URL 声明与图片内容一致。', [
+    '415': ('UnsupportedMediaType', '`IMAGE_FORMAT` 表示图片未通过 MaaS 校验。Qwen4 请使用静态 JPEG 或 PNG，'
+            '确保 data URL 声明与图片内容一致。`UPSTREAM_REJECTED` 表示推理上游返回了 415，'
+            'MaaS 保留该状态码并返回统一错误体。', [
         ('IMAGE_FORMAT', '图片媒体类型不支持', 'Unsupported data URL media type'),
+        ('UPSTREAM_REJECTED', '推理上游返回 415', 'Inference rejected by upstream'),
     ]),
     '422': ('UnprocessableEntity', '`SYNC_INPUT` 表示 JSON、消息或生成参数无效，`SYNC_UNSUPPORTED` 表示模型不支持此接口。'
             '9B 仅接受文本。Qwen4 遇到 `IMAGE_BASE64` 或 `IMAGE_INVALID` 时检查编码和图片内容。', [

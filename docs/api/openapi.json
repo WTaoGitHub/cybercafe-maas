@@ -3330,7 +3330,7 @@
         }
       },
       "SyncModelRevisionChanged": {
-        "description": "从参数校验到派发之间模型配置发生变化。请重新确认模型配置，禁止自动重发。",
+        "description": "`MODEL_REVISION_CHANGED` 表示模型配置在参数校验后、派发前发生变化。请重新确认模型配置，禁止自动重发。",
         "headers": {
           "X-Request-ID": {
             "$ref": "#/components/headers/XRequestId"
@@ -3414,7 +3414,7 @@
         }
       },
       "SyncUnsupportedMediaType": {
-        "description": "Qwen4 请使用静态 JPEG 或 PNG，确保 data URL 声明与图片内容一致。",
+        "description": "`IMAGE_FORMAT` 表示图片未通过 MaaS 校验。Qwen4 请使用静态 JPEG 或 PNG，确保 data URL 声明与图片内容一致。`UPSTREAM_REJECTED` 表示推理上游返回了 415，MaaS 保留该状态码并返回统一错误体。",
         "headers": {
           "X-Request-ID": {
             "$ref": "#/components/headers/XRequestId"
@@ -3432,6 +3432,17 @@
                   "error": {
                     "code": "IMAGE_FORMAT",
                     "message": "Unsupported data URL media type",
+                    "retryable": false,
+                    "request_id": "req_example"
+                  }
+                }
+              },
+              "UPSTREAM_REJECTED": {
+                "summary": "推理上游返回 415",
+                "value": {
+                  "error": {
+                    "code": "UPSTREAM_REJECTED",
+                    "message": "Inference rejected by upstream",
                     "retryable": false,
                     "request_id": "req_example"
                   }
@@ -3816,7 +3827,7 @@
         }
       },
       "ResponsesModelRevisionChanged": {
-        "description": "从参数校验到派发之间模型配置发生变化。请重新确认模型配置，禁止自动重发。",
+        "description": "`MODEL_REVISION_CHANGED` 表示模型配置在参数校验后、派发前发生变化。请重新确认模型配置，禁止自动重发。",
         "headers": {
           "X-Request-ID": {
             "$ref": "#/components/headers/XRequestId"
@@ -3906,7 +3917,7 @@
         }
       },
       "ResponsesUnsupportedMediaType": {
-        "description": "Qwen4 请使用静态 JPEG 或 PNG，确保 data URL 声明与图片内容一致。",
+        "description": "`IMAGE_FORMAT` 表示图片未通过 MaaS 校验。Qwen4 请使用静态 JPEG 或 PNG，确保 data URL 声明与图片内容一致。`UPSTREAM_REJECTED` 表示推理上游返回了 415，MaaS 保留该状态码并返回统一错误体。",
         "headers": {
           "X-Request-ID": {
             "$ref": "#/components/headers/XRequestId"
@@ -3924,6 +3935,19 @@
                   "error": {
                     "code": "IMAGE_FORMAT",
                     "message": "Unsupported data URL media type",
+                    "retryable": false,
+                    "request_id": "req_example",
+                    "type": "invalid_request_error",
+                    "param": null
+                  }
+                }
+              },
+              "UPSTREAM_REJECTED": {
+                "summary": "推理上游返回 415",
+                "value": {
+                  "error": {
+                    "code": "UPSTREAM_REJECTED",
+                    "message": "Inference rejected by upstream",
                     "retryable": false,
                     "request_id": "req_example",
                     "type": "invalid_request_error",
