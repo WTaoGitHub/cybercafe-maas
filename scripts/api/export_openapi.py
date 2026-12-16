@@ -776,7 +776,7 @@ add(
     '/maas/v1/responses', 'post', 'createResponse', '文本与多图 Responses',
     'OpenAI SDK 的 `base_url` 使用入口根地址加 `/maas/v1`。默认关闭思考。\n\n'
     '- `qwen3.5-9b-fp8` 仅支持文本，与 Chat 共享每就绪实例 20 路，总上下文 2,048 token。\n'
-    '- Qwen4 每个就绪实例支持 2 路，总上下文为 33,792 token。支持多图及 `text.format.type=json_schema`。\n'
+    f'- `{LISTED_VISION_MODELS[0]}` 每个就绪实例支持 2 路，总上下文为 33,792 token。支持多图及 `text.format.type=json_schema`。\n'
     '- 所有支持的输入均可流式或非流式返回。只支持无状态创建，不支持存储、按 ID 续聊、工具或后台执行。\n'
     '- 成功时写入一笔同步 token 收据。非流式通过 `X-Usage-ID` 查询，流式按模型与入账时间查询用量列表。'
     '截断保留实际用量，不生成成功收据。发送后不确定是否完成时避免自动重发。',
