@@ -42,6 +42,7 @@ Issue正文包含当前状态、既有优先级/排期、待办、验收条件�
 | SGLang H3 | [#133 经 GPUStack 验证 SGLang Diffusion FL2VA 和 Pika 六步](https://github.com/WTaoGitHub/cybercafe-maas/issues/133) | OPEN（先验证纯 W4A8 基模） |
 | H3W4-INC-001 | [#135 加载 FL2VA ConvRot W4A8 时节点中断心跳](https://github.com/WTaoGitHub/cybercafe-maas/issues/135) | OPEN（[第 1 次处理及采样](../../tests/deploy/sglang_h3/README.md)，未生成视频） |
 | MaaS Responses | [#136 两款 Qwen4 多图与结构化输出及 Qwen3.5-9B 文本推理](https://github.com/WTaoGitHub/cybercafe-maas/issues/136) | OPEN（[原生预检 42/42 通过](../../results/responses-20261215/README.md)，[三款模型已向原试点凭据发布，Qwen4 每就绪实例两路](../../results/responses-20261215/MAAS.md)，[Q4_K_XL 计数对照](../../results/responses-20261215/COUNTING.md)，[接入计划](../framework/RESPONSES-API-PLAN.md)） |
+| E14 URL 文件异步下载 | [#137 先返回任务 ID 再独立准备推理输入](https://github.com/WTaoGitHub/cybercafe-maas/issues/137) | OPEN（[详细设计与验收](../framework/ASYNC-URL-DOWNLOAD.md)，后续版本，未排期、未实施） |
 
 ## 状态和职责
 
