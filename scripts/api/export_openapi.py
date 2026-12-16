@@ -498,8 +498,9 @@ S['ResponseUsage'] = obj({
     'output_tokens': response_count('总输出 token 数。'),
     'output_tokens_details': ref('ResponseOutputTokensDetails'),
     'total_tokens': response_count('input_tokens 与 output_tokens 之和。明细无需重复相加。'),
-}, ['input_tokens', 'output_tokens'],
-    additionalProperties=True, description='上游报告的整次请求用量，截断时也可能返回。总量、两个明细对象及其子字段均可省略。')
+}, additionalProperties=True,
+    description='MaaS 保留上游返回的用量字段，所有字段均可省略。缺少 input_tokens 或 output_tokens 时，'
+                '生成结果仍可返回，收据的 tokens.status 为 unavailable。')
 
 S['ResponseOutputText'] = obj({
     'type': {'const': 'output_text'},
@@ -636,8 +637,8 @@ S['ChatCompletionUsage'] = obj({
     'completion_tokens_details': obj({
         'reasoning_tokens': {'type': 'integer', 'minimum': 0, 'description': '思考 token 数，已计入 completion_tokens。'},
     }),
-}, ['prompt_tokens', 'completion_tokens'],
-    description='上游报告的用量，total_tokens 可省略。缺失不代表零消耗。非流式请求可用响应头 X-Usage-ID 查询 GET /maas/v1/usages/{ident} 核对最终收据。')
+}, description='MaaS 保留上游返回的用量字段，所有字段均可省略。缺少 prompt_tokens 或 completion_tokens 时，'
+               '生成结果仍可返回，收据的 tokens.status 为 unavailable。')
 
 S['ChatCompletionTimings'] = obj({
     name: {'type': kind, 'description': description}
@@ -666,7 +667,7 @@ S['ChatResponse'] = obj({
     'created': {'type': 'integer', 'description': '生成响应的创建时间（Unix 秒）。'},
     'model': string('MaaS 逻辑模型名。', enum=chat_models),
     'choices': {'type': 'array', 'minItems': 1, 'maxItems': 1, 'items': ref('ChatChoice')},
-    'usage': ref('ChatCompletionUsage'),
+    'usage': {'anyOf': [ref('ChatCompletionUsage'), {'type': 'null'}]},
     'service_tier': {'type': ['string', 'null'], 'description': '上游报告的服务等级。'},
     'system_fingerprint': string('上游推理后端配置的指纹。', deprecated=True),
     'timings': ref('ChatCompletionTimings'),
@@ -784,7 +785,7 @@ S['ChatCompletionChunk'] = obj({
     'choices': {'type': 'array', 'maxItems': 1, 'items': ref('ChatChunkChoice'),
                 'description': '生成分片只有一项，用量分片为空数组。先检查数组长度再读取第一项。'},
     'usage': {'anyOf': [ref('ChatStreamUsage'), {'type': 'null'}],
-              'description': '生成分片可省略或返回 null。用量分片中为整次请求的用量对象。'},
+              'description': '生成分片可省略或返回 null。用量分片保留上游的 usage，可能只有部分字段或为 null。'},
     'timings': {**ref('ChatCompletionTimings'), 'description': 'Qwen4 可在生成结束分片顶层返回，与 include_usage 无关。'},
     'service_tier': {'type': ['string', 'null'], 'description': '上游报告的服务等级。'},
     'system_fingerprint': string('上游推理后端配置的指纹。', deprecated=True),
@@ -792,7 +793,7 @@ S['ChatCompletionChunk'] = obj({
     description='单条 SSE 事件中 data 的 JSON 对象，保留上游扩展字段。')
 S['ChatCompletionChunk'].update({
     'if': {'properties': {'choices': {'maxItems': 0}}},
-    'then': {'required': ['usage'], 'properties': {'usage': {'type': 'object'}}},
+    'then': {'required': ['usage']},
     'else': {'properties': {'usage': {'type': 'null'}}},
 })
 S['ChatStreamError'] = obj({
@@ -1239,7 +1240,7 @@ add(
     'OpenAI Python SDK 通过 `extra_body` 传递扩展参数 `chat_template_kwargs` 和 9B 的 `min_tokens`。'
     '不支持 `reasoning_effort`、`reasoning`、`seed`、`store`、`tools`、`stop` 和 `n`。'
     '请只传列出的参数，整数使用 JSON 整数（如 `1`），传 `1.0` 会返回 422。\n'
-    '- Qwen 非流式响应从 `choices[0].message.content` 读取正文。`usage` 可省略，提供时包含输入、输出和总 token 数。用响应头 `X-Usage-ID` 查询最终收据。\n'
+    '- Qwen 非流式响应从 `choices[0].message.content` 读取正文。`usage` 可省略、为 null 或只含部分计数。用响应头 `X-Usage-ID` 查询最终收据。\n'
     '- Qwen4 的 `messages[].content` 中按顺序放 `text` 和 `image_url`，图片使用 `image_url.url` 内嵌 JPEG/PNG。每次最多 60 张，解码后合计 10 MiB，请求体默认 20 MiB。\n'
     '- Qwen4 的 `response_format.type` 可选 `text`、`json_object` 或 `json_schema`。结构定义放在 `response_format.json_schema.schema`。流式需拼接正文，在 `finish_reason=stop` 且收到 `[DONE]` 后再解析 JSON。\n'
     '- 9B 的 Chat 与 Responses 在每个就绪实例上共享 20 路并发。'

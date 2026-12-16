@@ -186,7 +186,7 @@
       "post": {
         "operationId": "createChatCompletion",
         "summary": "Chat Completions 支持 9B 文本生成、Qwen4 文本与多图生成及单图 OCR",
-        "description": "`qwen3.5-9b-fp8` 仅支持文本，Qwen4（`qwen4-35b-a3b-ud-q4-k-xl`）支持文本和多图，两者均可流式返回。PP-OCRv4 仅支持非流式单图识别，`choices[0].message.content` 为需要二次解析的 OCR JSON 字符串。\n\n- 两款 Qwen 的 `messages` 必须包含 `user` 消息。只支持 `system`、`user`、`assistant` 角色。Qwen4 仅允许在 `user` 消息中放图片。9B 不接受 `response_format`，普通文本也请省略此参数。\n- 两款 Qwen 均只支持关闭思考，开启时返回 422。可省略 `chat_template_kwargs` 或指定 `chat_template_kwargs.enable_thinking=false`。OpenAI Python SDK 通过 `extra_body` 传递扩展参数 `chat_template_kwargs` 和 9B 的 `min_tokens`。不支持 `reasoning_effort`、`reasoning`、`seed`、`store`、`tools`、`stop` 和 `n`。请只传列出的参数，整数使用 JSON 整数（如 `1`），传 `1.0` 会返回 422。\n- Qwen 非流式响应从 `choices[0].message.content` 读取正文。`usage` 可省略，提供时包含输入、输出和总 token 数。用响应头 `X-Usage-ID` 查询最终收据。\n- Qwen4 的 `messages[].content` 中按顺序放 `text` 和 `image_url`，图片使用 `image_url.url` 内嵌 JPEG/PNG。每次最多 60 张，解码后合计 10 MiB，请求体默认 20 MiB。\n- Qwen4 的 `response_format.type` 可选 `text`、`json_object` 或 `json_schema`。结构定义放在 `response_format.json_schema.schema`。流式需拼接正文，在 `finish_reason=stop` 且收到 `[DONE]` 后再解析 JSON。\n- 9B 的 Chat 与 Responses 在每个就绪实例上共享 20 路并发。Qwen 设置 `stream=true` 时响应为 `text/event-stream`。单图 OCR 使用 `stream=false`。\n- 流式按空行分隔 SSE 事件。对 `choices` 非空的分片，先拼接 `choices[0].delta.content`，再看 `finish_reason`。生成结束后继续读取，直到收到 `data: [DONE]`。\n- `stream_options.include_usage=true` 且上游提供用量时，`[DONE]` 前会收到 `choices=[]` 的用量分片。不要对空数组取第一项。省略或设为 false 只影响该分片的返回，MaaS 仍在发送 `[DONE]` 前写入成功收据。流式响应不带 `X-Usage-ID`，请通过 `GET /maas/v1/usages` 按 `model`、时间范围和 `source_type=sync` 核对。\n- 开流前的错误使用 HTTP 错误状态码。开流后若收到 `error` 或连接关闭前未收到 `[DONE]`，无法确认完整结束，请先核对收据。\n- Qwen 通过 `max_completion_tokens` 指定输出上限，仍兼容 `max_tokens`。最多指定一个非空整数，默认 512。\n- Qwen4 的 Chat 与 Responses 在每个就绪实例上共享 2 路并发。Qwen4 每个请求的上下文上限为 33,792 token，输入（含图片和消息模板）与输出合计不能超过此值。\n- Qwen4 输出上限默认为 512，最多可设为 8,192。要留足 8,192 token，输入最多可占 25,600。例如，若 60 张图连同文字和模板共占 26,820 token，最多还剩 6,972。图片张数相同，输入量也可能不同。\n- 9B 每个请求的上下文上限为 2048 token。输入 token 数包含指令、历史消息和聊天模板。输入不足 2048 token 时，引擎自动按剩余空间调整，`有效输出上限 = min(请求上限, 2048 - 输入 token 数)`。模型可以提前结束。流式和非流式请求规则相同。\n- 9B 请求上限为 1–2048，默认 512。输入 1800 token 时，默认最多生成 248 token。输入 31 token 时，即使请求 2048，也最多生成 2017 token。\n- 9B 请求上限超过 2048 时，MaaS 返回 `422 SYNC_INPUT`。输入本身达到或超过 2048 token 时，已无生成空间，返回 `400 UPSTREAM_REJECTED`，请缩短输入。\n- 仅 9B 可选 `min_tokens`（整数 0–2048）。省略或 0 允许自然结束。超过请求上限返回 `422 SYNC_INPUT`。若只超过调整后的有效上限，则返回 `400 UPSTREAM_REJECTED`。例如输入 2047 token、请求上限 512 时，`min_tokens=1` 可生成 1 个 token，`min_tokens=2` 会被拒绝。Chat 不回显有效上限。\n- Chat 的 HTTP 错误直接读取 `error.code`，不依赖 `type` 和 `param`。\n\n### 两款 Qwen 的同步超时与重试\n\n- MaaS 调用 GPUStack 的总时限为 `min(max_runtime_s, 120)` 秒，当前 9B 为 60 秒，Qwen4 为 120 秒。流式分片不会重置计时。客户端总超时应另留上传、等待准入和网络传输时间。长请求可减少输入或调低输出上限。\n- 超时且无法确认推理结果时，非流式或开流前返回 HTTP 503 `UNKNOWN_BACKEND_ACTIVITY`。开流后 HTTP 状态仍为 200，连接可写时发送错误事件。Chat 读取 `error.code`，Responses 读取 `type=error` 事件的 `code`，错误码相同。\n- 同步请求没有幂等去重。OpenAI Python SDK 默认可能对连接错误、408、409、429 和 5xx 自动重试两次。建议设置 `max_retries=0`，由业务端决定是否重试。重复提交可能重复执行并产生多笔用量。\n- 先检查 HTTP 状态码和 `Content-Type`。MaaS 的 HTTP 错误以 JSON 返回时，`error` 对象包含 `code`、`message`、`retryable` 和 `request_id`。入口可能返回 HTML 或空响应，`X-Request-ID` 也可能缺失。开流后请按 HTTP 200 下的 SSE 事件判断结果。\n- 仅当 `retryable=true` 且命中以下未派发错误时，建议自动重试。429 限于 `SYNC_CAPACITY`、`SYNC_CONTROLLER_CAPACITY`，503 限于 `AUTH_UNAVAILABLE`、`CAPACITY_UNAVAILABLE`。在业务总时限内最多重试 3 次，例如依次等待 1、2、4 秒并加入随机抖动。若收到 `Retry-After`，至少等待指定时间。服务不保证返回该头。\n- 推理上游明确拒绝时，`UPSTREAM_REJECTED` 可保留 400、401、403、404、413、415、422。上游推理返回 429 或 5xx 时，MaaS 通常返回 503 `UNKNOWN_BACKEND_ACTIVITY`。\n- 其他错误、请求发出后超时、断流或结果不明时禁止自动重发。保留请求 ID、模型和时间，通过 `GET /maas/v1/usages` 核对同步收据。未查到收据也无法证明请求未执行。",
+        "description": "`qwen3.5-9b-fp8` 仅支持文本，Qwen4（`qwen4-35b-a3b-ud-q4-k-xl`）支持文本和多图，两者均可流式返回。PP-OCRv4 仅支持非流式单图识别，`choices[0].message.content` 为需要二次解析的 OCR JSON 字符串。\n\n- 两款 Qwen 的 `messages` 必须包含 `user` 消息。只支持 `system`、`user`、`assistant` 角色。Qwen4 仅允许在 `user` 消息中放图片。9B 不接受 `response_format`，普通文本也请省略此参数。\n- 两款 Qwen 均只支持关闭思考，开启时返回 422。可省略 `chat_template_kwargs` 或指定 `chat_template_kwargs.enable_thinking=false`。OpenAI Python SDK 通过 `extra_body` 传递扩展参数 `chat_template_kwargs` 和 9B 的 `min_tokens`。不支持 `reasoning_effort`、`reasoning`、`seed`、`store`、`tools`、`stop` 和 `n`。请只传列出的参数，整数使用 JSON 整数（如 `1`），传 `1.0` 会返回 422。\n- Qwen 非流式响应从 `choices[0].message.content` 读取正文。`usage` 可省略、为 null 或只含部分计数。用响应头 `X-Usage-ID` 查询最终收据。\n- Qwen4 的 `messages[].content` 中按顺序放 `text` 和 `image_url`，图片使用 `image_url.url` 内嵌 JPEG/PNG。每次最多 60 张，解码后合计 10 MiB，请求体默认 20 MiB。\n- Qwen4 的 `response_format.type` 可选 `text`、`json_object` 或 `json_schema`。结构定义放在 `response_format.json_schema.schema`。流式需拼接正文，在 `finish_reason=stop` 且收到 `[DONE]` 后再解析 JSON。\n- 9B 的 Chat 与 Responses 在每个就绪实例上共享 20 路并发。Qwen 设置 `stream=true` 时响应为 `text/event-stream`。单图 OCR 使用 `stream=false`。\n- 流式按空行分隔 SSE 事件。对 `choices` 非空的分片，先拼接 `choices[0].delta.content`，再看 `finish_reason`。生成结束后继续读取，直到收到 `data: [DONE]`。\n- `stream_options.include_usage=true` 且上游提供用量时，`[DONE]` 前会收到 `choices=[]` 的用量分片。不要对空数组取第一项。省略或设为 false 只影响该分片的返回，MaaS 仍在发送 `[DONE]` 前写入成功收据。流式响应不带 `X-Usage-ID`，请通过 `GET /maas/v1/usages` 按 `model`、时间范围和 `source_type=sync` 核对。\n- 开流前的错误使用 HTTP 错误状态码。开流后若收到 `error` 或连接关闭前未收到 `[DONE]`，无法确认完整结束，请先核对收据。\n- Qwen 通过 `max_completion_tokens` 指定输出上限，仍兼容 `max_tokens`。最多指定一个非空整数，默认 512。\n- Qwen4 的 Chat 与 Responses 在每个就绪实例上共享 2 路并发。Qwen4 每个请求的上下文上限为 33,792 token，输入（含图片和消息模板）与输出合计不能超过此值。\n- Qwen4 输出上限默认为 512，最多可设为 8,192。要留足 8,192 token，输入最多可占 25,600。例如，若 60 张图连同文字和模板共占 26,820 token，最多还剩 6,972。图片张数相同，输入量也可能不同。\n- 9B 每个请求的上下文上限为 2048 token。输入 token 数包含指令、历史消息和聊天模板。输入不足 2048 token 时，引擎自动按剩余空间调整，`有效输出上限 = min(请求上限, 2048 - 输入 token 数)`。模型可以提前结束。流式和非流式请求规则相同。\n- 9B 请求上限为 1–2048，默认 512。输入 1800 token 时，默认最多生成 248 token。输入 31 token 时，即使请求 2048，也最多生成 2017 token。\n- 9B 请求上限超过 2048 时，MaaS 返回 `422 SYNC_INPUT`。输入本身达到或超过 2048 token 时，已无生成空间，返回 `400 UPSTREAM_REJECTED`，请缩短输入。\n- 仅 9B 可选 `min_tokens`（整数 0–2048）。省略或 0 允许自然结束。超过请求上限返回 `422 SYNC_INPUT`。若只超过调整后的有效上限，则返回 `400 UPSTREAM_REJECTED`。例如输入 2047 token、请求上限 512 时，`min_tokens=1` 可生成 1 个 token，`min_tokens=2` 会被拒绝。Chat 不回显有效上限。\n- Chat 的 HTTP 错误直接读取 `error.code`，不依赖 `type` 和 `param`。\n\n### 两款 Qwen 的同步超时与重试\n\n- MaaS 调用 GPUStack 的总时限为 `min(max_runtime_s, 120)` 秒，当前 9B 为 60 秒，Qwen4 为 120 秒。流式分片不会重置计时。客户端总超时应另留上传、等待准入和网络传输时间。长请求可减少输入或调低输出上限。\n- 超时且无法确认推理结果时，非流式或开流前返回 HTTP 503 `UNKNOWN_BACKEND_ACTIVITY`。开流后 HTTP 状态仍为 200，连接可写时发送错误事件。Chat 读取 `error.code`，Responses 读取 `type=error` 事件的 `code`，错误码相同。\n- 同步请求没有幂等去重。OpenAI Python SDK 默认可能对连接错误、408、409、429 和 5xx 自动重试两次。建议设置 `max_retries=0`，由业务端决定是否重试。重复提交可能重复执行并产生多笔用量。\n- 先检查 HTTP 状态码和 `Content-Type`。MaaS 的 HTTP 错误以 JSON 返回时，`error` 对象包含 `code`、`message`、`retryable` 和 `request_id`。入口可能返回 HTML 或空响应，`X-Request-ID` 也可能缺失。开流后请按 HTTP 200 下的 SSE 事件判断结果。\n- 仅当 `retryable=true` 且命中以下未派发错误时，建议自动重试。429 限于 `SYNC_CAPACITY`、`SYNC_CONTROLLER_CAPACITY`，503 限于 `AUTH_UNAVAILABLE`、`CAPACITY_UNAVAILABLE`。在业务总时限内最多重试 3 次，例如依次等待 1、2、4 秒并加入随机抖动。若收到 `Retry-After`，至少等待指定时间。服务不保证返回该头。\n- 推理上游明确拒绝时，`UPSTREAM_REJECTED` 可保留 400、401、403、404、413、415、422。上游推理返回 429 或 5xx 时，MaaS 通常返回 503 `UNKNOWN_BACKEND_ACTIVITY`。\n- 其他错误、请求发出后超时、断流或结果不明时禁止自动重发。保留请求 ID、模型和时间，通过 `GET /maas/v1/usages` 核对同步收据。未查到收据也无法证明请求未执行。",
         "tags": [
           "Chat Completions"
         ],
@@ -7073,12 +7073,9 @@
             "description": "input_tokens 与 output_tokens 之和。明细无需重复相加。"
           }
         },
-        "required": [
-          "input_tokens",
-          "output_tokens"
-        ],
+        "required": [],
         "additionalProperties": true,
-        "description": "上游报告的整次请求用量，截断时也可能返回。总量、两个明细对象及其子字段均可省略。"
+        "description": "MaaS 保留上游返回的用量字段，所有字段均可省略。缺少 input_tokens 或 output_tokens 时，生成结果仍可返回，收据的 tokens.status 为 unavailable。"
       },
       "ResponseOutputText": {
         "type": "object",
@@ -7716,11 +7713,8 @@
             "required": []
           }
         },
-        "required": [
-          "prompt_tokens",
-          "completion_tokens"
-        ],
-        "description": "上游报告的用量，total_tokens 可省略。缺失不代表零消耗。非流式请求可用响应头 X-Usage-ID 查询 GET /maas/v1/usages/{ident} 核对最终收据。"
+        "required": [],
+        "description": "MaaS 保留上游返回的用量字段，所有字段均可省略。缺少 prompt_tokens 或 completion_tokens 时，生成结果仍可返回，收据的 tokens.status 为 unavailable。"
       },
       "ChatCompletionTimings": {
         "type": "object",
@@ -7813,7 +7807,14 @@
             }
           },
           "usage": {
-            "$ref": "#/components/schemas/ChatCompletionUsage"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ChatCompletionUsage"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "service_tier": {
             "type": [
@@ -8767,7 +8768,7 @@
                 "type": "null"
               }
             ],
-            "description": "生成分片可省略或返回 null。用量分片中为整次请求的用量对象。"
+            "description": "生成分片可省略或返回 null。用量分片保留上游的 usage，可能只有部分字段或为 null。"
           },
           "timings": {
             "$ref": "#/components/schemas/ChatCompletionTimings",
@@ -8805,12 +8806,7 @@
         "then": {
           "required": [
             "usage"
-          ],
-          "properties": {
-            "usage": {
-              "type": "object"
-            }
-          }
+          ]
         },
         "else": {
           "properties": {

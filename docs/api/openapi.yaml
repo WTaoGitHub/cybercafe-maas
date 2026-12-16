@@ -251,7 +251,7 @@ paths:
         Python SDK 通过 `extra_body` 传递扩展参数 `chat_template_kwargs` 和 9B 的 `min_tokens`。不支持 `reasoning_effort`、`reasoning`、`seed`、`store`、`tools`、`stop`
         和 `n`。请只传列出的参数，整数使用 JSON 整数（如 `1`），传 `1.0` 会返回 422。
 
-        - Qwen 非流式响应从 `choices[0].message.content` 读取正文。`usage` 可省略，提供时包含输入、输出和总 token 数。用响应头 `X-Usage-ID` 查询最终收据。
+        - Qwen 非流式响应从 `choices[0].message.content` 读取正文。`usage` 可省略、为 null 或只含部分计数。用响应头 `X-Usage-ID` 查询最终收据。
 
         - Qwen4 的 `messages[].content` 中按顺序放 `text` 和 `image_url`，图片使用 `image_url.url` 内嵌 JPEG/PNG。每次最多 60 张，解码后合计
         10 MiB，请求体默认 20 MiB。
@@ -5459,11 +5459,9 @@ components:
           type: integer
           minimum: 0
           description: input_tokens 与 output_tokens 之和。明细无需重复相加。
-      required:
-      - input_tokens
-      - output_tokens
+      required: []
       additionalProperties: true
-      description: 上游报告的整次请求用量，截断时也可能返回。总量、两个明细对象及其子字段均可省略。
+      description: MaaS 保留上游返回的用量字段，所有字段均可省略。缺少 input_tokens 或 output_tokens 时，生成结果仍可返回，收据的 tokens.status 为 unavailable。
     ResponseOutputText:
       type: object
       properties:
@@ -5881,10 +5879,9 @@ components:
               minimum: 0
               description: 思考 token 数，已计入 completion_tokens。
           required: []
-      required:
-      - prompt_tokens
-      - completion_tokens
-      description: 上游报告的用量，total_tokens 可省略。缺失不代表零消耗。非流式请求可用响应头 X-Usage-ID 查询 GET /maas/v1/usages/{ident} 核对最终收据。
+      required: []
+      description: MaaS 保留上游返回的用量字段，所有字段均可省略。缺少 prompt_tokens 或 completion_tokens 时，生成结果仍可返回，收据的 tokens.status 为
+        unavailable。
     ChatCompletionTimings:
       type: object
       properties:
@@ -5954,7 +5951,9 @@ components:
           items:
             $ref: '#/components/schemas/ChatChoice'
         usage:
-          $ref: '#/components/schemas/ChatCompletionUsage'
+          anyOf:
+          - $ref: '#/components/schemas/ChatCompletionUsage'
+          - type: 'null'
         service_tier:
           type:
           - string
@@ -6596,7 +6595,7 @@ components:
           anyOf:
           - $ref: '#/components/schemas/ChatStreamUsage'
           - type: 'null'
-          description: 生成分片可省略或返回 null。用量分片中为整次请求的用量对象。
+          description: 生成分片可省略或返回 null。用量分片保留上游的 usage，可能只有部分字段或为 null。
         timings:
           $ref: '#/components/schemas/ChatCompletionTimings'
           description: Qwen4 可在生成结束分片顶层返回，与 include_usage 无关。
@@ -6624,9 +6623,6 @@ components:
       then:
         required:
         - usage
-        properties:
-          usage:
-            type: object
       else:
         properties:
           usage:

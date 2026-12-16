@@ -193,11 +193,10 @@ RESPONSES = '/maas/v1/responses'
 
 
 @pytest.fixture(params=[CHAT, RESPONSES])
-def sync_http(request, tmp_path):
+def sync_client(request, tmp_path):
     """Exercise the real API and connectors offline, without startup migrations or a live backend."""
     path = request.param
     spec = json.loads((Path(__file__).resolve().parents[2] / 'docs/api/openapi.json').read_text())
-    op = spec['paths'][path]['post']
     settings = Settings('unused', tmp_path, 'http://unused.invalid', tmp_path, tmp_path, tmp_path,
                         max_input_bytes=1024, sync_slot_wait_seconds=0)
     settings.catalog = Mock(return_value={
@@ -214,6 +213,13 @@ def sync_http(request, tmp_path):
     ingress.finish = Mock(return_value=False)
     upstream = Mock()
     ingress.client_factory = lambda **kw: httpx.AsyncClient(transport=httpx.MockTransport(upstream), **kw)
+    return path, spec, client, ingress, upstream
+
+
+@pytest.fixture
+def sync_http(sync_client):
+    path, spec, client, ingress, upstream = sync_client
+    op = spec['paths'][path]['post']
 
     def check(body, status, code):
         response = client.post(path, json=body)
@@ -232,6 +238,64 @@ def sync_http(request, tmp_path):
 
     body = {'messages': [{'role': 'user', 'content': 'test'}]} if path == CHAT else {'input': 'test'}
     return path, body, check, ingress, upstream
+
+
+@pytest.mark.parametrize('stream', [False, True])
+@pytest.mark.parametrize('reported', ['input', 'output', 'total', 'empty', 'null'])
+def test_partial_usage_is_forwarded_but_not_metered_as_counts(sync_client, stream, reported):
+    """Compare actual HTTP responses with the published schemas and the receipt passed to finish()."""
+    path, spec, client, ingress, upstream = sync_client
+    chat = path == CHAT
+    op = spec['paths'][path]['post']
+    input_key, output_key = ('prompt_tokens', 'completion_tokens') if chat else ('input_tokens', 'output_tokens')
+    usage = {'input': {input_key: 7}, 'output': {output_key: 3, 'total_tokens': 10},
+             'total': {'total_tokens': 10}, 'empty': {}, 'null': None}[reported]
+    ingress._admit = AsyncMock(return_value=('token', TEXT_MODEL))
+    key = ('textChat' if chat else 'text') + ('Stream' if stream else '')
+    body = op['requestBody']['content']['application/json']['examples'][key]['value']
+    media_type = 'text/event-stream' if stream else 'application/json'
+    media = op['responses']['200']['content'][media_type]
+    example = media['examples'][key if chat else 'textCompleted' + ('Stream' if stream else '')]['value']
+    if stream:
+        records = example.rstrip().split('\n\n')
+        index = -2 if chat else -1  # Chat ends with [DONE], Responses with response.completed.
+        prefix, data = records[index].split('data: ', 1)
+        frame = json.loads(data)
+        target = frame if chat else frame['response']
+        target['usage'] = usage
+        records[index] = prefix + 'data: ' + json.dumps(frame)
+        upstream.return_value = httpx.Response(200, text='\n\n'.join(records) + '\n\n',
+                                              headers={'Content-Type': media_type})
+    else:
+        upstream.return_value = httpx.Response(200, json={**example, 'usage': usage})
+
+    response = client.post(path, json=body)
+    assert response.status_code == 200, response.text
+    if stream:
+        frames = [json.loads(line[6:]) for line in response.text.splitlines()
+                  if line.startswith('data: ') and line != 'data: [DONE]']
+        returned = frames[-1] if chat else frames[-1]['response']
+    else:
+        returned = response.json()
+    assert returned['usage'] == usage
+    ingress.finish.assert_called_once()
+    args, kwargs = ingress.finish.call_args
+    assert args[:3] == ('token', True, True)
+    receipt = args[3] if stream else kwargs['metering']
+    assert receipt['tokens'] == {
+        'status': 'unavailable', 'input_tokens': None, 'output_tokens': None, 'source': None,
+        'reason': 'UPSTREAM_USAGE_ABSENT' if usage is None else 'UPSTREAM_USAGE_INVALID',
+    }
+    Draft202012Validator({'components': spec['components'], '$ref': '#/components/schemas/TokenUsage'}).validate(
+        receipt['tokens'])
+    if stream:
+        validator, _ = sse_contract(path)
+        (validate_chat_stream if chat else validate_response_stream)(response.text, validator)
+    else:
+        assert response.headers['X-Usage-ID'] == receipt['id']
+        Draft202012Validator({'components': spec['components'], **media['schema']}).validate(returned)
+        if not chat:
+            validate_response_example(returned)
 
 
 def test_sync_error_examples_and_retry_hints():
@@ -574,9 +638,6 @@ def test_response_usage_constraints(responses_json):
         validator.validate(partial)
         validate_response_example(partial)
         assert tokens_from_response(partial, responses=True)['status'] == 'available'
-    for field in ('input_tokens', 'output_tokens'):
-        partial = {k: v for k, v in usage.items() if k != field}
-        assert not validator.is_valid({**body, 'usage': partial}), field
     for invalid in ({'input_tokens_details': []}, {'output_tokens_details': False}, {'input_tokens': -1},
                     {'input_tokens_details': {'cached_tokens': -1}}, {'output_tokens_details': {'reasoning_tokens': -1}},
                     {'input_tokens_details': {'cached_tokens': 0, 'cache_write_tokens': -1}},
@@ -682,10 +743,7 @@ def test_non_streaming_chat_response_contract(qwen_requests):
         counts = {k: usage[k] for k in ('prompt_tokens', 'completion_tokens')}
         validator.validate({**body, 'usage': counts})
         assert tokens_from_response({'usage': counts})['status'] == 'available'
-        for field in ('prompt_tokens', 'completion_tokens'):
-            partial = {k: v for k, v in usage.items() if k != field}
-            assert not validator.is_valid({**body, 'usage': partial})
-        for invalid in ({'usage': None}, {'choices': []}, {'choices': [choice, choice]},
+        for invalid in ({'usage': []}, {'usage': {'prompt_tokens': -1}}, {'choices': []}, {'choices': [choice, choice]},
                         {'choices': [{**choice, 'finish_reason': 'unknown'}]}):
             assert not validator.is_valid({**body, **invalid})
 
@@ -895,7 +953,7 @@ def test_chat_stream_chunk_constraints(chat_sse):
     usage = {'prompt_tokens': 1, 'completion_tokens': 2, 'total_tokens': 3}
     validator.validate({**chunk, 'choices': [], 'usage': usage})
     for fields in [
-        {'choices': []}, {'choices': [], 'usage': None}, {'choices': [], 'usage': {'total_tokens': 3}},
+        {'choices': []}, {'choices': [], 'usage': []}, {'choices': [], 'usage': {'total_tokens': -1}},
         {'choices': [choice, choice]}, {'choices': [{'index': 0}]}, {'choices': [{'delta': {}}]},
         {'choices': [{**choice, 'finish_reason': 'unknown'}]}, {'usage': usage},
         {'choices': [], 'usage': {**usage, 'tokens_per_second': 'fast'}}, {'object': 'chat.completion'},

@@ -51,12 +51,12 @@ EOF
 
 ### 响应与计量
 
-- 从 `choices[0].message.content` 读取回复。`usage` 返回上游原始 token 用量，`X-Usage-ID` 对应 MaaS 的最终收据，可通过 `/maas/v1/usages/{ident}` 获取。收据的 `tokens.status` 表示用量是否有有效上游报告。
+- 从 `choices[0].message.content` 读取回复。`usage` 保留上游用量，可能缺失、为 `null` 或只含部分字段。缺少 `prompt_tokens` 或 `completion_tokens` 时，MaaS 仍返回回复，收据中 `tokens.status=unavailable`，输入、输出计数均为 `null`。可用响应头 `X-Usage-ID` 查询 `/maas/v1/usages/{ident}` 核对收据。
 - 按当前部署配置，`qwen3.5-9b-fp8` 每个就绪副本最多同时处理 20 笔同步请求，额度满时返回 `429 SYNC_CAPACITY`。超时且结果未确认时，非流式或开流前返回 `503 UNKNOWN_BACKEND_ACTIVITY`，开流后连接仍可写时发送 `error` 事件。
 
 ### 流式响应
 
-给纯文本请求设置 `"stream": true`。响应类型是 `text/event-stream`。客户端按服务端逐条推送的事件（SSE）读取 `choices[0].delta.content`，并以 `data: [DONE]` 确认正常结束。传 `"stream_options":{"include_usage":true}` 时，完成标记前会返回一条 `choices: []` 的上游 token 用量分片。
+给纯文本请求设置 `"stream": true`。响应类型是 `text/event-stream`。客户端按服务端逐条推送的事件（SSE）读取 `choices[0].delta.content`，并以 `data: [DONE]` 确认正常结束。传 `"stream_options":{"include_usage":true}` 且上游提供用量分片时，MaaS 在完成标记前转发该分片。此时 `choices: []`，`usage` 也可能只含部分字段或为 `null`。
 
 MaaS 在收到上游结束标记后写入一笔最终用量收据，然后发送 `[DONE]`。流式响应头发出时收据尚未生成，用量核对可用 `GET /maas/v1/usages?source_type=sync&model=qwen3.5-9b-fp8` 配合时间范围。若结束标记前连接断开，MaaS 将未确认的尝试记录为 `UNKNOWN`。若连接仍可用，流中会返回 `error` 记录。出现断流后再次发送属于新请求。
 

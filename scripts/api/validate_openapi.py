@@ -171,7 +171,7 @@ def validate_chat_stream(value, validator):
         else:
             assert finished and records[i + 1:] == ['data: [DONE]'], 'Misplaced usage chunk'
             usage = frame['usage']
-            if 'total_tokens' in usage:
+            if usage is not None and {'prompt_tokens', 'completion_tokens', 'total_tokens'} <= usage.keys():
                 assert usage['total_tokens'] == usage['prompt_tokens'] + usage['completion_tokens']
     raise AssertionError('Stream did not end with [DONE] or error')
 
@@ -179,7 +179,7 @@ def validate_chat_stream(value, validator):
 def validate_response_example(value):
     """Check totals and structured text for a terminal Response, streamed or not."""
     usage = value.get('usage')
-    if usage is not None and 'total_tokens' in usage:
+    if usage is not None and {'input_tokens', 'output_tokens', 'total_tokens'} <= usage.keys():
         assert usage['total_tokens'] == usage['input_tokens'] + usage['output_tokens'], 'Invalid Responses total'
     if value['status'] != 'completed':
         return
