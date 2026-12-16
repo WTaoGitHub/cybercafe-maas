@@ -386,4 +386,4 @@ curl -H "Authorization: Bearer ${MAAS_API_KEY}" "${MAAS_BASE_URL}/maas/v1/tasks/
 
 [调用方手册](../handbooks/USER.md) · [端到端验收](../../e2e/README.md) · [运维派发上限](DISPATCH-LIMITS.md) · [副本调节](../framework/REPLICA-CONTROL-API.md)
 
-客户推理凭据仅用于业务接口。运维接口使用独立授权。[Batch 批处理](batch.openapi.yaml)仍为草案。
+客户推理凭据仅用于业务接口。运维接口使用独立授权。

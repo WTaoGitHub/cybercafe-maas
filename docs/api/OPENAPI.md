@@ -80,7 +80,7 @@ Responses 还可能收到 `response.incomplete`、`response.failed` 或 `error`�
 ## 其他规范与工具
 
 - 运维使用独立授权和规范。见[派发上限](DISPATCH-LIMITS.md)、[派发 OpenAPI](dispatch-limits.openapi.yaml) 和[调节器](replica-regulator.openapi.yaml)。
-- [Batch 草案](batch.openapi.yaml) 尚未上线。旧 `POST /ocr` 已退役，异步单图使用 [`POST /maas/v1/ocr`](CONSUMER-OCR.md#当前异步接口)。
+- 旧 `POST /ocr` 已退役，异步单图使用 [`POST /maas/v1/ocr`](CONSUMER-OCR.md#当前异步接口)。
 - 生成 curl 后，检查授权头和服务器地址。异步任务需替换示例文件 ID，为每笔新任务生成独立幂等键，重试同一笔时沿用键和请求体。历史示例中的资源 ID 不可复用。
 - 如果 VS Code 的 OpenAPI Preview 空白，可用插件自带的解析器检查两份规范能否打包。相关历史示例见[脱敏记录](examples/real-responses-20261102.json)。
 
