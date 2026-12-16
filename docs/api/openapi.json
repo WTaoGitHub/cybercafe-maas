@@ -7,16 +7,8 @@
   },
   "servers": [
     {
-      "url": "http://{host}:{port}",
-      "description": "受控 HTTP 业务入口，替换为管理员提供的主机名与端口。",
-      "variables": {
-        "host": {
-          "default": "maas-service"
-        },
-        "port": {
-          "default": "18831"
-        }
-      }
+      "url": "http://maas-service:18831",
+      "description": "受控 HTTP 业务入口。"
     },
     {
       "url": "https://{host}:{port}",

@@ -135,13 +135,8 @@ info:
     - 仅任务详情 `GET /maas/v1/tasks/{ident}` 支持 `usage_type` 筛选（`images` / `pages` / `tokens`），省略时返回完整最终收据（尚无最终收据时 `usage`
     为 `null`）；三个专用用量接口 `/maas/v1/usages`、`/maas/v1/usages/{ident}` 与 `/maas/v1/tasks/{ident}/usage` 始终返回完整最终收据。'
 servers:
-- url: http://{host}:{port}
-  description: 受控 HTTP 业务入口，替换为管理员提供的主机名与端口。
-  variables:
-    host:
-      default: maas-service
-    port:
-      default: '18831'
+- url: http://maas-service:18831
+  description: 受控 HTTP 业务入口。
 - url: https://{host}:{port}
   description: 仅在管理员提供 HTTPS 业务地址时使用，填写实际主机名与端口并验证证书。
   variables:
