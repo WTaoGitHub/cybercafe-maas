@@ -1,20 +1,23 @@
 import json
 from pathlib import Path
 from typing import get_args
-from unittest.mock import Mock
+from unittest.mock import AsyncMock, MagicMock, Mock
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 from jsonschema import Draft202012Validator, ValidationError
 from maas_platform.api import create_app
-from maas_platform.chat_connector import VISION_CHAT_MODEL
+from maas_platform.capacity_admission import unavailable
+from maas_platform.chat_connector import CHAT_DRIVER, VISION_CHAT_MODEL
 from maas_platform.config import Settings
 from maas_platform.consumer_ocr import AsyncConsumerOCRRequest
 from maas_platform.errors import ServiceError
 from maas_platform.metering import UsageType
-from maas_platform.responses_connector import TEXT_MODEL
+from maas_platform.responses_connector import RESPONSES_DRIVER, TEXT_MODEL
 from maas_platform.schemas import TaskDetail
 from scripts.api.validate_openapi import (
-    check_schema_keywords, validate_chat_stream, validate_qwen_request, validate_response_example, validate_response_stream,
+    check_schema_keywords, resolve, validate_chat_stream, validate_qwen_request, validate_response_example,
+    validate_response_stream, validate_sync_errors,
 )
 
 
@@ -187,6 +190,108 @@ def test_customer_docs_only_advertise_listed_qwen_models():
 
 CHAT = '/maas/v1/chat/completions'
 RESPONSES = '/maas/v1/responses'
+
+
+@pytest.fixture(params=[CHAT, RESPONSES])
+def sync_http(request, tmp_path):
+    """Exercise the real API and connectors offline, without startup migrations or a live backend."""
+    path = request.param
+    spec = json.loads((Path(__file__).resolve().parents[2] / 'docs/api/openapi.json').read_text())
+    op = spec['paths'][path]['post']
+    settings = Settings('unused', tmp_path, 'http://unused.invalid', tmp_path, tmp_path, tmp_path,
+                        max_input_bytes=1024, sync_slot_wait_seconds=0)
+    settings.catalog = Mock(return_value={
+        name: dict(driver=driver, revision='1', max_runtime_s=60, upstream_model=name)
+        for name, driver in ((TEXT_MODEL, CHAT_DRIVER), (VISION_CHAT_MODEL, RESPONSES_DRIVER))
+    })
+    auth = Mock()
+    auth.key_for.return_value = 'mock'
+    app = create_app(settings, auth=auth)
+    client = TestClient(app, raise_server_exceptions=False)
+    ingress = app.state.sync_ingress
+    ingress.service.db = MagicMock()
+    ingress.service.expire_sync = Mock()
+    ingress.finish = Mock(return_value=False)
+    upstream = Mock()
+    ingress.client_factory = lambda **kw: httpx.AsyncClient(transport=httpx.MockTransport(upstream), **kw)
+
+    def check(body, status, code):
+        response = client.post(path, json=body)
+        assert response.status_code == status, response.text
+        media = resolve(spec, op['responses'][str(status)])['content']['application/json']
+        value = response.json()
+        Draft202012Validator({'components': spec['components'], **media['schema']}).validate(value)
+        error = value['error']
+        if code != 'SERVICE_UNAVAILABLE':
+            assert response.headers['X-Request-ID'] == error['request_id']
+        assert 'Retry-After' not in response.headers
+        example = media['examples'][code]['value']['error']
+        # The message and generated request ID can differ across failures with the same code.
+        assert error['message'] and error['request_id']
+        assert {**example, 'message': error['message'], 'request_id': error['request_id']} == error
+
+    body = {'messages': [{'role': 'user', 'content': 'test'}]} if path == CHAT else {'input': 'test'}
+    return path, body, check, ingress, upstream
+
+
+def test_sync_error_examples_and_retry_hints():
+    spec = json.loads((Path(__file__).resolve().parents[2] / 'docs/api/openapi.json').read_text())
+    for path in (CHAT, RESPONSES):
+        validate_sync_errors(spec, path)
+        op = spec['paths'][path]['post']
+        for code in ('SYNC_CAPACITY', 'SYNC_CONTROLLER_CAPACITY', 'AUTH_UNAVAILABLE', 'CAPACITY_UNAVAILABLE'):
+            assert code in op['description']
+        assert 'UNKNOWN_BACKEND_ACTIVITY' in op['description']
+        for status, code in [('409', 'MODEL_REVISION_CHANGED'), ('415', 'IMAGE_FORMAT'), ('503', 'UNKNOWN_BACKEND_ACTIVITY')]:
+            media = resolve(spec, op['responses'][status])['content']['application/json']
+            error = media['examples'][code]['value']['error']
+            error['retryable'] = True
+            with pytest.raises(AssertionError):
+                validate_sync_errors(spec, path)
+            error['retryable'] = False
+    conflict = resolve(spec, spec['paths']['/maas/v1/tasks']['post']['responses']['409'])
+    assert 'IDEMPOTENCY_CONFLICT' in conflict['description']
+
+
+def test_sync_errors_before_dispatch(sync_http):
+    path, body, check, ingress, upstream = sync_http
+    for model in (TEXT_MODEL, VISION_CHAT_MODEL):
+        check(dict(body, model=model, chat_template_kwargs={'enable_thinking': True}), 422, 'SYNC_INPUT')
+    check({'input': 'x' * 2050}, 413, 'REQUEST_SIZE')
+    url = 'data:image/gif;base64,AA=='
+    image = {'type': 'image_url', 'image_url': {'url': url}} if path == CHAT else {'type': 'input_image', 'image_url': url}
+    field = 'messages' if path == CHAT else 'input'
+    check({'model': VISION_CHAT_MODEL, field: [{'role': 'user', 'content': [image]}]}, 415, 'IMAGE_FORMAT')
+    body['model'] = TEXT_MODEL
+    connection = ingress.service.db.transaction.return_value.__enter__.return_value
+    connection.execute.return_value.fetchone.return_value = dict(paused=False, capacity_policy_hash='', total=10, own=10)
+    check(body, 429, 'SYNC_CAPACITY')
+    catalog = ingress.service.settings.catalog
+    catalog.side_effect = [catalog.return_value, {TEXT_MODEL: dict(catalog.return_value[TEXT_MODEL], revision='2')}]
+    check(body, 409, 'MODEL_REVISION_CHANGED')
+    catalog.side_effect = None
+    ingress._admit = AsyncMock(side_effect=unavailable())
+    check(body, 503, 'CAPACITY_UNAVAILABLE')
+    ingress._admit.side_effect = RuntimeError('simulated internal failure')
+    check(body, 503, 'SERVICE_UNAVAILABLE')
+    upstream.assert_not_called()
+
+
+@pytest.mark.parametrize('model', [TEXT_MODEL, VISION_CHAT_MODEL])
+@pytest.mark.parametrize('stream', [False, True])
+def test_sync_upstream_http_errors(sync_http, model, stream):
+    _, body, check, ingress, upstream = sync_http
+    body.update(model=model, stream=stream)
+    ingress._admit = AsyncMock(return_value=('token', model))
+    upstream.return_value = httpx.Response(400)
+    check(body, 400, 'UPSTREAM_REJECTED')
+    for status in (429, 500, 503, 504):
+        upstream.return_value = httpx.Response(status)
+        check(body, 503, 'UNKNOWN_BACKEND_ACTIVITY')
+    upstream.return_value = httpx.Response(200, content=b'invalid')
+    check(body, 502, 'OUTPUT_INVALID')
+    upstream.side_effect = httpx.ReadTimeout('timeout')
+    check(body, 503, 'UNKNOWN_BACKEND_ACTIVITY')
 
 
 @pytest.fixture(scope='module')

@@ -142,10 +142,10 @@ notes = {
     },
     'ApiError': {'error': '结构化错误。'},
     'ApiErrorDetail': {
-        'code': '机器可读错误码（如 INPUT_INVALID、AUTH_DENIED、QUEUE_FULL、RESULT_EXPIRED、UNKNOWN_BACKEND_ACTIVITY）。错误码可能随新模型或策略扩展，调用方应对未列出的错误码按 HTTP 状态码与 retryable 做兜底处理。',
+        'code': '机器可读错误码，可能扩展。按接口、HTTP 状态码和错误码处理。同步推理遇到未知错误码时保留请求信息，避免自动重发。',
         'message': '错误说明，不作为程序分支依据。',
-        'retryable': '错误的可重试提示；完成状态不明的推理不得直接换键重放。',
-        'request_id': '服务器生成的关联 ID。',
+        'retryable': '临时错误提示。即使为 true，同步推理也只对接口列出的、确认尚未派发的错误自动重试。执行结果未知时禁止自动重发。',
+        'request_id': '服务器生成的请求关联 ID，用于排查问题，不能用于去重。',
     },
 }
 
@@ -173,8 +173,9 @@ for name, schema in S.items():
 
 S['ApiErrorDetail']['properties']['code']['example'] = 'INPUT_INVALID'
 S['ApiErrorDetail']['properties'].update({
-    'type': string('Responses 服务错误的类别，如 invalid_request_error。'),
-    'param': {'type': ['string', 'null'], 'description': 'Responses 错误关联的请求参数，无法定位时为 null。'},
+    'type': string('Responses 服务错误类别。401 为 authentication_error，403 为 permission_error，429 为 rate_limit_error，'
+                   '其余 4xx 为 invalid_request_error，5xx 为 server_error。Chat 和通用错误路径可能省略此字段。'),
+    'param': {'type': ['string', 'null'], 'description': 'Responses 服务错误关联的参数，无法定位时为 null。Chat 和通用错误路径可省略。'},
 })
 S['TaskError']['properties']['code']['example'] = 'DEADLINE_EXCEEDED'
 S['TaskView']['properties']['error_code']['example'] = 'DEADLINE_EXCEEDED'
@@ -797,7 +798,7 @@ S['TaskDetail']['properties']['result'] = {'oneOf': [ref('OCRResult'), {'type': 
 
 HEADERS = {
     'XRequestId': {
-        'description': '服务器生成的请求关联 ID；入口代理直接拒绝时可能缺失。',
+        'description': '服务器生成的请求关联 ID。入口直接返回错误或应用发生未捕获异常时可能缺失。',
         'schema': {'type': 'string'},
     },
     'Location': {
@@ -983,6 +984,106 @@ RESPONSE_CODE_MAP = {
 P = {}
 
 
+SYNC_RETRY_GUIDE = (
+    '\n\n### 两款 Qwen 的 HTTP 错误与重试\n\n'
+    '- 同步请求没有幂等去重。OpenAI Python SDK 默认可能对连接错误、408、409、429 和 5xx 自动重试两次。'
+    '建议设置 `max_retries=0`，由业务端决定是否重试。重复提交可能重复执行并产生多笔用量。\n'
+    '- 先检查 HTTP 状态码和 `Content-Type`。MaaS 的 HTTP 错误以 JSON 返回时，`error` 对象包含 `code`、`message`、`retryable` 和 `request_id`。'
+    '入口可能返回 HTML 或空响应，`X-Request-ID` 也可能缺失。开流后请按 HTTP 200 下的 SSE 事件判断结果。\n'
+    '- 仅当 `retryable=true` 且命中以下未派发错误时，建议自动重试。'
+    '429 限于 `SYNC_CAPACITY`、`SYNC_CONTROLLER_CAPACITY`，503 限于 `AUTH_UNAVAILABLE`、`CAPACITY_UNAVAILABLE`。'
+    '在业务总时限内最多重试 3 次，例如依次等待 1、2、4 秒并加入随机抖动。若收到 `Retry-After`，至少等待指定时间。服务不保证返回该头。\n'
+    '- 推理上游明确拒绝时，`UPSTREAM_REJECTED` 可保留 400、401、403、404、413、415、422。'
+    '上游推理返回 429 或 5xx 时，MaaS 通常返回 503 `UNKNOWN_BACKEND_ACTIVITY`。\n'
+    '- 其他错误、请求发出后超时、断流或结果不明时禁止自动重发。保留请求 ID、模型和时间，'
+    '通过 `GET /maas/v1/usages` 核对同步收据。未查到收据也无法证明请求未执行。'
+)
+
+# HTTP status, component suffix, customer guidance, examples (code, summary, message).
+SYNC_ERRORS = {
+    '400': ('BadRequest', '上游拒绝请求，检查模型输入与参数组合。入口也会拒绝带查询参数的请求。', [
+        ('UPSTREAM_REJECTED', '上游拒绝请求', 'Inference rejected by upstream'),
+    ]),
+    '401': ('Unauthorized', '检查 Bearer 凭据是否缺失或未登记。', [
+        ('UNAUTHENTICATED', '需要有效的推理凭据', 'Supply a registered inference key'),
+    ]),
+    '403': ('Forbidden', '检查凭据和模型访问权限。`AUTH_REVOKED` 表示凭据绑定已撤销。', [
+        ('AUTH_DENIED', '鉴权被拒绝', 'Credential or model access denied'),
+        ('MODEL_FORBIDDEN', '模型未授权', 'Model not allowed for this credential'),
+    ]),
+    '404': ('NotFound', '模型未登记。核对 `GET /maas/v1/models` 返回的模型 ID。', [
+        ('MODEL_NOT_FOUND', '模型未登记', 'Model capability not registered'),
+    ]),
+    '408': ('RequestTimeout', '入口读取请求超时。检查上传连接，可能没有响应体。', []),
+    '409': ('ModelRevisionChanged', '从参数校验到派发之间模型配置发生变化。请重新确认模型配置，禁止自动重发。', [
+        ('MODEL_REVISION_CHANGED', '模型配置已变化', 'Registered model configuration changed'),
+    ]),
+    '413': ('PayloadTooLarge', '缩小请求体（默认 20 MiB）。Qwen4 图片解码后合计最多 10 MiB，每张最多 2000 万像素。', [
+        ('REQUEST_SIZE', 'JSON 请求体超限', 'JSON request exceeds configured limit'),
+        ('INPUT_SIZE', '图片解码后总大小超限', 'Image exceeds decoded byte limit'),
+        ('IMAGE_PIXELS', '图片像素超限', 'Image exceeds 20 million pixels'),
+    ]),
+    '415': ('UnsupportedMediaType', 'Qwen4 请使用静态 JPEG 或 PNG，确保 data URL 声明与图片内容一致。', [
+        ('IMAGE_FORMAT', '图片媒体类型不支持', 'Unsupported data URL media type'),
+    ]),
+    '422': ('UnprocessableEntity', '`SYNC_INPUT` 表示 JSON、消息或生成参数无效，`SYNC_UNSUPPORTED` 表示模型不支持此接口。'
+            '9B 仅接受文本。Qwen4 遇到 `IMAGE_BASE64` 或 `IMAGE_INVALID` 时检查编码和图片内容。', [
+        ('SYNC_INPUT', '请求开启思考', 'Qwen4 only supports thinking disabled'),
+        ('IMAGE_BASE64', '图片编码无效', 'Invalid base64 image'),
+        ('IMAGE_INVALID', '图片数据无效', 'Input must be a valid PNG or JPEG'),
+    ]),
+    '429': ('TooManyRequests', '`SYNC_CAPACITY` 表示模型并发已满，`SYNC_CONTROLLER_CAPACITY` 表示控制器并发已满。'
+            '两者均未派发推理。请降低并发并有限退避重试。', [
+        ('SYNC_CAPACITY', '模型并发已满', 'Synchronous admission capacity reached'),
+        ('SYNC_CONTROLLER_CAPACITY', '控制器并发已满', 'Synchronous controller capacity is full (available_memory)'),
+    ]),
+    '502': ('BadGateway', '上游输出格式无效（`OUTPUT_INVALID`）、超限（`OUTPUT_SIZE`）、编码不支持（`OUTPUT_ENCODING`），'
+            '或入口与服务通信失败。推理可能已执行，禁止自动重发。', [
+        ('OUTPUT_INVALID', '上游 JSON 无效', 'Upstream returned invalid JSON'),
+        ('OUTPUT_SIZE', '输出超限', 'Inference output exceeds limit'),
+        ('OUTPUT_ENCODING', '上游使用压缩编码', 'Compressed responses are unsupported'),
+    ]),
+    '503': ('ServiceUnavailable', '仅鉴权暂不可用（`AUTH_UNAVAILABLE`）和执行容量暂不可用（`CAPACITY_UNAVAILABLE`）可退避重试。'
+            '维护暂停（`MAINTENANCE_PAUSED`）、后端隔离（`BACKEND_QUARANTINED`）或凭据配置异常（`BINDING_INVALID`）时请等待恢复或联系运维。'
+            '`UNKNOWN_BACKEND_ACTIVITY` 表示完成情况未知。`SERVICE_UNAVAILABLE` 即使 `retryable=true` 也无法确定执行阶段，禁止自动重发。', [
+        ('AUTH_UNAVAILABLE', '鉴权服务暂不可用', 'Upstream authentication unavailable'),
+        ('CAPACITY_UNAVAILABLE', '执行容量暂不可用', 'Model execution capacity is unavailable'),
+        ('UNKNOWN_BACKEND_ACTIVITY', '推理结果未知，禁止自动重发', 'Upstream completion is unconfirmed'),
+        ('SERVICE_UNAVAILABLE', '应用内部异常，禁止自动重发', 'Service temporarily unavailable'),
+    ]),
+    '504': ('GatewayTimeout', '入口等待上游超时。推理结果未知，禁止自动重发。', []),
+    'default': ('UnexpectedError', '其他 HTTP 错误（如 500）。响应格式不确定，保留排查信息，禁止自动重发。', []),
+}
+
+
+def sync_errors(*, responses):
+    """Keep the two HTTP envelopes separate from task errors and in-stream events."""
+    overrides = {}
+    for status, (suffix, description, examples) in SYNC_ERRORS.items():
+        name = ('Responses' if responses and examples else 'Sync') + suffix
+        overrides[status] = name
+        content = {}
+        if examples:
+            media = content['application/json'] = {'schema': ref('ApiError'), 'examples': {}}
+            for code, summary, message in examples:
+                retryable = code in ('SYNC_CAPACITY', 'SYNC_CONTROLLER_CAPACITY', 'AUTH_UNAVAILABLE',
+                                     'CAPACITY_UNAVAILABLE', 'SERVICE_UNAVAILABLE')
+                error = {'code': code, 'message': message, 'retryable': retryable, 'request_id': 'req_example'}
+                if responses and code not in ('REQUEST_SIZE', 'SERVICE_UNAVAILABLE'):
+                    kind = {'401': 'authentication_error', '403': 'permission_error', '429': 'rate_limit_error'}
+                    error['type'] = kind.get(status, 'server_error' if status.startswith('5') else 'invalid_request_error')
+                    error['param'] = None
+                    if code == 'SYNC_INPUT':
+                        error.update(message='Only enable_thinking=false is supported', param='chat_template_kwargs')
+                media['examples'][code] = {'summary': summary, 'value': {'error': error}}
+        if status in ('400', '408', '413', '502', '504'):
+            content['text/html'] = {'schema': {'type': 'string'}, 'example': f'<html>Gateway error {status}</html>'}
+        if status == 'default':
+            content['*/*'] = {'schema': {}}
+        RESPONSES[name] = {'description': description, 'headers': {'X-Request-ID': href('XRequestId')}, 'content': content}
+    return overrides
+
+
 def add(path, method, operation, summary, description, tag, success, body=None, params=(), codes=(), overrides=None):
     op = {
         'operationId': operation,
@@ -1108,7 +1209,7 @@ add(
     '9B 最大 2048，Qwen4 最大 8192。模板、输入和输出共享总上下文。\n'
     '- 仅 9B 可选 `min_tokens`（整数 0–2048），不得超过有效输出上限。省略或 0 允许自然结束。'
     '该值控制引擎允许生成结束标记前的生成 token 数。输入与输出上限合计须符合 2048 token 上下文。\n'
-    '- 传输完成状态不明时请避免自动重发，同步请求的重发会被当作新请求处理。',
+    '- Chat 的 HTTP 错误直接读取 `error.code`，不依赖 `type` 和 `param`。' + SYNC_RETRY_GUIDE,
     'Chat Completions',
     {200: json_response('非流式 Chat JSON 或流式 SSE。', {'oneOf': [ref('ChatResponse'), ref('OCRChatResponse')]},
                         copy.deepcopy(sync_headers))},
@@ -1148,8 +1249,7 @@ add(
             },
         },
     }}},
-    codes=['400', '404', '429', '502'],
-    overrides={'400': 'BadRequest'},
+    codes=SYNC_ERRORS, overrides=sync_errors(responses=False),
 )
 chat_media = P['/maas/v1/chat/completions']['post']['responses']['200']['content']
 chat_media['application/json']['examples'] = {
@@ -1332,12 +1432,14 @@ add(
     '`response.failed` 表示生成失败。收到 `error` 或未收到终态就断流时，请保留请求 ID 并先核对收据。无需等待 `[DONE]`。\n'
     '- 成功时写入一笔同步 token 收据。非流式通过 `X-Usage-ID` 查询。流式不返回此响应头，'
     '通过 `GET /maas/v1/usages` 按 `source_type=sync`、模型与入账时间查询。'
-    '截断时保留上游报告的用量，不生成成功收据。发送后不确定是否完成时避免自动重发。',
+    '截断时保留上游报告的用量，不生成成功收据。\n'
+    '- HTTP 服务错误通常带 `error.type` 和 `error.param`（可为 null）。请求体超限、框架校验或内部异常时可能省略这两个字段。'
+    + SYNC_RETRY_GUIDE,
     'Responses',
     {200: json_response('非流式 Response 对象或流式 SSE。', ref('ModelResponse'), copy.deepcopy(sync_headers))},
     {'required': True, 'content': {'application/json': {
         'schema': ref('ResponsesRequest'), 'examples': response_examples}}},
-    codes=['400', '404', '409', '415', '429', '502'], overrides={'400': 'BadRequest'},
+    codes=SYNC_ERRORS, overrides=sync_errors(responses=True),
 )
 
 

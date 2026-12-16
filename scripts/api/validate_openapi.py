@@ -283,6 +283,37 @@ def validate_qwen_request(path, body):
             return vision_chat_input(body, Settings.max_input_bytes)
 
 
+def validate_sync_errors(doc, path):
+    """Check the published HTTP examples separately from errors inside a 200 stream."""
+    op = doc['paths'][path]['post']
+    assert 'max_retries=0' in op['description'], path
+    retry_hints = {
+        '429': {'SYNC_CAPACITY', 'SYNC_CONTROLLER_CAPACITY'},
+        # The generic exception handler sets a hint without confirming dispatch.
+        '503': {'AUTH_UNAVAILABLE', 'CAPACITY_UNAVAILABLE', 'SERVICE_UNAVAILABLE'},
+    }
+    for status in ('400', '401', '403', '404', '408', '409', '413', '415', '422', '429', '502', '503', '504', 'default'):
+        response = resolve(doc, op['responses'][status])
+        content = response['content']
+        if status in ('400', '408', '413', '502', '504'):
+            html = content['text/html']
+            Draft202012Validator(html['schema']).validate(html['example'])
+        if status in ('408', '504', 'default'):
+            continue
+        examples = content['application/json']['examples']
+        hints = retry_hints.get(status, set())
+        assert examples and hints <= examples.keys(), (path, status)
+        for code, example in examples.items():
+            error = example['value']['error']
+            assert error['code'] == code and 'IDEMPOTENCY' not in code, (path, status, code)
+            has_details = path.endswith('/responses') and code not in ('REQUEST_SIZE', 'SERVICE_UNAVAILABLE')
+            if has_details:
+                assert {'type', 'param'} <= error.keys(), (path, code)
+            else:
+                assert not {'type', 'param'} & error.keys(), (path, code)
+            assert error['retryable'] is (code in hints), (path, code)
+
+
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
     doc = json.loads((ROOT / 'docs/api/openapi.json').read_text())
@@ -378,6 +409,7 @@ def main(argv=None):
     # 3. Validate all examples (inline responses, components.responses, requestBodies, schemas).
     count = 0
     for path, check_stream in [(sync_path, validate_chat_stream), ('/maas/v1/responses', validate_response_stream)]:
+        validate_sync_errors(doc, path)
         stream = doc['paths'][path]['post']['responses']['200']['content']['text/event-stream']
         validator = Draft202012Validator({'components': doc['components'], **stream['x-sse-data-schema']})
         for example in stream['examples'].values():
