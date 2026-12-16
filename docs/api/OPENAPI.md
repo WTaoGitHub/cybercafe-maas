@@ -1,10 +1,26 @@
 # OpenAPI / Swagger 接口文档
 
-[客户手册](README.md) · [Responses 接入指南](RESPONSES.md) · [模型与并发](RESPONSES.md#模型与额度) · [用量对账](README.md#用量列表分页与对账)
+[客户手册](README.md) · [Responses 公共协议](RESPONSES.md) · [模型与并发](RESPONSES.md#模型与额度) · [用量对账](README.md#用量列表分页与对账)
 
-本文于 2026-12-15 更新，对应 `info.version` 为 `2026-12-15` 的客户规范。两种格式均为 OpenAPI **3.1.0**，可导入支持 3.1 的 Swagger Editor 或 Swagger UI。 [openapi.yaml](openapi.yaml) · [openapi.json](openapi.json)
+本文于 2026-12-16 更新，对应 `info.version` 为 `2026-12-16` 的客户规范。两种格式均为 OpenAPI **3.1.0**，可导入支持 3.1 的 Swagger Editor 或 Swagger UI。 [openapi.yaml](openapi.yaml) · [openapi.json](openapi.json)
 
 规范覆盖 12 个客户操作，均使用 Bearer 推理 Key 鉴权。管理员在服务端将 Key 绑定到 `project`，任务、文件、幂等键空间和用量收据均按项目隔离。
+
+## 按模型组选择请求示例
+
+导入统一规范后，在对应的 POST 操作下选择请求示例。下表列出示例键，预览工具也可能显示中文标题。表中路径相对于 `/maas/v1`。
+
+| 模型组 | 操作与示例 | 成功后读取 |
+|---|---|---|
+| [多模态生成](MULTIMODAL.md) | `/responses` 的 `visionSchema` 或 `stream`，两款 Qwen4 共用 | `output` 中的文本或完成事件 |
+| [纯文本生成](TEXT.md) | `/responses` 的 `text`，`/chat/completions` 的 `textChat` 或 `textChatStream` | Responses 取 `output`，Chat 取 `choices` |
+| [通用文字识别](CONSUMER-OCR.md) | `/chat/completions` 的 `chatOCR`，`/ocr` 的 `base64`，`/tasks` 的 `inlineBase64` | 同步二次解析 `choices[0].message.content`，异步取 `result.lines` |
+| [单图信息提取](EXTRACTION.md) | `/tasks` 的 `ovisJsonObject` 或 `ovisJsonSchema` | `result.text` |
+| [文档解析](DOCUMENT.md) | `/tasks` 的 `documentReference`、`documentBase64` 或 `documentUrl` | `result.pages` 或 `result.markdown` |
+
+异步示例先返回任务 ID。用 [`GET /maas/v1/tasks/{ident}`](README.md#get-maasv1tasksident) 查询结果。
+
+## 接口索引
 
 | 方法 | 路径 | 用途 |
 | --- | --- | --- |
@@ -37,7 +53,7 @@
 | Responses | `response.output_text.delta` 事件中的 `delta` | 收到 `response.completed` | `response.usage` 位于完成事件内 |
 | 9B 文本 Chat | `choices[0].delta.content` | 收到 `data: [DONE]` | 传 `stream_options.include_usage=true` 后读取结束前的用量分片 |
 
-Responses 还可能收到 `response.incomplete`、`response.failed` 或 `error`。截断时可检查实际用量，没有成功收据。若终态前断开连接，先对账再决定是否重试。PP-OCRv4 同步 Chat 只支持非流式。见 [Responses 示例](RESPONSES.md#流式生成) 和 [Chat 示例](README.md#流式响应)。
+Responses 还可能收到 `response.incomplete`、`response.failed` 或 `error`。截断时可检查实际用量，没有成功收据。若终态前断开连接，先对账再决定是否重试。PP-OCRv4 同步 Chat 只支持非流式。见 [Responses 示例](RESPONSES.md#流式生成) 和 [Chat 示例](TEXT.md#流式响应)。
 
 ## 用量查询
 
@@ -56,6 +72,8 @@ Responses 还可能收到 `response.incomplete`、`response.failed` 或 `error`�
 ```
 
 校验器需要 `openapi-spec-validator` 和 `pyyaml`，会核对标准格式、JSON 与 YAML 一致性、业务路由、代理白名单、响应头、引用与示例。此过程不连接推理服务。
+
+<a name="openapi-preview空白问题修复2026-11-02"></a>
 
 ## 其他规范与工具
 

@@ -123,12 +123,12 @@ def merge_ovis(doc):
     create = paths['/maas/v1/tasks']['post']
     create_examples = create['requestBody']['content']['application/json']['examples']
     create_examples['ovisJsonObject'] = {
-        'summary': 'OvisOCR3：公网 image_url + 自定义 prompt + json_object',
+        'summary': '单图信息提取 · OvisOCR3：公网 image_url + 自定义 prompt + json_object',
         'description': '提交 OvisOCR3 多模态任务，使用公网图片地址、自定义抽取指令和 JSON 对象输出约束。',
         'value': ovis_json_object_example,
     }
     create_examples['ovisJsonSchema'] = {
-        'summary': 'OvisOCR3：artifact_id + 自定义 prompt + json_schema',
+        'summary': '单图信息提取 · OvisOCR3：artifact_id + 自定义 prompt + json_schema',
         'description': '提交 OvisOCR3 多模态任务，使用已上传图片 artifact 与受约束 JSON Schema 解码。',
         'value': ovis_json_schema_example,
     }

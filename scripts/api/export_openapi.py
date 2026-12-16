@@ -651,8 +651,10 @@ add(
     overrides={'400': 'BadRequestIdempotency'},
 )
 P['/maas/v1/ocr']['post']['requestBody']['content']['application/json']['examples'] = {
-    'base64': {'value': {'model': 'PP-OCRv4', 'image_base64': inline_example['input']['image']['image_base64']}},
+    'base64': {'summary': '通用文字识别 · 内嵌图片',
+               'value': {'model': 'PP-OCRv4', 'image_base64': inline_example['input']['image']['image_base64']}},
     'withoutBoxes': {
+        'summary': '通用文字识别 · 省略行坐标',
         'value': {
             'model': 'PP-OCRv4',
             'image_base64': inline_example['input']['image']['image_base64'],
@@ -660,7 +662,8 @@ P['/maas/v1/ocr']['post']['requestBody']['content']['application/json']['example
             'max_attempts': 1,
         }
     },
-    'url': {'value': {'model': 'PP-OCRv4', 'image_url': url_example['input']['image']['image_url']}},
+    'url': {'summary': '通用文字识别 · 公网图片 URL',
+            'value': {'model': 'PP-OCRv4', 'image_url': url_example['input']['image']['image_url']}},
 }
 
 # 2. /maas/v1/chat/completions
@@ -680,13 +683,26 @@ add(
     {200: json_response('非流式 Chat JSON 或流式 SSE。', ref('ChatResponse'), copy.deepcopy(sync_headers))},
     {'required': True, 'content': {'application/json': {
         'schema': {'oneOf': [ref('ChatRequest'), ref('TextChatRequest')]},
-        'examples': {'textChat': {'value': {'model': 'qwen3.5-9b-fp8',
-                                          'messages': [{'role': 'user', 'content': '用一句话解释什么是显存。'}],
-                                          'min_tokens': 8, 'max_tokens': 64, 'stream': False}},
-                     'textChatStream': {'value': {'model': 'qwen3.5-9b-fp8',
-                                                'messages': [{'role': 'user', 'content': '中国的首都是哪里？'}],
-                                                'max_tokens': 64, 'stream': True,
-                                                'stream_options': {'include_usage': True}}}},
+        'examples': {
+            'textChat': {
+                'summary': '纯文本生成 · 9B 非流式',
+                'value': {'model': TEXT_MODEL, 'messages': [{'role': 'user', 'content': '用一句话解释什么是显存。'}],
+                          'min_tokens': 8, 'max_tokens': 64, 'stream': False},
+            },
+            'textChatStream': {
+                'summary': '纯文本生成 · 9B 流式',
+                'value': {'model': TEXT_MODEL, 'messages': [{'role': 'user', 'content': '中国的首都是哪里？'}],
+                          'max_tokens': 64, 'stream': True, 'stream_options': {'include_usage': True}},
+            },
+            'chatOCR': {
+                'summary': '通用文字识别 · PP-OCRv4 单图',
+                'value': {'model': 'PP-OCRv4', 'stream': False, 'messages': [{
+                    'role': 'user', 'content': [{
+                        'type': 'image_url', 'image_url': {'url': inline_example['input']['image']['image_base64']},
+                    }],
+                }]},
+            },
+        },
     }}},
     codes=['400', '404', '429', '502'],
     overrides={'400': 'BadRequest'},
@@ -707,11 +723,11 @@ def color_image(color):
 
 
 response_examples = {
-    'text': {'summary': '9B 文本', 'value': {
+    'text': {'summary': '纯文本生成 · 9B 文本', 'value': {
         'model': TEXT_MODEL, 'input': '17 + 25 等于多少？只回答数字。', 'max_output_tokens': 64}},
-    'stream': {'summary': 'Qwen4 流式文本', 'value': {
+    'stream': {'summary': '多模态生成 · Qwen4 流式文本', 'value': {
         'model': VISION_MODELS[0], 'input': '17 + 25 等于多少？只回答数字。', 'stream': True}},
-    'visionSchema': {'summary': 'Qwen4 双图与 JSON Schema', 'value': {
+    'visionSchema': {'summary': '多模态生成 · Qwen4 双图与 JSON Schema', 'value': {
         'model': VISION_MODELS[1],
         'input': [{'role': 'user', 'content': [
             {'type': 'input_text', 'text': '按顺序填写两张图片的颜色。返回 JSON，字段为 first 和 second。'},
@@ -816,8 +832,8 @@ add(
     '提交异步任务',
     '统一异步任务受理入口，按 `model` 校验输入与参数；新任务返回 `202`，幂等复用返回 `200`（受理仅表示入队；维护暂停期间仍可能入队，等待队列满返回 `429` 且不创建任务）。\n\n'
     '### 模型与输入规则\n'
-    '- **标准单图 OCR（`PP-OCRv4` / `ocr.default`）**：`input.image` 支持 `artifact_id`、`image_base64`（严格 PNG/JPEG 裸 base64 或 data URL）或公开 `image_url` 三选一（保留旧 `data_url`/`url` 弃用别名，不可混用）。`image_url` 在返回 `202` 前同步抓取（10 秒超时、限公网 80/443 无重定向、并发全局 4 / 每 project 4，满额 `429/IMAGE_FETCH_CAPACITY`），同键抓取中返回 `409/IDEMPOTENCY_IN_PROGRESS`。所有输入方式的 JSON 请求体默认最多 20 MiB。Base64 解码后或从 URL 下载的 PNG/JPEG 文件默认最多 10 MiB，图片宽 × 高最多 20,000,000 像素。`parameters` 支持 `return_boxes`。\n'
-    '- **多模态单图抽取/OCR（`OvisOCR3` / `ocr.ovisocr3`）**：`input` 支持上述三类单图及可选 `prompt`（1–8000 字符）；`parameters` 支持 `max_tokens`（1–8192，默认 4096）、`temperature`（0.0–1.0，默认 0.0）与 `response_format`（`text` / `json_object` / ≤16384B `json_schema`），`enable_thinking` 固定关闭；输出为 `OvisOCRResult`。\n'
+    '- **通用文字识别（`PP-OCRv4` / `ocr.default`）**：`input.image` 支持 `artifact_id`、`image_base64`（严格 PNG/JPEG 裸 base64 或 data URL）或公开 `image_url` 三选一（保留旧 `data_url`/`url` 弃用别名，不可混用）。`image_url` 在返回 `202` 前同步抓取（10 秒超时、限公网 80/443 无重定向、并发全局 4 / 每 project 4，满额 `429/IMAGE_FETCH_CAPACITY`），同键抓取中返回 `409/IDEMPOTENCY_IN_PROGRESS`。所有输入方式的 JSON 请求体默认最多 20 MiB。Base64 解码后或从 URL 下载的 PNG/JPEG 文件默认最多 10 MiB，图片宽 × 高最多 20,000,000 像素。`parameters` 支持 `return_boxes`。\n'
+    '- **单图信息提取（`OvisOCR3` / `ocr.ovisocr3`）**：`input` 支持上述三类单图及可选 `prompt`（1–8000 字符）；`parameters` 支持 `max_tokens`（1–8192，默认 4096）、`temperature`（0.0–1.0，默认 0.0）与 `response_format`（`text` / `json_object` / ≤16384B `json_schema`），`enable_thinking` 固定关闭；输出为 `OvisOCRResult`。\n'
     '- **多页文档解析（`Unlimited-OCR-2` / `document.unlimited-ocr-2`）**：在文档合并模块补充规则。\n\n'
     '### 调用与重试注意事项\n'
     f'- `max_attempts` {max_attempts_note}\n'
@@ -847,17 +863,17 @@ P['/maas/v1/tasks']['post']['responses']['422'] = json_response(
 S['TaskCreate']['examples'] = [ref_example, inline_example, url_example]
 P['/maas/v1/tasks']['post']['requestBody']['content']['application/json']['examples'] = {
     'artifactReference': {
-        'summary': '方式一：引用已上传图片',
+        'summary': '通用文字识别 · PP-OCRv4 已上传图片',
         'description': '先通过 POST /maas/v1/artifacts 上传图片，将 art_REPLACE_WITH_UPLOADED_ID 替换为真实返回 ID。',
         'value': ref_example,
     },
     'inlineBase64': {
-        'summary': '方式二：image_base64 内嵌 PNG',
+        'summary': '通用文字识别 · PP-OCRv4 内嵌 PNG',
         'description': '有效 4×3 白色 PNG 示例；实际调用请替换为业务图片完整 base64 或 data URL。',
         'value': inline_example,
     },
     'remoteImageUrl': {
-        'summary': '方式三：公网图片 URL',
+        'summary': '通用文字识别 · PP-OCRv4 公网图片 URL',
         'description': '替换为服务端可直连下载的公开 HTTP(S) PNG/JPEG 地址（80/443 端口、无重定向/私网/鉴权）。',
         'value': url_example,
     },
@@ -1173,16 +1189,27 @@ doc = {
     'openapi': '3.1.0',
     'info': {
         'title': 'Cybercafe MaaS 推理 API',
-        'version': '2026-12-15',
+        'version': '2026-12-16',
         'description': (
-            '## 概览与模型\n'
-            '本规范定义 Cybercafe MaaS 的 12 个客户操作。\n'
-            '- **标准单图 OCR（`PP-OCRv4` / 兼容名 `ocr.default`）**支持同步 Chat `POST /maas/v1/chat/completions`、异步快捷入口 `POST /maas/v1/ocr`（总期限 120 秒）与统一任务入口 `POST /maas/v1/tasks`。\n'
-            '- **多模态单图抽取与 OCR（`OvisOCR3` / 兼容名 `ocr.ovisocr3`）**：通过 `POST /maas/v1/tasks` 提交单图与可选 `prompt`，支持 `text`、`json_object` 和 `json_schema` 输出约束。\n'
-            '- **多页文档解析（`Unlimited-OCR-2` / 兼容名 `document.unlimited-ocr-2`）**：通过 `POST /maas/v1/tasks` 提交 PDF、PNG 或 JPEG，支持 `artifact_id`、`document_base64` 和 `document_url` 三种输入方式，输出结构化版面与 Markdown。\n\n'
-            '- **Responses** 通过 `POST /maas/v1/responses` 提交文本和 Qwen4 多图结构化请求，按输入输出 token 计量。\n'
-            '- **文本对话（`qwen3.5-9b-fp8`）**：通过 `POST /maas/v1/chat/completions` 发送纯文本消息，成功收据记录上游 token 用量。\n\n'
-            '通过 `GET /maas/v1/models` 查询当前凭据可见的对外模型（仅返回新名，兼容别名沿用同一授权）。\n\n'
+            '## 概览与模型组\n\n'
+            '本规范定义 Cybercafe MaaS 的 12 个客户操作。先用 `GET /maas/v1/models` 查询已授权的模型名，再按组选择请求示例。下列路径均相对于 `/maas/v1`。兼容名沿用同一授权。\n\n'
+            '### 多模态生成\n\n'
+            f'`{VISION_MODELS[0]}` 和 `{VISION_MODELS[1]}` 共用 `POST /responses`。切换模型只需修改 `model`。'
+            '选择 `visionSchema` 发送两张图片并指定 JSON 输出结构，或选择 `stream` 流式返回文本。\n\n'
+            '### 纯文本生成\n\n'
+            f'`{TEXT_MODEL}` 支持 `POST /responses`（`text`）和 `POST /chat/completions`（`textChat`、`textChatStream`）。'
+            '两种协议都按输入和输出 token 计量，流式成功标记分别为 `response.completed` 和 `[DONE]`。\n\n'
+            '### 通用文字识别\n\n'
+            '`PP-OCRv4`（兼容名 `ocr.default`）用 `POST /chat/completions`（`chatOCR`）同步识别单图，二次解析 `choices[0].message.content`。'
+            '异步用 `POST /ocr`（总期限 120 秒）或 `POST /tasks`（`inlineBase64`），成功后读取 `result.lines`。\n\n'
+            '### 单图信息提取\n\n'
+            '`OvisOCR3`（兼容名 `ocr.ovisocr3`）用 `POST /tasks`（`ovisJsonObject`、`ovisJsonSchema`）提交 `input.image` 和可选 `input.prompt`。'
+            '支持文本和结构化输出，`result.text` 始终是字符串。\n\n'
+            '### 文档解析\n\n'
+            '`Unlimited-OCR-2`（兼容名 `document.unlimited-ocr-2`）用 `POST /tasks`（`documentReference`、`documentBase64`、`documentUrl`）'
+            '在 `input.document` 中提交 PDF、PNG 或 JPEG。逐页读取 `result.pages`，全文读取 `result.markdown`。\n\n'
+            '### 公共接口\n\n'
+            '异步任务共用 `GET /tasks/{ident}` 查询状态和结果。文件、取消和用量收据按公共接口处理。\n\n'
             '文档中的示例 ID 仅用于展示接口格式。实际调用时，请使用接口返回的真实 ID。\n\n'
             '> **Batch 批处理状态提示**：Batch 批处理尚未实现，仅作参考；其独立草案维护在仓库 `docs/api/batch.openapi.yaml`（[E2 #3](https://github.com/WTaoGitHub/cybercafe-maas/issues/3)），不包含在本正式规范中。\n\n'
             '## 服务地址（Server）\n\n'
@@ -1227,7 +1254,7 @@ doc = {
         {'name': 'Chat Completions', 'description': '9B 文本对话或 PP-OCRv4 单图识别。'},
         {'name': '文件', 'description': '上传和下载 project 隔离的输入与结果文件。'},
         {'name': '异步任务', 'description': '受理、查询和取消持久任务。'},
-        {'name': '模型能力', 'description': '查询已登记及获授权能力（非实时 GPU 健康检查）。'},
+        {'name': '模型能力', 'description': '查询已授权的模型名称，实际并发取决于可用容量。'},
         {'name': '计量', 'description': '最终成功图片/页数与上游真实 token 用量事实，价格与计费归下游。'},
     ],
     'paths': P,

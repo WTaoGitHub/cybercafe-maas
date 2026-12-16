@@ -251,19 +251,19 @@ def merge_document(doc):
     }
     schemas['TaskCreate']['examples'].append(example)
     create['requestBody']['content']['application/json']['examples']['documentReference'] = {
-        'summary': 'Unlimited-OCR-2：PDF 或单图文档',
+        'summary': '文档解析 · Unlimited-OCR-2：PDF 或单图文档',
         'description': '先通过 POST /maas/v1/artifacts 上传 PDF 或图片，再替换为返回的 artifact ID。',
         'value': example,
     }
     create_examples = create['requestBody']['content']['application/json']['examples']
     inline_image = create_examples['inlineBase64']['value']['input']['image']['image_base64']
     create_examples['documentBase64'] = {
-        'summary': 'Unlimited-OCR-2 内嵌 Base64',
+        'summary': '文档解析 · Unlimited-OCR-2 内嵌 Base64',
         'description': '示例内嵌单张 PNG。提交 PDF 时可使用 data:application/pdf;base64, 后接完整 Base64。',
         'value': {**example, 'input': {'document': {'document_base64': inline_image}}},
     }
     create_examples['documentUrl'] = {
-        'summary': 'Unlimited-OCR-2 公网文档 URL',
+        'summary': '文档解析 · Unlimited-OCR-2 公网文档 URL',
         'description': '请替换为 MaaS 可直接下载的公开 PDF、PNG 或 JPEG 地址。',
         'value': {**example, 'input': {'document': {'document_url': 'https://example.org/replace-with-document.pdf'}}},
     }

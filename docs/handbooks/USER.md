@@ -1,6 +1,6 @@
 # MaaS 调用方手册
 
-调用 Qwen 请从 [Responses 指南](../api/RESPONSES.md) 或 [9B 文本 Chat](../api/README.md#33-同步文本-chat) 开始。下文展示 PP-OCRv4 同步与异步调用、任务轮询、文件下载和 OvisOCR3 结构化提取。文档解析请参考 [Unlimited-OCR-2](../../deploy/maas/DOCUMENT-OCR.md)。
+从[模型组索引](../api/README.md)选择[多模态生成](../api/MULTIMODAL.md)、[纯文本生成](../api/TEXT.md)、[通用文字识别](../api/CONSUMER-OCR.md)、[单图信息提取](../api/EXTRACTION.md)或[文档解析](../api/DOCUMENT.md)。下文展示 PP-OCRv4 同步与异步调用、任务轮询、文件下载和 OvisOCR3 结构化提取。
 
 ## 1. 使用前准备
 

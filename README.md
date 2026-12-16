@@ -1,6 +1,6 @@
 # GPUStack + GPU OCR 两节点试验
 
-[MaaS 客户 API 手册](docs/api/README.md) · [Qwen Responses 接入指南](docs/api/RESPONSES.md) · [OpenAPI YAML](docs/api/openapi.yaml) · [OpenAPI JSON](docs/api/openapi.json)
+[按模型组查阅 MaaS API](docs/api/README.md) · [公共接口](docs/api/README.md#接口列表) · [OpenAPI 示例索引](docs/api/OPENAPI.md) · [OpenAPI YAML](docs/api/openapi.yaml) · [OpenAPI JSON](docs/api/openapi.json)
 
 当前系统文档入口：[开发、运维及分角色用户手册](docs/handbooks/README.md)。以下保留早期试验说明；当前常驻部署与维护以新手册为准。
 

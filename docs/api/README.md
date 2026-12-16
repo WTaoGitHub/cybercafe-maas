@@ -1,21 +1,59 @@
 # MaaS 客户 API 手册
 
-2026-12-15 · [Responses 接入指南](RESPONSES.md) · [OpenAPI 使用说明](OPENAPI.md) · [YAML](openapi.yaml) · [JSON](openapi.json)
+[接入与认证](#接入信息) · [公共接口](#接口列表) · [用量与收据](#用量与收据) · [错误处理](#错误格式与处理) · [OpenAPI 使用说明](OPENAPI.md) · [YAML](openapi.yaml) · [JSON](openapi.json)
 
-| 我想做什么 | 从这里开始 |
-|---|---|
-| 调用 Qwen 文本生成、多图理解、结构化输出 | [Responses 快速开始](RESPONSES.md#快速开始) |
-| 沿用 Chat 消息和流式格式 | [9B 文本 Chat](#33-同步文本-chat) |
-| 识别单张图片 | [同步 Chat OCR](#32-同步-chat-入口) 或 [异步 OCR 快捷入口](CONSUMER-OCR.md#当前异步接口) |
-| 提取单图字段、解析 PDF 或查询任务 | [异步任务提交](#5-异步任务提交) · [模型选择](#7-模型列表与请求格式) · [查询与取消](#6-任务查询与取消) |
-| 核对 token 和成功用量 | [收据查询](#11-用量与收据) · [分页对账](#用量列表分页与对账) |
-| 排查拒绝、超时或断流 | [限制与保留](#9-限制保留与失败语义) · [错误处理](#10-错误格式与处理) |
+<a name="7-模型列表与请求格式"></a>
+<a name="3-同步推理与-ocr"></a>
 
-## 1. 接入信息
+## 按模型组接入
 
-### 1.1 Base URL
+先用 [`GET /maas/v1/models`](#base-url) 查当前凭据可用的模型，再按下表选一份指南。组内使用相同的请求格式和结果解析方法。切换两款 Qwen4 时，只需替换 `model`。
 
-从管理员取得业务入口根地址和已授权的推理凭据。下文统一用 `MAAS_BASE_URL` 和 `MAAS_API_KEY` 表示这两个环境变量。根地址不含路径，末尾不带斜线。受控同机容器的业务入口见[部署说明](../../deploy/maas/NEW-PC-ROLLOUT.md#方案-c-固定-http-消费者入口)。其他网络使用管理员交付的地址，HTTPS 需验证证书。
+| 模型组与调用示例 | `model` 完整名称 | 推理接口 | 输入与结果 |
+|---|---|---|---|
+| [多模态生成](MULTIMODAL.md) | `qwen4-35b-a3b-ud-q4-k-xl`、`qwen4-35b-a3b-ud-iq4-xs` | Responses | 文本可附图，返回文本或符合指定结构的 JSON |
+| [纯文本生成](TEXT.md) | `qwen3.5-9b-fp8` | Responses、Chat | 纯文本，支持流式和非流式 |
+| [通用文字识别](CONSUMER-OCR.md) | `PP-OCRv4` | Chat、`/maas/v1/ocr`、`/maas/v1/tasks` | 单张图片，返回文字、行坐标和置信度 |
+| [单图信息提取](EXTRACTION.md) | `OvisOCR3` | `/maas/v1/tasks` | 单张图片和可选提示词，返回文本或 JSON 字符串 |
+| [文档解析](DOCUMENT.md) | `Unlimited-OCR-2` | `/maas/v1/tasks` | PDF、PNG 或 JPEG，返回分页版面与 Markdown |
+
+Chat 指 `/maas/v1/chat/completions`，Responses 指 `/maas/v1/responses`。模型可见时仍可能因并发已满返回 429。
+
+<a name="31-异步-ocr-快捷入口"></a>
+<a name="32-同步-chat-入口"></a>
+<a name="8-pp-ocrv4-结果字段"></a>
+<a name="ovisocr3-异步任务补充说明"></a>
+
+### 按调用方式查找
+
+- **单图识别**　希望当前请求直接返回文字时用 [PP-OCRv4 同步 Chat](CONSUMER-OCR.md#同步-chat)。需要任务 ID 时用[异步快捷入口](CONSUMER-OCR.md#当前异步接口)或[标准任务](CONSUMER-OCR.md#标准任务)。三种方式的[结果字段](CONSUMER-OCR.md#结果字段)相同，读取位置不同。
+- **异步任务**　[OvisOCR3](EXTRACTION.md) 和 [PP-OCRv4](CONSUMER-OCR.md) 使用 `input.image`，[Unlimited-OCR-2](DOCUMENT.md) 使用 `input.document`。三者共用[提交](#异步任务提交)、[查询与取消](#任务查询与取消)、[文件下载](#get-maasv1artifactsident)。
+- **兼容名称**　`PP-OCRv4`、`OvisOCR3`、`Unlimited-OCR-2` 依次兼容 `ocr.default`、`ocr.ovisocr3`、`document.unlimited-ocr-2`。新旧名称共享授权、容量和计量。异步任务和收据使用兼容名称。等价任务切换名称可沿用原幂等键。
+
+<a name="33-同步文本-chat"></a>
+<a name="流式响应"></a>
+<a name="34-responses"></a>
+
+### 文本生成协议对照
+
+两组生成模型均支持 [Responses](RESPONSES.md)。已有 Chat 客户端请用 [9B 文本 Chat](TEXT.md#文本-chat)。流式响应通过同一连接逐段发送事件，需按协议判断是否成功结束。
+
+| 协议 | 请求字段 | 非流式正文 | 流式正文 | 流式成功标记 |
+|---|---|---|---|---|
+| Responses | `input`、`max_output_tokens` | SDK 的 `output_text`，或读取 `output` 中的消息 | `response.output_text.delta` 事件的 `delta` | `response.completed` |
+| 文本 Chat | `messages`、`max_tokens` 或 `max_completion_tokens` | `choices[0].message.content` | `choices[0].delta.content` | `[DONE]` |
+
+两种协议的非流式成功响应都可通过 `X-Usage-ID` 查收据。流式请求用[用量列表](#用量列表分页与对账)核对。
+
+<a name="1-接入信息"></a>
+
+## 接入信息
+
+<a name="11-base-url"></a>
+
+### Base URL
+
+首次调用前，从管理员取得业务入口根地址和已授权的推理凭据。下文统一用 `MAAS_BASE_URL` 和 `MAAS_API_KEY` 表示这两个环境变量。根地址不含路径，末尾不带斜线。受控同机容器的业务入口见[部署说明](../../deploy/maas/NEW-PC-ROLLOUT.md#方案-c-固定-http-消费者入口)。其他网络使用管理员交付的地址，HTTPS 需验证证书。
 
 先查询可用的模型名。该请求不发起推理。
 
@@ -28,7 +66,9 @@ curl -sS -H "Authorization: Bearer ${MAAS_API_KEY}" "${MAAS_BASE_URL}/maas/v1/mo
 | HTTP / curl | 根地址拼接完整路径，例如 `${MAAS_BASE_URL}/maas/v1/responses` |
 | OpenAI SDK | `base_url` 填 `${MAAS_BASE_URL}/maas/v1`，然后调用 `client.responses.create(...)` |
 
-### 1.2 鉴权与项目
+<a name="12-鉴权与项目"></a>
+
+### 鉴权与项目
 
 所有客户请求使用同一个认证头。
 
@@ -40,7 +80,9 @@ Authorization: Bearer <MAAS_API_KEY>
 
 由接入方的服务端保管凭据，避免写入前端、源码、日志或截图。最终用户鉴权、套餐和扣费由接入方管理。开通权限和调整额度请联系管理员。见[接入约定](../framework/SERVICE-ACCESS-POLICY.md)。
 
-### 1.3 通用约定
+<a name="13-通用约定"></a>
+
+### 通用约定
 
 - JSON 请求使用 `Content-Type: application/json`。上传文件直接发送原始字节。
 - 路径和模型名区分大小写。只有任务详情支持 `usage_type` 与 `include_result`。用量列表支持[筛选和分页](#用量列表分页与对账)，两个单条收据接口均不接受查询参数。
@@ -48,18 +90,20 @@ Authorization: Bearer <MAAS_API_KEY>
 - 任务和收据的时间使用带时区的 ISO 8601 字符串。示例中的标识、用量与耗时仅用于展示格式。
 - 代理错误可能返回 HTML。先检查 HTTP 状态和 `Content-Type`，再解析响应体。
 
-## 2. 接口列表
+<a name="2-接口列表"></a>
 
-将下表路径直接拼接到入口根地址。
+## 接口列表
+
+公共操作包括[文件上传与下载](#文件上传与下载)、[异步任务提交](#异步任务提交)、[任务查询与取消](#任务查询与取消)和[用量查询](#用量与收据)。将下表路径直接拼接到入口根地址。
 
 | 方法 | 路径 | 成功状态 | 用途 |
 |---|---|---:|---|
-| POST | `/maas/v1/ocr` | 202/200 | [异步 OCR 任务提交](CONSUMER-OCR.md) |
-| POST | `/maas/v1/chat/completions` | 200 | 同步文本 Chat 或单图 OCR。文本 Chat 支持 SSE。 |
-| POST | `/maas/v1/responses` | 200 | 文本、Qwen4 多图及 JSON Schema 输出，支持流式返回。 |
+| POST | `/maas/v1/ocr` | 202/200 | [通用文字识别的快捷入口](CONSUMER-OCR.md#当前异步接口) |
+| POST | `/maas/v1/chat/completions` | 200 | [纯文本生成](TEXT.md#文本-chat)或[同步单图识别](CONSUMER-OCR.md#同步-chat)，仅文本支持流式。 |
+| POST | `/maas/v1/responses` | 200 | [多模态生成](MULTIMODAL.md)或[纯文本生成](TEXT.md)，均支持流式。 |
 | POST | `/maas/v1/artifacts` | 201 | 上传输入文件 |
 | GET | `/maas/v1/artifacts/{ident}` | 200 | 下载同项目的有效输入或结果 |
-| POST | `/maas/v1/tasks` | 202 / 200 | 新建异步任务 / 幂等复用 |
+| POST | `/maas/v1/tasks` | 202 / 200 | [通用文字识别](CONSUMER-OCR.md#标准任务)、[单图信息提取](EXTRACTION.md)、[文档解析](DOCUMENT.md) |
 | GET | `/maas/v1/tasks/{ident}` | 200 | 查询已知任务 |
 | POST | `/maas/v1/tasks/{ident}/cancel` | 200 | 取消或请求取消 |
 | GET | `/maas/v1/models` | 200 | OpenAI 兼容的已授权模型列表 |
@@ -69,95 +113,11 @@ Authorization: Bearer <MAAS_API_KEY>
 
 OpenAI 客户端可将 `base_url` 设为 `<MaaS 入口>/maas/v1`，使用现有 Bearer 凭据调用 `client.models.list()`。返回的 `data[].id` 是对外模型名，可直接用于该模型支持的推理接口。列表按 ID 排序，无匹配模型时返回 `{"object":"list","data":[]}`。每项的 `object` 为 `model`，`created` 为 GPUStack 提供的 Unix 秒时间戳，`owned_by` 为上游报告的所有者。
 
-各模型的接口、输入格式和兼容名称见[模型列表](#7-模型列表与请求格式)。
+各模型的接口、输入格式和兼容名称见[模型组指南](#按模型组接入)。
 
-## 3. 同步推理与 OCR
+<a name="4-文件上传与下载"></a>
 
-### 3.1 异步 OCR 快捷入口
-
-`POST /maas/v1/ocr` 直接接收单张图片并返回任务。详见[消费者 OCR 契约](CONSUMER-OCR.md)。
-
-### 3.2 同步 Chat 入口
-
-通过 `POST /maas/v1/chat/completions` 发起同步 Chat OCR 请求，使用已登记的 Bearer 凭据。
-
-请求体：
-
-```json
-{
-  "model": "ocr.default",
-  "stream": false,
-  "messages": [
-    {"role": "user", "content": [
-      {"type": "image_url", "image_url": {"url": "data:image/png;base64,<BASE64_IMAGE>"}}
-    ]}
-  ]
-}
-```
-
-| 字段 | 要求 |
-|---|---|
-| model | 必填，已授权的逻辑模型名 |
-| stream | 省略视为false；只能false，不支持SSE |
-| messages | 使用上例单张PNG/JPEG的base64 data URL结构 |
-
-JPEG使用 `data:image/jpeg;base64,...`。`image_url.url`此处不支持远程HTTP图片地址。顶层image_base64、image_url、language、return_boxes不属于本节Chat契约；需要这些字段请使用[异步 OCR 快捷入口](CONSUMER-OCR.md)。prompt仍不属于OCR契约；后端忽略字段不代表支持其语义。
-
-成功返回Chat completion envelope：
-
-```json
-{
-  "id": "ocr-example",
-  "object": "chat.completion",
-  "created": 1792557600,
-  "model": "<upstream-route-name>",
-  "choices": [
-    {"index": 0, "message": {"role": "assistant", "content": "{\"text\":\"示例文字\",\"lines\":[{\"box\":[[0,0],[100,0],[100,20],[0,20]],\"text\":\"示例文字\",\"score\":0.98}],\"elapsed_ms\":120.0,\"node\":\"GPU-node-identifier\"}"}, "finish_reason": "stop"}
-  ]
-}
-```
-
-`choices[0].message.content`是**JSON字符串**，需要第二次JSON解析，内容格式见第8节。网关可能重写响应model为上游路由名，不应依赖它回显ocr.default。OCR没有真实token用量，响应不承诺提供token usage。
-
-同步请求等待OCR完成，无持久task ID、结果下载ID或同步幂等保证。超时/断连时后台可能已经执行，不能自动重发来“确认”。同步执行上限为登记的模型预算与 120 秒中的较小值。若模型当前仅剩1个有效并发槽位，同步请求会在执行预算外先等待下一个空位（默认最多3秒），超时仍未获得槽位时返回可重试 `429 SYNC_CAPACITY`。
-
-### 3.3 同步文本 Chat
-
-通过 `POST /maas/v1/chat/completions` 发送文本，使用获准访问该模型的 Bearer Key。
-
-```json
-{
-  "model": "qwen3.5-9b-fp8",
-  "messages": [{"role": "user", "content": "用一句话解释什么是显存。"}],
-  "max_tokens": 64,
-  "stream": false
-}
-```
-
-- `messages` 支持 `system`、`user`、`assistant` 角色，至少有一条 `user` 消息。内容可用字符串或 `{"type":"text","text":"..."}` 组成的数组。
-- `max_tokens` 或 `max_completion_tokens` 二选一。MaaS 接口接受 1–2048，默认 512。现役 9B 的总上下文为 2,048 token，展开聊天模板后的输入 token 与请求的输出上限之和须在此范围内。支持 `temperature`、`top_p` 和 `chat_template_kwargs.enable_thinking`，思考模式默认关闭。
-- `qwen3.5-9b-fp8` 的流式和非流式文本请求均可传 `min_tokens`，取 0–2048 的整数，且须小于等于有效输出上限。例如，`"min_tokens": 180, "max_tokens": 256` 让引擎至少生成 180 个 token 后才允许自然结束。省略或传 0 时允许随时自然结束。思考 token 也计入生成长度。超时或断流可中断响应。字段类型或取值不符合要求时返回 `422 SYNC_INPUT`。
-- 从 `choices[0].message.content` 读取回复。`usage` 返回上游原始 token 用量，`X-Usage-ID` 对应 MaaS 的最终收据，可通过 `/maas/v1/usages/{ident}` 获取。收据的 `tokens.status` 表示用量是否有有效上游报告。
-- 按当前部署配置，`qwen3.5-9b-fp8` 每个就绪副本最多同时处理 20 笔同步请求，额度满时返回 `429 SYNC_CAPACITY`。发送后结果不明时返回 `503 UNKNOWN_BACKEND_ACTIVITY`，同步端点没有请求去重。
-
-#### 流式响应
-
-给纯文本请求设置 `"stream": true`。响应类型是 `text/event-stream`。客户端按 SSE 记录读取 `choices[0].delta.content`，并以 `data: [DONE]` 确认正常结束。传 `"stream_options":{"include_usage":true}` 时，完成标记前会返回一条 `choices: []` 的上游 token 用量分片。
-
-MaaS 在收到上游结束标记后写入一笔最终用量收据，然后发送 `[DONE]`。流式响应头发出时收据尚未生成，用量核对可用 `GET /maas/v1/usages?source_type=sync&model=qwen3.5-9b-fp8` 配合时间范围。若结束标记前连接断开，MaaS 将未确认的尝试记录为 `UNKNOWN`。若连接仍可用，流中会返回 `error` 记录。出现断流后再次发送属于新请求。
-
-### 3.4 Responses
-
-`POST /maas/v1/responses` 支持无状态生成，三款模型均默认关闭思考。9B 仅支持文本，与 Chat 共用每个就绪实例的 20 路并发。两款 Qwen4 各自每个就绪实例支持 2 路并发，可传多图和 JSON Schema。详见 [Responses 接入指南](RESPONSES.md)。
-
-| 协议 | 请求字段 | 非流式正文 | 流式正文 | 流式成功标记 |
-|---|---|---|---|---|
-| Responses | `input`、`max_output_tokens` | SDK 的 `output_text`，或读取 `output` 中的消息 | `response.output_text.delta` 事件的 `delta` | `response.completed` |
-| 文本 Chat | `messages`、`max_tokens` 或 `max_completion_tokens` | `choices[0].message.content` | `choices[0].delta.content` | `[DONE]` |
-
-两种协议的非流式成功响应都可通过 `X-Usage-ID` 查收据。流式请求用[用量列表](#用量列表分页与对账)核对。
-
-## 4. 文件上传与下载
+## 文件上传与下载
 
 ### POST /maas/v1/artifacts
 
@@ -197,7 +157,9 @@ Content-Disposition: attachment
 
 仅同project可读。不存在/无权限通常404；已删除或TTL过期410/RESULT_EXPIRED（输入和结果都使用此错误码）；文件暂不可读503/ARTIFACT_UNAVAILABLE，完整性异常503/ARTIFACT_CORRUPT。没有承诺匿名、Range或长期有效的公开下载链接。
 
-## 5. 异步任务提交
+<a name="5-异步任务提交"></a>
+
+## 异步任务提交
 
 ### POST /maas/v1/tasks
 
@@ -207,11 +169,11 @@ Content-Disposition: attachment
 Idempotency-Key: client-business-request-001
 ```
 
-请求体：
+以下用 PP-OCRv4 演示公共字段。请先[上传图片](#post-maasv1artifacts)，再将示例中的 `artifact_id` 替换为上传返回的 `id`。
 
 ```json
 {
-  "model": "ocr.default",
+  "model": "PP-OCRv4",
   "input": {"image": {"artifact_id": "art_0123456789abcdef0123456789abcdef"}},
   "parameters": {},
   "timeout_seconds": 300,
@@ -223,17 +185,17 @@ Idempotency-Key: client-business-request-001
 |---|---|---|
 | model | 是 | 非空逻辑模型名，最长128字符 |
 | input | 是 | 单图模型使用 `input.image`，在 `artifact_id`、`image_base64` 和 `image_url` 中选一种。Unlimited-OCR-2 使用 `input.document`，在 `artifact_id`、`document_base64` 和 `document_url` 中选一种。 |
-| parameters | 否 | 默认 `{}`。PP-OCRv4 支持 `return_boxes`，默认 `true` |
+| parameters | 否 | 默认 `{}`。分别见 [PP-OCRv4](CONSUMER-OCR.md#标准任务)、[OvisOCR3](EXTRACTION.md#请求参数)、[Unlimited-OCR-2](DOCUMENT.md#请求参数) |
 | timeout_seconds | 否 | 1–3,600 秒，自受理起计时，包含排队、执行、重试与结果保存。PP-OCRv4 和 OvisOCR3 默认 120 秒，Unlimited-OCR-2 默认 900 秒。 |
 | max_attempts | 否 | 适用于所有异步任务。每个任务默认最多尝试 2 次，可设为 1–3 次，包含首次尝试。 |
 
-请求包络、模型输入和参数只接受声明的字段。内嵌文件支持严格的裸 Base64 或 data URL，解码后默认最多 10 MiB。URL 输入要求使用受限公开 HTTP(S) 地址。Unlimited-OCR-2 通过 `document_url` 下载的 PDF 最多 90 MiB，PNG/JPEG 默认最多 10 MiB。下载总时限为 10 秒，超时不创建任务。慢速源站的 PDF 可先上传再引用 `artifact_id`。示例中的 300 秒是任务总期限，单次模型执行仍受模型预算限制。[文档输入说明](../../deploy/maas/DOCUMENT-OCR.md)
+请求包络、模型输入和参数只接受声明的字段。内嵌文件支持严格的裸 Base64 或 data URL，解码后默认最多 10 MiB。URL 输入要求使用受限公开 HTTP(S) 地址。Unlimited-OCR-2 通过 `document_url` 下载的 PDF 最多 90 MiB，PNG/JPEG 默认最多 10 MiB。下载总时限为 10 秒，超时不创建任务。慢速源站的 PDF 可先上传再引用 `artifact_id`。示例中的 300 秒是任务总期限，单次模型执行仍受模型预算限制。[文档输入说明](DOCUMENT.md#请求参数)
 
 内嵌图片示例（已部署，无须预先上传）：
 
 ```json
 {
-  "model": "ocr.default",
+  "model": "PP-OCRv4",
   "input": {"image": {"image_base64": "data:image/png;base64,<完整图片base64>"}},
   "parameters": {},
   "timeout_seconds": 120,
@@ -270,7 +232,9 @@ Idempotency-Key: client-business-request-001
 - 幂等复用返回当前任务状态，可能已经成功/失败/取消，不会重新推理。鉴权、模型目录、存储检查等前置条件仍可能拒绝请求，不能理解为无条件缓存命中。
 - 提交响应丢失：用原键+原body重查；若已有task ID，优先直接GET。不要换键自动重做UNKNOWN相关失败。
 
-## 6. 任务查询与取消
+<a name="6-任务查询与取消"></a>
+
+## 任务查询与取消
 
 ### GET /maas/v1/tasks/{ident}
 
@@ -304,87 +268,9 @@ UNKNOWN不是任务查询的 status，而是内部远端活动状态；任务可
 
 取消不保证立即终止GPU；客户端中止请求/停止轮询也不会自动取消任务。没有删除任务或手工重试API。
 
-## 7. 模型列表与请求格式
+<a name="9-限制保留与失败语义"></a>
 
-`GET /maas/v1/models` 返回已授权且上游可见的模型。列出模型不保证此刻有空闲并发名额。
-
-| 模型 | 兼容名称 | 请求方式 | 输入与结果 |
-|---|---|---|---|
-| `qwen3.5-9b-fp8` | — | Responses 或文本 Chat | 纯文本，支持流式和非流式 |
-| `qwen4-35b-a3b-ud-q4-k-xl`、`qwen4-35b-a3b-ud-iq4-xs` | — | Responses | 文本、内嵌 JPEG/PNG，多图与 JSON Schema 可组合 |
-| `PP-OCRv4` | `ocr.default` | Chat、`/maas/v1/ocr` 或 `/maas/v1/tasks` | 单张图片，文字和行级信息 |
-| `OvisOCR3` | `ocr.ovisocr3` | `/maas/v1/tasks` | 单张图片和可选提示词，返回文本或 JSON 字符串 |
-| `Unlimited-OCR-2` | `document.unlimited-ocr-2` | `/maas/v1/tasks` | `input.document` 提交 PDF、PNG 或 JPEG，返回版面与 Markdown。见[文档输入说明](../../deploy/maas/DOCUMENT-OCR.md) |
-
-OCR 模型的两种名称共享授权、容量和计量。异步任务和收据使用兼容名称。等价任务在两种名称间切换时，可沿用同一幂等键。
-
-### OvisOCR3 异步任务补充说明
-
-`OvisOCR3`（逻辑名 `ocr.ovisocr3`）通过 `POST /maas/v1/tasks` 暴露单图多模态能力（不使用 `POST /maas/v1/ocr` 快捷入口）：
-
-- `input`：`image` 支持 `artifact_id`、`image_base64`、`image_url` 三选一；可选 `prompt`（1–8000 字符，禁止纯空白，省略时执行默认纯文本 OCR）。
-- `parameters`（均可选，未声明字段返回 422）：
-  - `max_tokens`：整数 `1..8192`，默认 `4096`（转发上游时映射为 `max_completion_tokens`）。
-  - `temperature`：数值 `0.0..1.0`，默认 `0.0`。
-  - `response_format`：支持 `{"type":"text"}`、`{"type":"json_object"}` 或 `{"type":"json_schema","json_schema":{"name":"...","schema":{...},"strict":true}}`（其中 `json_schema` 序列化后不超过 16384 字节）。`enable_thinking` 固定关闭，不对外开放。
-- 任务成功后，`result` 和下载文件中的 `outputs` 为 `{"text": "..."}`。
-- 用量与计费口径：
-  - `GET /maas/v1/tasks/{id}` 省略 `usage_type` 时默认返回完整最终收据（`OCRUsage`，同时包含 `successful_images`、真实 `tokens` 以及去重 `id`），与 `GET /maas/v1/tasks/{id}/usage` 一致；若需在轮询时仅取单维度摘要，可传 `?usage_type=images` 或 `?usage_type=tokens`（返回 `{"input_tokens": ..., "output_tokens": ...}`）。
-  - `input_tokens` 已包含图片编码后的视觉 token 与 `prompt` token；截断（`finish_reason="length"`）等失败任务不产生收据；收据中的 `model` 字段统一记录规范逻辑名 `ocr.ovisocr3`。
-  - 因支持自定义 `prompt` 与最高 `8192` 的 `max_tokens`，单图 token 消耗差异较大，建议下游按 `tokens` 计费（或在下游侧约束用户可用的 `max_tokens`）。
-
-```json
-{
-  "model": "OvisOCR3",
-  "input": {
-    "image": { "image_url": "https://example.com/invoice.png" },
-    "prompt": "提取发票号码、开票日期和总金额，返回 JSON。"
-  },
-  "parameters": {
-    "max_tokens": 2048,
-    "temperature": 0,
-    "response_format": { "type": "json_object" }
-  },
-  "timeout_seconds": 120,
-  "max_attempts": 1
-}
-```
-
-## 8. PP-OCRv4 结果字段
-
-同步content第二次解析后，或异步结果的outputs中：
-
-```json
-{
-  "text": "示例文字",
-  "lines": [{"box": [[0,0],[100,0],[100,20],[0,20]], "text": "示例文字", "score": 0.98}],
-  "elapsed_ms": 120.0,
-  "node": "GPU-node-identifier"
-}
-```
-
-text为合并文字；lines为行级文本/框/置信度，空文字图可返回空列表。score范围0–1，不是识别正确保证；box来自识别坐标，当前不提供文档结构或语义还原。node为后端节点/GPU标识，不是客户选择worker的参数。elapsed_ms是后端OCR测量值，不含整个异步排队，也不是计费GPU秒。
-
-异步结果文件的基础字段如下。OCR 用量收据见结果文件的 `metering` 字段。[完整下载响应示例](openapi.yaml)
-
-```json
-{
-  "outputs": {"text": "", "lines": [], "elapsed_ms": 120.0, "node": "GPU-node-identifier"},
-  "model_revision": "registered-ocr-revision",
-  "attempt": 1
-}
-```
-
-上例为 PP-OCRv4 空文字结果示意。按调用路径读取行信息。
-
-| 接口 | 读取方法 |
-|---|---|
-| `POST /maas/v1/chat/completions` | 再次解析 `choices[0].message.content`，读取 `lines` |
-| `POST /maas/v1/ocr` 或 `POST /maas/v1/tasks` | 先取任务 ID，查询任务成功后读取 `result.lines`，或下载结果文件读取 `outputs.lines` |
-
-旧的同步 `/ocr` 已退役。
-
-## 9. 限制、保留与失败语义
+## 限制、保留与失败语义
 
 以下是默认限制。具体可用容量取决于授权、就绪实例数及运维设置。
 
@@ -399,7 +285,9 @@ text为合并文字；lines为行级文本/框/置信度，空文字图可返回
 
 任务状态、结果文件和收据分别保存。即使任务为 `SUCCEEDED`，结果文件也可能已过期。请在有效期内下载。
 
-## 10. 错误格式与处理
+<a name="10-错误格式与处理"></a>
+
+## 错误格式与处理
 
 业务错误包含错误码、说明、重试提示和请求标识。Responses 的服务错误另有 `error.type` 和 `error.param`。后者标明出错参数，无法定位时为 `null`。
 
@@ -438,7 +326,9 @@ text为合并文字；lines为行级文本/框/置信度，空文字图可返回
 
 retryable表示错误类型的建议，不是无限重试许可。同步发送结果不明请保留关联信息并联系运维；异步仅用原Idempotency-Key+原body确认接纳，已知任务优先GET。没有通用Retry-After承诺或自动跨渠道切换。
 
-## 11. 用量与收据
+<a name="11-用量与收据"></a>
+
+## 用量与收据
 
 成功执行生成一笔最终收据。维护探针不计量。MaaS 提供使用量，扣费由接入方处理。
 
@@ -448,7 +338,7 @@ retryable表示错误类型的建议，不是无限重试许可。同步发送�
 | 异步任务 ID | `GET /maas/v1/tasks/{ident}/usage` |
 | 流式请求、响应头丢失或批量对账 | `GET /maas/v1/usages`，按入账时间、模型及来源筛选 |
 
-Chat 文本与 Responses 共用 `TextChatUsage` 收据，仅记录输入和输出 token。9B 两个协议的收据会出现在同一模型列表中。Qwen4 的图片用量已包含在输入 token 中。
+token 是模型处理文本和图片的计量单位。Chat 文本与 Responses 共用 `TextChatUsage` 收据，仅记录输入和输出 token。9B 两个协议的收据会出现在同一模型列表中。Qwen4 的图片用量已包含在输入 token 中。
 
 - 新生成的异步 OCR 结果通过 `metering` 提供用量收据。历史文件可能仍含固定任务计数 `usage`。也可直接调用 `GET /maas/v1/tasks/{ident}/usage` 查询收据。
 - 同步单图 OCR 成功时响应头 `X-Usage-ID` 可用于 `GET /maas/v1/usages/{计量ID}` 查询；原 OCR/Chat 响应体不变。
@@ -490,8 +380,10 @@ curl -H "Authorization: Bearer ${MAAS_API_KEY}" "${MAAS_BASE_URL}/maas/v1/tasks/
 
 第一条请求的 `usage` 示例为 `{"successful_images":1}`。第二条在上游提供有效 token 用量时，`usage` 示例为 `{"input_tokens":11,"output_tokens":22}`。请用实际任务 ID 替换 `task_example`。
 
-## 12. 相关文档
+<a name="12-相关文档"></a>
 
-[调用方手册](../handbooks/USER.md) · [异步 OCR 契约](CONSUMER-OCR.md) · [端到端验收](../../e2e/README.md) · [运维派发上限](DISPATCH-LIMITS.md) · [副本调节](../framework/REPLICA-CONTROL-API.md)
+## 相关文档
+
+[调用方手册](../handbooks/USER.md) · [端到端验收](../../e2e/README.md) · [运维派发上限](DISPATCH-LIMITS.md) · [副本调节](../framework/REPLICA-CONTROL-API.md)
 
 客户推理凭据仅用于业务接口。运维接口使用独立授权。[Batch 批处理](batch.openapi.yaml)仍为草案。
