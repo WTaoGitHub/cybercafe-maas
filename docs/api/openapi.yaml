@@ -5413,8 +5413,7 @@ components:
             type: integer
             minimum: 0
           description: 9B 按轮次报告的缓存命中 token 数。
-      required:
-      - cached_tokens
+      required: []
       additionalProperties: true
     ResponseOutputTokensDetails:
       type: object
@@ -5439,8 +5438,7 @@ components:
             type: integer
             minimum: 0
           description: 9B 按轮次报告的工具输出 token 数。
-      required:
-      - reasoning_tokens
+      required: []
       additionalProperties: true
     ResponseUsage:
       type: object
@@ -5463,12 +5461,9 @@ components:
           description: input_tokens 与 output_tokens 之和。明细无需重复相加。
       required:
       - input_tokens
-      - input_tokens_details
       - output_tokens
-      - output_tokens_details
-      - total_tokens
       additionalProperties: true
-      description: 上游报告的整次请求用量，截断时也可能返回。
+      description: 上游报告的整次请求用量，截断时也可能返回。总量、两个明细对象及其子字段均可省略。
     ResponseOutputText:
       type: object
       properties:
@@ -5492,7 +5487,6 @@ components:
       required:
       - type
       - text
-      - annotations
       additionalProperties: true
     ResponseOutputMessage:
       type: object
@@ -5531,10 +5525,7 @@ components:
               additionalProperties: true
               description: 其他上游扩展项，提取正文时跳过。
       required:
-      - id
       - type
-      - role
-      - status
       - content
       additionalProperties: true
     ResponseIncompleteDetails:
@@ -5755,12 +5746,12 @@ components:
       required:
       - id
       - object
-      - created_at
       - model
       - status
       - output
       additionalProperties: true
-      description: 两款 Qwen 的非流式 Response。MaaS 保留上游扩展字段。上游响应异常时，MaaS 不补齐缺失的 created_at、消息元数据、用量总数或明细。请核对正文与成功收据。
+      description: 两款 Qwen 的非流式 Response。MaaS 保留上游扩展字段。created_at、消息的 id、role、status 和正文的 annotations 均可能缺失。请按 type
+        提取正文，按 X-Usage-ID 核对非流式成功收据。
       allOf:
       - if:
           properties:
@@ -5818,8 +5809,23 @@ components:
           description: 旧版兼容字段，当前不支持函数调用。
       required:
       - role
-      - content
       additionalProperties: true
+      anyOf:
+      - required:
+        - content
+        properties:
+          content:
+            type: string
+      - required:
+        - reasoning
+        properties:
+          reasoning:
+            type: string
+      - required:
+        - reasoning_content
+        properties:
+          reasoning_content:
+            type: string
     ChatChoice:
       type: object
       properties:
@@ -5841,7 +5847,6 @@ components:
           - 'null'
           description: 生成 token 的对数概率信息。9B 可返回 null，Qwen4 可省略此字段。
       required:
-      - index
       - message
       - finish_reason
       additionalProperties: true
@@ -5879,8 +5884,7 @@ components:
       required:
       - prompt_tokens
       - completion_tokens
-      - total_tokens
-      description: 上游报告的用量，缺失不代表零消耗。非流式请求可用响应头 X-Usage-ID 查询 GET /maas/v1/usages/{ident} 核对最终收据。
+      description: 上游报告的用量，total_tokens 可省略。缺失不代表零消耗。非流式请求可用响应头 X-Usage-ID 查询 GET /maas/v1/usages/{ident} 核对最终收据。
     ChatCompletionTimings:
       type: object
       properties:
@@ -5963,13 +5967,12 @@ components:
         timings:
           $ref: '#/components/schemas/ChatCompletionTimings'
       required:
-      - id
       - object
-      - created
       - model
       - choices
       additionalProperties: true
-      description: Qwen 非流式成功响应。MaaS 保留上游扩展字段。上游响应异常时，MaaS 不补齐缺失的 id、created、index、content 或 usage.total_tokens。客户端应检查正文和用量是否完整。
+      description: Qwen 非流式成功响应。id、created 和 choices[0].index 可省略。MaaS 保留上游扩展字段。如果上游只返回 reasoning 或 reasoning_content，message.content
+        可能缺失或为 null。读取正文前请检查 content，核对收据请使用响应头 X-Usage-ID。
     ChatStreamUsage:
       description: 整次请求的累计用量。以下三个可选性能指标由上游统计，口径可能与 timings 不同，不代表客户端端到端耗时。
       allOf:
@@ -6154,7 +6157,6 @@ components:
       required:
       - id
       - object
-      - created_at
       - model
       - status
       - output

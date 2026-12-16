@@ -171,14 +171,15 @@ def validate_chat_stream(value, validator):
         else:
             assert finished and records[i + 1:] == ['data: [DONE]'], 'Misplaced usage chunk'
             usage = frame['usage']
-            assert usage['total_tokens'] == usage['prompt_tokens'] + usage['completion_tokens']
+            if 'total_tokens' in usage:
+                assert usage['total_tokens'] == usage['prompt_tokens'] + usage['completion_tokens']
     raise AssertionError('Stream did not end with [DONE] or error')
 
 
 def validate_response_example(value):
     """Check totals and structured text for a terminal Response, streamed or not."""
     usage = value.get('usage')
-    if usage is not None:
+    if usage is not None and 'total_tokens' in usage:
         assert usage['total_tokens'] == usage['input_tokens'] + usage['output_tokens'], 'Invalid Responses total'
     if value['status'] != 'completed':
         return
@@ -201,9 +202,10 @@ def validate_response_stream(value, validator):
     records = value[:-2].split('\n\n')
     sequence = -1
     identity = None
+    created_at = None
     in_progress = False
     output = []
-    message = part = None
+    message = part = item_id = None
     text_done = False
     for i, record in enumerate(records):
         event, _, data = record.partition('\n')
@@ -221,11 +223,14 @@ def validate_response_stream(value, validator):
         terminal = kind in ('response.completed', 'response.incomplete', 'response.failed')
         if kind in ('response.created', 'response.in_progress') or terminal:
             response = frame['response']
-            current = (response['id'], response['model'], response['created_at'])
+            current = (response['id'], response['model'])
             if kind == 'response.created':
                 assert i == 0, 'Unexpected response.created'
                 identity = current
             assert identity == current, 'Response identity changed'
+            if 'created_at' in response:
+                assert created_at in (None, response['created_at']), 'Response timestamp changed'
+                created_at = response['created_at']
         assert identity is not None, 'Missing response.created'
         if kind == 'response.created':
             continue
@@ -247,11 +252,13 @@ def validate_response_stream(value, validator):
         assert in_progress, 'Expected response.in_progress before output'
         assert frame['output_index'] == len(output), 'Wrong output_index'
         if 'content_index' in frame:
-            assert message and frame['item_id'] == message['id'], 'Wrong item_id'
+            assert message and item_id in (None, frame['item_id']), 'Wrong item_id'
+            item_id = frame['item_id']
             assert frame['content_index'] == len(message['content']), 'Wrong content_index'
         if kind == 'response.output_item.added':
-            assert message is None and frame['item']['status'] == 'in_progress'
+            assert message is None and frame['item'].get('status', 'in_progress') == 'in_progress'
             message = frame['item']
+            item_id = message.get('id')
             assert not message['content']
         elif kind == 'response.content_part.added':
             assert part is None and frame['part']['text'] == ''
@@ -268,8 +275,10 @@ def validate_response_stream(value, validator):
             message['content'].append(frame['part'])
             part = None
         elif kind == 'response.output_item.done':
-            assert message and part is None and frame['item']['id'] == message['id']
-            assert frame['item']['status'] in ('completed', 'incomplete')
+            assert message and part is None
+            if item_id is not None and 'id' in frame['item']:
+                assert frame['item']['id'] == item_id
+            assert frame['item'].get('status', 'completed') in ('completed', 'incomplete')
             assert frame['item']['content'] == message['content'], 'Message differs from streamed parts'
             output.append(frame['item'])
             message = None

@@ -485,21 +485,21 @@ S['ResponseInputTokensDetails'] = obj({
     'cache_write_tokens': response_count('写入缓存的输入 token 数。9B 可返回，Qwen4 可省略。'),
     'input_tokens_per_turn': turn_counts('9B 按轮次报告的输入 token 数，可为空数组。'),
     'cached_tokens_per_turn': turn_counts('9B 按轮次报告的缓存命中 token 数。'),
-}, ['cached_tokens'], additionalProperties=True)
+}, additionalProperties=True)
 S['ResponseOutputTokensDetails'] = obj({
     'reasoning_tokens': response_count('思考 token 数，已计入 output_tokens。两款模型均关闭思考。'),
     'tool_output_tokens': response_count('9B 的工具输出计数。当前接口不支持工具调用。'),
     'output_tokens_per_turn': turn_counts('9B 按轮次报告的输出 token 数，可为空数组。'),
     'tool_output_tokens_per_turn': turn_counts('9B 按轮次报告的工具输出 token 数。'),
-}, ['reasoning_tokens'], additionalProperties=True)
+}, additionalProperties=True)
 S['ResponseUsage'] = obj({
     'input_tokens': response_count('总输入 token 数，包含图片和缓存命中部分。'),
     'input_tokens_details': ref('ResponseInputTokensDetails'),
     'output_tokens': response_count('总输出 token 数。'),
     'output_tokens_details': ref('ResponseOutputTokensDetails'),
     'total_tokens': response_count('input_tokens 与 output_tokens 之和。明细无需重复相加。'),
-}, ['input_tokens', 'input_tokens_details', 'output_tokens', 'output_tokens_details', 'total_tokens'],
-    additionalProperties=True, description='上游报告的整次请求用量，截断时也可能返回。')
+}, ['input_tokens', 'output_tokens'],
+    additionalProperties=True, description='上游报告的整次请求用量，截断时也可能返回。总量、两个明细对象及其子字段均可省略。')
 
 S['ResponseOutputText'] = obj({
     'type': {'const': 'output_text'},
@@ -507,7 +507,7 @@ S['ResponseOutputText'] = obj({
     'annotations': {'type': 'array', 'items': {'type': 'object'}, 'description': '正文注释，通常为空数组。'},
     'logprobs': {'type': ['array', 'null'], 'items': {'type': 'object'},
                  'description': '逐 token 对数概率。9B 可返回 null，Qwen4 可返回空数组。'},
-}, ['type', 'text', 'annotations'], additionalProperties=True)
+}, ['type', 'text'], additionalProperties=True)
 
 
 def response_item(kind, schema):
@@ -526,7 +526,7 @@ S['ResponseOutputMessage'] = obj({
     'status': {'enum': ['in_progress', 'completed', 'incomplete'], 'description': '当前消息的生成状态。'},
     'phase': {'type': ['string', 'null'], 'description': '上游报告的消息阶段，9B 可返回 null。'},
     'content': {'type': 'array', 'items': response_item('output_text', 'ResponseOutputText')},
-}, ['id', 'type', 'role', 'status', 'content'], additionalProperties=True)
+}, ['type', 'content'], additionalProperties=True)
 S['ResponseIncompleteDetails'] = obj({
     'reason': string('未完成原因。max_output_tokens 表示已达输出上限，正文可能被截断。'),
 }, additionalProperties=True)
@@ -591,9 +591,9 @@ S['ModelResponse'] = obj({
     'prompt_cache_options': {'type': ['object', 'null']},
     'prompt_cache_retention': {'type': ['string', 'null']},
     'safety_identifier': {'type': ['string', 'null']},
-}, ['id', 'object', 'created_at', 'model', 'status', 'output'], additionalProperties=True,
-    description='两款 Qwen 的非流式 Response。MaaS 保留上游扩展字段。上游响应异常时，MaaS 不补齐缺失的'
-                ' created_at、消息元数据、用量总数或明细。请核对正文与成功收据。',
+}, ['id', 'object', 'model', 'status', 'output'], additionalProperties=True,
+    description='两款 Qwen 的非流式 Response。MaaS 保留上游扩展字段。created_at、消息的 id、role、status 和正文的 annotations'
+                ' 均可能缺失。请按 type 提取正文，按 X-Usage-ID 核对非流式成功收据。',
     allOf=[
         {'if': {'properties': {'status': {'const': 'completed'}}},
          'then': {'properties': {'output': {'contains': {
@@ -615,14 +615,16 @@ S['ChatCompletionMessage'] = obj({
     'audio': {'type': ['object', 'null'], 'description': '上游兼容字段，当前不提供音频输出。'},
     'function_call': {'type': ['object', 'null'], 'deprecated': True,
                       'description': '旧版兼容字段，当前不支持函数调用。'},
-}, ['role', 'content'], additionalProperties=True)
+}, ['role'], additionalProperties=True,
+    anyOf=[{'required': [field], 'properties': {field: {'type': 'string'}}}
+           for field in ('content', 'reasoning', 'reasoning_content')])
 
 S['ChatChoice'] = obj({
     'index': {'type': 'integer', 'minimum': 0, 'description': '结果在 choices 数组中的序号，从 0 开始。'},
     'message': ref('ChatCompletionMessage'),
     'finish_reason': string('stop 表示正常结束，length 表示达到生成长度上限。', enum=['stop', 'length']),
     'logprobs': {'type': ['object', 'null'], 'description': '生成 token 的对数概率信息。9B 可返回 null，Qwen4 可省略此字段。'},
-}, ['index', 'message', 'finish_reason'], additionalProperties=True)
+}, ['message', 'finish_reason'], additionalProperties=True)
 
 S['ChatCompletionUsage'] = obj({
     'prompt_tokens': {'type': 'integer', 'minimum': 0, 'description': '输入 token 数，含图片输入。'},
@@ -634,8 +636,8 @@ S['ChatCompletionUsage'] = obj({
     'completion_tokens_details': obj({
         'reasoning_tokens': {'type': 'integer', 'minimum': 0, 'description': '思考 token 数，已计入 completion_tokens。'},
     }),
-}, ['prompt_tokens', 'completion_tokens', 'total_tokens'],
-    description='上游报告的用量，缺失不代表零消耗。非流式请求可用响应头 X-Usage-ID 查询 GET /maas/v1/usages/{ident} 核对最终收据。')
+}, ['prompt_tokens', 'completion_tokens'],
+    description='上游报告的用量，total_tokens 可省略。缺失不代表零消耗。非流式请求可用响应头 X-Usage-ID 查询 GET /maas/v1/usages/{ident} 核对最终收据。')
 
 S['ChatCompletionTimings'] = obj({
     name: {'type': kind, 'description': description}
@@ -668,9 +670,10 @@ S['ChatResponse'] = obj({
     'service_tier': {'type': ['string', 'null'], 'description': '上游报告的服务等级。'},
     'system_fingerprint': string('上游推理后端配置的指纹。', deprecated=True),
     'timings': ref('ChatCompletionTimings'),
-}, ['id', 'object', 'created', 'model', 'choices'], additionalProperties=True,
-    description='Qwen 非流式成功响应。MaaS 保留上游扩展字段。上游响应异常时，MaaS 不补齐缺失的 id、created、'
-                'index、content 或 usage.total_tokens。客户端应检查正文和用量是否完整。')
+}, ['object', 'model', 'choices'], additionalProperties=True,
+    description='Qwen 非流式成功响应。id、created 和 choices[0].index 可省略。MaaS 保留上游扩展字段。'
+                '如果上游只返回 reasoning 或 reasoning_content，message.content 可能缺失或为 null。'
+                '读取正文前请检查 content，核对收据请使用响应头 X-Usage-ID。')
 
 S['StreamOptions']['properties']['include_usage']['description'] = (
     '仅当 stream=true 时可用。设为 true 且上游提供用量时，MaaS 在 [DONE] 前发送一条 choices 为空数组的用量分片。'

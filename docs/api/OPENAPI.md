@@ -64,6 +64,12 @@ Chat 的 `textChat`、`textChatStream`、`visionChat`、`visionChatStream` 和 `
 
 两款 Qwen 的[同步时限](README.md#qwen-同步超时)分别为 9B 60 秒、Qwen4 120 秒。客户端总超时还需留出上传、等待准入和传输时间。
 
+### 生成客户端时注意可选字段
+
+- Qwen 非流式 Chat 的 `id`、`created` 和 `choices[0].index` 可能缺失。先检查 `message.content` 是否为字符串，再读取正文。
+- Responses 的顶层 `id` 必填，`created_at` 和消息元数据可省略。根据 `type` 找到 `message` 和 `output_text`，按顺序拼接正文。
+- 两个接口的上游用量都可能缺少总量或明细。缺失值不能当作零，计量以[最终收据](RESPONSES.md#用量截断与重试)为准。
+
 ## Responses 和 Chat 的流式响应
 
 `stream=true` 时响应类型为 `text/event-stream`。服务端通过同一 HTTP 连接分段发送事件。不同接口的结束标记不同。

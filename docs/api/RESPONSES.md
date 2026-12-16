@@ -155,6 +155,6 @@ curl -sS -H "Authorization: Bearer ${MAAS_API_KEY}" \
 ```
 
 - **计量口径**　收据 `tokens.input_tokens` 和 `tokens.output_tokens` 分别取上游 `usage.input_tokens` 与 `usage.output_tokens`。图片和缓存已包含在输入量中，思考已包含在输出量中，不再累加。没有单独的按张计量。
-- **用量缺失**　成功响应未上报用量或数字无效时，仍生成收据。`tokens.status=unavailable`，数量为 `null`，不能按零用量结算。
+- **用量缺失**　响应中的 `usage` 可省略或为 `null`。只要输入、输出计数有效，缺少 `total_tokens`、`input_tokens_details` 或 `output_tokens_details` 都不影响计量。缺少输入或输出计数、计数无效或上报总量与两者之和不符时，仍生成收据。`tokens.status=unavailable`，数量为 `null`，不能按零用量结算。
 - **分页对账**　用 `start_time` 和 `end_time` 限定入账时间范围，按收据 `id` 去重。同一模型的 Chat 与 Responses 共用同步来源，同一模型并发请求不能只凭时间确定对应关系。见[列表分页规则](README.md#用量列表分页与对账)。
 - **错误处理**　401/403 检查凭据和授权，413 缩小输入，422 核对模型能力与字段，429 并发已满时限制并发并退避。先检查 HTTP 状态和 `Content-Type`，代理错误可能返回 HTML。见[错误码](README.md#错误格式与处理)。

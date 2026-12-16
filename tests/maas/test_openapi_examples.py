@@ -8,12 +8,12 @@ from fastapi.testclient import TestClient
 from jsonschema import Draft202012Validator, ValidationError
 from maas_platform.api import create_app
 from maas_platform.capacity_admission import unavailable
-from maas_platform.chat_connector import CHAT_DRIVER, VISION_CHAT_MODEL
+from maas_platform.chat_connector import CHAT_DRIVER, VISION_CHAT_MODEL, chat_output
 from maas_platform.config import Settings
 from maas_platform.consumer_ocr import AsyncConsumerOCRRequest
 from maas_platform.errors import ServiceError
-from maas_platform.metering import UsageType
-from maas_platform.responses_connector import RESPONSES_DRIVER, TEXT_MODEL, response_metering_success
+from maas_platform.metering import UsageType, tokens_from_response
+from maas_platform.responses_connector import RESPONSES_DRIVER, TEXT_MODEL, response_metering_success, response_output
 from maas_platform.schemas import TaskDetail
 from scripts.api.validate_openapi import (
     check_schema_keywords, resolve, validate_chat_stream, validate_qwen_request, validate_response_example,
@@ -538,7 +538,10 @@ def test_response_output_constraints(responses_json):
     body = examples['textCompleted']
     msg, = body['output']
     part, = msg['content']
-    for field in ('id', 'object', 'created_at', 'model', 'status', 'output'):
+    minimal = {k: body[k] for k in ('id', 'object', 'model', 'status')}
+    minimal['output'] = [{'type': 'message', 'content': [{'type': 'output_text', 'text': '42'}]}]
+    validator.validate(response_output(minimal, TEXT_MODEL))
+    for field in ('id', 'object', 'model', 'status', 'output'):
         assert not validator.is_valid({k: v for k, v in body.items() if k != field}), field
     assert not validator.is_valid({**body, 'model': 'unknown'})
     assert not validator.is_valid({**body, 'status': 'queued'})
@@ -550,10 +553,10 @@ def test_response_output_constraints(responses_json):
     for output in ([], [{}], [extension], [{**msg, 'content': [extension]}], [{**msg, 'role': 'user'}]):
         assert not validator.is_valid({**body, 'output': output}), output
     # A valid second message must not hide malformed fields in the first.
-    for field in ('id', 'type', 'role', 'status', 'content'):
+    for field in ('type', 'content'):
         invalid = {k: v for k, v in msg.items() if k != field}
         assert not validator.is_valid({**body, 'output': [invalid, msg]}), field
-    for field in ('type', 'text', 'annotations'):
+    for field in ('type', 'text'):
         invalid = {k: v for k, v in part.items() if k != field}
         assert not validator.is_valid({**body, 'output': [{**msg, 'content': [invalid, part]}]}), field
 
@@ -564,10 +567,18 @@ def test_response_usage_constraints(responses_json):
     validator.validate({k: v for k, v in body.items() if k != 'usage'})
     validator.validate({**body, 'usage': None})
     usage = body['usage']
-    for field in ('input_tokens', 'output_tokens', 'total_tokens', 'input_tokens_details', 'output_tokens_details'):
+    counts = {k: usage[k] for k in ('input_tokens', 'output_tokens')}
+    for valid in (counts, {**counts, 'input_tokens_details': {}, 'output_tokens_details': {}},
+                  {**counts, 'total_tokens': usage['total_tokens']}):
+        partial = {**body, 'usage': valid}
+        validator.validate(partial)
+        validate_response_example(partial)
+        assert tokens_from_response(partial, responses=True)['status'] == 'available'
+    for field in ('input_tokens', 'output_tokens'):
         partial = {k: v for k, v in usage.items() if k != field}
         assert not validator.is_valid({**body, 'usage': partial}), field
-    for invalid in ({'input_tokens_details': {}}, {'output_tokens_details': {}}, {'input_tokens': -1},
+    for invalid in ({'input_tokens_details': []}, {'output_tokens_details': False}, {'input_tokens': -1},
+                    {'input_tokens_details': {'cached_tokens': -1}}, {'output_tokens_details': {'reasoning_tokens': -1}},
                     {'input_tokens_details': {'cached_tokens': 0, 'cache_write_tokens': -1}},
                     {'output_tokens_details': {'reasoning_tokens': 0, 'output_tokens_per_turn': [True]}}):
         assert not validator.is_valid({**body, 'usage': {**usage, **invalid}}), invalid
@@ -636,6 +647,8 @@ def test_non_streaming_chat_response_contract(qwen_requests):
     validator = Draft202012Validator({'components': spec['components'], **media['schema']})
     examples = media['examples']
     validator.validate(examples['realChatOCR']['value'])
+    # A payload without model could also match the legacy OCR branch.
+    chat_schema = Draft202012Validator({'components': spec['components'], '$ref': '#/components/schemas/ChatResponse'})
     requests = qwen_requests[CHAT][1]
     for key in ('textChat', 'visionChat', 'visionReport'):
         body = examples[key]['value']
@@ -656,10 +669,20 @@ def test_non_streaming_chat_response_contract(qwen_requests):
             if key == 'visionChat':
                 assert json.loads(content) == {'first': 'blue', 'second': 'red'}
         assert usage['total_tokens'] == usage['prompt_tokens'] + usage['completion_tokens']
-        minimal = {k: v for k, v in body.items() if k not in ('usage', 'timings')}
-        validator.validate(minimal)
+        minimal = {k: v for k, v in body.items() if k not in ('id', 'created', 'usage', 'timings')}
+        minimal['choices'] = [{k: v for k, v in choice.items() if k != 'index'}]
+        validator.validate(chat_output(minimal))
+        for field in ('object', 'model', 'choices'):
+            assert not chat_schema.is_valid({k: v for k, v in body.items() if k != field})
+        for field in ('reasoning', 'reasoning_content'):
+            message = {'role': 'assistant', field: 'partial'}
+            validator.validate(chat_output({**minimal, 'choices': [{**choice, 'message': message}]}))
+        assert not validator.is_valid({**minimal, 'choices': [{**choice, 'message': {'role': 'assistant'}}]})
         validator.validate({**minimal, 'choices': [{**choice, 'finish_reason': 'length', 'logprobs': None}]})
-        for field in ('prompt_tokens', 'completion_tokens', 'total_tokens'):
+        counts = {k: usage[k] for k in ('prompt_tokens', 'completion_tokens')}
+        validator.validate({**body, 'usage': counts})
+        assert tokens_from_response({'usage': counts})['status'] == 'available'
+        for field in ('prompt_tokens', 'completion_tokens'):
             partial = {k: v for k, v in usage.items() if k != field}
             assert not validator.is_valid({**body, 'usage': partial})
         for invalid in ({'usage': None}, {'choices': []}, {'choices': [choice, choice]},
@@ -757,11 +780,32 @@ def test_response_stream_usage(responses_sse):
     metrics = ('time_to_first_token_ms', 'time_per_output_token_ms', 'tokens_per_second')
     usage = {k: v for k, v in response['usage'].items() if k not in metrics}
     validator.validate({**frame, 'response': {k: v for k, v in response.items() if k != 'usage'}})
-    for valid in (None, usage, {**usage, 'tokens_per_second': 0.25}):
+    counts = {k: usage[k] for k in ('input_tokens', 'output_tokens')}
+    for valid in (None, counts, usage, {**usage, 'tokens_per_second': 0.25}):
         validator.validate({**frame, 'response': {**response, 'usage': valid}})
     for field in metrics:
         invalid = {**response, 'usage': {**usage, field: 'fast'}}
         assert not validator.is_valid({**frame, 'response': invalid})
+
+
+def test_stream_examples_allow_missing_optional_fields(responses_sse, chat_sse):
+    validator, examples = responses_sse
+    frames = response_frames(examples['textCompletedStream'])
+    terminal = frames[-1]['response']
+    terminal.pop('created_at')
+    terminal['usage'] = {k: terminal['usage'][k] for k in ('input_tokens', 'output_tokens')}
+    for message in [terminal['output'][0], *(f['item'] for f in frames if 'item' in f)]:
+        for key in ('id', 'role', 'status'):
+            message.pop(key)
+    stream = ''.join('event: ' + f['type'] + '\ndata: ' + json.dumps(f) + '\n\n' for f in frames)
+    validate_response_stream(stream, validator)
+
+    validator, examples = chat_sse
+    records = examples['textChatStream'].rstrip().split('\n\n')
+    frame = json.loads(records[-2][6:])
+    frame['usage'].pop('total_tokens')
+    records[-2] = 'data: ' + json.dumps(frame)
+    validate_chat_stream('\n\n'.join(records) + '\n\n', validator)
 
 
 def test_response_stream_checks_terminal_output(responses_sse):
@@ -787,7 +831,8 @@ def test_response_stream_rejects_bad_sequence_and_payloads(responses_sse):
         ('response.in_progress', 'sequence_number', 0), ('response.output_text.delta', 'item_id', 'other'),
         ('response.output_text.delta', 'content_index', 1), ('response.output_item.added', 'output_index', 1),
         ('response.output_text.done', 'text', 'other'), ('response.output_item.done', 'item.id', 'other'),
-        ('response.completed', 'response.id', 'other'), ('response.completed', 'response.usage.total_tokens', 0),
+        ('response.completed', 'response.id', 'other'), ('response.completed', 'response.created_at', 0),
+        ('response.completed', 'response.usage.total_tokens', 0),
     ]:
         frames = response_frames(stream)
         target = next(f for f in frames if f['type'] == kind)
