@@ -744,7 +744,7 @@ response_examples = {
         'model': TEXT_MODEL, 'input': '17 + 25 等于多少？只回答数字。', 'max_output_tokens': 64}},
     'stream': {'summary': '多模态生成 · Qwen4 流式文本', 'value': {
         'model': LISTED_VISION_MODELS[0], 'input': '17 + 25 等于多少？只回答数字。', 'stream': True}},
-    'visionSchema': {'summary': '多模态生成 · Qwen4 双图与 JSON Schema', 'value': {
+    'visionSchema': {'summary': '多模态生成 · Qwen4 多图输入，按指定格式生成 JSON', 'value': {
         'model': LISTED_VISION_MODELS[0],
         'input': [{'role': 'user', 'content': [
             {'type': 'input_text', 'text': '按顺序填写两张图片的颜色。返回 JSON，字段为 first 和 second。'},
@@ -767,9 +767,9 @@ chat_vision = {
                    'properties': {'first': {'type': 'string'}, 'second': {'type': 'string'}},
                    'required': ['first', 'second']}}},
 }
-chat_examples['visionChat'] = {'summary': '多模态生成 · Qwen4 Chat 双图与 JSON Schema', 'value': chat_vision}
+chat_examples['visionChat'] = {'summary': '多模态生成 · Qwen4 Chat 多图输入，按指定格式生成 JSON', 'value': chat_vision}
 chat_examples['visionChatStream'] = {
-    'summary': '多模态生成 · Qwen4 Chat 双图结构化流式输出与用量',
+    'summary': '多模态生成 · Qwen4 Chat 多图输入，流式返回 JSON 和用量',
     'value': {**copy.deepcopy(chat_vision), 'stream': True, 'stream_options': {'include_usage': True}},
 }
 add(
@@ -1225,8 +1225,9 @@ doc = {
             '先调用 `GET /maas/v1/models` 查看已授权的模型，再展开对应接口，选择下方的请求示例。\n\n'
             '以下路径省略了 `/maas/v1` 前缀。模型名和兼容名共用同一授权。\n\n'
             f'### 多模态生成 · `{LISTED_VISION_MODELS[0]}`\n\n'
-            '- `POST /responses` 双图生成指定格式的 JSON 选 `visionSchema`，流式生成文本选 `stream`。\n'
-            '- `POST /chat/completions` 双图生成 JSON 选 `visionChat`，分段返回选 `visionChatStream`。\n\n'
+            '两个接口都支持多图输入，按指定格式生成 JSON。每次请求最多支持 60 张图片，示例使用 2 张。\n\n'
+            '- `POST /responses` 选 `visionSchema` 查看多图输入示例，选 `stream` 查看流式生成文本的示例。\n'
+            '- `POST /chat/completions` 选 `visionChat` 一次性返回 JSON，选 `visionChatStream` 分段返回 JSON。\n\n'
             f'### 纯文本生成 · `{TEXT_MODEL}`\n\n'
             '- `POST /responses` 非流式示例为 `text`。使用流式输出时，收到 `response.completed` 表示成功。\n'
             '- `POST /chat/completions` 非流式选 `textChat`，流式选 `textChatStream`。收到 `[DONE]` 表示流式输出结束。\n\n'
