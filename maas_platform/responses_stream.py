@@ -10,7 +10,7 @@ from starlette.concurrency import run_in_threadpool
 from .chat_stream import SyncStreamResponse, sse_data, sse_event
 from .errors import ServiceError
 from .metering import receipt, tokens_from_response
-from .responses_connector import response_output
+from .responses_connector import response_metering_success, response_output
 
 
 def encode_event(frame):
@@ -42,7 +42,7 @@ class ResponsesStreamResponse(SyncStreamResponse):
                     obj['model'] = self.name
                 if kind in ('response.completed', 'response.incomplete', 'response.failed'):
                     response_output(obj, self.name, kind.split('.')[1])
-                    success = kind == 'response.completed'
+                    success = response_metering_success(obj)
                     usage = None
                     if success:
                         usage = receipt('sync', self.token, self.name, self.revision,

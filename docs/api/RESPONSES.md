@@ -115,11 +115,13 @@ SDK 传递扩展字段时使用 `extra_body`，例如 `extra_body={"seed": 42}`�
 | 非流式状态 | 流式事件 | 如何处理 |
 |---|---|---|
 | `completed` | `response.completed` | 读取正文与用量。每次成功生成一笔同步收据，流式在发送完成事件前入账 |
-| `incomplete` | `response.incomplete` | 查看 `incomplete_details.reason` 和实际 `usage`。输出可能截断，不产生成功收据 |
+| `incomplete` | `response.incomplete` | 仅当 `incomplete_details.reason=max_output_tokens` 时，按实际用量写入一笔同步收据。其他原因或原因缺失时不生成收据 |
 | `failed` | `response.failed` | 本次失败，不产生成功收据 |
 | 请求超时或无法确认终态 | `error` 或未收到终态就断流 | 保留请求 ID 和时间，先核对已入账收据。服务端可能已完成，重发可能重复计量 |
 
-非流式成功时，从响应头读取 `X-Usage-ID`，赋给下方的 `USAGE_ID`。流式响应头发出时收据尚未生成，用第二条命令按来源和模型查列表。
+两款 Qwen 达到输出上限时与 Chat 的 `finish_reason=length` 一样计量。响应仍为 `incomplete`，请勿把截断的正文当作完整 JSON 解析。上游用量缺失或无效时，收据标记 `tokens.status=unavailable`，不估算用量。
+
+非流式正常完成或因输出上限截断时，从响应头读取 `X-Usage-ID`，赋给下方的 `USAGE_ID`。流式在发送对应终态事件前入账，不返回此响应头，用第二条命令按来源和模型查列表。
 
 ```bash
 curl -sS -H "Authorization: Bearer ${MAAS_API_KEY}" "${MAAS_BASE_URL}/maas/v1/usages/${USAGE_ID}"

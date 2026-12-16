@@ -15,7 +15,8 @@ from .capacity_admission import Admission, follows_ready_capacity, unavailable
 from .capacity_trace import record_transport
 from .chat_connector import CHAT_DRIVER, VISION_CHAT_MODEL, chat_input, chat_output, vision_chat_input
 from .chat_stream import ChatStreamResponse, SyncStreamResponse
-from .responses_connector import RESPONSES_DRIVER, TEXT_MODEL, VISION_MODELS, responses_input, response_output
+from .responses_connector import (RESPONSES_DRIVER, TEXT_MODEL, VISION_MODELS, response_metering_success,
+                                  response_output, responses_input)
 from .responses_stream import ResponsesStreamResponse
 from .controller_capacity import local_slots
 from .errors import ServiceError
@@ -296,7 +297,7 @@ class SyncIngress:
                         if len(output)>self.service.settings.max_output_bytes:
                             raise ServiceError('OUTPUT_SIZE','Converted inference output exceeds limit',502)
                         from .metering import receipt,tokens_from_response,single_image_ocr
-                        successful = not responses or envelope['status'] == 'completed'
+                        successful = not responses or response_metering_success(envelope, probe=probe)
                         if successful and not probe and (responses or generation_chat or single_image_ocr(body,envelope)):
                             metering=receipt('sync',token,name,model['revision'],
                                              tokens_from_response(envelope, responses=responses),

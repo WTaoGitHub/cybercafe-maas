@@ -57,7 +57,8 @@
 |---|---|
 | 非流式 `status=completed` | 读取响应体的 `usage`，写入一笔最终收据，通过响应头 `X-Usage-ID` 返回收据 ID |
 | 流式 `response.completed` | 确认事件内的 `response.status=completed`，读取 `response.usage`，入账后转发完成事件。正文片段和 `[DONE]` 均不触发入账 |
-| 达到输出上限，返回 `incomplete` 或 `response.incomplete` | 保留响应中的截断原因和实际用量。现有收据仅表示成功，首版不写成功收据。下游是否对截断收费另行确定 |
+| `incomplete` 或 `response.incomplete` 且 `incomplete_details.reason=max_output_tokens` | 仅 `qwen3.5-9b-fp8` 和 `qwen4-35b-a3b-ud-q4-k-xl` 与 Chat 的 `length` 对齐，记一次推理成功并按实际用量生成收据。保留截断状态，非流式返回 `X-Usage-ID`，流式在发送终态前入账。历史记录不回填 |
+| 其他模型的截断、未完成原因缺失或其他原因 | 保留响应状态和上游用量，不生成成功收据 |
 | 派发前拒绝、明确失败或维护探针 | 不生成客户用量收据 |
 | 派发后超时、断流或收到错误但无法确认结束 | 记 `UNKNOWN`，暂不结算，不自动重发、不隔离整卡。若已入账后客户端才断开，保留原收据 |
 

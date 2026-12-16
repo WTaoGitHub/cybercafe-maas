@@ -52,10 +52,10 @@
 
 | 接口 | 获取正文 | 如何确认成功 | 上游用量 |
 |---|---|---|---|
-| Responses | `response.output_text.delta` 事件中的 `delta` | 收到 `response.completed` | `response.usage` 位于完成事件内 |
+| Responses | `response.output_text.delta` 事件中的 `delta` | 收到 `response.completed` 表示正文生成完成 | 从 `response.completed` 或 `response.incomplete` 读取 `response.usage` |
 | Qwen4 和 9B Chat | `choices[0].delta.content` | 收到 `data: [DONE]` | 传 `stream_options.include_usage=true` 后读取结束前的用量分片 |
 
-Responses 还可能收到 `response.incomplete`、`response.failed` 或 `error`。截断时可检查实际用量，没有成功收据。若终态前断开连接，先对账再决定是否重试。PP-OCRv4 同步 Chat 只支持非流式。见 [Responses 示例](RESPONSES.md#流式生成) 和 [Chat 示例](TEXT.md#流式响应)。
+两款 Qwen 的 Responses 因 `max_output_tokens` 截断时，在发送 `response.incomplete` 前按实际用量写入一笔成功收据，正文仍可能不完整。其他未完成原因或 `response.failed` 不产生收据。收到 `error` 或终态前断开连接时，先核对收据，避免自动重发。PP-OCRv4 同步 Chat 只支持非流式。见 [Responses 示例](RESPONSES.md#流式生成) 和 [Chat 示例](TEXT.md#流式响应)。
 
 ## 用量查询
 

@@ -526,7 +526,7 @@ S['ModelResponse'] = obj({
     'completed_at': {'type': ['number', 'null'], 'description': '完成时间（Unix 秒）。Qwen4 完成时可返回。'},
     'model': string('MaaS 逻辑模型名。', enum=[TEXT_MODEL, *LISTED_VISION_MODELS]),
     'status': {'enum': ['completed', 'incomplete', 'failed'],
-               'description': 'HTTP 200 后仍需判断此字段。仅 completed 产生成功收据。'},
+               'description': 'completed 和因 max_output_tokens 截断的 incomplete 均产生成功收据。只有 completed 表示生成完整结束。'},
     'incomplete_details': {'anyOf': [ref('ResponseIncompleteDetails'), {'type': 'null'}]},
     'error': {'anyOf': [ref('ResponseError'), {'type': 'null'}],
               'description': '失败时必填。正常完成时 9B 可省略，Qwen4 可返回 null。'},
@@ -703,7 +703,7 @@ response_event('ResponseOutputItemDoneEvent', 'response.output_item.done', '当�
                output_index=output_index, item=ref('ResponseOutputMessage'))
 for status, description in (
     ('completed', '生成成功。MaaS 在发送此事件前写入成功收据。'),
-    ('incomplete', '生成未完成。检查 incomplete_details.reason，保留上游用量，不产生成功收据。'),
+    ('incomplete', '正文可能被截断。仅当 response.incomplete_details.reason 为 max_output_tokens 时，在发送此事件前写入一笔成功收据。'),
     ('failed', '上游已确认生成失败。检查 response.error，不产生成功收据。'),
 ):
     response_event('Response' + status.title() + 'Event', 'response.' + status, description, response={
@@ -814,7 +814,8 @@ HEADERS = {
         'schema': {'const': 'attachment'},
     },
     'XUsageId': {
-        'description': '非流式 Responses 完成、Qwen Chat 或单图 OCR 成功时返回的收据 ID。通过 GET /maas/v1/usages/{ident} 查询。流式用量通过列表按模型、时间与 source_type=sync 查询。',
+        'description': '非流式 Responses 正常完成或因 max_output_tokens 截断时，以及非流式 Qwen Chat 或单图 OCR 成功时，'
+                       '通过此 ID 调用 GET /maas/v1/usages/{ident} 查询收据。流式响应不返回此头，按模型、时间与 source_type=sync 查询列表。',
         'schema': {'type': 'string'},
     },
 }
@@ -1424,15 +1425,15 @@ add(
     '`min_tokens`、`reasoning_effort`、`tools`、`previous_response_id` 或 `background`。整数传 `1` 等 JSON 整数，传 `1.0` 会返回 422。\n'
     '- 非流式收到 HTTP 200 后先检查 `status`。当状态为 `completed` 时，遍历 `output` 中的 `message`，'
     '按顺序拼接 `content` 中各 `output_text` 项的 `text`。Qwen4 的结构化输出也需要先拼接，再解析 JSON。\n'
-    '- `incomplete` 时检查 `incomplete_details.reason`，正文可能被截断。`failed` 时检查 `error`。'
-    '这两种状态均不返回 `X-Usage-ID`。\n'
+    '- `incomplete` 时检查 `incomplete_details.reason`，正文可能被截断，不要当作完整 JSON 解析。`failed` 时检查 `error`。\n'
     '- 流式以空行分隔 SSE 事件。按 `output_index` 和 `content_index` 分组，只追加 `response.output_text.delta` 的 `delta`。'
     '即使收到 `response.output_text.done` 仍可能截断。仅在 `response.completed` 后解析完整 JSON。\n'
     '- 流式从 `response.completed` 或 `response.incomplete` 的 `response.usage` 读取累计用量。'
     '`response.failed` 表示生成失败。收到 `error` 或未收到终态就断流时，请保留请求 ID 并先核对收据。无需等待 `[DONE]`。\n'
-    '- 成功时写入一笔同步 token 收据。非流式通过 `X-Usage-ID` 查询。流式不返回此响应头，'
-    '通过 `GET /maas/v1/usages` 按 `source_type=sync`、模型与入账时间查询。'
-    '截断时保留上游报告的用量，不生成成功收据。\n'
+    '- `completed` 和 `incomplete` 且 `incomplete_details.reason=max_output_tokens` 的请求均按上游实际输入、输出用量'
+    '写入一笔同步收据。达到上限时仍保留 `incomplete` 状态。其他未完成原因、原因缺失或 `failed` 均不生成成功收据。\n'
+    '- 非流式生成收据时返回 `X-Usage-ID`。流式在发送对应终态事件前入账，不返回此响应头，'
+    '通过 `GET /maas/v1/usages` 按 `source_type=sync`、模型与入账时间查询。\n'
     '- HTTP 服务错误通常带 `error.type` 和 `error.param`（可为 null）。请求体超限、框架校验或内部异常时可能省略这两个字段。'
     + SYNC_RETRY_GUIDE,
     'Responses',
@@ -1503,7 +1504,7 @@ response_media['application/json']['examples'] = {
     },
     'incomplete': {
         'summary': 'Qwen4 双图结构化输出达到上限',
-        'description': '输出上限为 1 token，保留实际用量。正文只有 JSON 开头，不能解析。无成功收据。',
+        'description': '达到 1 token 输出上限，按实际用量生成一笔收据并返回 X-Usage-ID。正文只有 JSON 开头，不能解析。',
         'value': response_example('short', LISTED_VISION_MODELS[0], '{"', 169, 1, 1,
                                   config=colors_config, incomplete=True),
     },
@@ -1575,7 +1576,7 @@ response_media['text/event-stream'] = {
             'visionJsonSchemaCompleted', ['{"', 'first', '":', ' "', 'blue', '",', ' "', 'second', '":', ' "', 'red', '"}'],
             metrics={'time_to_first_token_ms': 12, 'time_per_output_token_ms': 22.08, 'tokens_per_second': 45.28}),
         'incompleteStream': response_stream_example(
-            'Qwen4 双图结构化输出截断', '实测脱敏。达到 1 token 上限后仍收到 .done，但最终为 response.incomplete，正文无法解析。',
+            'Qwen4 双图结构化输出截断', '达到 1 token 上限后仍收到 .done，正文无法解析。发送 response.incomplete 前已写入一笔收据。',
             'incomplete', ['{"'],
             metrics={'time_to_first_token_ms': 7, 'time_per_output_token_ms': 0, 'tokens_per_second': 0}),
         'failedStream': response_stream_example(

@@ -5,11 +5,10 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from .errors import ServiceError
-from .responses_connector import TEXT_MODEL, SchemaSpec, TextFormat, check_schema, validate_inline_images
+from .responses_connector import TEXT_MODEL, VISION_CHAT_MODEL, SchemaSpec, TextFormat, check_schema, validate_inline_images
 
 
 CHAT_DRIVER = 'gpustack.chat'
-VISION_CHAT_MODEL = 'qwen4-35b-a3b-ud-q4-k-xl'
 VisionOutputTokens = Annotated[int, Field(ge=1, le=8192)]
 OutputTokens = Annotated[int, Field(ge=1, le=2048)]
 Text = Annotated[str, Field(min_length=1)]

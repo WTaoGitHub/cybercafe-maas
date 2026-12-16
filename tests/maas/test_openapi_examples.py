@@ -13,7 +13,7 @@ from maas_platform.config import Settings
 from maas_platform.consumer_ocr import AsyncConsumerOCRRequest
 from maas_platform.errors import ServiceError
 from maas_platform.metering import UsageType
-from maas_platform.responses_connector import RESPONSES_DRIVER, TEXT_MODEL
+from maas_platform.responses_connector import RESPONSES_DRIVER, TEXT_MODEL, response_metering_success
 from maas_platform.schemas import TaskDetail
 from scripts.api.validate_openapi import (
     check_schema_keywords, resolve, validate_chat_stream, validate_qwen_request, validate_response_example,
@@ -464,6 +464,7 @@ def test_non_streaming_response_examples(responses_json):
         validator.validate(body)
         validate_response_example(body)
         assert body['status'] == (name if name in ('incomplete', 'failed') else 'completed')
+        assert response_metering_success(body) is (name != 'failed')
     text, vision = examples['textCompleted'], examples['visionCompleted']
     assert text['model'] == 'qwen3.5-9b-fp8' and 'error' not in text
     assert vision['model'] == 'qwen4-35b-a3b-ud-q4-k-xl' and vision['error'] is None
@@ -474,6 +475,8 @@ def test_non_streaming_response_examples(responses_json):
     assert examples['failed']['error'] == {'code': 'server_error', 'message': 'Inference failed'}
     short = examples['incomplete']
     assert short['incomplete_details']['reason'] == 'max_output_tokens'
+    assert not response_metering_success(short, probe=True)
+    assert not response_metering_success({**short, 'incomplete_details': None})
     assert short['usage']['output_tokens'] == 1 and short['output'][0]['status'] == 'incomplete'
     with pytest.raises(json.JSONDecodeError):
         json.loads(short['output'][0]['content'][0]['text'])
@@ -611,6 +614,7 @@ def test_response_stream_examples(responses_sse):
             assert frames[-1]['request_id'] and 'sequence_number' not in frames[-1]
             continue
         response = frames[-1]['response']
+        assert response_metering_success(response) is (terminal != 'response.failed')
         if terminal == 'response.failed':
             assert response['error']['code'] == 'server_error'
             continue

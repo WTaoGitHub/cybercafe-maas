@@ -7,7 +7,7 @@ from PIL import Image
 import pytest
 
 from maas_platform.recovery import probe_registered_models
-from maas_platform.responses_connector import VISION_MODELS, responses_input
+from maas_platform.responses_connector import VISION_CHAT_MODEL, VISION_MODELS, responses_input
 from test_chat_integration import MODEL, ROUTE, CHAT, BODY, chat_env, apply_ready_capacity, mock_upstream
 from test_chat_stream_integration import Upstream, records, response
 from test_integration import env, headers
@@ -175,14 +175,62 @@ def test_rejections_before_admission(models):
 
 
 @pytest.mark.parametrize('stream', [False, True])
-@pytest.mark.parametrize('status', ['failed', 'incomplete'])
-def test_terminal_non_success(chat_env, stream, status):
-    client, service = chat_env
-    obj = result(status)
+@pytest.mark.parametrize('name', [MODEL, VISION_CHAT_MODEL])
+@pytest.mark.parametrize('usage,reason', [
+    ({'input_tokens': 2047, 'output_tokens': 1, 'total_tokens': 2048}, None),
+    (None, 'UPSTREAM_USAGE_ABSENT'),
+    ({**USAGE, 'total_tokens': 31}, 'UPSTREAM_USAGE_INVALID'),
+])
+def test_output_limit_records_one_success(models, stream, name, usage, reason):
+    client, service = models
+    # An incomplete structured output must remain truncated, even when metered.
+    obj = result('incomplete', usage=usage, text='{"' if name == VISION_CHAT_MODEL else 'O')
     obj['incomplete_details'] = {'reason': 'max_output_tokens'}
+    mock_upstream(client, lambda req: reply(json.loads(req.content), obj))
+    payload = {**REQUEST, 'model': name, 'stream': stream, 'max_output_tokens': 512}
+    if name == VISION_CHAT_MODEL:
+        payload['text'] = {'format': SCHEMA}
+        payload['max_output_tokens'] = 1
+    r = client.post(PATH, json=payload, headers=headers())
+    assert r.status_code == 200
+    if stream:
+        # reply() deliberately sends two terminal events. Only the first counts.
+        _, _, terminal = records(r)
+        assert terminal['type'] == 'response.incomplete' and 'x-usage-id' not in r.headers
+        end = terminal['response']
+    else:
+        end = r.json()
+    assert end == {**obj, 'model': name}
+    item, = client.get('/maas/v1/usages', headers=headers()).json()['items']
+    if not stream:
+        assert r.headers['x-usage-id'] == item['id']
+    assert item['model'] == name and item['status'] == 'final'
+    if reason is None:
+        assert item['tokens'] == dict(status='available', source='upstream_reported', input_tokens=2047,
+                                      output_tokens=1, reason=None)
+    else:
+        assert item['tokens'] == dict(status='unavailable', source=None, input_tokens=None, output_tokens=None, reason=reason)
+    with service.db.transaction() as db:
+        activity, = db.execute('SELECT token,state,outcome FROM sync_activity').fetchall()
+        assert activity == dict(token=item['source_id'], state='COMPLETED', outcome='SUCCEEDED')
+        assert db.execute('SELECT token FROM sync_usage_events').fetchall() == [{'token': item['source_id']}]
+
+
+@pytest.mark.parametrize('stream', [False, True])
+@pytest.mark.parametrize('name,status,details', [
+    (MODEL, 'failed', {'reason': 'max_output_tokens'}),
+    (MODEL, 'incomplete', None),
+    (MODEL, 'incomplete', 'max_output_tokens'),
+    (VISION_CHAT_MODEL, 'incomplete', {'reason': 'content_filter'}),
+    (VISION_MODELS[1], 'incomplete', {'reason': 'max_output_tokens'}),
+])
+def test_terminal_non_success(models, stream, name, status, details):
+    client, service = models
+    obj = result(status)
+    obj['incomplete_details'] = details
     obj['error'] = {'message': 'private failure'} if status == 'failed' else None
     mock_upstream(client, lambda req: reply(json.loads(req.content), obj))
-    r = client.post(PATH, json={**REQUEST, 'stream': stream}, headers=headers())
+    r = client.post(PATH, json={**REQUEST, 'model': name, 'stream': stream}, headers=headers())
     assert r.status_code == 200 and 'private failure' not in r.text
     end = records(r)[-1]['response'] if stream else r.json()
     assert end['status'] == status and end['usage'] == USAGE and 'x-usage-id' not in r.headers
@@ -190,6 +238,7 @@ def test_terminal_non_success(chat_env, stream, status):
     with service.db.transaction() as db:
         assert db.execute('SELECT state,outcome FROM sync_activity').fetchone() == {
             'state': 'COMPLETED', 'outcome': 'REJECTED'}
+        assert not db.execute('SELECT 1 FROM sync_usage_events').fetchone()
 
 
 @pytest.mark.parametrize('usage', [None, {**USAGE, 'total_tokens': 31}, {**USAGE, 'output_tokens': True}])
@@ -248,11 +297,15 @@ def test_9b_explicit_thinking_disabled(field, value):
 
 
 @pytest.mark.parametrize('stream', [False, True])
-def test_openai_sdk(chat_env, stream):
+@pytest.mark.parametrize('status', ['completed', 'incomplete'])
+def test_openai_sdk(chat_env, stream, status):
     sdk = pytest.importorskip('openai')
     transport = pytest.importorskip('httpx2') if int(sdk.__version__.split('.')[0]) >= 3 else httpx
     client, _ = chat_env
-    mock_upstream(client, lambda req: reply(json.loads(req.content), result()))
+    value = result(status)
+    if status == 'incomplete':
+        value['incomplete_details'] = {'reason': 'max_output_tokens'}
+    mock_upstream(client, lambda req: reply(json.loads(req.content), value))
 
     def call(req):
         r = client.post(req.url.path, headers={'Authorization': req.headers['authorization']}, content=req.content)
@@ -262,7 +315,9 @@ def test_openai_sdk(chat_env, stream):
                     http_client=transport.Client(transport=transport.MockTransport(call))) as api:
         obj = api.responses.create(**REQUEST, stream=stream)
         if stream:
-            created, delta, completed = list(obj)
-            assert created.type == 'response.created' and delta.delta == 'OK' and completed.type == 'response.completed'
-            obj = completed.response
-        assert obj.output_text == 'OK' and obj.usage.total_tokens == 30
+            created, delta, terminal = list(obj)
+            assert created.type == 'response.created' and delta.delta == 'OK' and terminal.type == 'response.' + status
+            obj = terminal.response
+        assert obj.status == status and obj.output_text == 'OK' and obj.usage.total_tokens == 30
+        if status == 'incomplete':
+            assert obj.incomplete_details.reason == 'max_output_tokens'

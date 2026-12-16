@@ -9,7 +9,8 @@ from .errors import ServiceError
 
 RESPONSES_DRIVER = 'gpustack.responses'
 TEXT_MODEL = 'qwen3.5-9b-fp8'
-VISION_MODELS = ('qwen4-35b-a3b-ud-q4-k-xl', 'qwen4-35b-a3b-ud-iq4-xs')
+VISION_CHAT_MODEL = 'qwen4-35b-a3b-ud-q4-k-xl'
+VISION_MODELS = (VISION_CHAT_MODEL, 'qwen4-35b-a3b-ud-iq4-xs')
 Nonempty = Annotated[str, Field(min_length=1)]
 
 
@@ -189,6 +190,15 @@ def responses_input(body, byte_limit):
     elif not req.chat_template_kwargs and not req.reasoning:
         result['reasoning'] = {'effort': 'none'}
     return result
+
+
+def response_metering_success(obj, *, probe=False):
+    """Count a confirmed output limit like Chat length, without changing the response status."""
+    if obj['status'] == 'completed':
+        return True
+    details = obj.get('incomplete_details')
+    return (not probe and obj['status'] == 'incomplete' and obj['model'] in (TEXT_MODEL, VISION_CHAT_MODEL)
+            and isinstance(details, dict) and details.get('reason') == 'max_output_tokens')
 
 
 def response_output(obj, name, expected_status=None):
