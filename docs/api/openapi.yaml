@@ -40,21 +40,87 @@ info:
 
     ## 输入与文档限额
 
-    - **JSON 请求体**按整个请求体的字节数计量，包含 Base64 字符串和其他 JSON 字段。同步 Chat、Responses、`POST /maas/v1/ocr` 及内嵌 Base64 文件的 `POST
-    /maas/v1/tasks` 默认最多 20 MiB。通过 `POST /maas/v1/tasks` 引用 `artifact_id` 或传入文件 URL 时，整个 JSON 请求体最多 64 KiB。
 
-    - **文件上传**使用 `POST /maas/v1/artifacts`，请求体为文件原始字节。普通文件（包括图片和 `application/json` 文件）默认最多 10 MiB。对普通图片，上传阶段只检查文件字节数和声明的媒体类型。PDF
-    使用下方的独立上传上限。
+    ### 1. JSON 请求体大小限制
 
-    - **异步单图**使用内嵌 Base64 或 URL 时，从 Base64 还原或从 URL 下载的 PNG/JPEG 文件默认最多 10 MiB。解析图片时，宽 × 高最多 20,000,000 像素。
 
-    - **异步文档**使用 `document_base64` 时，解码后的 PDF、PNG 或 JPEG 默认最多 10 MiB。使用 `document_url` 时，PDF 最多 90 MiB（94,371,840
-    字节），PNG/JPEG 默认最多 10 MiB。下载总时限为 10 秒。若无法在时限内下载 PDF，可先上传再引用 `artifact_id`。
+    以下接口均接收 JSON，请求体默认最多 `20 MiB`（20,971,520 字节）。按整个请求体计量，包括 Base64 字符串及其他字段。
 
-    - **PDF 原始上传**最多 90 MiB（94,371,840 字节）。
 
-    - **`Unlimited-OCR-2` PDF 处理限制**为 1–10 页，渲染 150/200 DPI（默认 150），单页 ≤ 10,000,000 像素、整份 ≤ 21,770,000 像素。单次尝试最多
-    600 秒，任务总期限默认 900 秒，可设为 1–3,600 秒。
+    ```
+
+    POST /maas/v1/chat/completions
+
+    POST /maas/v1/responses
+
+    POST /maas/v1/ocr
+
+    POST /maas/v1/tasks
+
+    ```
+
+
+    创建任务时，内嵌 Base64、传入文件 URL 或引用 `artifact_id` 均适用同一上限。通过 URL 下载或通过 ID 引用的文件另按下方文件大小限制计算。
+
+
+    ### 2. 文件大小限制
+
+
+    按原始文件的字节数计算。异步任务使用 Base64 时按解码后的大小计算，使用 URL 时按实际下载的大小计算。
+
+
+    ```
+
+    提交方式              PNG / JPEG    PDF
+
+    内嵌文件  Base64      10 MiB        10 MiB
+
+    远程下载  URL         10 MiB        90 MiB
+
+    文件上传  artifact    10 MiB        90 MiB
+
+    ```
+
+
+    提交 `Base64` 文件须同时满足 JSON 请求体和文件大小限制。
+
+
+    URL 下载总时限为 `10 秒`。若无法在时限内下载完成，建议先上传文件，再通过 `artifact_id` 提交任务。
+
+
+    使用 `POST /maas/v1/artifacts` 上传文件时，请求体为文件原始字节。
+
+
+    ### 3. 图片处理限制
+
+
+    PNG、JPEG 图片的宽 × 高不得超过 `20,000,000` 像素（2,000 万像素）。
+
+
+    ### 4. PDF 处理限制（`Unlimited-OCR-2`）
+
+
+    ```
+
+    文档页数　　　    1–10 页
+
+    渲染分辨率　　    150 或 200 DPI，默认 150 DPI
+
+    单页渲染像素　    最多 10,000,000 像素
+
+    整份渲染总像素    最多 21,770,000 像素
+
+    单次尝试超时　    600 秒
+
+    任务总期限　　    默认 900 秒，可设为 1–3,600 秒
+
+    ```
+
+
+    PDF 须同时满足文件大小、页数和像素限制。若渲染总像素超限，可降低渲染分辨率或减少文档页数。
+
+
+    1 MiB = 1,048,576 字节，90 MiB = 94,371,840 字节。以上请求体和文件大小限制为服务默认配置。
 
 
     ## 幂等、错误处理与计量
@@ -743,9 +809,8 @@ paths:
 
         - **标准单图 OCR（`PP-OCRv4` / `ocr.default`）**：`input.image` 支持 `artifact_id`、`image_base64`（严格 PNG/JPEG 裸 base64
         或 data URL）或公开 `image_url` 三选一（保留旧 `data_url`/`url` 弃用别名，不可混用）。`image_url` 在返回 `202` 前同步抓取（10 秒超时、限公网 80/443
-        无重定向、并发全局 4 / 每 project 4，满额 `429/IMAGE_FETCH_CAPACITY`），同键抓取中返回 `409/IDEMPOTENCY_IN_PROGRESS`。引用文件或 URL
-        时，整个 JSON 请求体最多 64 KiB。内嵌 Base64 时，整个 JSON 请求体默认最多 20 MiB。Base64 解码后或从 URL 下载的 PNG/JPEG 文件默认最多 10 MiB，图片宽
-        × 高最多 20,000,000 像素。`parameters` 支持 `return_boxes`。
+        无重定向、并发全局 4 / 每 project 4，满额 `429/IMAGE_FETCH_CAPACITY`），同键抓取中返回 `409/IDEMPOTENCY_IN_PROGRESS`。所有输入方式的 JSON
+        请求体默认最多 20 MiB。Base64 解码后或从 URL 下载的 PNG/JPEG 文件默认最多 10 MiB，图片宽 × 高最多 20,000,000 像素。`parameters` 支持 `return_boxes`。
 
         - **多模态单图抽取/OCR（`OvisOCR3` / `ocr.ovisocr3`）**：`input` 支持上述三类单图及可选 `prompt`（1–8000 字符）；`parameters` 支持 `max_tokens`（1–8192，默认
         4096）、`temperature`（0.0–1.0，默认 0.0）与 `response_format`（`text` / `json_object` / ≤16384B `json_schema`），`enable_thinking`

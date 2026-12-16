@@ -19,7 +19,7 @@ PDF URL 的 90 MiB 限额单独在 [#102](https://github.com/WTaoGitHub/cybercaf
 | `POST /maas/v1/ocr` | 顶层 `image_url` 复用单图准备流程 | 仅 PP-OCRv4，快捷响应格式、120 秒任务期限不变 |
 | 其他输入 | 无 | Base64、`artifact_id`、原始上传、Chat、Responses 和同步兼容入口沿用原契约 |
 
-仅分离异步 URL 的文件字节限制。`/tasks` URL 请求 JSON 仍 ≤ 64 KiB，快捷入口保留自己的请求体限制。保持全局 `MAAS_MAX_INPUT_BYTES` 和 Base64 解码限制。文件小且需立即确认内容时，仍可先上传再引用。首版不引入独立消息中间件、断点续传、新文件服务或新 GPUStack 接口。
+仅分离异步 URL 的文件字节限制。`/tasks` 的 JSON 请求体上限与输入方式无关，默认 20 MiB，快捷入口保留自己的请求体限制。保持全局 `MAAS_MAX_INPUT_BYTES` 和 Base64 解码限制。文件小且需立即确认内容时，仍可先上传再引用。首版不引入独立消息中间件、断点续传、新文件服务或新 GPUStack 接口。
 
 ## 2. 客户可见行为
 

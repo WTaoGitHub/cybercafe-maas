@@ -334,11 +334,31 @@ def merge_document(doc):
     )
 
     doc_info_rule = (
-        '- **异步文档**使用 `document_base64` 时，解码后的 PDF、PNG 或 JPEG 默认最多 10 MiB。'
-        f'使用 `document_url` 时，{url_limits}若无法在时限内下载 PDF，可先上传再引用 `artifact_id`。\n'
-        f'- **PDF 原始上传**最多 {pdf_upload_limit}。\n'
-        '- **`Unlimited-OCR-2` PDF 处理限制**为 1–10 页，渲染 150/200 DPI（默认 150），'
-        '单页 ≤ 10,000,000 像素、整份 ≤ 21,770,000 像素。单次尝试最多 600 秒，任务总期限默认 900 秒，可设为 1–3,600 秒。'
+        '### 2. 文件大小限制\n\n'
+        '按原始文件的字节数计算。异步任务使用 Base64 时按解码后的大小计算，使用 URL 时按实际下载的大小计算。\n\n'
+        '```\n'
+        '提交方式              PNG / JPEG    PDF\n'
+        '内嵌文件  Base64      10 MiB        10 MiB\n'
+        f'远程下载  URL         10 MiB        {MAX_PDF_BYTES // 1024**2} MiB\n'
+        f'文件上传  artifact    10 MiB        {MAX_PDF_BYTES // 1024**2} MiB\n'
+        '```\n\n'
+        '提交 `Base64` 文件须同时满足 JSON 请求体和文件大小限制。\n\n'
+        'URL 下载总时限为 `10 秒`。若无法在时限内下载完成，建议先上传文件，再通过 `artifact_id` 提交任务。\n\n'
+        '使用 `POST /maas/v1/artifacts` 上传文件时，请求体为文件原始字节。\n\n'
+        '### 3. 图片处理限制\n\n'
+        'PNG、JPEG 图片的宽 × 高不得超过 `20,000,000` 像素（2,000 万像素）。\n\n'
+        '### 4. PDF 处理限制（`Unlimited-OCR-2`）\n\n'
+        '```\n'
+        '文档页数　　　    1–10 页\n'
+        '渲染分辨率　　    150 或 200 DPI，默认 150 DPI\n'
+        '单页渲染像素　    最多 10,000,000 像素\n'
+        '整份渲染总像素    最多 21,770,000 像素\n'
+        '单次尝试超时　    600 秒\n'
+        '任务总期限　　    默认 900 秒，可设为 1–3,600 秒\n'
+        '```\n\n'
+        'PDF 须同时满足文件大小、页数和像素限制。若渲染总像素超限，可降低渲染分辨率或减少文档页数。\n\n'
+        f'1 MiB = 1,048,576 字节，{MAX_PDF_BYTES // 1024**2} MiB = {MAX_PDF_BYTES:,} 字节。'
+        '以上请求体和文件大小限制为服务默认配置。'
     )
     doc['info']['description'] = doc['info']['description'].replace(
         '- `Unlimited-OCR-2` 单请求 PDF 契约待文档模块合并补充。',

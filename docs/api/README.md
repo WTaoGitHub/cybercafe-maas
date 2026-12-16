@@ -390,7 +390,7 @@ text为合并文字；lines为行级文本/框/置信度，空文字图可返回
 
 | 项目 | 限制或行为 |
 |---|---|
-| 请求体 | Chat、Responses、`/maas/v1/ocr` 和内嵌 Base64 的任务 JSON 默认 20 MiB，包含编码开销。任务引用文件 ID 或 URL 时为 64 KiB |
+| 请求体 | Chat、Responses、`/maas/v1/ocr` 和 `/maas/v1/tasks` 的整个 JSON 请求体默认最多 20 MiB，包含 Base64 编码开销。任务使用 URL 或 `artifact_id` 时上限相同 |
 | 图片 | PNG/JPEG，解码后的文件默认最多 10 MiB，每张最多 2,000 万像素。Responses 多图合计 10 MiB，最多 60 张 |
 | PDF | 无加密 PDF，1–10 页。文件上传或 `document_url` 下载最多 90 MiB，URL 下载总时限 10 秒。`document_base64` 解码后默认最多 10 MiB |
 | 并发 | 见 [Qwen 额度](RESPONSES.md#模型与额度)。同步额度满时可能返回 `429 SYNC_CAPACITY`。异步队列满时返回 `429 QUEUE_FULL`，排队时间计入任务总期限 |
