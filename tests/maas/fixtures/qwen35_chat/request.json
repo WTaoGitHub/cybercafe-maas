@@ -1,0 +1,12 @@
+{
+  "model": "qwen3.5-9b-fp8",
+  "messages": [
+    {
+      "role": "user",
+      "content": "季度服务报告 QSR-2026-0410 记录了 128 张工单，每张工单的平均处理时间为 12 分钟。所有工单的处理时间合计是多少分钟？只输出阿拉伯数字，不要写单位或解释。"
+    }
+  ],
+  "temperature": 0,
+  "max_tokens": 64,
+  "stream": false
+}
