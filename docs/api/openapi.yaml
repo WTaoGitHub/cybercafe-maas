@@ -238,31 +238,28 @@ paths:
                   image_url: https://example.org/replace-with-public-image.png
   /maas/v1/chat/completions:
     post:
-      operationId: maasChatOCR
-      summary: Qwen 文本、多图生成或单图 OCR（Chat 格式）
-      description: '按模型执行同步推理。`qwen3.5-9b-fp8` 接收纯文本消息，返回文本。PP-OCRv4 接收单图，`choices[0].message.content` 为需要二次解析的
-        OCR JSON 字符串。
+      operationId: createChatCompletion
+      summary: Chat Completions 支持 9B 文本生成、Qwen4 文本与多图生成及单图 OCR
+      description: '`qwen3.5-9b-fp8` 仅支持文本，Qwen4（`qwen4-35b-a3b-ud-q4-k-xl`）支持文本和多图，两者均可流式返回。PP-OCRv4 仅支持非流式单图识别，`choices[0].message.content`
+        为需要二次解析的 OCR JSON 字符串。
 
 
         - 两款 Qwen 的 `messages` 必须包含 `user` 消息。只支持 `system`、`user`、`assistant` 角色。Qwen4 仅允许在 `user` 消息中放图片。9B 不接受
         `response_format`，普通文本也请省略此参数。
 
-        - 两款 Qwen 默认关闭思考，可省略 `chat_template_kwargs` 或指定 `chat_template_kwargs.enable_thinking=false`。OpenAI Python
-        SDK 通过 `extra_body` 传递扩展参数 `chat_template_kwargs` 和 9B 的 `min_tokens`。不支持 `reasoning_effort`、`reasoning`、`seed`、`store`、`tools`、`stop`
+        - 两款 Qwen 均只支持关闭思考，开启时返回 422。可省略 `chat_template_kwargs` 或指定 `chat_template_kwargs.enable_thinking=false`。OpenAI
+        Python SDK 通过 `extra_body` 传递扩展参数 `chat_template_kwargs` 和 9B 的 `min_tokens`。不支持 `reasoning_effort`、`reasoning`、`seed`、`store`、`tools`、`stop`
         和 `n`。请只传列出的参数，整数使用 JSON 整数（如 `1`），传 `1.0` 会返回 422。
 
         - Qwen 非流式响应从 `choices[0].message.content` 读取正文。`usage` 可省略，提供时包含输入、输出和总 token 数。用响应头 `X-Usage-ID` 查询最终收据。
 
-        - `qwen4-35b-a3b-ud-q4-k-xl` 支持文本或多图。`messages[].content` 中按顺序放 `text` 和 `image_url`，图片使用 `image_url.url`
-        内嵌 JPEG/PNG。每次最多 60 张，解码后合计 10 MiB，请求体默认 20 MiB。
+        - Qwen4 的 `messages[].content` 中按顺序放 `text` 和 `image_url`，图片使用 `image_url.url` 内嵌 JPEG/PNG。每次最多 60 张，解码后合计
+        10 MiB，请求体默认 20 MiB。
 
         - Qwen4 的 `response_format.type` 可选 `text`、`json_object` 或 `json_schema`。结构定义放在 `response_format.json_schema.schema`。流式需拼接正文，在
         `finish_reason=stop` 且收到 `[DONE]` 后再解析 JSON。
 
-        - Qwen4 仅支持关闭思考，Chat 与 Responses 共享每就绪实例 2 路，总上下文 33,792 token。
-
-        - 9B 仅支持关闭思考，开启时返回 422。与 Responses 共用每就绪实例 20 路。Qwen 文本与多图 Chat 均支持 `stream=true`，响应为 `text/event-stream`。单图
-        OCR 使用 `stream=false`。
+        - 9B 的 Chat 与 Responses 在每个就绪实例上共享 20 路并发。Qwen 设置 `stream=true` 时响应为 `text/event-stream`。单图 OCR 使用 `stream=false`。
 
         - 流式按空行分隔 SSE 事件。对 `choices` 非空的分片，先拼接 `choices[0].delta.content`，再看 `finish_reason`。生成结束后继续读取，直到收到 `data:
         [DONE]`。
@@ -272,10 +269,14 @@ paths:
 
         - 开流前的错误使用 HTTP 错误状态码。开流后若收到 `error` 或连接关闭前未收到 `[DONE]`，无法确认完整结束，请先核对收据。
 
-        - Qwen 通过 `max_completion_tokens` 指定输出上限，仍兼容 `max_tokens`。最多指定一个非空整数，默认 512。Qwen4 最大 8192。模板、输入和输出共享总上下文。
+        - Qwen 通过 `max_completion_tokens` 指定输出上限，仍兼容 `max_tokens`。最多指定一个非空整数，默认 512。
 
-        - 9B 总上下文为 2048 token。输入 token 数包含指令、历史消息和聊天模板。输入不足 2048 token 时，引擎自动按剩余空间调整，`有效输出上限 = min(请求上限, 2048 -
-        输入 token 数)`。模型可以提前结束。流式和非流式请求规则相同。
+        - Qwen4 的 Chat 与 Responses 在每个就绪实例上共享 2 路并发。Qwen4 每个请求的上下文上限为 33,792 token，输入（含图片和消息模板）与输出合计不能超过此值。
+
+        - Qwen4 输出上限默认为 512，最多可设为 8,192。要留足 8,192 token，输入最多可占 25,600。例如，若 60 张图连同文字和模板共占 26,820 token，最多还剩 6,972。图片张数相同，输入量也可能不同。
+
+        - 9B 每个请求的上下文上限为 2048 token。输入 token 数包含指令、历史消息和聊天模板。输入不足 2048 token 时，引擎自动按剩余空间调整，`有效输出上限 = min(请求上限, 2048
+        - 输入 token 数)`。模型可以提前结束。流式和非流式请求规则相同。
 
         - 9B 请求上限为 1–2048，默认 512。输入 1800 token 时，默认最多生成 248 token。输入 31 token 时，即使请求 2048，也最多生成 2017 token。
 
@@ -287,8 +288,13 @@ paths:
         - Chat 的 HTTP 错误直接读取 `error.code`，不依赖 `type` 和 `param`。
 
 
-        ### 两款 Qwen 的 HTTP 错误与重试
+        ### 两款 Qwen 的同步超时与重试
 
+
+        - MaaS 调用 GPUStack 的总时限为 `min(max_runtime_s, 120)` 秒，当前 9B 为 60 秒，Qwen4 为 120 秒。流式分片不会重置计时。客户端总超时应另留上传、等待准入和网络传输时间。长请求可减少输入或调低输出上限。
+
+        - 超时且无法确认推理结果时，非流式或开流前返回 HTTP 503 `UNKNOWN_BACKEND_ACTIVITY`。开流后 HTTP 状态仍为 200，连接可写时发送错误事件。Chat 读取 `error.code`，Responses
+        读取 `type=error` 事件的 `code`，错误码相同。
 
         - 同步请求没有幂等去重。OpenAI Python SDK 默认可能对连接错误、408、409、429 和 5xx 自动重试两次。建议设置 `max_retries=0`，由业务端决定是否重试。重复提交可能重复执行并产生多笔用量。
 
@@ -652,8 +658,8 @@ paths:
 
         - `qwen3.5-9b-fp8` 仅支持文本，与 Chat 共享每就绪实例 20 路。通过 `max_output_tokens` 指定请求上限。
 
-        - 9B 总上下文为 2048 token。输入 token 数包含指令、历史消息和聊天模板。输入不足 2048 token 时，引擎自动按剩余空间调整，`有效输出上限 = min(请求上限, 2048 -
-        输入 token 数)`。模型可以提前结束。流式和非流式请求规则相同。
+        - 9B 每个请求的上下文上限为 2048 token。输入 token 数包含指令、历史消息和聊天模板。输入不足 2048 token 时，引擎自动按剩余空间调整，`有效输出上限 = min(请求上限, 2048
+        - 输入 token 数)`。模型可以提前结束。流式和非流式请求规则相同。
 
         - 9B 请求上限为 1–2048，默认 512。输入 1800 token 时，默认最多生成 248 token。输入 31 token 时，即使请求 2048，也最多生成 2017 token。
 
@@ -662,7 +668,11 @@ paths:
         - 9B 的响应字段 `max_output_tokens` 可回显有效上限。实测输入 2047 token，默认上限缩至 1，生成 1 个 token 后返回 `incomplete`，原因为 `max_output_tokens`。实际生成量见
         `usage.output_tokens`。
 
-        - `qwen4-35b-a3b-ud-q4-k-xl` 每个就绪实例支持 2 路，总上下文为 33,792 token。支持多图及 `text.format.type=json_schema`。
+        - Qwen4（`qwen4-35b-a3b-ud-q4-k-xl`）支持多图及 `text.format.type=json_schema`。
+
+        - Qwen4 的 Chat 与 Responses 在每个就绪实例上共享 2 路并发。Qwen4 每个请求的上下文上限为 33,792 token，输入（含图片和消息模板）与输出合计不能超过此值。
+
+        - Qwen4 输出上限默认为 512，最多可设为 8,192。要留足 8,192 token，输入最多可占 25,600。例如，若 60 张图连同文字和模板共占 26,820 token，最多还剩 6,972。图片张数相同，输入量也可能不同。
 
         - 所有支持的输入均可流式或非流式返回。只支持无状态创建，不支持存储、按 ID 续聊、工具或后台执行。
 
@@ -695,8 +705,13 @@ paths:
         - HTTP 服务错误通常带 `error.type` 和 `error.param`（可为 null）。请求体超限、框架校验或内部异常时可能省略这两个字段。
 
 
-        ### 两款 Qwen 的 HTTP 错误与重试
+        ### 两款 Qwen 的同步超时与重试
 
+
+        - MaaS 调用 GPUStack 的总时限为 `min(max_runtime_s, 120)` 秒，当前 9B 为 60 秒，Qwen4 为 120 秒。流式分片不会重置计时。客户端总超时应另留上传、等待准入和网络传输时间。长请求可减少输入或调低输出上限。
+
+        - 超时且无法确认推理结果时，非流式或开流前返回 HTTP 503 `UNKNOWN_BACKEND_ACTIVITY`。开流后 HTTP 状态仍为 200，连接可写时发送错误事件。Chat 读取 `error.code`，Responses
+        读取 `type=error` 事件的 `code`，错误码相同。
 
         - 同步请求没有幂等去重。OpenAI Python SDK 默认可能对连接错误、408、409、429 和 5xx 自动重试两次。建议设置 `max_retries=0`，由业务端决定是否重试。重复提交可能重复执行并产生多笔用量。
 
@@ -3624,8 +3639,9 @@ components:
           minimum: 1
           title: Max Output Tokens
           type: integer
-          description: 请求上限为正整数，默认 512。Qwen4 最大 8192，9B 最大 2048。9B 总上下文为 2048 token。输入 token 数包含指令、历史消息和聊天模板。输入不足
-            2048 token 时，引擎自动按剩余空间调整，`有效输出上限 = min(请求上限, 2048 - 输入 token 数)`。模型可以提前结束。
+          description: 请求上限为正整数，默认 512。Qwen4 最大 8192，9B 最大 2048。Qwen4 每个请求的上下文上限为 33,792 token，输入（含图片和消息模板）与输出合计不能超过此值。9B
+            每个请求的上下文上限为 2048 token。输入 token 数包含指令、历史消息和聊天模板。输入不足 2048 token 时，引擎自动按剩余空间调整，`有效输出上限 = min(请求上限, 2048
+            - 输入 token 数)`。模型可以提前结束。
         temperature:
           anyOf:
           - maximum: 2
@@ -4752,7 +4768,7 @@ components:
           default: null
           title: Max Tokens
           deprecated: true
-          description: OpenAI 已弃用此名称，MaaS 仍兼容。新请求建议使用 max_completion_tokens，两者共用默认上限 512。9B 总上下文为 2048 token。输入
+          description: OpenAI 已弃用此名称，MaaS 仍兼容。新请求建议使用 max_completion_tokens，两者共用默认上限 512。9B 每个请求的上下文上限为 2048 token。输入
             token 数包含指令、历史消息和聊天模板。输入不足 2048 token 时，引擎自动按剩余空间调整，`有效输出上限 = min(请求上限, 2048 - 输入 token 数)`。模型可以提前结束。
         max_completion_tokens:
           anyOf:
@@ -4762,8 +4778,8 @@ components:
           - type: 'null'
           default: null
           title: Max Completion Tokens
-          description: 输出上限为 1–2048 个 token。和 max_tokens 最多指定一个非空整数，均未指定时使用 512。9B 总上下文为 2048 token。输入 token 数包含指令、历史消息和聊天模板。输入不足
-            2048 token 时，引擎自动按剩余空间调整，`有效输出上限 = min(请求上限, 2048 - 输入 token 数)`。模型可以提前结束。
+          description: 输出上限为 1–2048 个 token。和 max_tokens 最多指定一个非空整数，均未指定时使用 512。9B 每个请求的上下文上限为 2048 token。输入 token
+            数包含指令、历史消息和聊天模板。输入不足 2048 token 时，引擎自动按剩余空间调整，`有效输出上限 = min(请求上限, 2048 - 输入 token 数)`。模型可以提前结束。
         temperature:
           anyOf:
           - maximum: 2
@@ -5019,7 +5035,8 @@ components:
           default: null
           title: Max Tokens
           deprecated: true
-          description: OpenAI 已弃用此名称，MaaS 仍兼容。新请求建议使用 max_completion_tokens，两者共用默认上限 512。
+          description: OpenAI 已弃用此名称，MaaS 仍兼容。新请求建议使用 max_completion_tokens，两者共用默认上限 512。Qwen4 每个请求的上下文上限为 33,792
+            token，输入（含图片和消息模板）与输出合计不能超过此值。
         max_completion_tokens:
           anyOf:
           - maximum: 8192
@@ -5028,7 +5045,7 @@ components:
           - type: 'null'
           default: null
           title: Max Completion Tokens
-          description: 输出上限为 1–8192 个 token。和 max_tokens 最多指定一个非空整数，均未指定时使用 512。
+          description: 输出上限为 1–8192 个 token。和 max_tokens 最多指定一个非空整数，均未指定时使用 512。Qwen4 每个请求的上下文上限为 33,792 token，输入（含图片和消息模板）与输出合计不能超过此值。
         temperature:
           anyOf:
           - maximum: 2

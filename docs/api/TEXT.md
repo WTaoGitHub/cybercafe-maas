@@ -6,6 +6,8 @@
 
 `qwen3.5-9b-fp8` 只接收文本。两种接口都支持流式和非流式，思考模式固定关闭，共用[并发和上下文额度](RESPONSES.md#模型与额度)。token 是模型处理文本的计量单位。需要图片或指定 JSON 结构时用[多模态生成](MULTIMODAL.md)。
 
+9B 的 Chat 和 Responses [同步时限均为 60 秒](README.md#qwen-同步超时)。流式分片不会重置计时。客户端总超时还需留出上传、等待准入和网络传输时间。
+
 ## 快速开始
 
 设置 [MaaS 环境变量](README.md#base-url)，然后按客户端使用的协议选择下面一种请求。两种调用各自发起一次推理。
@@ -50,7 +52,7 @@ EOF
 ### 响应与计量
 
 - 从 `choices[0].message.content` 读取回复。`usage` 返回上游原始 token 用量，`X-Usage-ID` 对应 MaaS 的最终收据，可通过 `/maas/v1/usages/{ident}` 获取。收据的 `tokens.status` 表示用量是否有有效上游报告。
-- 按当前部署配置，`qwen3.5-9b-fp8` 每个就绪副本最多同时处理 20 笔同步请求，额度满时返回 `429 SYNC_CAPACITY`。发送后结果不明时返回 `503 UNKNOWN_BACKEND_ACTIVITY`，同步端点没有请求去重。
+- 按当前部署配置，`qwen3.5-9b-fp8` 每个就绪副本最多同时处理 20 笔同步请求，额度满时返回 `429 SYNC_CAPACITY`。超时且结果未确认时，非流式或开流前返回 `503 UNKNOWN_BACKEND_ACTIVITY`，开流后连接仍可写时发送 `error` 事件。
 
 ### 流式响应
 

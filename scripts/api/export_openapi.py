@@ -407,7 +407,7 @@ for request, limit in ((text_chat, 2048), (vision_chat, 8192)):
 # See results/qwen35-context-20261216. The adapter validates the requested cap.
 # Only the engine knows the input length after applying the chat template.
 QWEN_9B_BUDGET = (
-    '9B 总上下文为 2048 token。输入 token 数包含指令、历史消息和聊天模板。'
+    '9B 每个请求的上下文上限为 2048 token。输入 token 数包含指令、历史消息和聊天模板。'
     '输入不足 2048 token 时，引擎自动按剩余空间调整，`有效输出上限 = min(请求上限, 2048 - 输入 token 数)`。'
     '模型可以提前结束。'
 )
@@ -418,8 +418,17 @@ QWEN_9B_LIMITS = (
     '- 9B 请求上限超过 2048 时，MaaS 返回 `422 SYNC_INPUT`。输入本身达到或超过 2048 token 时，'
     '已无生成空间，返回 `400 UPSTREAM_REJECTED`，请缩短输入。\n'
 )
+QWEN4_BUDGET = (
+    'Qwen4 每个请求的上下文上限为 33,792 token，输入（含图片和消息模板）与输出合计不能超过此值。'
+)
+QWEN4_LIMITS = (
+    f'- Qwen4 的 Chat 与 Responses 在每个就绪实例上共享 2 路并发。{QWEN4_BUDGET}\n'
+    '- Qwen4 输出上限默认为 512，最多可设为 8,192。要留足 8,192 token，输入最多可占 25,600。'
+    '例如，若 60 张图连同文字和模板共占 26,820 token，最多还剩 6,972。图片张数相同，输入量也可能不同。\n'
+)
 for field in ('max_completion_tokens', 'max_tokens'):
     text_chat['properties'][field]['description'] += QWEN_9B_BUDGET
+    vision_chat['properties'][field]['description'] += QWEN4_BUDGET
 describe_fields(text_chat, min_tokens='仅 9B Chat 支持。最少生成的 token 数，默认 0。超过请求上限（默认 512）返回 422 SYNC_INPUT。'
                 '通过此校验后，若超过引擎根据剩余上下文调整的有效输出上限，则返回 400 UPSTREAM_REJECTED。')
 text_chat['allOf'].append({
@@ -437,7 +446,7 @@ describe_fields(responses_request,
     input='非空字符串或 1–128 条消息。9B 消息数组必须包含 user，Qwen4 无此要求。仅 Qwen4 的 user 和 assistant 消息可含图片，'
           '每次请求合计最多 60 张。违反角色限制时 MaaS 在派发前返回 422 SYNC_INPUT，param 为 input。',
     instructions='可选的非空指令字符串，用于指定本次回复的要求。',
-    max_output_tokens='请求上限为正整数，默认 512。Qwen4 最大 8192，9B 最大 2048。' + QWEN_9B_BUDGET,
+    max_output_tokens='请求上限为正整数，默认 512。Qwen4 最大 8192，9B 最大 2048。' + QWEN4_BUDGET + QWEN_9B_BUDGET,
     store='仅允许 false（默认值），不保存响应，不支持按 ID 续聊。',
     text='默认普通文本。9B 仅支持 text.format.type=text，Qwen4 还支持 json_schema。均不支持 json_object。',
     reasoning='默认关闭思考，仅支持 effort=none。不能与 chat_template_kwargs 同时传入对象，空对象也算已传入。',
@@ -1005,7 +1014,11 @@ P = {}
 
 
 SYNC_RETRY_GUIDE = (
-    '\n\n### 两款 Qwen 的 HTTP 错误与重试\n\n'
+    '\n\n### 两款 Qwen 的同步超时与重试\n\n'
+    '- MaaS 调用 GPUStack 的总时限为 `min(max_runtime_s, 120)` 秒，当前 9B 为 60 秒，Qwen4 为 120 秒。'
+    '流式分片不会重置计时。客户端总超时应另留上传、等待准入和网络传输时间。长请求可减少输入或调低输出上限。\n'
+    '- 超时且无法确认推理结果时，非流式或开流前返回 HTTP 503 `UNKNOWN_BACKEND_ACTIVITY`。'
+    '开流后 HTTP 状态仍为 200，连接可写时发送错误事件。Chat 读取 `error.code`，Responses 读取 `type=error` 事件的 `code`，错误码相同。\n'
     '- 同步请求没有幂等去重。OpenAI Python SDK 默认可能对连接错误、408、409、429 和 5xx 自动重试两次。'
     '建议设置 `max_retries=0`，由业务端决定是否重试。重复提交可能重复执行并产生多笔用量。\n'
     '- 先检查 HTTP 状态码和 `Content-Type`。MaaS 的 HTTP 错误以 JSON 返回时，`error` 对象包含 `code`、`message`、`retryable` 和 `request_id`。'
@@ -1210,27 +1223,28 @@ P['/maas/v1/ocr']['post']['requestBody']['content']['application/json']['example
 add(
     '/maas/v1/chat/completions',
     'post',
-    'maasChatOCR',
-    'Qwen 文本、多图生成或单图 OCR（Chat 格式）',
-    '按模型执行同步推理。`qwen3.5-9b-fp8` 接收纯文本消息，返回文本。PP-OCRv4 接收单图，`choices[0].message.content` 为需要二次解析的 OCR JSON 字符串。\n\n'
+    'createChatCompletion',
+    'Chat Completions 支持 9B 文本生成、Qwen4 文本与多图生成及单图 OCR',
+    f'`{TEXT_MODEL}` 仅支持文本，Qwen4（`{VISION_CHAT_MODEL}`）支持文本和多图，两者均可流式返回。'
+    'PP-OCRv4 仅支持非流式单图识别，`choices[0].message.content` 为需要二次解析的 OCR JSON 字符串。\n\n'
     '- 两款 Qwen 的 `messages` 必须包含 `user` 消息。只支持 `system`、`user`、`assistant` 角色。'
     'Qwen4 仅允许在 `user` 消息中放图片。9B 不接受 `response_format`，普通文本也请省略此参数。\n'
-    '- 两款 Qwen 默认关闭思考，可省略 `chat_template_kwargs` 或指定 `chat_template_kwargs.enable_thinking=false`。'
+    '- 两款 Qwen 均只支持关闭思考，开启时返回 422。可省略 `chat_template_kwargs` 或指定 `chat_template_kwargs.enable_thinking=false`。'
     'OpenAI Python SDK 通过 `extra_body` 传递扩展参数 `chat_template_kwargs` 和 9B 的 `min_tokens`。'
     '不支持 `reasoning_effort`、`reasoning`、`seed`、`store`、`tools`、`stop` 和 `n`。'
     '请只传列出的参数，整数使用 JSON 整数（如 `1`），传 `1.0` 会返回 422。\n'
     '- Qwen 非流式响应从 `choices[0].message.content` 读取正文。`usage` 可省略，提供时包含输入、输出和总 token 数。用响应头 `X-Usage-ID` 查询最终收据。\n'
-    f'- `{VISION_CHAT_MODEL}` 支持文本或多图。`messages[].content` 中按顺序放 `text` 和 `image_url`，图片使用 `image_url.url` 内嵌 JPEG/PNG。每次最多 60 张，解码后合计 10 MiB，请求体默认 20 MiB。\n'
+    '- Qwen4 的 `messages[].content` 中按顺序放 `text` 和 `image_url`，图片使用 `image_url.url` 内嵌 JPEG/PNG。每次最多 60 张，解码后合计 10 MiB，请求体默认 20 MiB。\n'
     '- Qwen4 的 `response_format.type` 可选 `text`、`json_object` 或 `json_schema`。结构定义放在 `response_format.json_schema.schema`。流式需拼接正文，在 `finish_reason=stop` 且收到 `[DONE]` 后再解析 JSON。\n'
-    '- Qwen4 仅支持关闭思考，Chat 与 Responses 共享每就绪实例 2 路，总上下文 33,792 token。\n'
-    '- 9B 仅支持关闭思考，开启时返回 422。与 Responses 共用每就绪实例 20 路。Qwen 文本与多图 Chat 均支持 `stream=true`，响应为 `text/event-stream`。单图 OCR 使用 `stream=false`。\n'
+    '- 9B 的 Chat 与 Responses 在每个就绪实例上共享 20 路并发。'
+    'Qwen 设置 `stream=true` 时响应为 `text/event-stream`。单图 OCR 使用 `stream=false`。\n'
     '- 流式按空行分隔 SSE 事件。对 `choices` 非空的分片，先拼接 `choices[0].delta.content`，再看 `finish_reason`。生成结束后继续读取，直到收到 `data: [DONE]`。\n'
     '- `stream_options.include_usage=true` 且上游提供用量时，`[DONE]` 前会收到 `choices=[]` 的用量分片。不要对空数组取第一项。'
     '省略或设为 false 只影响该分片的返回，MaaS 仍在发送 `[DONE]` 前写入成功收据。流式响应不带 `X-Usage-ID`，'
     '请通过 `GET /maas/v1/usages` 按 `model`、时间范围和 `source_type=sync` 核对。\n'
     '- 开流前的错误使用 HTTP 错误状态码。开流后若收到 `error` 或连接关闭前未收到 `[DONE]`，无法确认完整结束，请先核对收据。\n'
-    '- Qwen 通过 `max_completion_tokens` 指定输出上限，仍兼容 `max_tokens`。最多指定一个非空整数，默认 512。'
-    'Qwen4 最大 8192。模板、输入和输出共享总上下文。\n'
+    '- Qwen 通过 `max_completion_tokens` 指定输出上限，仍兼容 `max_tokens`。最多指定一个非空整数，默认 512。\n'
+    f'{QWEN4_LIMITS}'
     f'{QWEN_9B_LIMITS}'
     '- 仅 9B 可选 `min_tokens`（整数 0–2048）。省略或 0 允许自然结束。超过请求上限返回 `422 SYNC_INPUT`。'
     '若只超过调整后的有效上限，则返回 `400 UPSTREAM_REJECTED`。例如输入 2047 token、请求上限 512 时，'
@@ -1442,7 +1456,8 @@ add(
     f'{QWEN_9B_LIMITS}'
     '- 9B 的响应字段 `max_output_tokens` 可回显有效上限。实测输入 2047 token，默认上限缩至 1，'
     '生成 1 个 token 后返回 `incomplete`，原因为 `max_output_tokens`。实际生成量见 `usage.output_tokens`。\n'
-    f'- `{LISTED_VISION_MODELS[0]}` 每个就绪实例支持 2 路，总上下文为 33,792 token。支持多图及 `text.format.type=json_schema`。\n'
+    f'- Qwen4（`{LISTED_VISION_MODELS[0]}`）支持多图及 `text.format.type=json_schema`。\n'
+    f'{QWEN4_LIMITS}'
     '- 所有支持的输入均可流式或非流式返回。只支持无状态创建，不支持存储、按 ID 续聊、工具或后台执行。\n'
     '- `input` 可传非空字符串。传消息数组时，9B 至少需要一条 `user` 消息，Qwen4 无此要求。'
     'Qwen4 只有 `user` 和 `assistant` 消息可含图片，`system` 和 `developer` 仅接受文本。'

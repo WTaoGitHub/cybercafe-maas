@@ -29,13 +29,14 @@
 
 ## 模型与额度
 
-| `model` 完整名称 | 文本 | 多图与 Schema | 每个就绪实例的并发 | 总上下文 | `max_output_tokens` 请求参数最大值 |
+| `model` 完整名称 | 文本 | 多图与 Schema | 每个就绪实例的并发 | 每个请求的上下文（token） | `max_output_tokens` 请求参数最大值 |
 |---|---|---|---|---:|---:|
 | `qwen3.5-9b-fp8` | 支持 | 不支持 | 与 Chat 共用 20 路 | 2,048 | 2,048 |
 | `qwen4-35b-a3b-ud-q4-k-xl` | 支持 | 支持 | 与 Chat 共用 2 路 | 33,792 | 8,192 |
 
 - 就绪实例是已加载模型、可以接单的推理服务。Qwen4 有一个就绪实例时可同时处理两笔请求。同一模型的流式和非流式请求共享额度，满载时可能返回 `429 SYNC_CAPACITY`。
-- token 是模型处理文本和图片时使用的计量单位。总上下文限制了输入与生成内容合计的 token 数。设置输出上限时，需要给输入、图片和消息模板预留空间。表中是当前部署参数，实际容量随实例就绪状态和运维设置变化。
+- token 是模型处理文本和图片时使用的计量单位。每个请求的输入和输出共用上下文，并发请求各自计算。表中是当前部署参数，实际容量随实例就绪状态和运维设置变化。
+- Qwen4 要留足 8,192 token 输出，图片、文字和消息模板合计最多可占 25,600 token。见[60 张图的预算示例](MULTIMODAL.md#单次请求的输出预算)。
 - 9B 的输入包含指令、历史消息和聊天模板。输入不足 2048 token 时，引擎按 `min(请求上限, 2048 - 输入 token 数)` 限制输出。输入 1800 token 时，默认上限 512 会缩至 248。响应中的 `max_output_tokens` 可回显调整后的上限，实际输出量见 `usage.output_tokens`。输入达到或超过 2048 token 时返回 `400 UPSTREAM_REJECTED`，请求上限超过 2048 时返回 `422 SYNC_INPUT`。
 - 只使用 `GET /maas/v1/models` 返回的授权名称。也可用 [Qwen4 多图 Chat](MULTIMODAL.md#chat-completions) 或 [9B 文本 Chat](TEXT.md#文本-chat)。这两款模型均不通过异步任务接口提交。
 
@@ -118,7 +119,9 @@ SDK 传递扩展字段时使用 `extra_body`，例如 `extra_body={"seed": 42}`�
 | `completed` | `response.completed` | 读取正文与用量。每次成功生成一笔同步收据，流式在发送完成事件前入账 |
 | `incomplete` | `response.incomplete` | 仅当 `incomplete_details.reason=max_output_tokens` 时，按实际用量写入一笔同步收据。其他原因或原因缺失时不生成收据 |
 | `failed` | `response.failed` | 本次失败，不产生成功收据 |
-| 请求超时或无法确认终态 | `error` 或未收到终态就断流 | 保留请求 ID 和时间，先核对已入账收据。服务端可能已完成，重发可能重复计量 |
+| 超时且结果未确认时返回 `503 UNKNOWN_BACKEND_ACTIVITY` | 开流前同非流式，开流后收到 `error` 或断流 | 保留请求 ID 和时间，先核对已入账收据。服务端可能已完成，重发可能重复计量 |
+
+[同步超时](README.md#qwen-同步超时)为 9B 60 秒、Qwen4 120 秒。流式和非流式相同，收到分片不会延长时限。
 
 两款 Qwen 达到输出上限时与 Chat 的 `finish_reason=length` 一样计量。响应仍为 `incomplete`，请勿把截断的正文当作完整 JSON 解析。上游用量缺失或无效时，收据标记 `tokens.status=unavailable`，不估算用量。
 

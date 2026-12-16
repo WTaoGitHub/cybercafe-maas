@@ -6,6 +6,8 @@
 
 规范覆盖 12 个客户操作，均使用 Bearer 推理 Key 鉴权。管理员在服务端将 Key 绑定到 `project`，任务、文件、幂等键空间和用量收据均按项目隔离。
 
+**生成客户端时请注意**　`POST /maas/v1/chat/completions` 的 `operationId` 从 `maasChatOCR` 改为 `createChatCompletion`。HTTP 路径和请求格式不变。若生成工具按 `operationId` 命名方法，重新生成后请同步更新调用处。
+
 ## 按模型组选择请求示例
 
 导入统一规范后，在对应的 POST 操作下选择请求示例。下表列出示例键，预览工具也可能显示中文标题。表中路径相对于 `/maas/v1`。
@@ -42,9 +44,11 @@
 3. 展开 `POST /maas/v1/responses`，选择 9B 文本、Qwen4 流式文本或 Qwen4 多图输入示例。要按指定格式生成 JSON，选择 `visionSchema`。示例内嵌两张纯色 PNG。每次执行都会发起真实推理。
 4. “Try it out” 要求浏览器能访问目标地址并信任证书。若受跨域策略限制，用 [curl 或 Python](RESPONSES.md#快速开始)。遇到代理错误先检查 HTTP 状态和 `Content-Type`，部分错误页可能为 HTML。
 
-**Qwen4 图片限制**　Responses 和 Chat 每次请求最多支持 60 张图片，所有图片经 Base64 解码后的文件大小合计不能超过 10 MiB。
+**Qwen4 图片限制**　Responses 和 Chat 每次请求最多支持 60 张图片，所有图片经 Base64 解码后的文件大小合计不能超过 10 MiB。图片和文字都占用[单次请求的上下文](MULTIMODAL.md#单次请求的输出预算)。
 
 在 `POST /maas/v1/chat/completions` 下选 `visionChat`，可直接提交蓝、红两张内嵌图片。预期 `choices[0].message.content` 是包含 `first` 和 `second` 的 JSON 字符串。`visionChatStream` 使用相同输入并请求用量分片。见[双图示例](MULTIMODAL.md#chat-completions)。
+
+两款 Qwen 的[同步时限](README.md#qwen-同步超时)分别为 9B 60 秒、Qwen4 120 秒。客户端总超时还需留出上传、等待准入和传输时间。
 
 ## Responses 和 Chat 的流式响应
 

@@ -45,6 +45,19 @@ Chat 指 `/maas/v1/chat/completions`，Responses 指 `/maas/v1/responses`。模�
 
 两种协议的非流式成功响应都可通过 `X-Usage-ID` 查收据。流式请求用[用量列表](#用量列表分页与对账)核对。
 
+### Qwen 同步超时
+
+Chat 和 Responses 使用相同的计时规则。MaaS 调用 GPUStack 时开始计时，时限为 `min(max_runtime_s, 120)` 秒。`max_runtime_s` 由服务端为每个模型配置，当前 **9B 为 60 秒，Qwen4 为 120 秒**。流式请求从建立上游连接到读完响应共用这段时间，收到分片不会重新计时。
+
+客户端设置总超时时，请在模型时限之外为上传、等待准入和网络传输留出余量。输入处理和生成都耗时。若请求经常接近时限，可减少图片或历史消息，或调低 Chat 的 `max_completion_tokens`、Responses 的 `max_output_tokens`。
+
+| 超时且无法确认推理结果的阶段 | 客户端收到的响应 |
+|---|---|
+| 非流式，或流式尚未开流 | HTTP 503，`error.code=UNKNOWN_BACKEND_ACTIVITY` |
+| 已开流且连接仍可写 | HTTP 状态仍为 200。Chat 的事件包含 `error.code=UNKNOWN_BACKEND_ACTIVITY`，Responses 的事件包含 `type=error` 和 `code=UNKNOWN_BACKEND_ACTIVITY` |
+
+超时或未收到结束标记就断流时，请保留请求 ID 和时间，先[核对收据](#用量列表分页与对账)。同步请求没有幂等去重，自动重发可能重复执行。
+
 <a name="1-接入信息"></a>
 
 ## 接入信息
