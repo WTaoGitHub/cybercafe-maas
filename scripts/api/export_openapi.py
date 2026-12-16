@@ -23,6 +23,7 @@ from maas_platform.schemas import (
 )
 
 USAGE_TYPES = list(get_args(UsageType))
+HTTP_SERVER_URL = 'http://maas-service:18831'
 
 
 def obj(properties, required=(), **kw):
@@ -1184,6 +1185,10 @@ doc = {
             '通过 `GET /maas/v1/models` 查询当前凭据可见的对外模型（仅返回新名，兼容别名沿用同一授权）。\n\n'
             '文档中的示例 ID 仅用于展示接口格式。实际调用时，请使用接口返回的真实 ID。\n\n'
             '> **Batch 批处理状态提示**：Batch 批处理尚未实现，仅作参考；其独立草案维护在仓库 `docs/api/batch.openapi.yaml`（[E2 #3](https://github.com/WTaoGitHub/cybercafe-maas/issues/3)），不包含在本正式规范中。\n\n'
+            '## 服务地址（Server）\n\n'
+            '```\n'
+            f'{HTTP_SERVER_URL}\n'
+            '```\n\n'
             '## 认证与隔离\n'
             '- 所有接口均使用管理员登记且已授权的 **Bearer 推理 Key**（非管理 Key）。\n'
             '- `project` 是 MaaS 的资源隔离与配额归属边界（不是 GPUStack cluster 或最终用户账号），由管理员在服务端绑定至 Bearer Key：一个 Key 唯一绑定一个 `project`，多个 Key 可共用同一 `project` 并共享其任务、文件、幂等空间及配额。\n'
@@ -1207,7 +1212,7 @@ doc = {
     },
     'servers': [
         {
-            'url': 'http://maas-service:18831',
+            'url': HTTP_SERVER_URL,
             'description': '受控 HTTP 业务入口。',
         },
         {
