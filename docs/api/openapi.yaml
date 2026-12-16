@@ -244,6 +244,13 @@ paths:
         OCR JSON 字符串。
 
 
+        - 两款 Qwen 的 `messages` 必须包含 `user` 消息。只支持 `system`、`user`、`assistant` 角色。Qwen4 仅允许在 `user` 消息中放图片。9B 不接受
+        `response_format`，普通文本也请省略此参数。
+
+        - 两款 Qwen 默认关闭思考，可省略 `chat_template_kwargs` 或指定 `chat_template_kwargs.enable_thinking=false`。OpenAI Python
+        SDK 通过 `extra_body` 传递扩展参数 `chat_template_kwargs` 和 9B 的 `min_tokens`。不支持 `reasoning_effort`、`reasoning`、`seed`、`store`、`tools`、`stop`
+        和 `n`。请只传列出的参数，整数使用 JSON 整数（如 `1`），传 `1.0` 会返回 422。
+
         - Qwen 非流式响应从 `choices[0].message.content` 读取正文。`usage` 可省略，提供时包含输入、输出和总 token 数。用响应头 `X-Usage-ID` 查询最终收据。
 
         - `qwen4-35b-a3b-ud-q4-k-xl` 支持文本或多图。`messages[].content` 中按顺序放 `text` 和 `image_url`，图片使用 `image_url.url`
@@ -265,7 +272,7 @@ paths:
 
         - 开流前的错误使用 HTTP 错误状态码。开流后若收到 `error` 或连接关闭前未收到 `[DONE]`，无法确认完整结束，请先核对收据。
 
-        - 文本请求通过 `max_tokens` 或 `max_completion_tokens` 指定输出上限，二选一，默认 512，9B 最大 2048，Qwen4 最大 8192。
+        - Qwen 通过 `max_completion_tokens` 指定输出上限，仍兼容 `max_tokens`。最多指定一个非空整数，默认 512，9B 最大 2048，Qwen4 最大 8192。模板、输入和输出共享总上下文。
 
         - 仅 9B 可选 `min_tokens`（整数 0–2048），不得超过有效输出上限。省略或 0 允许自然结束。该值控制引擎允许生成结束标记前的生成 token 数。输入与输出上限合计须符合 2048 token
         上下文。
@@ -486,6 +493,45 @@ paths:
                   stream: true
                   stream_options:
                     include_usage: true
+              textSampling:
+                summary: 9B 设置输出上限和采样参数
+                value:
+                  model: qwen3.5-9b-fp8
+                  messages:
+                  - role: user
+                    content: 用两句话介绍杭州。
+                  max_completion_tokens: 128
+                  temperature: 0.4
+                  top_p: 0.9
+              textThinkingOff:
+                summary: 9B 显式关闭思考（默认已关闭）
+                value:
+                  model: qwen3.5-9b-fp8
+                  messages:
+                  - role: user
+                    content: 17 + 25 等于多少？只回答数字。
+                  chat_template_kwargs:
+                    enable_thinking: false
+              visionText:
+                summary: Qwen4 纯文本对话
+                value:
+                  model: qwen4-35b-a3b-ud-q4-k-xl
+                  messages:
+                  - role: system
+                    content: 回答要简短。
+                  - role: user
+                    content: 什么是显存？
+                  max_completion_tokens: 128
+              visionJsonObject:
+                summary: Qwen4 生成 JSON 对象
+                value:
+                  model: qwen4-35b-a3b-ud-q4-k-xl
+                  messages:
+                  - role: user
+                    content: 只输出 JSON 对象，字段 a 的值为 42。
+                  response_format:
+                    type: json_object
+                  max_completion_tokens: 64
               chatOCR:
                 summary: 通用文字识别 · PP-OCRv4 单图
                 value:
@@ -578,6 +624,15 @@ paths:
         - `qwen4-35b-a3b-ud-q4-k-xl` 每个就绪实例支持 2 路，总上下文为 33,792 token。支持多图及 `text.format.type=json_schema`。
 
         - 所有支持的输入均可流式或非流式返回。只支持无状态创建，不支持存储、按 ID 续聊、工具或后台执行。
+
+        - `input` 可传非空字符串。传消息数组时，9B 至少需要一条 `user` 消息。Qwen4 只在 `user` 和 `assistant` 消息中支持图片。违反这些上游限制可能返回 400（`UPSTREAM_REJECTED`）。
+
+        - 默认关闭思考。显式配置时只传 `reasoning.effort=none` 或 `chat_template_kwargs.enable_thinking=false` 中的一种。OpenAI Python
+        SDK 通过 `extra_body` 传递扩展参数 `chat_template_kwargs` 和 Qwen4 的 `seed`。普通文本可省略 `text`。Qwen4 结构化输出将定义放在 `text.format.schema`，不支持
+        `json_object`。
+
+        - 只接受列出的字段。不要传 `messages`、`response_format`、`stream_options`、`max_tokens`、`max_completion_tokens`、`min_tokens`、`reasoning_effort`、`tools`、`previous_response_id`
+        或 `background`。整数传 `1` 等 JSON 整数，传 `1.0` 会返回 422。
 
         - 非流式收到 HTTP 200 后先检查 `status`。当状态为 `completed` 时，遍历 `output` 中的 `message`，按顺序拼接 `content` 中各 `output_text`
         项的 `text`。Qwen4 的结构化输出也需要先拼接，再解析 JSON。
@@ -1100,6 +1155,50 @@ paths:
                   model: qwen3.5-9b-fp8
                   input: 17 + 25 等于多少？只回答数字。
                   max_output_tokens: 64
+              textHistory:
+                summary: 9B 用 instructions 和消息历史继续对话
+                value:
+                  model: qwen3.5-9b-fp8
+                  instructions: 只回答数字。
+                  input:
+                  - role: user
+                    content: 17 + 25 等于多少？
+                  - role: assistant
+                    content: '42'
+                  - role: user
+                    content: 再加 8 等于多少？
+              textStream:
+                summary: 9B 流式文本
+                value:
+                  model: qwen3.5-9b-fp8
+                  input: 用一句话解释什么是显存。
+                  stream: true
+              textThinkingOff:
+                summary: 9B 显式指定 reasoning.effort=none
+                value:
+                  model: qwen3.5-9b-fp8
+                  input: 17 + 25 等于多少？只回答数字。
+                  reasoning:
+                    effort: none
+              visionSeed:
+                summary: Qwen4 纯文本请求并指定随机种子
+                value:
+                  model: qwen4-35b-a3b-ud-q4-k-xl
+                  input: 为春天写一句短诗。
+                  seed: 42
+              visionImages:
+                summary: Qwen4 多图输入，输出普通文本
+                value:
+                  model: qwen4-35b-a3b-ud-q4-k-xl
+                  input:
+                  - role: user
+                    content:
+                    - type: input_text
+                      text: 按顺序说出两张图片的颜色。
+                    - type: input_image
+                      image_url: data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAOAAAADgCAIAAACVT/22AAACaklEQVR4nO3SMQEAIAzAsIF/z+CAlx6Jgh5dM2egav8OgBeDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBmXKLmGzAr8aMSKyAAAAAElFTkSuQmCC
+                    - type: input_image
+                      image_url: data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAOAAAADgCAIAAACVT/22AAACaUlEQVR4nO3SMQEAIAzAsIF/z+CAlx6Jgh5dZ6Br/w6AF4OSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGZcouY7ECvxTQrjoAAAAASUVORK5CYII=
               stream:
                 summary: 多模态生成 · Qwen4 流式文本
                 value:
@@ -1135,6 +1234,36 @@ paths:
                         required:
                         - first
                         - second
+              visionSchemaStream:
+                summary: Qwen4 多图输入，流式返回符合 JSON Schema 的文本
+                value:
+                  model: qwen4-35b-a3b-ud-q4-k-xl
+                  input:
+                  - role: user
+                    content:
+                    - type: input_text
+                      text: 按顺序填写两张图片的颜色。返回 JSON，字段为 first 和 second。
+                    - type: input_image
+                      image_url: data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAOAAAADgCAIAAACVT/22AAACaklEQVR4nO3SMQEAIAzAsIF/z+CAlx6Jgh5dM2egav8OgBeDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBmXKLmGzAr8aMSKyAAAAAElFTkSuQmCC
+                    - type: input_image
+                      image_url: data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAOAAAADgCAIAAACVT/22AAACaUlEQVR4nO3SMQEAIAzAsIF/z+CAlx6Jgh5dZ6Br/w6AF4OSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGZcouY7ECvxTQrjoAAAAASUVORK5CYII=
+                  text:
+                    format:
+                      type: json_schema
+                      name: colors
+                      strict: true
+                      schema:
+                        type: object
+                        additionalProperties: false
+                        properties:
+                          first:
+                            type: string
+                          second:
+                            type: string
+                        required:
+                        - first
+                        - second
+                  stream: true
   /maas/v1/artifacts:
     post:
       operationId: uploadArtifact
@@ -2509,12 +2638,14 @@ components:
           const: input_image
           title: Type
           type: string
-          description: type 字段，约束见 schema。
+          description: 图片项，固定为 input_image。
         image_url:
           minLength: 1
           title: Image Url
           type: string
-          description: 直接传 data:image/jpeg;base64,... 或 data:image/png;base64,... 字符串，不支持远程图片和文件 ID。
+          description: 内嵌静态 JPEG/PNG 的 Base64 data URL，媒体类型必须与文件一致。不支持远程地址或文件 ID。每次请求合计最多 60 张，每张最多 2,000 万像素。解码后文件总计最多
+            10 MiB，JSON 请求体默认最多 20 MiB。
+          pattern: ^data:image/(jpeg|png);base64,[A-Za-z0-9+/]{4,}={0,2}$
         detail:
           anyOf:
           - const: auto
@@ -2522,13 +2653,13 @@ components:
           - type: 'null'
           default: null
           title: Detail
-          description: detail 字段，约束见 schema。
+          description: 图片细节级别。可省略、传 null 或指定 auto。
       required:
       - type
       - image_url
       title: InputImage
       type: object
-      description: InputImage（与当前实现一致）
+      description: Qwen4 Responses 图片项。image_url 直接填写字符串。
     InputText:
       additionalProperties: false
       properties:
@@ -2536,18 +2667,18 @@ components:
           const: input_text
           title: Type
           type: string
-          description: type 字段，约束见 schema。
+          description: 文本项，固定为 input_text。
         text:
           minLength: 1
           title: Text
           type: string
-          description: text 字段，约束见 schema。
+          description: 非空正文。
       required:
       - type
       - text
       title: InputText
       type: object
-      description: InputText（与当前实现一致）
+      description: Responses 文本项。
     ResponseMessage:
       additionalProperties: false
       properties:
@@ -2558,7 +2689,7 @@ components:
           - type: 'null'
           default: null
           title: Type
-          description: type 字段，约束见 schema。
+          description: 可省略，显式指定时使用 message。
         role:
           enum:
           - user
@@ -2567,7 +2698,7 @@ components:
           - assistant
           title: Role
           type: string
-          description: role 字段，约束见 schema。
+          description: 支持 user、system、developer 和 assistant。system 和 developer 仅接受文本。
         content:
           anyOf:
           - minLength: 1
@@ -2584,14 +2715,33 @@ components:
             maxItems: 128
             minItems: 1
             type: array
+            contains:
+              properties:
+                type:
+                  const: input_image
+            minContains: 0
+            maxContains: 60
           title: Content
-          description: content 字段，约束见 schema。
+          description: 非空字符串或 1–128 个内容项。Qwen4 的 user 和 assistant 消息可混合 input_text 和 input_image。
       required:
       - role
       - content
       title: ResponseMessage
       type: object
-      description: ResponseMessage（与当前实现一致）
+      description: Responses 输入消息。9B 只支持文本。
+      if:
+        required:
+        - role
+        properties:
+          role:
+            enum:
+            - system
+            - developer
+      then:
+        properties:
+          content:
+            items:
+              $ref: '#/components/schemas/InputText'
     ResponseReasoning:
       additionalProperties: false
       properties:
@@ -2601,10 +2751,10 @@ components:
           - none
           title: Effort
           type: string
-          description: 仅允许 none。
+          description: 仅允许 none，默认关闭思考。
       title: ResponseReasoning
       type: object
-      description: ResponseReasoning（与当前实现一致）
+      description: Responses 思考配置。
     ResponseTemplate:
       additionalProperties: false
       properties:
@@ -2612,11 +2762,11 @@ components:
           default: false
           title: Enable Thinking
           type: boolean
-          description: 仅允许 false。
+          description: 仅支持 false，传 true 返回 422。
           const: false
       title: ResponseTemplate
       type: object
-      description: ResponseTemplate（与当前实现一致）
+      description: MaaS 扩展的聊天模板参数，两款模型默认关闭思考。
     ResponseText:
       additionalProperties: false
       properties:
@@ -2630,12 +2780,12 @@ components:
           - $ref: '#/components/schemas/TextFormat'
           - $ref: '#/components/schemas/SchemaFormat'
           title: Format
-          description: format 字段，约束见 schema。
+          description: 普通文本使用 text。Qwen4 结构化输出使用 json_schema，结构定义放在 text.format.schema。
       required:
       - format
       title: ResponseText
       type: object
-      description: ResponseText（与当前实现一致）
+      description: Responses 输出格式配置。
     SchemaFormat:
       additionalProperties: false
       properties:
@@ -2643,17 +2793,15 @@ components:
           pattern: ^[A-Za-z0-9_-]{1,64}$
           title: Name
           type: string
-          description: name 字段，约束见 schema。
+          description: 名称由 1–64 个英文字母、数字、下划线或连字符组成。
         schema:
-          additionalProperties: true
-          title: Schema
-          type: object
-          description: 仅 Qwen4。每个节点均须声明 type，支持对象、数组、枚举及长度和数值范围等约束。上限 64 KiB、12 层、512 个节点。不支持引用、正则或递归定义。
+          $ref: '#/components/schemas/QwenSchemaNode'
+          description: 输出结构定义。不要使用 $ref、$defs、pattern、format、const、oneOf、anyOf 或 allOf。
         strict:
           default: false
           title: Strict
           type: boolean
-          description: strict 字段，约束见 schema。
+          description: 是否要求严格匹配，默认 false。省略或传 false 时仍需遵守 MaaS 的 Schema 子集。
         description:
           anyOf:
           - maxLength: 1024
@@ -2661,19 +2809,19 @@ components:
           - type: 'null'
           default: null
           title: Description
-          description: description 字段，约束见 schema。
+          description: 可选的格式说明，最多 1,024 个字符。
         type:
           const: json_schema
           title: Type
           type: string
-          description: type 字段，约束见 schema。
+          description: 固定为 json_schema。
       required:
       - name
       - schema
       - type
       title: SchemaFormat
       type: object
-      description: SchemaFormat（与当前实现一致）
+      description: Qwen4 结构化输出配置，放在 text.format。
     TextFormat:
       additionalProperties: false
       properties:
@@ -2691,7 +2839,7 @@ components:
         model:
           title: Model
           type: string
-          description: model 字段，约束见 schema。
+          description: 已授权的 MaaS 逻辑模型名称。
           enum:
           - qwen3.5-9b-fp8
           - qwen4-35b-a3b-ud-q4-k-xl
@@ -2705,8 +2853,7 @@ components:
             minItems: 1
             type: array
           title: Input
-          description: 文本或消息数组。仅 Qwen4 接收 input_image。最多 60 张内嵌 JPEG/PNG，每张最多 2,000 万像素，文件合计最多 10 MiB，请求体默认最多 20
-            MiB。
+          description: 非空字符串或 1–128 条消息。9B 的消息数组至少包含一条 user 消息。仅 Qwen4 支持图片，每次请求合计最多 60 张。
         instructions:
           anyOf:
           - minLength: 1
@@ -2714,14 +2861,14 @@ components:
           - type: 'null'
           default: null
           title: Instructions
-          description: instructions 字段，约束见 schema。
+          description: 可选的非空指令字符串，用于指定本次回复的要求。
         max_output_tokens:
           default: 512
           maximum: 8192
           minimum: 1
           title: Max Output Tokens
           type: integer
-          description: 9B 上限 2048，Qwen4 上限 8192，输入和输出合计仍受模型上下文限制。
+          description: 输出 token 上限，默认 512，最小 1。9B 最大 2048，Qwen4 最大 8192。输入、模板和输出共享上下文。
         temperature:
           anyOf:
           - maximum: 2
@@ -2730,7 +2877,7 @@ components:
           - type: 'null'
           default: null
           title: Temperature
-          description: temperature 字段，约束见 schema。
+          description: 采样温度，范围 0–2。越低越倾向选择高概率词。省略或传 null 时由上游决定。
         top_p:
           anyOf:
           - exclusiveMinimum: 0
@@ -2739,36 +2886,36 @@ components:
           - type: 'null'
           default: null
           title: Top P
-          description: top_p 字段，约束见 schema。
+          description: 按累计概率筛选候选词，必须大于 0 且不超过 1。省略或传 null 时由上游决定。
         stream:
           default: false
           title: Stream
           type: boolean
-          description: stream 字段，约束见 schema。
+          description: 默认 false，返回一个 JSON 对象。设为 true 时以 SSE 事件流返回。
         store:
           default: false
           title: Store
           type: boolean
-          description: store 字段，约束见 schema。
+          description: 仅允许 false（默认值），不保存响应，不支持按 ID 续聊。
           const: false
         text:
           anyOf:
           - $ref: '#/components/schemas/ResponseText'
           - type: 'null'
           default: null
-          description: text 字段，约束见 schema。
+          description: 默认普通文本。9B 仅支持 text.format.type=text，Qwen4 还支持 json_schema。均不支持 json_object。
         reasoning:
           anyOf:
           - $ref: '#/components/schemas/ResponseReasoning'
           - type: 'null'
           default: null
-          description: 思考模式固定关闭。可省略或指定 effort=none，不能与 chat_template_kwargs 同传。
+          description: 默认关闭思考，仅支持 effort=none。不能与 chat_template_kwargs 同时传入对象，空对象也算已传入。
         chat_template_kwargs:
           anyOf:
           - $ref: '#/components/schemas/ResponseTemplate'
           - type: 'null'
           default: null
-          description: chat_template_kwargs 字段，约束见 schema。
+          description: MaaS 扩展，仅支持 enable_thinking=false。不能与 reasoning 同时传入对象。
         seed:
           anyOf:
           - maximum: 2147483647
@@ -2777,13 +2924,13 @@ components:
           - type: 'null'
           default: null
           title: Seed
-          description: 仅 Qwen4 支持。固定种子不保证逐字复现。
+          description: 仅 Qwen4 Responses 支持的扩展参数，整数 0–2147483647。固定种子不保证逐字复现。
       required:
       - model
       - input
       title: ResponsesRequest
       type: object
-      description: ResponsesRequest（与当前实现一致）
+      description: 无状态 Responses 请求。必须提供 model 和 input。
       allOf:
       - not:
           required:
@@ -2811,6 +2958,13 @@ components:
                     type:
                       const: text
             input:
+              contains:
+                required:
+                - role
+                properties:
+                  role:
+                    enum:
+                    - user
               items:
                 properties:
                   content:
@@ -3741,6 +3895,7 @@ components:
           - assistant
           title: Role
           type: string
+          description: 消息角色。Chat 支持 system、user 和 assistant。
         content:
           anyOf:
           - minLength: 1
@@ -3750,11 +3905,13 @@ components:
             minItems: 1
             type: array
           title: Content
+          description: 非空字符串或非空文本项数组。
       required:
       - role
       - content
       title: Message
       type: object
+      description: 9B Chat 文本消息。
     StreamOptions:
       additionalProperties: false
       properties:
@@ -3774,8 +3931,10 @@ components:
           title: Enable Thinking
           type: boolean
           const: false
+          description: 仅支持 false，传 true 返回 422。
       title: TemplateOptions
       type: object
+      description: MaaS 扩展的聊天模板参数，两款模型默认关闭思考。
     TextPart:
       additionalProperties: false
       properties:
@@ -3801,21 +3960,32 @@ components:
           const: qwen3.5-9b-fp8
           examples:
           - qwen3.5-9b-fp8
+          description: 已授权的 MaaS 逻辑模型名称。
         messages:
           items:
             $ref: '#/components/schemas/Message'
           minItems: 1
           title: Messages
           type: array
+          contains:
+            required:
+            - role
+            properties:
+              role:
+                enum:
+                - user
+          description: 按对话顺序提交，至少包含一条 user 消息。缺少 user 时 MaaS 返回 422。
         stream:
           default: false
           title: Stream
           type: boolean
+          description: 默认 false，返回一个 JSON 对象。设为 true 时以 SSE 事件流返回。
         stream_options:
           anyOf:
           - $ref: '#/components/schemas/StreamOptions'
           - type: 'null'
           default: null
+          description: 仅 stream=true 时可传对象，只支持 include_usage。
         max_tokens:
           anyOf:
           - maximum: 2048
@@ -3824,6 +3994,8 @@ components:
           - type: 'null'
           default: null
           title: Max Tokens
+          deprecated: true
+          description: OpenAI 已弃用此名称，MaaS 仍兼容。新请求建议使用 max_completion_tokens，两者共用默认上限 512。
         max_completion_tokens:
           anyOf:
           - maximum: 2048
@@ -3832,6 +4004,7 @@ components:
           - type: 'null'
           default: null
           title: Max Completion Tokens
+          description: 输出上限为 1–2048 个 token。和 max_tokens 最多指定一个非空整数，均未指定时使用 512。
         temperature:
           anyOf:
           - maximum: 2
@@ -3840,6 +4013,7 @@ components:
           - type: 'null'
           default: null
           title: Temperature
+          description: 采样温度，范围 0–2。越低越倾向选择高概率词。省略或传 null 时由上游决定。
         top_p:
           anyOf:
           - exclusiveMinimum: 0
@@ -3848,19 +4022,23 @@ components:
           - type: 'null'
           default: null
           title: Top P
+          description: 按累计概率筛选候选词，必须大于 0 且不超过 1。省略或传 null 时由上游决定。
         chat_template_kwargs:
           $ref: '#/components/schemas/TemplateOptions'
+          description: MaaS 扩展。默认关闭思考，可省略或指定 enable_thinking=false。
         min_tokens:
           default: 0
           maximum: 2048
           minimum: 0
           title: Min Tokens
           type: integer
+          description: 仅 9B Chat 支持。最少生成的 token 数，默认 0，不得超过有效输出上限。
       required:
       - model
       - messages
-      title: ChatRequest
+      title: TextChatRequest
       type: object
+      description: 9B 纯文本 Chat。至少包含一条 user 消息。默认输出普通文本，不接受 response_format。
       allOf:
       - not:
           required:
@@ -3883,6 +4061,16 @@ components:
           properties:
             stream:
               const: true
+      - if:
+          properties:
+            max_tokens:
+              type: 'null'
+            max_completion_tokens:
+              type: 'null'
+        then:
+          properties:
+            min_tokens:
+              maximum: 512
     ChatImage:
       additionalProperties: false
       properties:
@@ -3904,8 +4092,9 @@ components:
           minLength: 1
           title: Url
           type: string
-          pattern: ^data:image/(jpeg|png);base64,
-          description: 内嵌 JPEG/PNG。每张最多 2,000 万像素，解码后合计最多 10 MiB。
+          pattern: ^data:image/(jpeg|png);base64,[A-Za-z0-9+/]{4,}={0,2}$
+          description: 内嵌静态 JPEG/PNG 的 Base64 data URL，媒体类型必须与文件一致。不支持远程地址或文件 ID。每次请求合计最多 60 张，每张最多 2,000 万像素。解码后文件总计最多
+            10 MiB，JSON 请求体默认最多 20 MiB。
         detail:
           anyOf:
           - const: auto
@@ -3913,6 +4102,7 @@ components:
           - type: 'null'
           default: null
           title: Detail
+          description: 图片细节级别。可省略、传 null 或指定 auto。
       required:
       - url
       title: ChatImageURL
@@ -3949,15 +4139,15 @@ components:
           pattern: ^[A-Za-z0-9_-]{1,64}$
           title: Name
           type: string
+          description: 名称由 1–64 个英文字母、数字、下划线或连字符组成。
         schema:
-          additionalProperties: true
-          title: Schema
-          type: object
-          description: 仅 Qwen4。每个节点均须声明 type，支持对象、数组、枚举及长度和数值范围等约束。上限 64 KiB、12 层、512 个节点。不支持引用、正则或递归定义。
+          $ref: '#/components/schemas/QwenSchemaNode'
+          description: 输出结构定义。不要使用 $ref、$defs、pattern、format、const、oneOf、anyOf 或 allOf。
         strict:
           default: false
           title: Strict
           type: boolean
+          description: 是否要求严格匹配，默认 false。省略或传 false 时仍需遵守 MaaS 的 Schema 子集。
         description:
           anyOf:
           - maxLength: 1024
@@ -3965,11 +4155,13 @@ components:
           - type: 'null'
           default: null
           title: Description
+          description: 可选的格式说明，最多 1,024 个字符。
       required:
       - name
       - schema
       title: SchemaSpec
       type: object
+      description: Qwen4 结构化输出配置，放在 response_format.json_schema。
     VisionMessage:
       additionalProperties: false
       properties:
@@ -3980,6 +4172,7 @@ components:
           - assistant
           title: Role
           type: string
+          description: 消息角色。Chat 支持 system、user 和 assistant。
         content:
           anyOf:
           - minLength: 1
@@ -3996,12 +4189,33 @@ components:
             maxItems: 128
             minItems: 1
             type: array
+            contains:
+              properties:
+                type:
+                  const: image_url
+            minContains: 0
+            maxContains: 60
           title: Content
+          description: 非空字符串或 1–128 个内容项。user 消息可混合 text 和 image_url，图片放在 image_url.url。
       required:
       - role
       - content
       title: VisionMessage
       type: object
+      if:
+        required:
+        - role
+        properties:
+          role:
+            enum:
+            - system
+            - assistant
+      then:
+        properties:
+          content:
+            items:
+              $ref: '#/components/schemas/TextPart'
+      description: Qwen4 Chat 消息。system 和 assistant 仅接受文本。
     VisionChatRequest:
       additionalProperties: false
       properties:
@@ -4009,6 +4223,7 @@ components:
           const: qwen4-35b-a3b-ud-q4-k-xl
           title: Model
           type: string
+          description: 已授权的 MaaS 逻辑模型名称。
         messages:
           items:
             $ref: '#/components/schemas/VisionMessage'
@@ -4016,15 +4231,25 @@ components:
           minItems: 1
           title: Messages
           type: array
+          contains:
+            required:
+            - role
+            properties:
+              role:
+                enum:
+                - user
+          description: 按对话顺序提交，至少包含一条 user 消息。缺少 user 时 MaaS 返回 422。
         stream:
           default: false
           title: Stream
           type: boolean
+          description: 默认 false，返回一个 JSON 对象。设为 true 时以 SSE 事件流返回。
         stream_options:
           anyOf:
           - $ref: '#/components/schemas/StreamOptions'
           - type: 'null'
           default: null
+          description: 仅 stream=true 时可传对象，只支持 include_usage。
         max_tokens:
           anyOf:
           - maximum: 8192
@@ -4033,6 +4258,8 @@ components:
           - type: 'null'
           default: null
           title: Max Tokens
+          deprecated: true
+          description: OpenAI 已弃用此名称，MaaS 仍兼容。新请求建议使用 max_completion_tokens，两者共用默认上限 512。
         max_completion_tokens:
           anyOf:
           - maximum: 8192
@@ -4041,6 +4268,7 @@ components:
           - type: 'null'
           default: null
           title: Max Completion Tokens
+          description: 输出上限为 1–8192 个 token。和 max_tokens 最多指定一个非空整数，均未指定时使用 512。
         temperature:
           anyOf:
           - maximum: 2
@@ -4049,6 +4277,7 @@ components:
           - type: 'null'
           default: null
           title: Temperature
+          description: 采样温度，范围 0–2。越低越倾向选择高概率词。省略或传 null 时由上游决定。
         top_p:
           anyOf:
           - exclusiveMinimum: 0
@@ -4057,8 +4286,10 @@ components:
           - type: 'null'
           default: null
           title: Top P
+          description: 按累计概率筛选候选词，必须大于 0 且不超过 1。省略或传 null 时由上游决定。
         chat_template_kwargs:
           $ref: '#/components/schemas/TemplateOptions'
+          description: MaaS 扩展。默认关闭思考，可省略或指定 enable_thinking=false。
         response_format:
           anyOf:
           - discriminator:
@@ -4074,13 +4305,13 @@ components:
           - type: 'null'
           default: null
           title: Response Format
-          description: 普通文本、JSON 对象或带 json_schema 的结构化输出。
+          description: 默认普通文本。可选 text、json_object 或 json_schema。使用 json_object 时请在提示词中要求输出 JSON。结构定义放在 response_format.json_schema.schema。
       required:
       - model
       - messages
       title: VisionChatRequest
       type: object
-      description: Qwen4 多图 Chat。图片只放在 user 消息中，最多 60 张。默认并且仅支持关闭思考。
+      description: Qwen4 文本或多图 Chat。至少包含一条 user 消息，图片只允许放在 user 消息中。
       allOf:
       - not:
           required:
@@ -4103,6 +4334,82 @@ components:
           properties:
             stream:
               const: true
+    QwenSchemaNode:
+      additionalProperties: false
+      description: Qwen4 结构化输出支持的 JSON Schema 子集。每个节点都要声明单个 type，未列出的关键字均不支持。可选约束请直接省略。下限不得超过上限。MaaS 检查整份定义的大小（最多
+        64 KiB）、深度（最多 12 层）和节点数（最多 512）。
+      properties:
+        type:
+          enum:
+          - object
+          - array
+          - integer
+          - number
+          - string
+          - boolean
+          - 'null'
+          title: Type
+          type: string
+        description:
+          type: string
+        title:
+          type: string
+        properties:
+          type: object
+          additionalProperties:
+            $ref: '#/components/schemas/QwenSchemaNode'
+          title: Properties
+        required:
+          items:
+            type: string
+          title: Required
+          type: array
+          uniqueItems: true
+          description: 字段名不得重复，且必须在本节点的 properties 中声明。
+        additionalProperties:
+          type: boolean
+        items:
+          $ref: '#/components/schemas/QwenSchemaNode'
+        prefixItems:
+          items:
+            $ref: '#/components/schemas/QwenSchemaNode'
+          title: Prefixitems
+          type: array
+        enum:
+          items:
+            anyOf:
+            - type: string
+            - type: integer
+            - type: number
+            - type: boolean
+            - type: 'null'
+          maxItems: 512
+          minItems: 1
+          type: array
+        minimum:
+          type: number
+        maximum:
+          type: number
+        minItems:
+          maximum: 8192
+          minimum: 0
+          type: integer
+        maxItems:
+          maximum: 8192
+          minimum: 0
+          type: integer
+        minLength:
+          maximum: 8192
+          minimum: 0
+          type: integer
+        maxLength:
+          maximum: 8192
+          minimum: 0
+          type: integer
+      required:
+      - type
+      title: QwenSchemaNode
+      type: object
     ResponseInputTokensDetails:
       type: object
       properties:

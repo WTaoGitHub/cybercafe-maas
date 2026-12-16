@@ -6,12 +6,15 @@ import pytest
 from fastapi.testclient import TestClient
 from jsonschema import Draft202012Validator, ValidationError
 from maas_platform.api import create_app
+from maas_platform.chat_connector import VISION_CHAT_MODEL
 from maas_platform.config import Settings
 from maas_platform.consumer_ocr import AsyncConsumerOCRRequest
+from maas_platform.errors import ServiceError
 from maas_platform.metering import UsageType
+from maas_platform.responses_connector import TEXT_MODEL
 from maas_platform.schemas import TaskDetail
 from scripts.api.validate_openapi import (
-    check_schema_keywords, validate_chat_stream, validate_response_example, validate_response_stream,
+    check_schema_keywords, validate_chat_stream, validate_qwen_request, validate_response_example, validate_response_stream,
 )
 
 
@@ -180,6 +183,164 @@ def test_customer_docs_only_advertise_listed_qwen_models():
     assert set(spec['components']['schemas']['ResponsesRequest']['properties']['model']['enum']) == expected
     examples = spec['paths']['/maas/v1/responses']['post']['requestBody']['content']['application/json']['examples']
     assert {e['value']['model'] for e in examples.values()} == expected
+
+
+CHAT = '/maas/v1/chat/completions'
+RESPONSES = '/maas/v1/responses'
+
+
+@pytest.fixture(scope='module')
+def qwen_requests():
+    """Run offline from the repo root with python -m pytest tests/maas/test_openapi_examples.py."""
+    spec = json.loads((Path(__file__).resolve().parents[2] / 'docs/api/openapi.json').read_text())
+    contracts = {}
+    for path in (CHAT, RESPONSES):
+        media = spec['paths'][path]['post']['requestBody']['content']['application/json']
+        validator = Draft202012Validator({'components': spec['components'], **media['schema']})
+        examples = {name: ex['value'] for name, ex in media['examples'].items()
+                    if ex['value']['model'] in (TEXT_MODEL, VISION_CHAT_MODEL)}
+        contracts[path] = validator, examples
+    return contracts
+
+
+def test_qwen_request_examples(qwen_requests):
+    for path, (validator, examples) in qwen_requests.items():
+        assert len(examples) == (8 if path == CHAT else 9)
+        for name, body in examples.items():
+            validator.validate(body)
+            forwarded = validate_qwen_request(path, body)
+            assert forwarded['model'] == body['model'], name
+            assert forwarded['stream'] == body.get('stream', False)
+
+
+def check_request(validator, path, body, *, schema_ok=True, runtime_ok=True):
+    """Distinguish restrictions enforced only by the engine from adapter-only checks."""
+    assert validator.is_valid(body) == schema_ok, body.keys()
+    if runtime_ok:
+        return validate_qwen_request(path, body)
+    with pytest.raises(ServiceError):
+        validate_qwen_request(path, body)
+
+
+@pytest.mark.parametrize('model,limit', [(TEXT_MODEL, 2048), (VISION_CHAT_MODEL, 8192)])
+@pytest.mark.parametrize('path', [CHAT, RESPONSES])
+def test_qwen_request_options(qwen_requests, path, model, limit):
+    validator, _ = qwen_requests[path]
+    chat = path == CHAT
+    base = {'model': model, **({'messages': [{'role': 'user', 'content': 'Hi'}]} if chat else {'input': 'Hi'})}
+    length = 'max_completion_tokens' if chat else 'max_output_tokens'
+    forwarded_length = 'max_tokens' if chat else length
+    off = {'enable_thinking': False}
+    defaults = check_request(validator, path, base)
+    assert defaults[forwarded_length] == 512 and defaults['stream'] is False
+    assert 'temperature' not in defaults and 'top_p' not in defaults
+    if chat or model == VISION_CHAT_MODEL:
+        assert defaults['chat_template_kwargs'] == off
+    else:
+        assert defaults['reasoning'] == {'effort': 'none'}
+    for value in (1, limit):
+        forwarded = check_request(validator, path, {**base, length: value, 'temperature': 0, 'top_p': 1})
+        assert forwarded[forwarded_length] == value and 'max_completion_tokens' not in forwarded
+    invalid = [{length: 0}, {length: limit + 1}, {'temperature': 2.1}, {'top_p': 0}, {'stream': 'true'},
+               {'chat_template_kwargs': {'enable_thinking': True}}, {'reasoning_effort': 'none'},
+               {'n': 1}, {'stop': '.'}, {'tools': []}, {'unknown': None}]
+    if chat:
+        valid = [{'max_tokens': limit}, {'max_tokens': None, 'max_completion_tokens': 64},
+                 {'stream': True, 'stream_options': {'include_usage': True}}]
+        invalid += [{'max_tokens': 1, 'max_completion_tokens': 1}, {'max_tokens': limit + 1},
+                    {'stream_options': {}}, {'stream': True, 'stream_options': {'include_obfuscation': False}},
+                    {'seed': 42}, {'store': False}, {'reasoning': {'effort': 'none'}}, {'max_output_tokens': 1}]
+        if model == TEXT_MODEL:
+            valid += [{'min_tokens': 512}, {'min_tokens': 513, 'max_completion_tokens': 513}]
+            invalid += [{'min_tokens': 513}, {'min_tokens': 513, 'max_tokens': None},
+                        {'response_format': {'type': 'text'}}]
+            for field in ('max_tokens', 'max_completion_tokens'):
+                check_request(validator, path, {**base, 'min_tokens': 10, field: 9}, runtime_ok=False)
+        else:
+            valid += [{'response_format': {'type': 'json_object'}}]
+            invalid += [{'min_tokens': 0}]
+    else:
+        assert defaults['store'] is False
+        valid = [{'reasoning': {'effort': 'none'}}, {'chat_template_kwargs': off}, {'text': {'format': {'type': 'text'}}}]
+        invalid += [{'store': True}, {'store': None}, {'reasoning': {'effort': 'low'}},
+                    {'reasoning': {}, 'chat_template_kwargs': {}}, {'stream': True, 'stream_options': {}},
+                    {'max_tokens': 1}, {'min_tokens': 0}, {'previous_response_id': 'resp'}, {'background': False},
+                    {'text': {'format': {'type': 'json_object'}}}, {'response_format': {'type': 'text'}}]
+        if model == TEXT_MODEL:
+            invalid += [{'seed': 0}, {'text': qwen_requests[path][1]['visionSchema']['text']}]
+        else:
+            valid += [{'seed': 0}, {'seed': 2147483647}]
+            invalid += [{'seed': -1}, {'seed': 2147483648}]
+            check_request(validator, path, {**base, 'seed': 1.0}, runtime_ok=False)
+    for options in valid:
+        check_request(validator, path, {**base, **options})
+    for options in invalid:
+        check_request(validator, path, {**base, **options}, schema_ok=False, runtime_ok=False)
+    # JSON Schema treats 1.0 as an integer, whereas strict Pydantic checks the parsed JSON type.
+    check_request(validator, path, {**base, length: 1.0}, runtime_ok=False)
+
+
+@pytest.mark.parametrize('path', [CHAT, RESPONSES])
+def test_qwen_message_roles_and_images(qwen_requests, path):
+    validator, examples = qwen_requests[path]
+    chat = path == CHAT
+    field = 'messages' if chat else 'input'
+    image = examples['visionChat' if chat else 'visionImages'][field][0]['content'][1]
+    user = {'role': 'user', 'content': 'Hi'}
+    for model in (TEXT_MODEL, VISION_CHAT_MODEL):
+        for role in ('system', 'developer', 'assistant'):
+            body = {'model': model, field: [{**user, 'role': role}]}
+            check_request(validator, path, body, schema_ok=not chat and model == VISION_CHAT_MODEL, runtime_ok=not chat)
+        body = {'model': model, field: [{**user, 'content': [image]}]}
+        allowed = model == VISION_CHAT_MODEL
+        check_request(validator, path, body, schema_ok=allowed, runtime_ok=allowed)
+
+    def check_images(role, parts, **kwargs):
+        body = {'model': VISION_CHAT_MODEL, field: [{'role': role, 'content': parts}, user]}
+        check_request(validator, path, body, **kwargs)
+
+    for role in ('system', 'developer', 'assistant'):
+        check_images(role, [image], schema_ok=not chat and role == 'assistant', runtime_ok=not chat)
+    check_images('user', [image] * 60)
+    check_images('user', [image] * 61, schema_ok=False, runtime_ok=False)
+    two_messages = [{'role': 'user', 'content': [image] * 31}] * 2
+    check_request(validator, path, {'model': VISION_CHAT_MODEL, field: two_messages}, runtime_ok=False)
+    for url in ('https://example.com/image.png', 'data:image/webp;base64,AAAA', 'data:image/png;base64,',
+                'data:image/png;base64,AAAA'):
+        bad = {**image, 'image_url': {'url': url} if chat else url}
+        check_images('user', [bad], schema_ok=url == 'data:image/png;base64,AAAA', runtime_ok=False)
+
+
+@pytest.mark.parametrize('path', [CHAT, RESPONSES])
+def test_qwen_structured_output_subset(qwen_requests, path):
+    validator, _ = qwen_requests[path]
+
+    def check(node, **kwargs):
+        fmt = {'name': 'result', 'schema': node, 'strict': True}
+        body = {'model': VISION_CHAT_MODEL}
+        if path == CHAT:
+            body.update(messages=[{'role': 'user', 'content': 'Hi'}],
+                        response_format={'type': 'json_schema', 'json_schema': fmt})
+        else:
+            body.update(input='Hi', text={'format': {'type': 'json_schema', **fmt}})
+        check_request(validator, path, body, **kwargs)
+
+    check({'type': 'object', 'properties': {'colors': {'type': 'array', 'items': {'type': 'string'},
+           'prefixItems': [{'type': 'string', 'enum': ['blue', 'red']}]}}, 'required': ['colors']})
+    for bad in ({}, {'type': ['string', 'null']}, {'type': 'object', 'required': ['a', 'a']},
+                {'type': 'string', 'maxLength': 8193}, {'type': 'string', 'enum': []},
+                {'type': 'string', 'description': None}, {'type': 'object', '$ref': '#/x'},
+                {'type': 'array', 'items': {'type': 'string', 'pattern': '.*'}},
+                {'type': 'array', 'prefixItems': [{}]}, {'type': 'object', 'properties': {'x': {}}}):
+        check(bad, schema_ok=False, runtime_ok=False)
+    nested = {'type': 'integer'}
+    for _ in range(11):
+        nested = {'type': 'array', 'items': nested}
+    check(nested)
+    for bad in ({'type': 'array', 'items': nested}, {'type': 'array', 'prefixItems': [{'type': 'integer'}] * 512},
+                {'type': 'string', 'title': 'x' * 65536}, {'type': 'object', 'required': ['missing']},
+                {'type': 'integer', 'minimum': 3, 'maximum': 2}):
+        check(bad, runtime_ok=False)
 
 
 @pytest.fixture
