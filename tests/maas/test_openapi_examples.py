@@ -626,13 +626,21 @@ def test_response_output_constraints(responses_json):
     validator.validate({**body, 'output': [extension, {**msg, 'content': [extension, part]}]})
     for output in ([], [{}], [extension], [{**msg, 'content': [extension]}], [{**msg, 'role': 'user'}]):
         assert not validator.is_valid({**body, 'output': output}), output
-    # A valid second message must not hide malformed fields in the first.
+    # response_output checks for at least one text part, not every message or part.
     for field in ('type', 'content'):
-        invalid = {k: v for k, v in msg.items() if k != field}
-        assert not validator.is_valid({**body, 'output': [invalid, msg]}), field
+        partial = {k: v for k, v in msg.items() if k != field}
+        assert not validator.is_valid({**body, 'output': [partial]}), field
+        validator.validate(response_output({**body, 'output': [partial, msg]}, TEXT_MODEL))
     for field in ('type', 'text'):
-        invalid = {k: v for k, v in part.items() if k != field}
-        assert not validator.is_valid({**body, 'output': [{**msg, 'content': [invalid, part]}]}), field
+        partial = {k: v for k, v in part.items() if k != field}
+        assert not validator.is_valid({**body, 'output': [{**msg, 'content': [partial]}]}), field
+        validator.validate(response_output({**body, 'output': [{**msg, 'content': [partial, part]}]}, TEXT_MODEL))
+    validator.validate(response_output({**body, 'text': {'format': {}}, 'error': {}}, TEXT_MODEL))
+    for status in ('incomplete', 'failed'):
+        sparse = response_output({**body, 'status': status, 'output': [{}]}, TEXT_MODEL)
+        validator.validate(sparse)
+    for field in ('code', 'message'):
+        assert not validator.is_valid({**examples['failed'], 'error': {field: examples['failed']['error'][field]}})
 
 
 def test_response_usage_constraints(responses_json):
@@ -679,6 +687,10 @@ def test_response_json_schema_text_is_assembled_before_validation(responses_json
     msg, = body['output']
     part, = msg['content']
     assert json.loads(part['text']) == {'first': 'blue', 'second': 'red'}
+    sparse = {**body, 'text': {'format': {'type': 'json_schema'}},
+              'output': [{}, {'type': 'message'}, {**msg, 'content': [{}, {'type': 'output_text'}, part]}]}
+    validator.validate(response_output(sparse, body['model']))
+    validate_response_example(sparse)
     left, right = part['text'][:5], part['text'][5:]
     msg['content'] = [{**part, 'text': left}, {**part, 'text': right}]
     validator.validate(body)
@@ -843,12 +855,24 @@ def test_response_event_constraints_and_extensions(responses_sse):
     validator, examples = responses_sse
     validator.validate({'type': 'response.future.event', 'extra': True})
     assert not validator.is_valid({'type': 'unknown'})
-    # Every sampled outer field is required, except the absent sequence number on MaaS error.
+    # Only terminal response events require a payload. MaaS constructs the error event itself.
     events = {f['type']: f for stream in examples.values() for f in response_frames(stream)}
     assert len(events) == 12
     for kind, frame in events.items():
+        required = {'type'}
+        if kind == 'error':
+            required.update(('code', 'message', 'param', 'request_id'))
+        elif kind in ('response.completed', 'response.incomplete', 'response.failed'):
+            required.add('response')
+        validator.validate({k: frame[k] for k in required})
         for key in frame:
-            assert not validator.is_valid({k: v for k, v in frame.items() if k != key}), (kind, key)
+            partial = {k: v for k, v in frame.items() if k != key}
+            assert validator.is_valid(partial) == (key not in required), (kind, key)
+    assert not validator.is_valid({'type': 'response.future.event', 'response': {}})
+    for kind in ('response.created', 'response.in_progress'):
+        validator.validate({'type': kind, 'response': None})
+        for invalid in ({}, {'model': TEXT_MODEL}, {'id': 'r'}):
+            assert not validator.is_valid({'type': kind, 'response': invalid})
     for kind in ('response.created', 'response.in_progress', 'response.completed', 'response.incomplete', 'response.failed'):
         frame = events[kind]
         wrong = 'incomplete' if kind == 'response.completed' else 'completed'
@@ -857,6 +881,34 @@ def test_response_event_constraints_and_extensions(responses_sse):
         assert not validator.is_valid({**events[kind], 'logprobs': None})
     assert not validator.is_valid({**events['response.created'], 'sequence_number': -1})
     assert not validator.is_valid({**events['response.output_text.delta'], 'output_index': -1})
+
+
+@pytest.mark.parametrize('sync_client', [RESPONSES], indirect=True)
+def test_sparse_responses_stream_matches_forwarded_events(sync_client, responses_sse):
+    path, _, client, ingress, upstream = sync_client
+    ingress._admit = AsyncMock(return_value=('token', TEXT_MODEL))
+    frames = [
+        {'type': 'response.created'},
+        {'type': 'response.in_progress', 'response': {'id': 'r'}},
+        {'type': 'response.output_item.added', 'item': {}},
+        {'type': 'response.content_part.added', 'part': {}},
+        {'type': 'response.output_text.delta', 'delta': '42'},
+        {'type': 'response.output_text.done'},
+        {'type': 'response.content_part.done'},
+        {'type': 'response.output_item.done'},
+        {'type': 'response.completed', 'response': {
+            'id': 'r', 'object': 'response', 'status': 'completed',
+            'output': [{}, {'type': 'message', 'content': [{}, {'type': 'output_text', 'text': '42'}]}]}},
+    ]
+    content = ''.join('data: ' + json.dumps(f) + '\n\n' for f in frames)
+    upstream.return_value = httpx.Response(200, text=content, headers={'Content-Type': 'text/event-stream'})
+    response = client.post(path, json={'model': TEXT_MODEL, 'input': '17 + 25', 'stream': True})
+    assert response.status_code == 200
+    for frame in frames:
+        if 'response' in frame:
+            frame['response']['model'] = TEXT_MODEL
+    assert response_frames(response.text) == frames
+    validate_response_stream(response.text, responses_sse[0])
 
 
 def test_response_stream_usage(responses_sse):

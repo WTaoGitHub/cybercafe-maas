@@ -184,15 +184,15 @@ def validate_response_example(value):
         return
     fmt = (value.get('text') or {}).get('format', {})
     if fmt.get('type') in ('json_object', 'json_schema'):
-        text = ''.join(part['text'] for item in value['output'] if item['type'] == 'message'
-                       for part in item['content'] if part['type'] == 'output_text')
+        text = ''.join(part['text'] for item in value['output'] if item.get('type') == 'message'
+                       for part in item.get('content', []) if part.get('type') == 'output_text' and 'text' in part)
         parsed = json.loads(text)
         if fmt['type'] == 'json_object':
             assert isinstance(parsed, dict), 'Expected a JSON object in the completed response'
             return
-        assert 'schema' in fmt, 'Structured Responses example must include the schema used for validation'
-        Draft202012Validator.check_schema(fmt['schema'])
-        Draft202012Validator(fmt['schema']).validate(parsed)
+        if 'schema' in fmt:
+            Draft202012Validator.check_schema(fmt['schema'])
+            Draft202012Validator(fmt['schema']).validate(parsed)
 
 
 def validate_response_stream(value, validator):
@@ -203,7 +203,9 @@ def validate_response_stream(value, validator):
     identity = None
     created_at = None
     in_progress = False
+    # Compare the full example lifecycle only when the upstream supplied its payloads.
     output = []
+    reconstruct = True
     message = part = item_id = None
     text_done = False
     for i, record in enumerate(records):
@@ -220,18 +222,16 @@ def validate_response_stream(value, validator):
             assert i == len(records) - 1, 'Unexpected event after error'
             return
         terminal = kind in ('response.completed', 'response.incomplete', 'response.failed')
-        if kind in ('response.created', 'response.in_progress') or terminal:
-            response = frame['response']
+        response = frame.get('response')
+        if response is not None:
             current = (response['id'], response['model'])
-            if kind == 'response.created':
-                assert i == 0, 'Unexpected response.created'
-                identity = current
-            assert identity == current, 'Response identity changed'
+            assert identity in (None, current), 'Response identity changed'
+            identity = current
             if 'created_at' in response:
                 assert created_at in (None, response['created_at']), 'Response timestamp changed'
                 created_at = response['created_at']
-        assert identity is not None, 'Missing response.created'
         if kind == 'response.created':
+            assert i == 0, 'Unexpected response.created'
             continue
         if kind == 'response.in_progress':
             assert not in_progress, 'Duplicate response.in_progress'
@@ -239,20 +239,33 @@ def validate_response_stream(value, validator):
             continue
         if terminal:
             assert i == len(records) - 1, 'Unexpected event after terminal response'
-            if kind != 'response.failed':
-                assert in_progress and message is None, 'Unfinished message at terminal response'
-                assert response['output'] == output, 'Terminal output differs from streamed messages'
+            if kind != 'response.failed' and reconstruct:
+                assert message is None, 'Unfinished message at terminal response'
+                if output:
+                    assert response['output'] == output, 'Terminal output differs from streamed messages'
             validate_response_example(response)
             return
         if kind not in ('response.output_item.added', 'response.output_item.done',
                         'response.content_part.added', 'response.content_part.done',
                         'response.output_text.delta', 'response.output_text.done'):
             continue  # An extension event does not advance the text lifecycle.
-        assert in_progress, 'Expected response.in_progress before output'
-        assert frame['output_index'] == len(output), 'Wrong output_index'
-        if 'content_index' in frame:
-            assert message and item_id in (None, frame['item_id']), 'Wrong item_id'
+        if not reconstruct:
+            continue
+        if kind.startswith('response.output_item.'):
+            available = 'content' in frame.get('item', {})
+        elif kind.startswith('response.content_part.'):
+            available = 'text' in frame.get('part', {})
+        else:
+            available = ('delta' if kind.endswith('.delta') else 'text') in frame
+        if not available or (kind != 'response.output_item.added' and message is None):
+            reconstruct = False
+            continue
+        if 'output_index' in frame:
+            assert frame['output_index'] == len(output), 'Wrong output_index'
+        if 'item_id' in frame:
+            assert item_id in (None, frame['item_id']), 'Wrong item_id'
             item_id = frame['item_id']
+        if 'content_index' in frame:
             assert frame['content_index'] == len(message['content']), 'Wrong content_index'
         if kind == 'response.output_item.added':
             assert message is None and frame['item'].get('status', 'in_progress') == 'in_progress'

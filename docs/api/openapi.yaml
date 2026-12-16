@@ -760,8 +760,8 @@ paths:
 
         - `incomplete` 时检查 `incomplete_details.reason`，正文可能被截断，不要当作完整 JSON 解析。`failed` 时检查 `error`。
 
-        - 流式以空行分隔 SSE 事件。按 `output_index` 和 `content_index` 分组，只追加 `response.output_text.delta` 的 `delta`。即使收到 `response.output_text.done`
-        仍可能截断。仅在 `response.completed` 后解析完整 JSON。
+        - 流式以空行分隔 SSE 事件。中间事件可能缺少索引或正文。仅追加 `response.output_text.delta` 中的字符串 `delta`。即使收到 `response.output_text.done`
+        仍可能截断。收到 `response.completed` 后从 `response.output` 读取完整正文，再解析 JSON。
 
         - 流式从 `response.completed` 或 `response.incomplete` 的 `response.usage` 读取累计用量。`response.failed` 表示生成失败。收到
         `error` 或未收到终态就断流时，请保留请求 ID 并先核对收据。无需等待 `[DONE]`。
@@ -1115,9 +1115,10 @@ paths:
             text/event-stream:
               schema:
                 type: string
-                description: SSE 事件以空行分隔。event 为事件名，data 为 JSON 对象，其结构见 x-sse-data-schema。只拼接 response.output_text.delta
-                  的 delta。各级 .done 只表示局部结束，勿重复追加正文。收到 response.completed、response.incomplete、response.failed 或 error
-                  时停止读取。无需等待 [DONE]。终态的 response.usage 可省略或为 null。Responses 请求不支持 Chat 的 stream_options 参数。
+                description: SSE 事件以空行分隔。event 为事件名，data 为 JSON 对象，其结构见 x-sse-data-schema。增量事件的 delta、索引和序号可能缺失。完整正文以
+                  response.completed 中的 response.output 为准。收到 response.completed、response.incomplete、response.failed
+                  或 error 时停止读取。无需等待 [DONE]。终态的 response.usage 可省略或为 null。Responses 请求不支持 Chat 的 stream_options
+                  参数。
               x-sse-data-schema:
                 $ref: '#/components/schemas/ResponseStreamEvent'
               examples:
@@ -5503,9 +5504,7 @@ components:
           items:
             type: object
           description: 逐 token 对数概率。9B 可返回 null，Qwen4 可返回空数组。
-      required:
-      - type
-      - text
+      required: []
       additionalProperties: true
     ResponseOutputMessage:
       type: object
@@ -5543,9 +5542,7 @@ components:
               - type
               additionalProperties: true
               description: 其他上游扩展项，提取正文时跳过。
-      required:
-      - type
-      - content
+      required: []
       additionalProperties: true
     ResponseIncompleteDetails:
       type: object
@@ -5600,8 +5597,7 @@ components:
               description: Qwen4 回显的 JSON Schema。
             strict:
               type: boolean
-          required:
-          - type
+          required: []
           additionalProperties: true
       required: []
       additionalProperties: true
@@ -5640,9 +5636,9 @@ components:
           - $ref: '#/components/schemas/ResponseIncompleteDetails'
           - type: 'null'
         error:
-          anyOf:
-          - $ref: '#/components/schemas/ResponseError'
-          - type: 'null'
+          type:
+          - object
+          - 'null'
           description: 失败时必填。正常完成时 9B 可省略，Qwen4 可返回 null。
         output:
           type: array
@@ -5769,8 +5765,8 @@ components:
       - status
       - output
       additionalProperties: true
-      description: 两款 Qwen 的非流式 Response。MaaS 保留上游扩展字段。created_at、消息的 id、role、status 和正文的 annotations 均可能缺失。请按 type
-        提取正文，按 X-Usage-ID 核对非流式成功收据。
+      description: 非流式响应及流式终态。状态为 completed 时，至少一条 message 的 content 包含 output_text，其 text 为字符串。其他输出项可能缺少字段。非流式成功收据可用
+        X-Usage-ID 查询。
       allOf:
       - if:
           properties:
@@ -5780,15 +5776,20 @@ components:
           properties:
             output:
               contains:
+                type: object
+                required:
+                - type
+                - content
                 properties:
                   type:
                     const: message
                   content:
+                    type: array
                     contains:
                       $ref: '#/components/schemas/ResponseOutputText'
-                required:
-                - type
-                - content
+                      required:
+                      - type
+                      - text
       - if:
           properties:
             status:
@@ -5798,7 +5799,7 @@ components:
           - error
           properties:
             error:
-              type: object
+              $ref: '#/components/schemas/ResponseError'
     ChatCompletionMessage:
       type: object
       properties:
@@ -6055,9 +6056,9 @@ components:
           - $ref: '#/components/schemas/ResponseIncompleteDetails'
           - type: 'null'
         error:
-          anyOf:
-          - $ref: '#/components/schemas/ResponseError'
-          - type: 'null'
+          type:
+          - object
+          - 'null'
           description: 失败时必填。正常完成时 9B 可省略，Qwen4 可返回 null。
         output:
           type: array
@@ -6076,8 +6077,11 @@ components:
               description: 其他上游扩展项，提取正文时跳过。
           description: 依次拼接各 message 的 content 中所有 output_text 项的 text。SDK 的 output_text 是便捷属性。
         usage:
-          type: 'null'
-          description: 生成中可省略或为 null。用量见终态事件。
+          anyOf:
+          - $ref: '#/components/schemas/ResponseUsage'
+          - type: 'null'
+          description: 可省略或为 null，缺失不代表零消耗。成功收据按输入和输出计数生成。上游漏报总量或明细时，仍可使用有效的输入和输出计数。缺少用量、输入输出计数无效或上报总量不符时，收据的 tokens.status
+            为 unavailable。
         reasoning:
           anyOf:
           - $ref: '#/components/schemas/ResponseReasoningConfig'
@@ -6176,12 +6180,9 @@ components:
           - 'null'
       required:
       - id
-      - object
       - model
-      - status
-      - output
       additionalProperties: true
-      description: 响应创建或生成中的快照。此时 output 可以为空数组。
+      description: 非终态事件中的可选快照。快照非空时 MaaS 校验 id 并写入 model。最终结果以终态为准。
     ResponseCreatedEvent:
       type: object
       properties:
@@ -6190,13 +6191,13 @@ components:
         sequence_number:
           type: integer
           minimum: 0
-          description: 本次响应中的事件序号，按发送顺序递增。
+          description: 上游可选的事件序号。MaaS 不补齐序号。
         response:
-          $ref: '#/components/schemas/ResponseInProgressSnapshot'
+          anyOf:
+          - $ref: '#/components/schemas/ResponseInProgressSnapshot'
+          - type: 'null'
       required:
       - type
-      - sequence_number
-      - response
       description: 响应已创建。
       additionalProperties: true
     ResponseInProgressEvent:
@@ -6207,13 +6208,13 @@ components:
         sequence_number:
           type: integer
           minimum: 0
-          description: 本次响应中的事件序号，按发送顺序递增。
+          description: 上游可选的事件序号。MaaS 不补齐序号。
         response:
-          $ref: '#/components/schemas/ResponseInProgressSnapshot'
+          anyOf:
+          - $ref: '#/components/schemas/ResponseInProgressSnapshot'
+          - type: 'null'
       required:
       - type
-      - sequence_number
-      - response
       description: 正在生成。
       additionalProperties: true
     ResponseOutputItemAddedEvent:
@@ -6224,7 +6225,7 @@ components:
         sequence_number:
           type: integer
           minimum: 0
-          description: 本次响应中的事件序号，按发送顺序递增。
+          description: 上游可选的事件序号。MaaS 不补齐序号。
         output_index:
           type: integer
           minimum: 0
@@ -6233,9 +6234,6 @@ components:
           $ref: '#/components/schemas/ResponseOutputMessage'
       required:
       - type
-      - sequence_number
-      - output_index
-      - item
       description: 新增输出消息，content 可以为空数组。
       additionalProperties: true
     ResponseContentPartAddedEvent:
@@ -6246,7 +6244,7 @@ components:
         sequence_number:
           type: integer
           minimum: 0
-          description: 本次响应中的事件序号，按发送顺序递增。
+          description: 上游可选的事件序号。MaaS 不补齐序号。
         item_id:
           type: string
           description: 所属输出消息的 id。
@@ -6262,11 +6260,6 @@ components:
           $ref: '#/components/schemas/ResponseOutputText'
       required:
       - type
-      - sequence_number
-      - item_id
-      - output_index
-      - content_index
-      - part
       description: 新增正文内容项。
       additionalProperties: true
     ResponseTextDeltaEvent:
@@ -6277,7 +6270,7 @@ components:
         sequence_number:
           type: integer
           minimum: 0
-          description: 本次响应中的事件序号，按发送顺序递增。
+          description: 上游可选的事件序号。MaaS 不补齐序号。
         item_id:
           type: string
           description: 所属输出消息的 id。
@@ -6299,12 +6292,6 @@ components:
           description: 逐 token 对数概率，可为空数组。
       required:
       - type
-      - sequence_number
-      - item_id
-      - output_index
-      - content_index
-      - delta
-      - logprobs
       description: 按消息和内容索引分别拼接增量。
       additionalProperties: true
     ResponseTextDoneEvent:
@@ -6315,7 +6302,7 @@ components:
         sequence_number:
           type: integer
           minimum: 0
-          description: 本次响应中的事件序号，按发送顺序递增。
+          description: 上游可选的事件序号。MaaS 不补齐序号。
         item_id:
           type: string
           description: 所属输出消息的 id。
@@ -6337,12 +6324,6 @@ components:
           description: 逐 token 对数概率，可为空数组。
       required:
       - type
-      - sequence_number
-      - item_id
-      - output_index
-      - content_index
-      - text
-      - logprobs
       description: 当前文本结束，整个响应仍可能截断。
       additionalProperties: true
     ResponseContentPartDoneEvent:
@@ -6353,7 +6334,7 @@ components:
         sequence_number:
           type: integer
           minimum: 0
-          description: 本次响应中的事件序号，按发送顺序递增。
+          description: 上游可选的事件序号。MaaS 不补齐序号。
         item_id:
           type: string
           description: 所属输出消息的 id。
@@ -6369,11 +6350,6 @@ components:
           $ref: '#/components/schemas/ResponseOutputText'
       required:
       - type
-      - sequence_number
-      - item_id
-      - output_index
-      - content_index
-      - part
       description: 当前内容项结束。
       additionalProperties: true
     ResponseOutputItemDoneEvent:
@@ -6384,7 +6360,7 @@ components:
         sequence_number:
           type: integer
           minimum: 0
-          description: 本次响应中的事件序号，按发送顺序递增。
+          description: 上游可选的事件序号。MaaS 不补齐序号。
         output_index:
           type: integer
           minimum: 0
@@ -6393,9 +6369,6 @@ components:
           $ref: '#/components/schemas/ResponseOutputMessage'
       required:
       - type
-      - sequence_number
-      - output_index
-      - item
       description: 当前输出消息结束。
       additionalProperties: true
     ResponseCompletedEvent:
@@ -6406,7 +6379,7 @@ components:
         sequence_number:
           type: integer
           minimum: 0
-          description: 本次响应中的事件序号，按发送顺序递增。
+          description: 上游可选的事件序号。MaaS 不补齐序号。
         response:
           description: 终态响应。流式请求不返回 X-Usage-ID，按模型和时间查询收据列表。
           allOf:
@@ -6420,7 +6393,6 @@ components:
                 - type: 'null'
       required:
       - type
-      - sequence_number
       - response
       description: 生成成功。MaaS 在发送此事件前写入成功收据。
       additionalProperties: true
@@ -6432,7 +6404,7 @@ components:
         sequence_number:
           type: integer
           minimum: 0
-          description: 本次响应中的事件序号，按发送顺序递增。
+          description: 上游可选的事件序号。MaaS 不补齐序号。
         response:
           description: 终态响应。流式请求不返回 X-Usage-ID，按模型和时间查询收据列表。
           allOf:
@@ -6446,7 +6418,6 @@ components:
                 - type: 'null'
       required:
       - type
-      - sequence_number
       - response
       description: 正文可能被截断。仅当 response.incomplete_details.reason 为 max_output_tokens 时，在发送此事件前写入一笔成功收据。
       additionalProperties: true
@@ -6458,7 +6429,7 @@ components:
         sequence_number:
           type: integer
           minimum: 0
-          description: 本次响应中的事件序号，按发送顺序递增。
+          description: 上游可选的事件序号。MaaS 不补齐序号。
         response:
           description: 终态响应。流式请求不返回 X-Usage-ID，按模型和时间查询收据列表。
           allOf:
@@ -6472,7 +6443,6 @@ components:
                 - type: 'null'
       required:
       - type
-      - sequence_number
       - response
       description: 上游已确认生成失败。检查 response.error，不产生成功收据。
       additionalProperties: true
@@ -6497,7 +6467,7 @@ components:
         sequence_number:
           type: integer
           minimum: 0
-          description: 本次响应中的事件序号，按发送顺序递增。
+          description: 上游可选的事件序号。MaaS 不补齐序号。
       required:
       - type
       - code
@@ -6507,7 +6477,25 @@ components:
       additionalProperties: true
       description: 开流后 MaaS 无法确认终态。此事件可省略序号。请核对收据，避免自动重发。
     ResponseStreamEvent:
-      description: 每条 SSE 事件的 data 对象。type 与 event 名称一致。
+      description: 每条 SSE 事件的 data 对象。非终态 response.* 事件只保证 type。终态还保证 response 对象。
+      properties:
+        response:
+          type:
+          - object
+          - 'null'
+          required:
+          - id
+          - model
+          properties:
+            id:
+              type: string
+              minLength: 1
+            model:
+              type: string
+              description: MaaS 逻辑模型名。
+              enum:
+              - qwen3.5-9b-fp8
+              - qwen4-35b-a3b-ud-q4-k-xl
       oneOf:
       - $ref: '#/components/schemas/ResponseCreatedEvent'
       - $ref: '#/components/schemas/ResponseInProgressEvent'

@@ -25,7 +25,7 @@
 }
 ```
 
-直接使用 HTTP 时，遍历 `output` 中的 `message`，按顺序拼接 `content` 中所有 `type=output_text` 项的 `text`。使用 SDK 时直接读取 `result.output_text`。响应体的 `id` 标识生成结果，查收据请使用响应头 `X-Usage-ID`。
+直接使用 HTTP 时，遍历 `output` 中的 `message`，只处理含 `content` 数组的消息。按顺序拼接其中 `type=output_text` 且 `text` 为字符串的项。成功完成只保证至少有一项符合条件。使用 SDK 时直接读取 `result.output_text`。响应体的 `id` 标识生成结果，查收据请使用响应头 `X-Usage-ID`。
 
 ## 模型与额度
 
@@ -72,7 +72,7 @@ else:
 
 ### 流式生成
 
-沿用上面的 `client`。流式示例本身会发起一笔新请求。SSE 是服务端在同一 HTTP 连接上逐条发送事件的格式。正文从 `response.output_text.delta` 获取，最终用量从 `response.completed` 的 `response.usage` 获取。
+沿用上面的 `client`。流式示例本身会发起一笔新请求。SSE 是服务端在同一 HTTP 连接上逐条发送事件的格式。中间事件可能缺少 `sequence_number`、索引、`delta` 或整个快照。增量适合预览，完整正文以 `response.completed` 中的 `response.output` 为准。终态用量也可能缺失。
 
 ```python
 with client.responses.create(
@@ -82,9 +82,13 @@ with client.responses.create(
 ) as events:
     for event in events:
         if event.type == "response.output_text.delta":
-            print(event.delta, end="", flush=True)
+            delta = getattr(event, "delta", None)
+            if isinstance(delta, str):
+                print(delta, end="", flush=True)
         elif event.type == "response.completed":
-            print(event.response.usage)
+            # 用完成事件的正文替换预览，避免重复追加。
+            final_text = event.response.output_text
+            print(getattr(event.response, "usage", None))
             break
         elif event.type in ("response.incomplete", "response.failed", "error"):
             raise RuntimeError(event.type)

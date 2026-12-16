@@ -70,7 +70,8 @@ Chat 的 `textChat`、`textChatStream`、`visionChat`、`visionChatStream` 和 `
 
 - Qwen Chat 的 `id`、`created` 和 `choices[0].index` 在非流式响应和流式分片中均可省略。非流式先检查 `message.content` 是否为字符串，再读取正文。
 - Chat 流中先检查 `error`。普通分片含 `object`、`model`、`choices`。仅当 `choices` 非空时读取 `choices[0].delta`，其中的 `content` 也可能缺失。用量分片的 `choices` 为空数组。
-- Responses 的顶层 `id` 必填，`created_at` 和消息元数据可省略。根据 `type` 找到 `message` 和 `output_text`，按顺序拼接正文。
+- Responses 非流式响应和流式终态中的 `response` 对象都含 `id`、`object`、`model`、`status`、`output`。仅 `completed` 保证至少一条消息含字符串正文。其他输出项可能缺字段。
+- Responses 的非终态 `response.*` 事件只保证 `type`。快照、序号、索引和增量正文等都可能缺失。若提供非空 `response`，MaaS 检查 `id` 并写入 `model`。
 - 两个接口都透传上游的 `usage`，可能只含部分字段、为 `null` 或缺失。读取前逐项检查计数。流式 Chat 需设置 `stream_options.include_usage=true` 才能收到用量分片。
 - [最终收据](RESPONSES.md#用量截断与重试)的 `tokens.input_tokens` 和 `tokens.output_tokens` 两个键始终存在。上游漏报任一计数时，两者均为 `null`，`tokens.status` 为 `unavailable`。
 
@@ -80,7 +81,7 @@ Chat 的 `textChat`、`textChatStream`、`visionChat`、`visionChatStream` 和 `
 
 | 接口 | 获取正文 | 如何确认成功 | 上游用量 |
 |---|---|---|---|
-| Responses | `response.output_text.delta` 事件中的 `delta` | 收到 `response.completed` 表示正文生成完成 | 从 `response.completed` 或 `response.incomplete` 读取 `response.usage` |
+| Responses | 增量可选，完整正文取完成事件的 `response.output` | 收到 `response.completed` 表示正文生成完成 | 从 `response.completed` 或 `response.incomplete` 读取 `response.usage` |
 | Qwen4 和 9B Chat | `choices[0].delta.content` | 收到 `data: [DONE]` | 传 `stream_options.include_usage=true` 后读取结束前的用量分片 |
 
 两款 Qwen 的 Responses 因 `max_output_tokens` 截断时，在发送 `response.incomplete` 前按实际用量写入一笔成功收据，正文仍可能不完整。其他未完成原因或 `response.failed` 不产生收据。收到 `error` 或终态前断开连接时，先核对收据，避免自动重发。PP-OCRv4 同步 Chat 只支持非流式。见 [Responses 示例](RESPONSES.md#流式生成) 和 [Chat 示例](TEXT.md#流式响应)。
