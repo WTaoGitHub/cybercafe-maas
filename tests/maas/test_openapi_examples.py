@@ -711,6 +711,24 @@ def test_responses_example_pairs(qwen_requests, responses_json, responses_sse):
                 assert body['output'][0]['content'][0]['text'] == '42'
 
 
+@pytest.mark.parametrize('sync_client', [CHAT], indirect=True)
+def test_legacy_ocr_passthrough_can_omit_result_fields(sync_client):
+    path, spec, client, ingress, upstream = sync_client
+    ingress.service.settings.catalog.return_value['ocr.default'] = dict(
+        driver='gpustack.ocr', revision='1', max_runtime_s=60, upstream_model='ocr.default')
+    ingress._admit = AsyncMock(return_value=('token', 'ocr.default'))
+    media = spec['paths'][path]['post']['responses']['200']['content']['application/json']
+    validator = Draft202012Validator({'components': spec['components'], **media['schema']})
+    body = {'model': 'PP-OCRv4', 'messages': [{'role': 'user', 'content': [
+        {'type': 'image_url', 'image_url': {'url': 'data:image/png;base64,AA=='}}]}]}
+    for value in ({}, {'choices': [{}]}, {'choices': [{'message': {}}]}):
+        upstream.return_value = httpx.Response(200, json=value)
+        response = client.post(path, json=body)
+        assert response.status_code == 200 and response.json() == value
+        assert 'X-Usage-ID' not in response.headers
+        validator.validate(response.json())
+
+
 def test_non_streaming_chat_response_contract(qwen_requests):
     """Validate the published Chat examples and optional usage offline with pytest."""
     spec = json.loads((Path(__file__).resolve().parents[2] / 'docs/api/openapi.json').read_text())
@@ -950,10 +968,31 @@ def test_chat_stream_examples(chat_sse, qwen_requests):
             assert frames[0]['model'] == 'qwen3.5-9b-fp8' and text == '42'
 
 
+@pytest.mark.parametrize('sync_client', [CHAT], indirect=True)
+def test_chat_stream_without_upstream_metadata(sync_client, chat_sse):
+    path, _, client, ingress, upstream = sync_client
+    ingress._admit = AsyncMock(return_value=('token', TEXT_MODEL))
+    frames = [
+        {'object': 'chat.completion.chunk', 'choices': [{'delta': {'content': '42'}}]},
+        {'object': 'chat.completion.chunk', 'choices': [{'delta': {}, 'finish_reason': 'stop'}]},
+        {'object': 'chat.completion.chunk', 'choices': [], 'usage': {'prompt_tokens': 7}},
+    ]
+    content = ''.join('data: ' + json.dumps(f) + '\n\n' for f in frames) + 'data: [DONE]\n\n'
+    upstream.return_value = httpx.Response(200, text=content, headers={'Content-Type': 'text/event-stream'})
+    response = client.post(path, json={'model': TEXT_MODEL, 'messages': [{'role': 'user', 'content': '17 + 25'}],
+                                       'stream': True, 'stream_options': {'include_usage': True}})
+    assert response.status_code == 200
+    assert [json.loads(r[6:]) for r in response.text.rstrip().split('\n\n')[:-1]] == [
+        {**frame, 'model': TEXT_MODEL} for frame in frames]
+    validate_chat_stream(response.text, chat_sse[0])
+
+
 def test_chat_stream_chunk_constraints(chat_sse):
     validator, examples = chat_sse
     chunk = json.loads(examples['textChatStream'].splitlines()[0][6:])
-    for field in ('id', 'object', 'created', 'model', 'choices'):
+    for field in ('id', 'created'):
+        validator.validate({k: v for k, v in chunk.items() if k != field})
+    for field in ('object', 'model', 'choices'):
         assert not validator.is_valid({k: v for k, v in chunk.items() if k != field}), field
     error = json.loads(examples['failedChatStream'].rstrip().splitlines()[-1][6:])
     error['error']['retryable'] = True
@@ -962,10 +1001,11 @@ def test_chat_stream_chunk_constraints(chat_sse):
     validator.validate({**chunk, 'choices': [choice], 'usage': None})
     usage = {'prompt_tokens': 1, 'completion_tokens': 2, 'total_tokens': 3}
     validator.validate({**chunk, 'choices': [], 'usage': usage})
+    validator.validate({**chunk, 'choices': [{'delta': {}}], 'usage': usage})
     for fields in [
         {'choices': []}, {'choices': [], 'usage': []}, {'choices': [], 'usage': {'total_tokens': -1}},
-        {'choices': [choice, choice]}, {'choices': [{'index': 0}]}, {'choices': [{'delta': {}}]},
-        {'choices': [{**choice, 'finish_reason': 'unknown'}]}, {'usage': usage},
+        {'choices': [choice, choice]}, {'choices': [{'index': 0}]}, {'choices': [{'delta': {}, 'index': -1}]},
+        {'choices': [{**choice, 'finish_reason': 'unknown'}]},
         {'choices': [], 'usage': {**usage, 'tokens_per_second': 'fast'}}, {'object': 'chat.completion'},
     ]:
         assert not validator.is_valid({**chunk, **fields}), fields

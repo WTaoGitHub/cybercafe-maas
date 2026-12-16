@@ -148,7 +148,7 @@ def validate_chat_stream(value, validator):
     """Check complete Chat SSE examples, including the non-JSON end marker."""
     assert value.endswith('\n\n'), 'Missing final SSE blank line'
     records = value[:-2].split('\n\n')
-    identity = None
+    model = None
     finished = False
     for i, record in enumerate(records):
         assert record.startswith('data: '), 'Expected a Chat data event'
@@ -161,10 +161,9 @@ def validate_chat_stream(value, validator):
         if 'error' in frame:
             assert i == len(records) - 1, 'Stream must end on error'
             return
-        current = (frame['id'], frame['created'], frame['model'])
-        if identity is None:
-            identity = current
-        assert current == identity, 'Chunk identity changed'
+        if model is None:
+            model = frame['model']
+        assert frame['model'] == model, 'Chunk model changed'
         if frame['choices']:
             assert not finished, 'Generation continued after finish_reason'
             finished = frame['choices'][0].get('finish_reason') is not None

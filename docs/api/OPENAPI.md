@@ -68,7 +68,8 @@ Chat 的 `textChat`、`textChatStream`、`visionChat`、`visionChatStream` 和 `
 
 ### 生成客户端时注意可选字段
 
-- Qwen 非流式 Chat 的 `id`、`created` 和 `choices[0].index` 可能缺失。先检查 `message.content` 是否为字符串，再读取正文。
+- Qwen Chat 的 `id`、`created` 和 `choices[0].index` 在非流式响应和流式分片中均可省略。非流式先检查 `message.content` 是否为字符串，再读取正文。
+- Chat 流中先检查 `error`。普通分片含 `object`、`model`、`choices`。仅当 `choices` 非空时读取 `choices[0].delta`，其中的 `content` 也可能缺失。用量分片的 `choices` 为空数组。
 - Responses 的顶层 `id` 必填，`created_at` 和消息元数据可省略。根据 `type` 找到 `message` 和 `output_text`，按顺序拼接正文。
 - 两个接口都透传上游的 `usage`，可能只含部分字段、为 `null` 或缺失。读取前逐项检查计数。流式 Chat 需设置 `stream_options.include_usage=true` 才能收到用量分片。
 - [最终收据](RESPONSES.md#用量截断与重试)的 `tokens.input_tokens` 和 `tokens.output_tokens` 两个键始终存在。上游漏报任一计数时，两者均为 `null`，`tokens.status` 为 `unavailable`。

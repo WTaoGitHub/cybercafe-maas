@@ -773,30 +773,29 @@ S['ChatChunkDelta'] = obj({
     'refusal': {'type': ['string', 'null'], 'description': '本次新增的拒绝说明。'},
 }, description='单次增量，允许空对象。', additionalProperties=True)
 S['ChatChunkChoice'] = obj({
-    'index': {'type': 'integer', 'minimum': 0, 'description': '生成结果的序号，同一结果的分片共用该序号。'},
+    'index': {'type': 'integer', 'minimum': 0, 'description': '上游可选的结果序号。读取首项时直接使用 choices[0]。'},
     'delta': ref('ChatChunkDelta'),
     'finish_reason': {'type': ['string', 'null'], 'enum': ['stop', 'length', None],
                       'description': '省略或 null 表示仍在生成。stop 表示正常结束，length 表示达到长度上限，正文可能被截断。'},
     'logprobs': {'type': ['object', 'null'], 'description': '对数概率信息。9B 可返回 null，Qwen4 可省略。'},
-}, ['index', 'delta'], additionalProperties=True)
+}, ['delta'], additionalProperties=True)
 S['ChatCompletionChunk'] = obj({
-    'id': string('生成标识，同一次请求的所有生成和用量分片共用。'),
+    'id': string('上游生成标识，可省略。MaaS 不校验各分片的标识是否一致。'),
     'object': {'const': 'chat.completion.chunk'},
-    'created': {'type': 'integer', 'description': '生成的创建时间（Unix 秒），同一条流中保持不变。'},
+    'created': {'type': 'integer', 'description': '上游报告的创建时间（Unix 秒），可省略。'},
     'model': string('MaaS 逻辑模型名。', enum=chat_models),
     'choices': {'type': 'array', 'maxItems': 1, 'items': ref('ChatChunkChoice'),
                 'description': '生成分片只有一项，用量分片为空数组。先检查数组长度再读取第一项。'},
     'usage': {'anyOf': [ref('ChatStreamUsage'), {'type': 'null'}],
-              'description': '生成分片可省略或返回 null。用量分片保留上游的 usage，可能只有部分字段或为 null。'},
+              'description': '生成分片可携带上游用量。choices 为空数组时必须有 usage 键，值可能为 null 或只有部分字段。'},
     'timings': {**ref('ChatCompletionTimings'), 'description': 'Qwen4 可在生成结束分片顶层返回，与 include_usage 无关。'},
     'service_tier': {'type': ['string', 'null'], 'description': '上游报告的服务等级。'},
     'system_fingerprint': string('上游推理后端配置的指纹。', deprecated=True),
-}, ['id', 'object', 'created', 'model', 'choices'], additionalProperties=True,
-    description='单条 SSE 事件中 data 的 JSON 对象，保留上游扩展字段。')
+}, ['object', 'model', 'choices'], additionalProperties=True,
+    description='MaaS 校验 object 和 choices，并写入逻辑模型名。id、created 和 choices[0].index 均可能缺失。')
 S['ChatCompletionChunk'].update({
     'if': {'properties': {'choices': {'maxItems': 0}}},
     'then': {'required': ['usage']},
-    'else': {'properties': {'usage': {'type': 'null'}}},
 })
 S['ChatStreamError'] = obj({
     'error': {**ref('ApiErrorDetail'), 'properties': {'retryable': {'const': False}}},
@@ -816,15 +815,14 @@ S['OCRChatResponse'] = obj(
                             'content': {'type': ['string', 'null'], 'description': 'PP-OCRv4 返回 JSON 编码的 OCRResult 字符串。'},
                             'role': string('通常为 assistant。'),
                         },
-                        ['content'],
                     )
                 },
-                ['message'],
             ),
         }
     },
-    ['choices'],
     additionalProperties=True,
+    description='同步 OCR 透传上游 JSON。HTTP 200 不保证存在 choices、message 或 content。'
+                '确认首项正文是字符串后再解析 OCR 结果。',
 )
 
 # Keep the component in its existing position in the published files.
@@ -1235,7 +1233,7 @@ add(
     'createChatCompletion',
     'Chat Completions 支持 9B 文本生成、Qwen4 文本与多图生成及单图 OCR',
     f'`{TEXT_MODEL}` 仅支持文本，Qwen4（`{VISION_CHAT_MODEL}`）支持文本和多图，两者均可流式返回。'
-    'PP-OCRv4 仅支持非流式单图识别，`choices[0].message.content` 为需要二次解析的 OCR JSON 字符串。\n\n'
+    'PP-OCRv4 仅支持非流式单图识别。先确认 `choices[0].message.content` 存在且为字符串，再解析其中的 OCR JSON。\n\n'
     '- 两款 Qwen 的 `messages` 必须包含 `user` 消息。只支持 `system`、`user`、`assistant` 角色。'
     'Qwen4 仅允许在 `user` 消息中放图片。9B 不接受 `response_format`，普通文本也请省略此参数。\n'
     '- 两款 Qwen 均只支持关闭思考，开启时返回 422。可省略 `chat_template_kwargs` 或指定 `chat_template_kwargs.enable_thinking=false`。'
@@ -1368,7 +1366,7 @@ start_delta = {'role': 'assistant', 'content': ''}
 chat_media['text/event-stream'] = {
     'schema': {'type': 'string', 'description': (
         '每个 SSE 事件以 data: 开头，以空行分隔。x-sse-data-schema 描述两种 JSON 事件，分别见 ChatCompletionChunk 和 ChatStreamError。'
-        '先检查 error，再区分生成和用量分片。末尾的 [DONE] 是纯文本标记，不能作为 JSON 解析。'
+        '先检查 error，再按 choices 是否为空区分用量分片与生成分片。不要依赖 id、created 或 index。末尾的 [DONE] 是纯文本标记，不能作为 JSON 解析。'
         '仅收到 stop 和 [DONE] 时才将拼接的结构化正文作为完整 JSON 解析。length 后也可收到 [DONE]。'
         '若上游未报告用量，生成结束后会直接发送 [DONE]，收据的 tokens.status 为 unavailable。')},
     'x-sse-data-schema': {'oneOf': [ref('ChatCompletionChunk'), ref('ChatStreamError')]},
@@ -2112,7 +2110,7 @@ doc = {
             '- `POST /chat/completions` 非流式选 `textChat`，流式选 `textChatStream`。收到 `[DONE]` 表示流式输出结束。\n\n'
             '两种接口都按输入和输出 token 计量。\n\n'
             '### 通用文字识别 · `PP-OCRv4`（兼容名 `ocr.default`）\n\n'
-            '- `POST /chat/completions` 同步识别单图选 `chatOCR`。将 `choices[0].message.content` 再解析为 JSON。\n'
+            '- `POST /chat/completions` 同步识别单图选 `chatOCR`。确认 `choices[0].message.content` 为字符串后再解析为 JSON。\n'
             '- `POST /ocr` 异步识别选 `base64`，任务总期限为 120 秒。\n'
             '- `POST /tasks` 异步识别选 `inlineBase64`。\n\n'
             '两种异步任务成功后都从 `result.lines` 读取每行文字。\n\n'

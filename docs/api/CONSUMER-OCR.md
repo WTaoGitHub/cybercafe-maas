@@ -90,7 +90,7 @@ curl -sS -H "Authorization: Bearer ${MAAS_API_KEY}" "${MAAS_BASE_URL}/maas/v1/ta
 }
 ```
 
-`choices[0].message.content` 是 JSON 字符串。解析外层响应后，对这个字段再解析一次，例如 `json.loads(response["choices"][0]["message"]["content"])["lines"]`。网关可能将响应中的 `model` 改为上游路由名。
+同步 Chat OCR 透传上游 JSON。收到 HTTP 200 后，先检查 `choices` 是非空数组、首项含 `message`，且 `message.content` 是字符串。再解析这个字符串，检查其中的 `lines` 数组。字段缺失时不能当作识别出零行文字。网关可能将响应中的 `model` 改为上游路由名。
 
 同步调用没有任务 ID、结果下载 ID 或幂等保证。超时或断连时，后台可能已经执行，请先[核对收据](README.md#用量列表分页与对账)。执行上限取模型预算与 120 秒中的较小值。若模型当前仅有一个有效并发名额，执行前还可等待空位（默认最多 3 秒）。仍无空位时返回 `429 SYNC_CAPACITY`。
 
