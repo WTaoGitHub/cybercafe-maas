@@ -12,6 +12,7 @@ TEXT_MODEL = 'qwen3.5-9b-fp8'
 VISION_CHAT_MODEL = 'qwen4-35b-a3b-ud-q4-k-xl'
 VISION_MODELS = (VISION_CHAT_MODEL, 'qwen4-35b-a3b-ud-iq4-xs')
 Nonempty = Annotated[str, Field(min_length=1)]
+SamplingSeed = Annotated[int, Field(ge=0, le=2**31-1)]
 
 
 class StrictModel(BaseModel):
@@ -79,7 +80,7 @@ class ResponsesRequest(StrictModel):
     text: ResponseText | None = None
     reasoning: ResponseReasoning | None = None
     chat_template_kwargs: ResponseTemplate | None = None
-    seed: int | None = Field(default=None, ge=0, le=2**31-1)
+    seed: SamplingSeed | None = None
 
 
 def invalid(param, message):

@@ -12,7 +12,7 @@ import pytest
 
 from maas_platform.chat_connector import VISION_CHAT_MODEL as MODEL, vision_chat_input
 from test_chat_integration import CHAT, chat_env, completion, mock_upstream
-from test_chat_stream_integration import DONE, TERMINAL, USAGE, Upstream, frame, records, response
+from test_chat_stream_integration import DONE, TERMINAL, USAGE, WORD, Upstream, frame, records, response
 from test_integration import env, headers
 from test_responses_integration import PATH, SCHEMA, image, models
 
@@ -81,6 +81,30 @@ def test_native_multimodal_and_metering(models, stream, include_usage, fmt):
         assert receipt['id'] == r.headers['x-usage-id']
 
 
+@pytest.mark.parametrize('stream', [False, True])
+@pytest.mark.parametrize('options', [{}, {'seed': None}, {'seed': 0}, {'seed': 42}, {'seed': 2147483647}])
+def test_sampling_seed_forwarded(models, stream, options):
+    client, _ = models
+    sent = []
+
+    def upstream(req):
+        sent.append(json.loads(req.content))
+        if stream:
+            return response(Upstream(WORD, TERMINAL, USAGE, DONE))
+        return completion()
+
+    mock_upstream(client, upstream)
+    r = client.post(CHAT, headers=headers(), json={**BODY, 'stream': stream, **options})
+    assert r.status_code == 200
+    body, = sent
+    assert ('seed' in body) == (options.get('seed') is not None)
+    assert body.get('seed') == options.get('seed')
+    assert body['stream'] is stream
+    if stream:
+        assert r.text.endswith('data: [DONE]\n\n')
+    assert len(client.get('/maas/v1/usages', headers=headers()).json()['items']) == 1
+
+
 def test_reject_before_dispatch(models):
     client, service = models
     mock_upstream(client, lambda _: pytest.fail('Invalid request reached the engine'))
@@ -89,7 +113,8 @@ def test_reject_before_dispatch(models):
     img = photo()
     for extra in [
         {'min_tokens': 0}, {'max_tokens': 8193}, {'max_completion_tokens': 1, 'max_tokens': 2},
-        {'seed': 42}, {'seed': 42, 'stream': True},
+        {'seed': -1}, {'seed': 2147483648, 'stream': True},
+        {'seed': True}, {'seed': '42'}, {'seed': 1.0},
         {'stream_options': {'include_usage': True}}, {'chat_template_kwargs': {'enable_thinking': True}},
         {'messages': [message([img] * 61)]}, {'messages': [message([image()])]},
         {'messages': [message('hi'), {'role': 'system', 'content': [img]}]},

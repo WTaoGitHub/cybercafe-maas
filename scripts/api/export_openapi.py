@@ -435,7 +435,9 @@ text_chat['allOf'].append({
     'if': {'properties': {k: {'type': 'null'} for k in ('max_tokens', 'max_completion_tokens')}},
     'then': {'properties': {'min_tokens': {'maximum': 512}}},
 })
-describe_fields(vision_chat, response_format='默认普通文本。可选 text、json_object 或 json_schema。'
+QWEN4_SEED = ('仅 Qwen4 支持。随机种子为 0–2147483647 的整数，省略或传 null 时不指定种子。'
+              '固定种子可提高重复请求的输出一致性，但不保证逐字复现。')
+describe_fields(vision_chat, seed=QWEN4_SEED, response_format='默认普通文本。可选 text、json_object 或 json_schema。'
                 '使用 json_object 时请在提示词中要求输出 JSON。结构定义放在 response_format.json_schema.schema。')
 
 responses_request = S['ResponsesRequest']
@@ -451,7 +453,7 @@ describe_fields(responses_request,
     text='默认普通文本。9B 仅支持 text.format.type=text，Qwen4 还支持 json_object 和 json_schema。',
     reasoning='默认关闭思考，仅支持 effort=none。不能与 chat_template_kwargs 同时传入对象，空对象也算已传入。',
     chat_template_kwargs='MaaS 扩展，仅支持 enable_thinking=false。不能与 reasoning 同时传入对象。',
-    seed='仅 Qwen4 Responses 支持的扩展参数，整数 0–2147483647。固定种子不保证逐字复现。')
+    seed=QWEN4_SEED)
 S['ResponseText']['description'] = 'Responses 输出格式配置。'
 describe_fields(S['ResponseText'], format='普通文本使用 text。Qwen4 只要求 JSON 对象时传 {"type":"json_object"}。'
                 '要求固定字段时使用 json_schema，结构定义放在 text.format.schema。')
@@ -1238,8 +1240,9 @@ add(
     'Qwen4 仅允许在 `user` 消息中放图片。9B 不接受 `response_format`，普通文本也请省略此参数。\n'
     '- 两款 Qwen 均只支持关闭思考，开启时返回 422。可省略 `chat_template_kwargs` 或指定 `chat_template_kwargs.enable_thinking=false`。'
     'OpenAI Python SDK 通过 `extra_body` 传递扩展参数 `chat_template_kwargs` 和 9B 的 `min_tokens`。'
-    '不支持 `reasoning_effort`、`reasoning`、`seed`、`store`、`tools`、`stop` 和 `n`。'
+    '不支持 `reasoning_effort`、`reasoning`、`store`、`tools`、`stop` 和 `n`。'
     '请只传列出的参数，整数使用 JSON 整数（如 `1`），传 `1.0` 会返回 422。\n'
+    f'- 可选参数 `seed`（例如 `"seed": 42`）。{QWEN4_SEED}9B Chat 传入该字段会返回 `422 SYNC_INPUT`。\n'
     '- Qwen 非流式响应从 `choices[0].message.content` 读取正文。`usage` 可省略、为 null 或只含部分计数。用响应头 `X-Usage-ID` 查询最终收据。\n'
     '- Qwen4 的 `messages[].content` 中按顺序放 `text` 和 `image_url`，图片使用 `image_url.url` 内嵌 JPEG/PNG。每次最多 60 张，解码后合计 10 MiB，请求体默认 20 MiB。\n'
     '- Qwen4 的 `response_format.type` 可选 `text`、`json_object` 或 `json_schema`。结构定义放在 `response_format.json_schema.schema`。流式需拼接正文，在 `finish_reason=stop` 且收到 `[DONE]` 后再解析 JSON。\n'
@@ -1283,6 +1286,9 @@ add(
                 'model': VISION_CHAT_MODEL, 'messages': [{'role': 'system', 'content': '回答要简短。'},
                                                         {'role': 'user', 'content': '什么是显存？'}],
                 'max_completion_tokens': 128}},
+            'visionSeed': {'summary': 'Qwen4 纯文本请求并指定随机种子', 'value': {
+                'model': VISION_CHAT_MODEL, 'messages': [{'role': 'user', 'content': '为春天写一句短诗。'}],
+                'seed': 42}},
             'visionJsonObject': {'summary': 'Qwen4 生成 JSON 对象', 'value': {
                 'model': VISION_CHAT_MODEL, 'messages': [{'role': 'user', 'content': '只输出 JSON 对象，字段 a 的值为 42。'}],
                 'response_format': {'type': 'json_object'}, 'max_completion_tokens': 64}},

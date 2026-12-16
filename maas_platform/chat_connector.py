@@ -5,8 +5,8 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from .errors import ServiceError
-from .responses_connector import (TEXT_MODEL, VISION_CHAT_MODEL, JsonObjectFormat, SchemaSpec, TextFormat,
-                                  check_schema, validate_inline_images)
+from .responses_connector import (TEXT_MODEL, VISION_CHAT_MODEL, JsonObjectFormat, SamplingSeed,
+                                  SchemaSpec, TextFormat, check_schema, validate_inline_images)
 
 
 CHAT_DRIVER = 'gpustack.chat'
@@ -104,6 +104,7 @@ class VisionChatRequest(ChatOptions):
     messages: Annotated[list[VisionMessage], Field(min_length=1, max_length=128)]
     max_tokens: VisionOutputTokens | None = None
     max_completion_tokens: VisionOutputTokens | None = None
+    seed: SamplingSeed | None = None
     response_format: Annotated[TextFormat | JsonObjectFormat | ChatSchemaFormat,
                                Field(discriminator='type')] | None = None
 

@@ -105,7 +105,7 @@ with client.responses.create(
 | `stream`、`store` | 均默认 `false`。`store` 仅允许 `false`。不支持按 ID 续聊、工具或后台任务 |
 | `reasoning.effort` | 仅接受 `none`，传 `low`、`medium` 或 `high` 返回 422 |
 | `chat_template_kwargs.enable_thinking` | 仅接受 `false`。传 `true` 或与 `reasoning` 同传均返回 422 |
-| `seed` | 仅 Qwen4，整数 0–2,147,483,647。固定种子不保证重复请求逐字相同 |
+| `seed` | 仅 Qwen4，整数 0–2,147,483,647。`0` 是有效种子，省略或传 `null` 时不指定种子。固定种子可提高输出一致性，但不保证逐字复现 |
 | `text.format` | 默认普通文本 `{"type":"text"}`。仅 Qwen4 支持 `{"type":"json_object"}` 和 `type=json_schema`。只有 `json_schema` 需要 `name`、`schema`，另可选传 `strict`（默认 `false`）和 `description`（最多 1,024 字符） |
 
 SDK 传递扩展字段时使用 `extra_body`，例如 `extra_body={"seed": 42}`。仅传本页列出的字段。不要套用 Chat 的 `messages`、`response_format` 或 `stream_options`。

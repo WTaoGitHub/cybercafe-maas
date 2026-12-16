@@ -1,6 +1,6 @@
 # Qwen4 Chat 随机种子和 Responses JSON 对象实测
 
-2026-12-16，现役 `qwen4-35b-a3b-ud-q4-k-xl`。固定 `seed` 能影响首次采样，但重复请求仍可能生成不同正文。MaaS Chat 继续拒绝 `seed`。Responses 支持 `text.format.type=json_object`，输出达到上限时可能只得到部分 JSON。
+2026-12-16，现役 `qwen4-35b-a3b-ud-q4-k-xl`。固定 `seed` 能影响首次采样，但重复请求仍可能生成不同正文。首次测试时 MaaS Chat 尚未开放 `seed`。后续双接口对照结果支持在 [Qwen4 Chat](../../docs/api/MULTIMODAL.md#chat-参数) 中开放相同参数。Responses 支持 `text.format.type=json_object`，输出达到上限时可能只得到部分 JSON。
 
 ## 验证范围
 
@@ -26,6 +26,23 @@
 首个 token 在每个固定种子下都 8 次一致，省略种子时出现 5 种结果。不同种子也可能得到相同首个 token。完整正文即使固定种子和传输方式，每 4 次仍出现 3 至 4 种结果，无法保证逐字复现。
 
 另用 `Pick a random uppercase English letter from A to Z. Output just the letter.` 做对照。`temperature=1.0`、`max_tokens=1`，共 6 轮，72 次均为 `Q`，包括省略种子的请求。因此仅凭这条提示词无法判断种子是否生效。三组共 168 次请求。
+
+## Responses 采样和双接口复测
+
+Responses 用 `responses_input` 处理一条 `user` 消息，直接传入 `seed` 或省略该字段，将 Chat 的 `max_tokens` 换成 `max_output_tokens`。沿用上面的三组实验和请求顺序，共 168 次。流式正文按顺序拼接 `response.output_text.delta`，并与终态正文核对。下表每格统计 4 次流式和 4 次非流式。
+
+| seed | Responses 首个 token 的文本 | Responses 不同完整正文数 |
+|---|---|---:|
+| 省略 | bright、ember、dr | 8 |
+| 0 | dr | 3 |
+| 1 | br | 2 |
+| 42 | br | 4 |
+| 1234 | dr | 4 |
+| 99991 | cr | 3 |
+
+另做 80 次交替请求，每对使用相同参数，轮换先请求的接口。`seed=1` 和 `seed=42` 的首个 token 各对比 8 对，两个接口都返回 `br`。首次 Chat 测试中 `seed=1` 返回的 `vel` 未在复测中重现，无法据此认定两个接口存在差异。
+
+完整正文实验中，省略种子时 8 对均不同。`seed=1` 和 `seed=42` 各有 8 对正文逐对相同，但跨轮次分别出现 2 种和 3 种正文。固定种子可以提高一致性，不能作为逐字复现的保证。
 
 ## Responses JSON 对象
 

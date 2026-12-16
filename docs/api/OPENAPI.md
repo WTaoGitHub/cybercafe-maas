@@ -14,6 +14,8 @@
 
 Qwen4 的 `/responses` 双图示例中，`visionJsonObject` 只要求 JSON 对象，`visionSchema` 还约束字段。给 `visionJsonObject` 加上 `"stream": true` 可对照 `visionJsonObjectStream` 查看流式结果。
 
+两个接口都可选 `visionSeed` 查看 Qwen4 的随机种子用法。示例使用相同提示词和 `"seed": 42`。固定种子不保证两次生成的正文完全一致。
+
 | 模型组 | 操作与示例 | 成功后读取 |
 |---|---|---|
 | [多模态生成](MULTIMODAL.md) | `/responses` 的 `visionSchema` 或 `stream`，`/chat/completions` 的 `visionChat` 或 `visionChatStream` | Responses 取 `output`，Chat 取 `choices` |

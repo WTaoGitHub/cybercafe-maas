@@ -248,8 +248,11 @@ paths:
         `response_format`，普通文本也请省略此参数。
 
         - 两款 Qwen 均只支持关闭思考，开启时返回 422。可省略 `chat_template_kwargs` 或指定 `chat_template_kwargs.enable_thinking=false`。OpenAI
-        Python SDK 通过 `extra_body` 传递扩展参数 `chat_template_kwargs` 和 9B 的 `min_tokens`。不支持 `reasoning_effort`、`reasoning`、`seed`、`store`、`tools`、`stop`
+        Python SDK 通过 `extra_body` 传递扩展参数 `chat_template_kwargs` 和 9B 的 `min_tokens`。不支持 `reasoning_effort`、`reasoning`、`store`、`tools`、`stop`
         和 `n`。请只传列出的参数，整数使用 JSON 整数（如 `1`），传 `1.0` 会返回 422。
+
+        - 可选参数 `seed`（例如 `"seed": 42`）。仅 Qwen4 支持。随机种子为 0–2147483647 的整数，省略或传 null 时不指定种子。固定种子可提高重复请求的输出一致性，但不保证逐字复现。9B
+        Chat 传入该字段会返回 `422 SYNC_INPUT`。
 
         - Qwen 非流式响应从 `choices[0].message.content` 读取正文。`usage` 可省略、为 null 或只含部分计数。用响应头 `X-Usage-ID` 查询最终收据。
 
@@ -577,6 +580,14 @@ paths:
                   - role: user
                     content: 什么是显存？
                   max_completion_tokens: 128
+              visionSeed:
+                summary: Qwen4 纯文本请求并指定随机种子
+                value:
+                  model: qwen4-35b-a3b-ud-q4-k-xl
+                  messages:
+                  - role: user
+                    content: 为春天写一句短诗。
+                  seed: 42
               visionJsonObject:
                 summary: Qwen4 生成 JSON 对象
                 value:
@@ -3911,7 +3922,7 @@ components:
           - type: 'null'
           default: null
           title: Seed
-          description: 仅 Qwen4 Responses 支持的扩展参数，整数 0–2147483647。固定种子不保证逐字复现。
+          description: 仅 Qwen4 支持。随机种子为 0–2147483647 的整数，省略或传 null 时不指定种子。固定种子可提高重复请求的输出一致性，但不保证逐字复现。
       required:
       - model
       - input
@@ -5270,6 +5281,15 @@ components:
         chat_template_kwargs:
           $ref: '#/components/schemas/TemplateOptions'
           description: MaaS 扩展。默认关闭思考，可省略或指定 enable_thinking=false。
+        seed:
+          anyOf:
+          - maximum: 2147483647
+            minimum: 0
+            type: integer
+          - type: 'null'
+          default: null
+          title: Seed
+          description: 仅 Qwen4 支持。随机种子为 0–2147483647 的整数，省略或传 null 时不指定种子。固定种子可提高重复请求的输出一致性，但不保证逐字复现。
         response_format:
           anyOf:
           - discriminator:

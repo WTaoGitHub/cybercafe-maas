@@ -375,7 +375,8 @@ def qwen_requests():
 
 def test_qwen_request_examples(qwen_requests):
     for path, (validator, examples) in qwen_requests.items():
-        assert len(examples) == (9 if path == CHAT else 11)
+        assert len(examples) == (10 if path == CHAT else 11)
+        assert examples['visionSeed']['seed'] == 42
         for name, body in examples.items():
             validator.validate(body)
             forwarded = validate_qwen_request(path, body)
@@ -463,7 +464,7 @@ def test_qwen_request_options(qwen_requests, path, model, limit):
                  {'stream': True, 'stream_options': {'include_usage': True}}]
         invalid += [{'max_tokens': 1, 'max_completion_tokens': 1}, {'max_tokens': limit + 1},
                     {'stream_options': {}}, {'stream': True, 'stream_options': {'include_obfuscation': False}},
-                    {'seed': 42}, {'store': False}, {'reasoning': {'effort': 'none'}}, {'max_output_tokens': 1}]
+                    {'store': False}, {'reasoning': {'effort': 'none'}}, {'max_output_tokens': 1}]
         if model == TEXT_MODEL:
             valid += [{'min_tokens': 512}, {'min_tokens': 513, 'max_completion_tokens': 513}]
             invalid += [{'min_tokens': 513}, {'min_tokens': 513, 'max_tokens': None},
@@ -482,13 +483,22 @@ def test_qwen_request_options(qwen_requests, path, model, limit):
                     {'response_format': {'type': 'text'}}]
         object_mode = {'text': {'format': {'type': 'json_object'}}}
         if model == TEXT_MODEL:
-            invalid += [object_mode, {'seed': 0}, {'text': qwen_requests[path][1]['visionSchema']['text']}]
+            invalid += [object_mode, {'text': qwen_requests[path][1]['visionSchema']['text']}]
         else:
-            valid += [object_mode, {**object_mode, 'stream': True}, {'seed': 0}, {'seed': 2147483647}]
+            valid += [object_mode, {**object_mode, 'stream': True}]
             for extra in ({'name': 'test'}, {'strict': True}, {'schema': {'type': 'object'}}):
                 invalid.append({'text': {'format': {'type': 'json_object', **extra}}})
-            invalid += [{'seed': -1}, {'seed': 2147483648}]
-            check_request(validator, path, {**base, 'seed': 1.0}, runtime_ok=False)
+    assert 'seed' not in defaults
+    if model == TEXT_MODEL:
+        invalid += [{'seed': 0}, {'seed': 42}]
+    else:
+        for seed in (None, 0, 42, 2147483647):
+            request = {**base, 'seed': seed}
+            forwarded = check_request(validator, path, request)
+            assert ('seed' in forwarded) == (seed is not None)
+            assert forwarded.get('seed') == seed
+        invalid += [{'seed': x} for x in (-1, 2147483648, True, '42', 1.5)]
+        check_request(validator, path, {**base, 'seed': 1.0}, runtime_ok=False)
     for options in valid:
         check_request(validator, path, {**base, **options})
     for options in invalid:
