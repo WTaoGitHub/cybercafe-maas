@@ -439,7 +439,8 @@ def test_qwen_message_roles_and_images(qwen_requests, path):
     for model in (TEXT_MODEL, VISION_CHAT_MODEL):
         for role in ('system', 'developer', 'assistant'):
             body = {'model': model, field: [{**user, 'role': role}]}
-            check_request(validator, path, body, schema_ok=not chat and model == VISION_CHAT_MODEL, runtime_ok=not chat)
+            allowed = not chat and model == VISION_CHAT_MODEL
+            check_request(validator, path, body, schema_ok=allowed, runtime_ok=allowed)
         body = {'model': model, field: [{**user, 'content': [image]}]}
         allowed = model == VISION_CHAT_MODEL
         check_request(validator, path, body, schema_ok=allowed, runtime_ok=allowed)
@@ -449,7 +450,8 @@ def test_qwen_message_roles_and_images(qwen_requests, path):
         check_request(validator, path, body, **kwargs)
 
     for role in ('system', 'developer', 'assistant'):
-        check_images(role, [image], schema_ok=not chat and role == 'assistant', runtime_ok=not chat)
+        allowed = not chat and role == 'assistant'
+        check_images(role, [image], schema_ok=allowed, runtime_ok=allowed)
     check_images('user', [image] * 60)
     check_images('user', [image] * 61, schema_ok=False, runtime_ok=False)
     two_messages = [{'role': 'user', 'content': [image] * 31}] * 2

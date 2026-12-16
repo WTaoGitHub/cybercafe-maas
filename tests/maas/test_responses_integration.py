@@ -175,6 +175,25 @@ def test_rejections_before_admission(models):
 
 
 @pytest.mark.parametrize('stream', [False, True])
+def test_message_roles_checked_before_admission(models, stream):
+    client, service = models
+    mock_upstream(client, lambda _: pytest.fail('Invalid roles reached GPUStack'))
+    user = {'role': 'user', 'content': 'Hi'}
+    cases = [(MODEL, [{'role': role, 'content': 'Hi'}]) for role in ('system', 'developer', 'assistant')]
+    cases.extend((VISION_CHAT_MODEL, [user, {'role': role, 'content': [
+        {'type': 'input_text', 'text': 'Hi'}, image()]}]) for role in ('system', 'developer'))
+    for name, messages in cases:
+        payload = {'model': name, 'input': messages, 'stream': stream}
+        r = client.post(PATH, headers=headers(), json=payload)
+        assert r.status_code == 422
+        error = r.json()['error']
+        assert (error['code'], error['param'], error['retryable']) == ('SYNC_INPUT', 'input', False)
+    with service.db.transaction() as db:
+        assert not db.execute('SELECT 1 FROM sync_activity').fetchone()
+        assert not db.execute('SELECT 1 FROM ocr_usage_records').fetchone()
+
+
+@pytest.mark.parametrize('stream', [False, True])
 @pytest.mark.parametrize('name', [MODEL, VISION_CHAT_MODEL])
 @pytest.mark.parametrize('usage,reason', [
     ({'input_tokens': 2047, 'output_tokens': 1, 'total_tokens': 2048}, None),

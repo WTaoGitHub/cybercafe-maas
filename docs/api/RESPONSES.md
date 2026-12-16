@@ -97,7 +97,7 @@ with client.responses.create(
 
 | 字段 | 约束及默认值 |
 |---|---|
-| `model`、`input` | 必填。`input` 接收非空字符串或 1–128 条消息。角色为 `user`、`system`、`developer` 或 `assistant`。`content` 可为非空字符串，或 1–128 个 `input_text`、`input_image` 内容项 |
+| `model`、`input` | 必填。`input` 接收非空字符串或 1–128 条消息。9B 的消息数组必须包含 `user`，Qwen4 无此要求。`content` 可为非空字符串或 1–128 个内容项。两款模型均支持 `input_text`，仅 Qwen4 的 `user` 和 `assistant` 可含 `input_image`。`system` 和 `developer` 仅接受文本。违反角色限制时返回 `422 SYNC_INPUT`，`error.param=input` |
 | `instructions` | 可选的非空指令字符串 |
 | `max_output_tokens` | 正整数，默认 512，按上表限制。Chat 的 `max_tokens`、`min_tokens` 不适用 |
 | `temperature`、`top_p` | 可选，分别为 0–2 和大于 0 且不超过 1 |

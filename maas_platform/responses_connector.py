@@ -178,11 +178,20 @@ def responses_input(body, byte_limit):
             raise invalid('text.format', 'JSON Schema requires a Qwen4 model')
         check_schema(req.text.format.definition)
     if isinstance(req.input, list):
-        images = [part for msg in req.input if isinstance(msg.content, list)
-                  for part in msg.content if isinstance(part, InputImage)]
-        if images and not vision:
-            raise invalid('input', 'This model accepts only text')
-        validate_inline_images([image.image_url for image in images], byte_limit, 'input')
+        if req.model == TEXT_MODEL and not any(msg.role == 'user' for msg in req.input):
+            raise invalid('input', 'A user message is required for 9B message arrays')
+        urls = []
+        for msg in req.input:
+            if isinstance(msg.content, list):
+                for part in msg.content:
+                    if not isinstance(part, InputImage):
+                        continue
+                    if not vision:
+                        raise invalid('input', 'This model accepts only text')
+                    if req.model == VISION_CHAT_MODEL and msg.role not in ('user', 'assistant'):
+                        raise invalid('input', 'Only user and assistant messages may contain images')
+                    urls.append(part.image_url)
+        validate_inline_images(urls, byte_limit, 'input')
     result = req.model_dump(by_alias=True, exclude_none=True)
     if vision:
         result.pop('reasoning', None)

@@ -434,7 +434,8 @@ responses_request['description'] = '无状态 Responses 请求。必须提供 mo
 responses_request['properties']['model']['enum'] = [TEXT_MODEL, *LISTED_VISION_MODELS]
 responses_request['properties']['store']['const'] = False
 describe_fields(responses_request,
-    input='非空字符串或 1–128 条消息。9B 的消息数组至少包含一条 user 消息。仅 Qwen4 支持图片，每次请求合计最多 60 张。',
+    input='非空字符串或 1–128 条消息。9B 消息数组必须包含 user，Qwen4 无此要求。仅 Qwen4 的 user 和 assistant 消息可含图片，'
+          '每次请求合计最多 60 张。违反角色限制时 MaaS 在派发前返回 422 SYNC_INPUT，param 为 input。',
     instructions='可选的非空指令字符串，用于指定本次回复的要求。',
     max_output_tokens='请求上限为正整数，默认 512。Qwen4 最大 8192，9B 最大 2048。' + QWEN_9B_BUDGET,
     store='仅允许 false（默认值），不保存响应，不支持按 ID 续聊。',
@@ -1439,8 +1440,9 @@ add(
     '生成 1 个 token 后返回 `incomplete`，原因为 `max_output_tokens`。实际生成量见 `usage.output_tokens`。\n'
     f'- `{LISTED_VISION_MODELS[0]}` 每个就绪实例支持 2 路，总上下文为 33,792 token。支持多图及 `text.format.type=json_schema`。\n'
     '- 所有支持的输入均可流式或非流式返回。只支持无状态创建，不支持存储、按 ID 续聊、工具或后台执行。\n'
-    '- `input` 可传非空字符串。传消息数组时，9B 至少需要一条 `user` 消息。'
-    'Qwen4 只在 `user` 和 `assistant` 消息中支持图片。违反这些上游限制可能返回 400（`UPSTREAM_REJECTED`）。\n'
+    '- `input` 可传非空字符串。传消息数组时，9B 至少需要一条 `user` 消息，Qwen4 无此要求。'
+    'Qwen4 只有 `user` 和 `assistant` 消息可含图片，`system` 和 `developer` 仅接受文本。'
+    '违反角色限制时 MaaS 在派发前返回 `422 SYNC_INPUT`，`error.param=input`。\n'
     '- 默认关闭思考。显式配置时只传 `reasoning.effort=none` 或 `chat_template_kwargs.enable_thinking=false` 中的一种。'
     'OpenAI Python SDK 通过 `extra_body` 传递扩展参数 `chat_template_kwargs` 和 Qwen4 的 `seed`。'
     '普通文本可省略 `text`。Qwen4 结构化输出将定义放在 `text.format.schema`，不支持 `json_object`。\n'

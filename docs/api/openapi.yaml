@@ -666,7 +666,8 @@ paths:
 
         - 所有支持的输入均可流式或非流式返回。只支持无状态创建，不支持存储、按 ID 续聊、工具或后台执行。
 
-        - `input` 可传非空字符串。传消息数组时，9B 至少需要一条 `user` 消息。Qwen4 只在 `user` 和 `assistant` 消息中支持图片。违反这些上游限制可能返回 400（`UPSTREAM_REJECTED`）。
+        - `input` 可传非空字符串。传消息数组时，9B 至少需要一条 `user` 消息，Qwen4 无此要求。Qwen4 只有 `user` 和 `assistant` 消息可含图片，`system` 和
+        `developer` 仅接受文本。违反角色限制时 MaaS 在派发前返回 `422 SYNC_INPUT`，`error.param=input`。
 
         - 默认关闭思考。显式配置时只传 `reasoning.effort=none` 或 `chat_template_kwargs.enable_thinking=false` 中的一种。OpenAI Python
         SDK 通过 `extra_body` 传递扩展参数 `chat_template_kwargs` 和 Qwen4 的 `seed`。普通文本可省略 `text`。Qwen4 结构化输出将定义放在 `text.format.schema`，不支持
@@ -3587,7 +3588,8 @@ components:
             minItems: 1
             type: array
           title: Input
-          description: 非空字符串或 1–128 条消息。9B 的消息数组至少包含一条 user 消息。仅 Qwen4 支持图片，每次请求合计最多 60 张。
+          description: 非空字符串或 1–128 条消息。9B 消息数组必须包含 user，Qwen4 无此要求。仅 Qwen4 的 user 和 assistant 消息可含图片，每次请求合计最多 60
+            张。违反角色限制时 MaaS 在派发前返回 422 SYNC_INPUT，param 为 input。
         instructions:
           anyOf:
           - minLength: 1
