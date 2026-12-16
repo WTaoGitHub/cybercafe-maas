@@ -1222,6 +1222,7 @@ P['/maas/v1/ocr']['post']['requestBody']['content']['application/json']['example
 }
 
 # 2. /maas/v1/chat/completions
+sum_prompt = '17 + 25 等于多少？只回答数字。'
 add(
     '/maas/v1/chat/completions',
     'post',
@@ -1260,17 +1261,17 @@ add(
         'examples': {
             'textChat': {
                 'summary': '纯文本生成 · 9B 非流式',
-                'value': {'model': TEXT_MODEL, 'messages': [{'role': 'user', 'content': '用一句话解释什么是显存。'}],
-                          'min_tokens': 8, 'max_tokens': 64, 'stream': False},
+                'value': {'model': TEXT_MODEL, 'messages': [{'role': 'user', 'content': sum_prompt}],
+                          'max_tokens': 64, 'stream': False},
             },
             'textChatStream': {
                 'summary': '纯文本生成 · 9B 流式',
-                'value': {'model': TEXT_MODEL, 'messages': [{'role': 'user', 'content': '中国的首都是哪里？'}],
+                'value': {'model': TEXT_MODEL, 'messages': [{'role': 'user', 'content': sum_prompt}],
                           'max_tokens': 64, 'stream': True, 'stream_options': {'include_usage': True}},
             },
             'textSampling': {'summary': '9B 设置输出上限和采样参数', 'value': {
                 'model': TEXT_MODEL, 'messages': [{'role': 'user', 'content': '用两句话介绍杭州。'}],
-                'max_completion_tokens': 128, 'temperature': 0.4, 'top_p': 0.9}},
+                'min_tokens': 8, 'max_completion_tokens': 128, 'temperature': 0.4, 'top_p': 0.9}},
             'textThinkingOff': {'summary': '9B 显式关闭思考（默认已关闭）', 'value': {
                 'model': TEXT_MODEL, 'messages': [{'role': 'user', 'content': '17 + 25 等于多少？只回答数字。'}],
                 'chat_template_kwargs': {'enable_thinking': False}}},
@@ -1307,9 +1308,19 @@ chat_media['application/json']['examples'] = {
                       'completion_tokens_details': {'reasoning_tokens': 0}},
         },
     },
+    'visionChat': {
+        'summary': 'Qwen4 双图颜色识别，按指定格式生成 JSON',
+        'description': '对应 visionChat 请求。解析 message.content 后，first 和 second 分别是第一张和第二张图片的颜色。',
+        'value': {
+            'id': 'chatcmpl-colors', 'object': 'chat.completion', 'created': 1797414728, 'model': VISION_CHAT_MODEL,
+            'choices': [{'index': 0, 'message': {'role': 'assistant', 'content': '{"first":"blue","second":"red"}'},
+                         'finish_reason': 'stop'}],
+            'usage': {'prompt_tokens': 171, 'completion_tokens': 20, 'total_tokens': 191},
+        },
+    },
     'visionReport': {
         'summary': 'Qwen4 单图报表提取，按指定格式生成 JSON',
-        'description': '季度服务报告样例的实测响应，已替换生成标识。解析 message.content 后可读取四个报表字段。',
+        'description': '对应 visionReport 请求，使用季度服务报告样本。解析 message.content 后可读取四个报表字段。',
         'value': {
             'id': 'chatcmpl-example-002', 'object': 'chat.completion', 'created': 1797414728, 'model': VISION_CHAT_MODEL,
             'choices': [{'index': 0, 'message': {'role': 'assistant', 'content': json.dumps({
@@ -1400,16 +1411,16 @@ def color_image(color):
     return {'type': 'input_image', 'image_url': 'data:image/png;base64,' + base64.b64encode(buf.getvalue()).decode()}
 
 
+text_input = {'model': TEXT_MODEL, 'input': sum_prompt, 'max_output_tokens': 64, 'temperature': 0}
+vision_input = {'model': LISTED_VISION_MODELS[0], 'input': sum_prompt, 'max_output_tokens': 32, 'temperature': 0}
 response_examples = {
-    'text': {'summary': '纯文本生成 · 9B 文本', 'value': {
-        'model': TEXT_MODEL, 'input': '17 + 25 等于多少？只回答数字。', 'max_output_tokens': 64}},
+    'text': {'summary': '纯文本生成 · 9B 文本', 'value': text_input},
     'textHistory': {'summary': '9B 用 instructions 和消息历史继续对话', 'value': {
         'model': TEXT_MODEL, 'instructions': '只回答数字。', 'input': [
             {'role': 'user', 'content': '17 + 25 等于多少？'},
             {'role': 'assistant', 'content': '42'},
             {'role': 'user', 'content': '再加 8 等于多少？'}]}},
-    'textStream': {'summary': '9B 流式文本', 'value': {
-        'model': TEXT_MODEL, 'input': '用一句话解释什么是显存。', 'stream': True}},
+    'textStream': {'summary': '9B 流式文本', 'value': {**text_input, 'stream': True}},
     'textThinkingOff': {'summary': '9B 显式指定 reasoning.effort=none', 'value': {
         'model': TEXT_MODEL, 'input': '17 + 25 等于多少？只回答数字。', 'reasoning': {'effort': 'none'}}},
     'visionSeed': {'summary': 'Qwen4 纯文本请求并指定随机种子', 'value': {
@@ -1422,12 +1433,12 @@ response_examples = {
             {'type': 'input_text', 'text': 'Return a JSON object with string fields first and second for these colors in order. Use lowercase English names.'},
             color_image('blue'), color_image('red')]}],
         'text': {'format': {'type': 'json_object'}}, 'max_output_tokens': 64, 'temperature': 0}},
-    'stream': {'summary': '多模态生成 · Qwen4 流式文本', 'value': {
-        'model': LISTED_VISION_MODELS[0], 'input': '17 + 25 等于多少？只回答数字。', 'stream': True}},
+    'visionText': {'summary': 'Qwen4 非流式文本', 'value': vision_input},
+    'stream': {'summary': '多模态生成 · Qwen4 流式文本', 'value': {**vision_input, 'stream': True}},
     'visionSchema': {'summary': '多模态生成 · Qwen4 多图输入，按指定格式生成 JSON', 'value': {
-        'model': LISTED_VISION_MODELS[0],
+        'model': LISTED_VISION_MODELS[0], 'max_output_tokens': 64, 'temperature': 0,
         'input': [{'role': 'user', 'content': [
-            {'type': 'input_text', 'text': '按顺序填写两张图片的颜色。返回 JSON，字段为 first 和 second。'},
+            {'type': 'input_text', 'text': '按顺序填写两张图片的颜色。返回 JSON，字段为 first 和 second，使用小写英文颜色名。'},
             color_image('blue'), color_image('red')]}],
         'text': {'format': {'type': 'json_schema', 'name': 'colors', 'strict': True,
                             'schema': {'type': 'object', 'additionalProperties': False,
@@ -1439,6 +1450,22 @@ response_examples['visionSchemaStream'] = {
     'value': {**response_examples['visionSchema']['value'], 'stream': True},
 }
 chat_examples = P['/maas/v1/chat/completions']['post']['requestBody']['content']['application/json']['examples']
+# Match the offline request produced by tests/maas/qwen4_report.sh --prepare.
+report_png = (ROOT / 'tests/ovisocr3/fixtures/service-report.png').read_bytes()
+chat_examples['visionReport'] = {'summary': 'Qwen4 单图报表提取，按指定格式生成 JSON', 'value': {
+    'model': VISION_CHAT_MODEL, 'temperature': 0, 'max_tokens': 256, 'stream': False,
+    'messages': [{'role': 'user', 'content': [
+        {'type': 'text', 'text': '读取季度服务报告表格，返回 JSON。report_id 和 status 保留原文及大小写，'
+                                 'ticket_count 为工单数，average_minutes 为平均处理时长（整数分钟）。'},
+        {'type': 'image_url', 'image_url': {'url': 'data:image/png;base64,' + base64.b64encode(report_png).decode()}},
+    ]}],
+    'response_format': {'type': 'json_schema', 'json_schema': {
+        'name': 'service_report', 'strict': True,
+        'schema': {'type': 'object', 'additionalProperties': False,
+                   'properties': {'report_id': {'type': 'string'}, 'ticket_count': {'type': 'integer'},
+                                  'average_minutes': {'type': 'integer'}, 'status': {'type': 'string'}},
+                   'required': ['report_id', 'ticket_count', 'average_minutes', 'status']}}},
+}}
 chat_vision = {
     'model': VISION_CHAT_MODEL, 'max_tokens': 128, 'temperature': 0,
     'messages': [{'role': 'user', 'content': [
@@ -1498,8 +1525,11 @@ add(
 )
 
 
-def response_example(ident, model, text, input_tokens, output_tokens, limit, *, config=None, incomplete=False):
-    """Keep model-specific fields from the non-streaming samples, with example IDs and timestamps."""
+def response_example(ident, request_key, text, input_tokens, output_tokens, *, incomplete=False):
+    """Echo the paired example's parameters, overriding only the truncation scenario."""
+    request = response_examples[request_key]['value']
+    model = request['model']
+    limit = 1 if incomplete else request['max_output_tokens']
     is_text_model = model == TEXT_MODEL
     status = 'incomplete' if incomplete else 'completed'
     message = {
@@ -1516,7 +1546,7 @@ def response_example(ident, model, text, input_tokens, output_tokens, limit, *, 
         'id': 'resp_' + ident, 'object': 'response', 'created_at': 1797414728, 'model': model, 'status': status,
         'incomplete_details': {'reason': 'max_output_tokens'} if incomplete else None,
         'output': [message], 'usage': usage, 'background': False, 'instructions': None, 'max_output_tokens': limit,
-        'parallel_tool_calls': True, 'previous_response_id': None, 'temperature': 0.0, 'tools': [],
+        'parallel_tool_calls': True, 'previous_response_id': None, 'temperature': float(request['temperature']), 'tools': [],
         'top_logprobs': None, 'truncation': 'disabled', 'user': None,
     }
     if is_text_model:
@@ -1532,41 +1562,38 @@ def response_example(ident, model, text, input_tokens, output_tokens, limit, *, 
         )
     else:
         result.update(error=None, metadata={}, tool_choice='auto', top_p=None, store=False,
-                      reasoning={'effort': None, 'summary': None}, text=config or {'format': {'type': 'text'}})
+                      reasoning={'effort': None, 'summary': None}, text=request.get('text', {'format': {'type': 'text'}}))
         if not incomplete:
             result['completed_at'] = result['created_at']
     return result
 
 
 response_media = P['/maas/v1/responses']['post']['responses']['200']['content']
-colors_config = response_examples['visionSchema']['value']['text']
 response_media['application/json']['examples'] = {
     'textCompleted': {
         'summary': 'Qwen3.5-9B 文本生成完成',
-        'description': '9B 可省略 error，返回额外的缓存与分轮用量字段。空数组表示上游没有列出分轮数据。',
-        'value': response_example('text', TEXT_MODEL, '42', 24, 3, 32),
+        'description': '对应 text 请求。9B 可省略 error，返回额外的缓存与分轮用量字段。空数组表示上游没有列出分轮数据。',
+        'value': response_example('text', 'text', '42', 24, 3),
     },
     'visionCompleted': {
         'summary': 'Qwen4 文本生成完成',
-        'value': response_example('vision', LISTED_VISION_MODELS[0], '42', 35, 3, 32),
+        'description': '对应 visionText 请求。',
+        'value': response_example('vision', 'visionText', '42', 35, 3),
     },
     'visionJsonObjectCompleted': {
         'summary': 'Qwen4 双图输入，生成 JSON 对象',
-        'description': '拼接 output_text 后解析对象，字段由提示词指定，调用方需检查字段内容。',
-        'value': response_example('object', VISION_CHAT_MODEL, '{"first":"blue","second":"red"}',
-                                  176, 10, 64, config=response_examples['visionJsonObject']['value']['text']),
+        'description': '对应 visionJsonObject 请求。拼接 output_text 后解析对象，字段由提示词指定，调用方需检查字段内容。',
+        'value': response_example('object', 'visionJsonObject', '{"first":"blue","second":"red"}', 176, 10),
     },
     'visionJsonSchemaCompleted': {
         'summary': 'Qwen4 双图输入，按 JSON Schema 输出两种颜色',
-        'description': 'text.format 回显格式配置。拼接 output_text 的 text 后解析 JSON。',
-        'value': response_example('colors', LISTED_VISION_MODELS[0], '{"first": "blue", "second": "red"}',
-                                  169, 13, 64, config=colors_config),
+        'description': '对应 visionSchema 请求。text.format 回显格式配置。拼接 output_text 的 text 后解析 JSON。',
+        'value': response_example('colors', 'visionSchema', '{"first": "blue", "second": "red"}', 169, 13),
     },
     'incomplete': {
         'summary': 'Qwen4 双图结构化输出达到上限',
-        'description': '达到 1 token 输出上限，按实际用量生成一笔收据并返回 X-Usage-ID。正文只有 JSON 开头，不能解析。',
-        'value': response_example('short', LISTED_VISION_MODELS[0], '{"', 169, 1, 1,
-                                  config=colors_config, incomplete=True),
+        'description': '将 visionSchema 的 max_output_tokens 改为 1。达到上限后，按实际用量生成一笔收据并返回 X-Usage-ID。正文只有 JSON 开头，不能解析。',
+        'value': response_example('short', 'visionSchema', '{"', 169, 1, incomplete=True),
     },
     'failed': {
         'summary': '推理失败，HTTP 200 且无成功收据',
@@ -1624,11 +1651,11 @@ response_media['text/event-stream'] = {
     'x-sse-data-schema': ref('ResponseStreamEvent'),
     'examples': {
         'textCompletedStream': response_stream_example(
-            'Qwen3.5-9B 文本生成完成', '实测脱敏。拼接两次增量得到 42。终态的正文 logprobs 为 null。',
+            'Qwen3.5-9B 文本生成完成', '对应 textStream 请求。拼接两次增量得到 42。终态的正文 logprobs 为 null。',
             'textCompleted', ['4', '2'],
             metrics={'time_to_first_token_ms': 10, 'time_per_output_token_ms': 39, 'tokens_per_second': 25.64}),
         'visionCompletedStream': response_stream_example(
-            'Qwen4 文本生成完成', '实测脱敏。累计用量和性能指标见 response.completed 的 response.usage。',
+            'Qwen4 文本生成完成', '对应 stream 请求。累计用量和性能指标见 response.completed 的 response.usage。',
             'visionCompleted', ['4', '2'],
             metrics={'time_to_first_token_ms': 9, 'time_per_output_token_ms': 57.5, 'tokens_per_second': 17.39}),
         'visionJsonObjectStream': response_stream_example(
@@ -1636,11 +1663,11 @@ response_media['text/event-stream'] = {
             'visionJsonObjectCompleted', ['{"', 'first', '":"', 'blue', '","', 'second', '":"', 'red', '"}'],
             metrics={'time_to_first_token_ms': 9, 'time_per_output_token_ms': 24.44, 'tokens_per_second': 40.91}),
         'visionJsonSchemaStream': response_stream_example(
-            'Qwen4 双图结构化输出完成', '实测脱敏。按顺序拼接 12 条增量，收到 response.completed 后再解析 JSON。',
+            'Qwen4 双图结构化输出完成', '对应 visionSchemaStream 请求。按顺序拼接 12 条增量，收到 response.completed 后再解析 JSON。',
             'visionJsonSchemaCompleted', ['{"', 'first', '":', ' "', 'blue', '",', ' "', 'second', '":', ' "', 'red', '"}'],
             metrics={'time_to_first_token_ms': 12, 'time_per_output_token_ms': 22.08, 'tokens_per_second': 45.28}),
         'incompleteStream': response_stream_example(
-            'Qwen4 双图结构化输出截断', '达到 1 token 上限后仍收到 .done，正文无法解析。发送 response.incomplete 前已写入一笔收据。',
+            'Qwen4 双图结构化输出截断', '将 visionSchemaStream 的 max_output_tokens 改为 1。截断后仍收到 .done，正文无法解析。发送 response.incomplete 前已写入一笔收据。',
             'incomplete', ['{"'],
             metrics={'time_to_first_token_ms': 7, 'time_per_output_token_ms': 0, 'tokens_per_second': 0}),
         'failedStream': response_stream_example(
@@ -2063,14 +2090,15 @@ doc = {
         'description': (
             '## 按任务选择模型和示例\n\n'
             '先调用 `GET /maas/v1/models` 查看已授权的模型，再展开对应接口，选择下方的请求示例。\n\n'
-            '以下路径省略了 `/maas/v1` 前缀。模型名和兼容名共用同一授权。\n\n'
+            '以下路径省略了 `/maas/v1` 前缀。模型名和兼容名共用同一授权。'
+            'Qwen 响应示例用于说明字段和读取方式，标识、时间、用量、性能数据和分片仅作示意。\n\n'
             f'### 多模态生成 · `{LISTED_VISION_MODELS[0]}`\n\n'
             '两个接口都支持多图输入，按指定格式生成 JSON。每次请求最多支持 60 张图片，'
-            '所有图片经 Base64 解码后的文件大小合计不能超过 10 MiB。示例使用 2 张图片。\n\n'
+            '所有图片经 Base64 解码后的文件大小合计不能超过 10 MiB。双图示例依次使用蓝色和红色图片。\n\n'
             '- `POST /responses` 选 `visionSchema` 查看多图输入示例，选 `stream` 查看流式生成文本的示例。\n'
-            '- `POST /chat/completions` 选 `visionChat` 一次性返回 JSON，选 `visionChatStream` 分段返回 JSON。\n\n'
+            '- `POST /chat/completions` 选 `visionChat` 一次性返回 JSON，选 `visionChatStream` 分段返回 JSON。单图报表选 `visionReport`，三者均有同名响应。\n\n'
             f'### 纯文本生成 · `{TEXT_MODEL}`\n\n'
-            '- `POST /responses` 非流式示例为 `text`。使用流式输出时，收到 `response.completed` 表示成功。\n'
+            '- `POST /responses` 非流式选 `text`，流式选 `textStream`。流式输出时，收到 `response.completed` 表示成功。\n'
             '- `POST /chat/completions` 非流式选 `textChat`，流式选 `textChatStream`。收到 `[DONE]` 表示流式输出结束。\n\n'
             '两种接口都按输入和输出 token 计量。\n\n'
             '### 通用文字识别 · `PP-OCRv4`（兼容名 `ocr.default`）\n\n'

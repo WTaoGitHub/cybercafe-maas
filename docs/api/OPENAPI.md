@@ -22,6 +22,18 @@ Qwen4 的 `/responses` 双图示例中，`visionJsonObject` 只要求 JSON 对�
 
 异步示例先返回任务 ID。用 [`GET /maas/v1/tasks/{ident}`](README.md#get-maasv1tasksident) 查询结果。
 
+### 对照 Qwen 请求和成功响应
+
+Chat 的 `textChat`、`textChatStream`、`visionChat`、`visionChatStream` 和 `visionReport` 均有同名响应。文本示例计算 17 + 25，双图示例按顺序识别蓝色和红色。`visionReport` 使用[季度服务报告](../../tests/ovisocr3/fixtures/service-report.png)，将 `choices[0].message.content` 解析为 JSON 后可读取报告编号等四个字段。
+
+| Responses 输入 | 非流式请求 → 响应 | 流式请求 → 响应 |
+|---|---|---|
+| 9B 计算 17 + 25 | `text` → `textCompleted` | `textStream` → `textCompletedStream` |
+| Qwen4 计算 17 + 25 | `visionText` → `visionCompleted` | `stream` → `visionCompletedStream` |
+| Qwen4 双图颜色识别 | `visionSchema` → `visionJsonSchemaCompleted` | `visionSchemaStream` → `visionJsonSchemaStream` |
+
+以上示例显式设置了 Responses 的输出上限和温度。省略 `max_output_tokens` 时 MaaS 默认传 512，省略 `temperature` 时由上游决定。示例中的标识、时间、用量、性能数据和分片仅作示意。
+
 ## 接口索引
 
 | 方法 | 路径 | 用途 |

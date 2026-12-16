@@ -311,7 +311,7 @@ def qwen_requests():
 
 def test_qwen_request_examples(qwen_requests):
     for path, (validator, examples) in qwen_requests.items():
-        assert len(examples) == (8 if path == CHAT else 10)
+        assert len(examples) == (9 if path == CHAT else 11)
         for name, body in examples.items():
             validator.validate(body)
             forwarded = validate_qwen_request(path, body)
@@ -606,19 +606,55 @@ def test_response_json_schema_text_is_assembled_before_validation(responses_json
         validate_response_example(body)
 
 
-def test_non_streaming_chat_response_contract():
+def test_responses_example_pairs(qwen_requests, responses_json, responses_sse):
+    requests = qwen_requests[RESPONSES][1]
+    for key, result, stream_key, stream_result in [
+        ('text', 'textCompleted', 'textStream', 'textCompletedStream'),
+        ('visionText', 'visionCompleted', 'stream', 'visionCompletedStream'),
+        ('visionSchema', 'visionJsonSchemaCompleted', 'visionSchemaStream', 'visionJsonSchemaStream'),
+        ('visionJsonObject', 'visionJsonObjectCompleted', None, 'visionJsonObjectStream'),
+    ]:
+        request = requests[key]
+        if stream_key:
+            assert requests[stream_key] == {**request, 'stream': True}
+        forwarded = validate_qwen_request(RESPONSES, request)
+        frames = response_frames(responses_sse[1][stream_result])
+        for body in [responses_json[1][result], *(f['response'] for f in frames if 'response' in f)]:
+            for field in ('model', 'max_output_tokens', 'temperature'):
+                assert body[field] == forwarded[field], (key, field)
+            if 'text' in request:
+                assert body['text'] == request['text']
+            elif body['status'] == 'completed':
+                assert request['input'] == '17 + 25 等于多少？只回答数字。'
+                assert body['output'][0]['content'][0]['text'] == '42'
+
+
+def test_non_streaming_chat_response_contract(qwen_requests):
     """Validate the published Chat examples and optional usage offline with pytest."""
     spec = json.loads((Path(__file__).resolve().parents[2] / 'docs/api/openapi.json').read_text())
     media = spec['paths']['/maas/v1/chat/completions']['post']['responses']['200']['content']['application/json']
     validator = Draft202012Validator({'components': spec['components'], **media['schema']})
     examples = media['examples']
     validator.validate(examples['realChatOCR']['value'])
-    for key, model in [('textChat', 'qwen3.5-9b-fp8'), ('visionReport', 'qwen4-35b-a3b-ud-q4-k-xl')]:
+    requests = qwen_requests[CHAT][1]
+    for key in ('textChat', 'visionChat', 'visionReport'):
         body = examples[key]['value']
-        assert body['model'] == model
+        request = requests[key]
+        assert body['model'] == request['model']
+        assert not request.get('stream')
         validator.validate(body)
         choice, = body['choices']
         usage = body['usage']
+        assert request.get('min_tokens', 0) <= usage['completion_tokens'] <= request['max_tokens']
+        content = choice['message']['content']
+        if key == 'textChat':
+            assert request['messages'][0]['content'] == '17 + 25 等于多少？只回答数字。'
+            assert content == '42'
+        else:
+            schema = request['response_format']['json_schema']['schema']
+            Draft202012Validator(schema).validate(json.loads(content))
+            if key == 'visionChat':
+                assert json.loads(content) == {'first': 'blue', 'second': 'red'}
         assert usage['total_tokens'] == usage['prompt_tokens'] + usage['completion_tokens']
         minimal = {k: v for k, v in body.items() if k not in ('usage', 'timings')}
         validator.validate(minimal)
@@ -769,7 +805,7 @@ def chat_sse():
     return sse_contract('/maas/v1/chat/completions')
 
 
-def test_chat_stream_examples(chat_sse):
+def test_chat_stream_examples(chat_sse, qwen_requests):
     """After export, run python -m pytest tests/maas/test_openapi_examples.py from the repo root."""
     validator, examples = chat_sse
     assert set(examples) == {'textChatStream', 'visionChatStream', 'truncatedChatStream', 'failedChatStream'}
@@ -787,6 +823,9 @@ def test_chat_stream_examples(chat_sse):
             assert choices[-1]['finish_reason'] == 'length' and choices[-1]['delta']['content']
             assert all(f['choices'] for f in frames)
             continue
+        requests = qwen_requests[CHAT][1]
+        assert requests[key] == {**requests[key.removesuffix('Stream')], 'stream': True,
+                                 'stream_options': {'include_usage': True}}
         assert choices[-1]['finish_reason'] == 'stop'
         assert frames[-1]['choices'] == []
         assert {'time_to_first_token_ms', 'time_per_output_token_ms', 'tokens_per_second'} <= frames[-1]['usage'].keys()
