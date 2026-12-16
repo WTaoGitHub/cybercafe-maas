@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
 from maas_platform.consumer_ocr import AsyncConsumerOCRRequest
-from maas_platform.chat_connector import ChatRequest as TextChatRequest
+from maas_platform.chat_connector import ChatRequest as TextChatRequest, VISION_CHAT_MODEL, VisionChatRequest
 from maas_platform.metering import UsageType
 from maas_platform.model_ids import UNLISTED_MODELS
 from maas_platform.responses_connector import ResponsesRequest, TEXT_MODEL, VISION_MODELS
@@ -261,7 +261,7 @@ S['TextChatUsage'] = copy.deepcopy(S['OCRUsage'])
 S['TextChatUsage']['properties'].pop('successful_images')
 S['TextChatUsage']['required'].remove('successful_images')
 S['TextChatUsage']['properties']['source_type'] = {'const': 'sync'}
-S['TextChatUsage']['description'] = '文本 Chat 与 Responses 共用的同步收据。只计输入和输出 token，多图不另计张数。'
+S['TextChatUsage']['description'] = 'Qwen Chat 与 Responses 共用的同步收据。只计输入和输出 token，多图不另计张数。'
 S['TextChatUsage']['additionalProperties'] = False
 
 S['TaskResult']['properties']['metering'] = {
@@ -304,9 +304,24 @@ S['ChatRequest'] = obj(
 text_chat = TextChatRequest.model_json_schema(ref_template='#/components/schemas/{model}')
 S.update(text_chat.pop('$defs', {}))
 S['TextChatRequest'] = text_chat
-S['TextChatRequest']['properties']['model']['examples'] = ['qwen3.5-9b-fp8']
-text_chat['if'] = {'required': ['min_tokens']}
-text_chat['then'] = {'properties': {'model': {'const': 'qwen3.5-9b-fp8'}}}
+# Use disjoint model IDs so a plain text message or a single image selects exactly one variant.
+S['ChatRequest']['properties']['model']['enum'] = ['PP-OCRv4', 'ocr.default']
+text_chat['properties']['model'].update(const=TEXT_MODEL, examples=[TEXT_MODEL])
+vision_chat = VisionChatRequest.model_json_schema(ref_template='#/components/schemas/{model}')
+S.update(vision_chat.pop('$defs'))
+S['VisionChatRequest'] = vision_chat
+vision_chat['description'] = 'Qwen4 多图 Chat。图片只放在 user 消息中，最多 60 张。默认并且仅支持关闭思考。'
+vision_chat['properties']['chat_template_kwargs']['properties'] = {'enable_thinking': {'const': False}}
+vision_chat['properties']['response_format']['description'] = '普通文本、JSON 对象或带 json_schema 的结构化输出。'
+S['ChatImageURL']['properties']['url'].update(
+    pattern='^data:image/(jpeg|png);base64,', description='内嵌 JPEG/PNG。每张最多 2,000 万像素，解码后合计最多 10 MiB。')
+for request_schema in (text_chat, vision_chat):
+    request_schema['allOf'] = [
+        {'not': {'required': ['max_tokens', 'max_completion_tokens'],
+                 'properties': {key: {'type': 'integer'} for key in ('max_tokens', 'max_completion_tokens')}}},
+        {'if': {'required': ['stream_options'], 'properties': {'stream_options': {'type': 'object'}}},
+         'then': {'required': ['stream'], 'properties': {'stream': {'const': True}}}},
+    ]
 
 S['ResponsesRequest']['properties']['model']['enum'] = [TEXT_MODEL, *LISTED_VISION_MODELS]
 S['ResponsesRequest']['properties']['store']['const'] = False
@@ -318,6 +333,7 @@ S['InputImage']['properties']['image_url']['description'] = (
 S['SchemaFormat']['properties']['schema']['description'] = (
     '仅 Qwen4。每个节点均须声明 type，支持对象、数组、枚举及长度和数值范围等约束。'
     '上限 64 KiB、12 层、512 个节点。不支持引用、正则或递归定义。')
+S['SchemaSpec']['properties']['schema']['description'] = S['SchemaFormat']['properties']['schema']['description']
 S['ResponsesRequest']['properties']['seed']['description'] = '仅 Qwen4 支持。固定种子不保证逐字复现。'
 S['ResponsesRequest']['properties']['reasoning']['description'] = (
     'MaaS 默认关闭思考。9B 默认 effort=none，Qwen4 仅支持关闭。不能与 chat_template_kwargs 同传。')
@@ -363,7 +379,7 @@ S['ChatResponse'] = obj(
                 {
                     'message': obj(
                         {
-                            'content': {'type': ['string', 'null'], 'description': '文本模型直接返回文字。PP-OCRv4 返回 JSON 编码的 OCRResult 字符串。'},
+                            'content': {'type': ['string', 'null'], 'description': 'Qwen 返回文本，结构化输出时为 JSON 字符串。PP-OCRv4 返回 JSON 编码的 OCRResult 字符串。'},
                             'role': string('通常为 assistant。'),
                         },
                         ['content'],
@@ -399,7 +415,7 @@ HEADERS = {
         'schema': {'const': 'attachment'},
     },
     'XUsageId': {
-        'description': '非流式 Responses 完成、文本 Chat 或单图 OCR 成功时返回的收据 ID。通过 GET /maas/v1/usages/{ident} 查询。流式用量通过列表按模型、时间与 source_type=sync 查询。',
+        'description': '非流式 Responses 完成、Qwen Chat 或单图 OCR 成功时返回的收据 ID。通过 GET /maas/v1/usages/{ident} 查询。流式用量通过列表按模型、时间与 source_type=sync 查询。',
         'schema': {'type': 'string'},
     },
 }
@@ -673,18 +689,21 @@ add(
     '/maas/v1/chat/completions',
     'post',
     'maasChatOCR',
-    '同步文本或单图 OCR（Chat 格式）',
+    'Qwen 文本、多图生成或单图 OCR（Chat 格式）',
     '按模型执行同步推理。`qwen3.5-9b-fp8` 接收纯文本消息，返回文本和上游 token 用量。PP-OCRv4 接收单图，`choices[0].message.content` 为需要二次解析的 OCR JSON 字符串。\n\n'
-    '- 9B 默认关闭思考，与 Responses 共用每就绪实例 20 路。纯文本 Chat 支持 `stream=true`，响应为 `text/event-stream`。单图 OCR 使用 `stream=false`。\n'
+    f'- `{VISION_CHAT_MODEL}` 支持文本或多图。`messages[].content` 中按顺序放 `text` 和 `image_url`，图片使用 `image_url.url` 内嵌 JPEG/PNG。每次最多 60 张，解码后合计 10 MiB，请求体默认 20 MiB。\n'
+    '- Qwen4 的 `response_format.type` 可选 `text`、`json_object` 或 `json_schema`。结构定义放在 `response_format.json_schema.schema`。流式需拼接正文，在 `finish_reason=stop` 且收到 `[DONE]` 后再解析 JSON。\n'
+    '- Qwen4 仅支持关闭思考，Chat 与 Responses 共享每就绪实例 2 路，总上下文 33,792 token。\n'
+    '- 9B 默认关闭思考，与 Responses 共用每就绪实例 20 路。Qwen 文本与多图 Chat 均支持 `stream=true`，响应为 `text/event-stream`。单图 OCR 使用 `stream=false`。\n'
     '- `stream_options.include_usage=true` 时，`[DONE]` 前可收到最终上游用量分片。MaaS 先确认上游结束并写入成功用量，再发送 `[DONE]`。\n'
-    '- 文本请求通过 `max_tokens` 或 `max_completion_tokens` 指定输出上限，二选一，默认 512，最大 2048。\n'
-    '- Qwen 文本请求可选 `min_tokens`（整数 0–2048），不得超过有效输出上限。省略或 0 允许自然结束。'
+    '- 文本请求通过 `max_tokens` 或 `max_completion_tokens` 指定输出上限，二选一，默认 512，9B 最大 2048，Qwen4 最大 8192。\n'
+    '- 仅 9B 可选 `min_tokens`（整数 0–2048），不得超过有效输出上限。省略或 0 允许自然结束。'
     '该值控制引擎允许生成结束标记前的生成 token 数，包含思考 token。输入与输出上限合计须符合 2048 token 上下文。\n'
     '- 传输完成状态不明时请避免自动重发，同步请求的重发会被当作新请求处理。',
     'Chat Completions',
     {200: json_response('非流式 Chat JSON 或流式 SSE。', ref('ChatResponse'), copy.deepcopy(sync_headers))},
     {'required': True, 'content': {'application/json': {
-        'schema': {'oneOf': [ref('ChatRequest'), ref('TextChatRequest')]},
+        'schema': {'oneOf': [ref('ChatRequest'), ref('TextChatRequest'), ref('VisionChatRequest')]},
         'examples': {
             'textChat': {
                 'summary': '纯文本生成 · 9B 非流式',
@@ -738,6 +757,24 @@ response_examples = {
                             'schema': {'type': 'object', 'additionalProperties': False,
                                        'properties': {'first': {'type': 'string'}, 'second': {'type': 'string'}},
                                        'required': ['first', 'second']}}}}},
+}
+chat_examples = P['/maas/v1/chat/completions']['post']['requestBody']['content']['application/json']['examples']
+chat_vision = {
+    'model': VISION_CHAT_MODEL, 'max_tokens': 128, 'temperature': 0,
+    'messages': [{'role': 'user', 'content': [
+        {'type': 'text', 'text': 'Name both colors in order in JSON. Use lowercase English for first and second.'},
+        *[{'type': 'image_url', 'image_url': {'url': color_image(color)['image_url']}} for color in ('blue', 'red')],
+    ]}],
+    'response_format': {'type': 'json_schema', 'json_schema': {
+        'name': 'colors', 'strict': True,
+        'schema': {'type': 'object', 'additionalProperties': False,
+                   'properties': {'first': {'type': 'string'}, 'second': {'type': 'string'}},
+                   'required': ['first', 'second']}}},
+}
+chat_examples['visionChat'] = {'summary': '多模态生成 · Qwen4 Chat 双图与 JSON Schema', 'value': chat_vision}
+chat_examples['visionChatStream'] = {
+    'summary': '多模态生成 · Qwen4 Chat 双图结构化流式输出与用量',
+    'value': {**copy.deepcopy(chat_vision), 'stream': True, 'stream_options': {'include_usage': True}},
 }
 add(
     '/maas/v1/responses', 'post', 'createResponse', '文本与多图 Responses',
@@ -1050,7 +1087,7 @@ add(
     'getUsage',
     '查询最终用量收据',
     '使用同步响应头 `X-Usage-ID` 或异步结果中的 `metering.id` 查询同 `project` 的唯一最终成功用量收据（独立于结果文件 TTL 长期保存）。\n\n'
-    '- 本接口返回完整最终收据。文本 Chat 与 Responses 共用 `TextChatUsage`，其用量只包含 `tokens`。`tokens.status` 区分上游已上报与用量不可用。\n'
+    '- 本接口返回完整最终收据。Qwen Chat 与 Responses 共用 `TextChatUsage`，其用量只包含 `tokens`。`tokens.status` 区分上游已上报与用量不可用。\n'
     '- 不存在或跨 `project` 不可见时返回 `404/USAGE_NOT_AVAILABLE`。\n'
     '- 建议使用分工：已知收据 ID（特别是同步调用拿到的 `X-Usage-ID`）用本接口；已知任务 ID 直接取收据用 `GET /maas/v1/tasks/{ident}/usage`；轮询任务状态或需要 `usage_type` 单维度摘要时用 `GET /maas/v1/tasks/{ident}`；按时间窗口对账用 `GET /maas/v1/usages`。',
     '计量',
@@ -1185,7 +1222,7 @@ token_receipt_example = {
 }
 usage_media = P['/maas/v1/usages/{ident}']['get']['responses']['200']['content']['application/json']
 usage_media.setdefault('examples', {})['syncTokens'] = {
-    'summary': 'Responses 或文本 Chat 的同步收据', 'value': token_receipt_example}
+    'summary': 'Responses 或 Qwen Chat 的同步收据', 'value': token_receipt_example}
 
 doc = {
     'openapi': '3.1.0',
@@ -1196,8 +1233,8 @@ doc = {
             '## 概览与模型组\n\n'
             '本规范定义 Cybercafe MaaS 的 12 个客户操作。先用 `GET /maas/v1/models` 查询已授权的模型名，再按组选择请求示例。下列路径均相对于 `/maas/v1`。兼容名沿用同一授权。\n\n'
             '### 多模态生成\n\n'
-            f'`{LISTED_VISION_MODELS[0]}` 使用 `POST /responses`，支持文本、单图和多图输入。'
-            '选择 `visionSchema` 发送两张图片并指定 JSON 输出结构，或选择 `stream` 流式返回文本。\n\n'
+            f'`{LISTED_VISION_MODELS[0]}` 支持 `POST /chat/completions`（`visionChat`、`visionChatStream`）和 `POST /responses`。'
+            'Responses 选择 `visionSchema` 发送两张图片并指定 JSON 输出结构，或选择 `stream` 流式返回文本。\n\n'
             '### 纯文本生成\n\n'
             f'`{TEXT_MODEL}` 支持 `POST /responses`（`text`）和 `POST /chat/completions`（`textChat`、`textChatStream`）。'
             '两种协议都按输入和输出 token 计量，流式成功标记分别为 `response.completed` 和 `[DONE]`。\n\n'
@@ -1253,7 +1290,7 @@ doc = {
     'security': [{'BearerAuth': []}],
     'tags': [
         {'name': 'Responses', 'description': '无状态文本、多图和结构化输出。'},
-        {'name': 'Chat Completions', 'description': '9B 文本对话或 PP-OCRv4 单图识别。'},
+        {'name': 'Chat Completions', 'description': 'Qwen4 多图、9B 文本对话或 PP-OCRv4 单图识别。'},
         {'name': '文件', 'description': '上传和下载 project 隔离的输入与结果文件。'},
         {'name': '异步任务', 'description': '受理、查询和取消持久任务。'},
         {'name': '模型能力', 'description': '查询已授权的公开模型名称，实际并发取决于可用容量。'},

@@ -12,7 +12,7 @@
 
 | 模型组 | 操作与示例 | 成功后读取 |
 |---|---|---|
-| [多模态生成](MULTIMODAL.md) | `/responses` 的 `visionSchema` 或 `stream` | `output` 中的文本或完成事件 |
+| [多模态生成](MULTIMODAL.md) | `/responses` 的 `visionSchema` 或 `stream`，`/chat/completions` 的 `visionChat` 或 `visionChatStream` | Responses 取 `output`，Chat 取 `choices` |
 | [纯文本生成](TEXT.md) | `/responses` 的 `text`，`/chat/completions` 的 `textChat` 或 `textChatStream` | Responses 取 `output`，Chat 取 `choices` |
 | [通用文字识别](CONSUMER-OCR.md) | `/chat/completions` 的 `chatOCR`，`/ocr` 的 `base64`，`/tasks` 的 `inlineBase64` | 同步二次解析 `choices[0].message.content`，异步取 `result.lines` |
 | [单图信息提取](EXTRACTION.md) | `/tasks` 的 `ovisJsonObject` 或 `ovisJsonSchema` | `result.text` |
@@ -25,7 +25,7 @@
 | 方法 | 路径 | 用途 |
 | --- | --- | --- |
 | POST | `/maas/v1/ocr` | 异步提交 PP-OCRv4 单图任务，固定总期限 120 秒。`Idempotency-Key` 可选，新任务返回 `202`，幂等复用返回 `200`。 |
-| POST | `/maas/v1/chat/completions` | 同步文本 Chat 或单图 OCR，纯文本支持流式响应。 |
+| POST | `/maas/v1/chat/completions` | [Qwen4 文本、多图和结构化输出](MULTIMODAL.md#chat-completions)及 9B 文本均支持流式。单图 OCR 仅非流式。 |
 | POST | `/maas/v1/responses` | [Qwen 无状态推理](RESPONSES.md)，支持流式、非流式及 Qwen4 多图和 JSON Schema。 |
 | POST | `/maas/v1/artifacts` | 上传文件原始字节，取得文件 ID。 |
 | GET | `/maas/v1/artifacts/{ident}` | 下载输入文件或任务结果。 |
@@ -44,6 +44,8 @@
 3. 展开 `POST /maas/v1/responses`，在请求示例中选择 9B 文本、Qwen4 流式文本或 Qwen4 双图结构化输出。双图示例内嵌两张纯色 PNG，可直接提交。每次执行都会发起真实推理。
 4. “Try it out” 要求浏览器能访问目标地址并信任证书。若受跨域策略限制，用 [curl 或 Python](RESPONSES.md#快速开始)。遇到代理错误先检查 HTTP 状态和 `Content-Type`，部分错误页可能为 HTML。
 
+在 `POST /maas/v1/chat/completions` 下选 `visionChat`，可直接提交蓝、红两张内嵌图片。预期 `choices[0].message.content` 是包含 `first` 和 `second` 的 JSON 字符串。`visionChatStream` 使用相同输入并请求用量分片。见[双图示例](MULTIMODAL.md#chat-completions)。
+
 ## Responses 和 Chat 的流式响应
 
 `stream=true` 时响应类型为 `text/event-stream`。服务端通过同一 HTTP 连接分段发送事件。不同接口的结束标记不同。
@@ -51,7 +53,7 @@
 | 接口 | 获取正文 | 如何确认成功 | 上游用量 |
 |---|---|---|---|
 | Responses | `response.output_text.delta` 事件中的 `delta` | 收到 `response.completed` | `response.usage` 位于完成事件内 |
-| 9B 文本 Chat | `choices[0].delta.content` | 收到 `data: [DONE]` | 传 `stream_options.include_usage=true` 后读取结束前的用量分片 |
+| Qwen4 和 9B Chat | `choices[0].delta.content` | 收到 `data: [DONE]` | 传 `stream_options.include_usage=true` 后读取结束前的用量分片 |
 
 Responses 还可能收到 `response.incomplete`、`response.failed` 或 `error`。截断时可检查实际用量，没有成功收据。若终态前断开连接，先对账再决定是否重试。PP-OCRv4 同步 Chat 只支持非流式。见 [Responses 示例](RESPONSES.md#流式生成) 和 [Chat 示例](TEXT.md#流式响应)。
 
@@ -59,7 +61,7 @@ Responses 还可能收到 `response.incomplete`、`response.failed` 或 `error`�
 
 三个专用用量接口均返回完整的最终收据。分页查询可用 `start_time` 和 `end_time` 指定含起点、不含终点的入账时间窗口，并按 `source_type`（`task` 或 `sync`）及 `model` 筛选。翻页时将上一页的 `next_cursor` 原样传给 `cursor`，并保持筛选条件不变。同步调用断连后，可通过分页接口按时间窗口核对已入账的收据。
 
-仅任务详情 `GET /maas/v1/tasks/{ident}` 支持 `usage_type` 筛选（`images`、`pages` 或 `tokens`）。省略时返回完整的最终收据，尚无最终收据时 `usage` 为 `null`。文本 Chat 和 Responses 共用 `TextChatUsage`，只计输入、输出 token，PP-OCRv4 的 token 用量状态为 `unavailable`。
+仅任务详情 `GET /maas/v1/tasks/{ident}` 支持 `usage_type` 筛选（`images`、`pages` 或 `tokens`）。省略时返回完整的最终收据，尚无最终收据时 `usage` 为 `null`。Qwen Chat 和 Responses 共用 `TextChatUsage`，只计输入、输出 token，PP-OCRv4 的 token 用量状态为 `unavailable`。
 
 ## 生成和校验
 

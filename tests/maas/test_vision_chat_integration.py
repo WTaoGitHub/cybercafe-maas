@@ -1,0 +1,137 @@
+"""Q4_K_XL native Chat. Run with pytest and a disposable MAAS_TEST_DATABASE_URL ending in _test."""
+
+import asyncio
+import base64
+import json
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from threading import Event
+
+import httpx
+import pytest
+
+from maas_platform.chat_connector import VISION_CHAT_MODEL as MODEL, vision_chat_input
+from test_chat_integration import CHAT, chat_env, completion, mock_upstream
+from test_chat_stream_integration import DONE, TERMINAL, USAGE, Upstream, frame, records, response
+from test_integration import env, headers
+from test_responses_integration import PATH, SCHEMA, image, models
+
+
+def message(parts):
+    return {'role': 'user', 'content': parts}
+
+
+def photo():
+    return {'type': 'image_url', 'image_url': {'url': image()['image_url']}}
+
+
+BODY = {'model': MODEL, 'messages': [message('Reply with OK.')]}
+FORMAT = {'type': 'json_schema', 'json_schema': {k: v for k, v in SCHEMA.items() if k != 'type'}}
+
+
+@pytest.mark.parametrize('stream,include_usage', [(False, False), (True, False), (True, True)])
+@pytest.mark.parametrize('fmt', [None, {'type': 'json_object'}, FORMAT])
+def test_native_multimodal_and_metering(models, stream, include_usage, fmt):
+    client, service = models
+    photos = [photo(), photo()]
+    photos[1]['image_url']['detail'] = 'auto'
+    parts = [{'type': 'text', 'text': 'Return JSON.'}, *photos]
+    body = {**BODY, 'messages': [message(parts)], 'stream': stream, 'max_completion_tokens': 8192}
+    if include_usage:
+        body['stream_options'] = {'include_usage': True}
+    if fmt:
+        body['response_format'] = fmt
+    sent = []
+
+    def upstream(req):
+        sent.append(req.url.path)
+        assert req.headers['authorization'] == headers()['Authorization']
+        value = json.loads(req.content)
+        assert value['model'] == service.model(MODEL)['upstream_model']
+        assert value['messages'] == body['messages'] and value.get('response_format') == fmt
+        assert value['max_tokens'] == 8192 and 'max_completion_tokens' not in value
+        assert value['chat_template_kwargs'] == {'enable_thinking': False}
+        assert 'min_tokens' not in value and 'input' not in value
+        if stream:
+            assert value['stream_options'] == {'include_usage': True}
+            chunks = [frame([{'index': 0, 'delta': {'content': s}, 'finish_reason': None}])
+                      for s in ('{"ok":', 'true}')]
+            return response(Upstream(*chunks, TERMINAL, USAGE, DONE))
+        value = completion().json()
+        value['choices'][0]['message']['content'] = '{"ok":true}'
+        return httpx.Response(200, json=value)
+
+    mock_upstream(client, upstream)
+    r = client.post(CHAT, json=body, headers=headers())
+    assert r.status_code == 200 and sent == ['/v1/chat/completions']
+    if stream:
+        frames = records(r)
+        assert r.text.endswith('data: [DONE]\n\n')
+        assert all(item['model'] == MODEL for item in frames)
+        assert ('usage' in frames[-1]) == include_usage
+        text = ''.join(c['delta'].get('content', '') for item in frames for c in item['choices'])
+    else:
+        assert r.json()['model'] == MODEL
+        text = r.json()['choices'][0]['message']['content']
+    assert json.loads(text) == {'ok': True}
+    receipt, = client.get('/maas/v1/usages', headers=headers()).json()['items']
+    assert receipt['model'] == MODEL and 'successful_images' not in receipt
+    assert receipt['tokens']['input_tokens'] == 9 and receipt['tokens']['output_tokens'] == 1
+    if not stream:
+        assert receipt['id'] == r.headers['x-usage-id']
+
+
+def test_reject_before_dispatch(models):
+    client, service = models
+    mock_upstream(client, lambda _: pytest.fail('Invalid request reached the engine'))
+    assert client.post(CHAT, headers=headers('b'), json=BODY).status_code == 403
+    assert client.post('/gpustack/v1/chat/completions', headers=headers(), json=BODY).status_code == 422
+    img = photo()
+    for extra in [
+        {'min_tokens': 0}, {'max_tokens': 8193}, {'max_completion_tokens': 1, 'max_tokens': 2},
+        {'stream_options': {'include_usage': True}}, {'chat_template_kwargs': {'enable_thinking': True}},
+        {'messages': [message([img] * 61)]}, {'messages': [message([image()])]},
+        {'messages': [message('hi'), {'role': 'system', 'content': [img]}]},
+        {'messages': [message([{'type': 'image_url', 'image_url': {'url': 'https://example.org/a.jpg'}}])]},
+        {'response_format': SCHEMA}, {'response_format': {'type': 'json_schema', 'json_schema': {
+            'name': 'unsupported', 'schema': {'type': 'object', '$ref': '#'}}}},
+    ]:
+        assert client.post(CHAT, headers=headers(), json={**BODY, **extra}).status_code == 422
+    service.settings.max_input_bytes = len(base64.b64decode(img['image_url']['url'].split(',')[1]))
+    assert vision_chat_input({**BODY, 'messages': [message([img])]}, service.settings.max_input_bytes)
+    assert client.post(CHAT, headers=headers(), json={**BODY, 'messages': [message([img, img])]}).status_code == 413
+    assert not client.get('/maas/v1/usages', headers=headers()).json()['items']
+
+
+def test_chat_and_responses_share_model_capacity(models):
+    client, _ = models
+    entered, release = Event(), Event()
+
+    async def upstream(req):
+        assert req.url.path == '/v1/chat/completions'
+        entered.set()
+        assert await asyncio.to_thread(release.wait, 10)
+        return completion()
+
+    mock_upstream(client, upstream)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        chat = pool.submit(client.post, CHAT, json=BODY, headers=headers())
+        try:
+            assert entered.wait(5)
+            r = client.post(PATH, json={'model': MODEL, 'input': 'Hello'}, headers=headers())
+            assert r.status_code == 429 and r.json()['error']['code'] == 'SYNC_CAPACITY'
+        finally:
+            release.set()
+        assert chat.result().status_code == 200
+
+
+def test_published_chat_examples_match_runtime():
+    spec = json.loads((Path(__file__).resolve().parents[2] / 'docs/api/openapi.json').read_text())
+    examples = spec['paths'][CHAT]['post']['requestBody']['content']['application/json']['examples']
+    for key, stream in [('visionChat', False), ('visionChatStream', True)]:
+        args = vision_chat_input(examples[key]['value'], 10 * 1024**2)
+        assert args['model'] == MODEL and args['stream'] is stream
+        assert args['response_format']['type'] == 'json_schema'
+        assert sum(p['type'] == 'image_url' for p in args['messages'][0]['content']) == 2
+    images = [photo()] * 60
+    assert vision_chat_input({**BODY, 'messages': [message(images)]}, 10 * 1024**2)['max_tokens'] == 512

@@ -32,11 +32,11 @@
 | `model` 完整名称 | 文本 | 多图与 Schema | 每个就绪实例的并发 | 总上下文 | `max_output_tokens` 上限 |
 |---|---|---|---|---:|---:|
 | `qwen3.5-9b-fp8` | 支持 | 不支持 | 与 Chat 共用 20 路 | 2,048 | 2,048 |
-| `qwen4-35b-a3b-ud-q4-k-xl` | 支持 | 支持 | 2 路 | 33,792 | 8,192 |
+| `qwen4-35b-a3b-ud-q4-k-xl` | 支持 | 支持 | 与 Chat 共用 2 路 | 33,792 | 8,192 |
 
 - 就绪实例是已加载模型、可以接单的推理服务。Qwen4 有一个就绪实例时可同时处理两笔请求。同一模型的流式和非流式请求共享额度，满载时可能返回 `429 SYNC_CAPACITY`。
 - token 是模型处理文本和图片时使用的计量单位。总上下文限制了输入与生成内容合计的 token 数。设置输出上限时，需要给输入、图片和消息模板预留空间。表中是当前部署参数，实际容量随实例就绪状态和运维设置变化。
-- 只使用 `GET /maas/v1/models` 返回的授权名称。Qwen4 走 Responses，9B 也可使用 [Chat](TEXT.md#文本-chat)。这两款模型均不通过异步任务接口提交。
+- 只使用 `GET /maas/v1/models` 返回的授权名称。也可用 [Qwen4 多图 Chat](MULTIMODAL.md#chat-completions) 或 [9B 文本 Chat](TEXT.md#文本-chat)。这两款模型均不通过异步任务接口提交。
 
 ## Python SDK
 
@@ -150,5 +150,5 @@ curl -sS -H "Authorization: Bearer ${MAAS_API_KEY}" \
 
 - **计量口径**　收据 `tokens.input_tokens` 和 `tokens.output_tokens` 分别取上游 `usage.input_tokens` 与 `usage.output_tokens`。图片和缓存已包含在输入量中，思考已包含在输出量中，不再累加。没有单独的按张计量。
 - **用量缺失**　成功响应未上报用量或数字无效时，仍生成收据。`tokens.status=unavailable`，数量为 `null`，不能按零用量结算。
-- **分页对账**　用 `start_time` 和 `end_time` 限定入账时间范围，按收据 `id` 去重。9B 的 Chat 与 Responses 共用同步来源，同一模型并发请求不能只凭时间确定对应关系。见[列表分页规则](README.md#用量列表分页与对账)。
+- **分页对账**　用 `start_time` 和 `end_time` 限定入账时间范围，按收据 `id` 去重。同一模型的 Chat 与 Responses 共用同步来源，同一模型并发请求不能只凭时间确定对应关系。见[列表分页规则](README.md#用量列表分页与对账)。
 - **错误处理**　401/403 检查凭据和授权，413 缩小输入，422 核对模型能力与字段，429 并发已满时限制并发并退避。先检查 HTTP 状态和 `Content-Type`，代理错误可能返回 HTML。见[错误码](README.md#错误格式与处理)。

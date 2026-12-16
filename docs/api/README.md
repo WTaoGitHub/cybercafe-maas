@@ -11,7 +11,7 @@
 
 | 模型组与调用示例 | `model` 完整名称 | 推理接口 | 输入与结果 |
 |---|---|---|---|
-| [多模态生成](MULTIMODAL.md) | `qwen4-35b-a3b-ud-q4-k-xl` | Responses | 文本可附图，返回文本或符合指定结构的 JSON |
+| [多模态生成](MULTIMODAL.md) | `qwen4-35b-a3b-ud-q4-k-xl` | Responses、[Chat](MULTIMODAL.md#chat-completions) | 文本可附图，返回文本或符合指定结构的 JSON |
 | [纯文本生成](TEXT.md) | `qwen3.5-9b-fp8` | Responses、Chat | 纯文本，支持流式和非流式 |
 | [通用文字识别](CONSUMER-OCR.md) | `PP-OCRv4` | Chat、`/maas/v1/ocr`、`/maas/v1/tasks` | 单张图片，返回文字、行坐标和置信度 |
 | [单图信息提取](EXTRACTION.md) | `OvisOCR3` | `/maas/v1/tasks` | 单张图片和可选提示词，返回文本或 JSON 字符串 |
@@ -36,12 +36,12 @@ Chat 指 `/maas/v1/chat/completions`，Responses 指 `/maas/v1/responses`。模�
 
 ### 文本生成协议对照
 
-两组生成模型均支持 [Responses](RESPONSES.md)。已有 Chat 客户端请用 [9B 文本 Chat](TEXT.md#文本-chat)。流式响应通过同一连接逐段发送事件，需按协议判断是否成功结束。
+两组生成模型均支持 [Responses](RESPONSES.md)。已有 Chat 客户端可选 [Qwen4 多图 Chat](MULTIMODAL.md#chat-completions) 或 [9B 文本 Chat](TEXT.md#文本-chat)。同一模型的两种协议共享并发额度。流式响应通过同一连接逐段发送事件，需按协议判断是否成功结束。
 
 | 协议 | 请求字段 | 非流式正文 | 流式正文 | 流式成功标记 |
 |---|---|---|---|---|
 | Responses | `input`、`max_output_tokens` | SDK 的 `output_text`，或读取 `output` 中的消息 | `response.output_text.delta` 事件的 `delta` | `response.completed` |
-| 文本 Chat | `messages`、`max_tokens` 或 `max_completion_tokens` | `choices[0].message.content` | `choices[0].delta.content` | `[DONE]` |
+| Qwen Chat | `messages`、`max_tokens` 或 `max_completion_tokens` | `choices[0].message.content` | `choices[0].delta.content` | `[DONE]` |
 
 两种协议的非流式成功响应都可通过 `X-Usage-ID` 查收据。流式请求用[用量列表](#用量列表分页与对账)核对。
 
@@ -99,7 +99,7 @@ Authorization: Bearer <MAAS_API_KEY>
 | 方法 | 路径 | 成功状态 | 用途 |
 |---|---|---:|---|
 | POST | `/maas/v1/ocr` | 202/200 | [通用文字识别的快捷入口](CONSUMER-OCR.md#当前异步接口) |
-| POST | `/maas/v1/chat/completions` | 200 | [纯文本生成](TEXT.md#文本-chat)或[同步单图识别](CONSUMER-OCR.md#同步-chat)，仅文本支持流式。 |
+| POST | `/maas/v1/chat/completions` | 200 | [多模态生成](MULTIMODAL.md#chat-completions)和[纯文本生成](TEXT.md#文本-chat)支持流式，[单图 OCR](CONSUMER-OCR.md#同步-chat)仅非流式。 |
 | POST | `/maas/v1/responses` | 200 | [多模态生成](MULTIMODAL.md)或[纯文本生成](TEXT.md)，均支持流式。 |
 | POST | `/maas/v1/artifacts` | 201 | 上传输入文件 |
 | GET | `/maas/v1/artifacts/{ident}` | 200 | 下载同项目的有效输入或结果 |
@@ -277,7 +277,7 @@ UNKNOWN不是任务查询的 status，而是内部远端活动状态；任务可
 | 项目 | 限制或行为 |
 |---|---|
 | 请求体 | Chat、Responses、`/maas/v1/ocr` 和 `/maas/v1/tasks` 的整个 JSON 请求体默认最多 20 MiB，包含 Base64 编码开销。任务使用 URL 或 `artifact_id` 时上限相同 |
-| 图片 | PNG/JPEG，解码后的文件默认最多 10 MiB，每张最多 2,000 万像素。Responses 多图合计 10 MiB，最多 60 张 |
+| 图片 | PNG/JPEG，解码后的文件默认最多 10 MiB，每张最多 2,000 万像素。Qwen4 Chat 和 Responses 多图均合计 10 MiB，最多 60 张 |
 | PDF | 无加密 PDF，1–10 页。文件上传或 `document_url` 下载最多 90 MiB，URL 下载总时限 10 秒。`document_base64` 解码后默认最多 10 MiB |
 | 并发 | 见 [Qwen 额度](RESPONSES.md#模型与额度)。同步额度满时可能返回 `429 SYNC_CAPACITY`。异步队列满时返回 `429 QUEUE_FULL`，排队时间计入任务总期限 |
 | 输入及结果文件 | 默认分别从上传或创建时起保留 24 小时，过期下载返回 410。活动任务引用保护只影响清理，不延长客户下载期限 |
@@ -338,7 +338,7 @@ retryable表示错误类型的建议，不是无限重试许可。同步发送�
 | 异步任务 ID | `GET /maas/v1/tasks/{ident}/usage` |
 | 流式请求、响应头丢失或批量对账 | `GET /maas/v1/usages`，按入账时间、模型及来源筛选 |
 
-token 是模型处理文本和图片的计量单位。Chat 文本与 Responses 共用 `TextChatUsage` 收据，仅记录输入和输出 token。9B 两个协议的收据会出现在同一模型列表中。Qwen4 的图片用量已包含在输入 token 中。
+token 是模型处理文本和图片的计量单位。Qwen Chat 与 Responses 共用 `TextChatUsage` 收据，仅记录输入和输出 token。同一模型两个协议的收据会出现在同一模型列表中。Qwen4 的图片用量已包含在输入 token 中。
 
 - 新生成的异步 OCR 结果通过 `metering` 提供用量收据。历史文件可能仍含固定任务计数 `usage`。也可直接调用 `GET /maas/v1/tasks/{ident}/usage` 查询收据。
 - 同步单图 OCR 成功时响应头 `X-Usage-ID` 可用于 `GET /maas/v1/usages/{计量ID}` 查询；原 OCR/Chat 响应体不变。

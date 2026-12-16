@@ -157,7 +157,7 @@ def test_rejections_before_admission(models):
     assert client.post(PATH, json=REQUEST, headers=headers('b')).status_code == 403
     assert client.post('/gpustack/v1/responses', json=REQUEST, headers=headers()).status_code == 404
     vision = VISION_MODELS[0]
-    assert client.post(CHAT, json={**BODY, 'model': vision}, headers=headers()).status_code == 422
+    assert client.post(CHAT, json={**BODY, 'model': VISION_MODELS[1]}, headers=headers()).status_code == 422
     assert client.post('/maas/v1/tasks', json={'model': vision, 'input': {}},
                        headers=headers(idem='reject')).json()['error']['code'] == 'ASYNC_UNSUPPORTED'
     bad = [{'store': True}, {'background': True}, {'previous_response_id': 'resp_old'}, {'tools': []},

@@ -11,8 +11,8 @@ info:
     ### 多模态生成
 
 
-    `qwen4-35b-a3b-ud-q4-k-xl` 使用 `POST /responses`，支持文本、单图和多图输入。选择 `visionSchema` 发送两张图片并指定 JSON 输出结构，或选择 `stream`
-    流式返回文本。
+    `qwen4-35b-a3b-ud-q4-k-xl` 支持 `POST /chat/completions`（`visionChat`、`visionChatStream`）和 `POST /responses`。Responses
+    选择 `visionSchema` 发送两张图片并指定 JSON 输出结构，或选择 `stream` 流式返回文本。
 
 
     ### 纯文本生成
@@ -185,7 +185,7 @@ tags:
 - name: Responses
   description: 无状态文本、多图和结构化输出。
 - name: Chat Completions
-  description: 9B 文本对话或 PP-OCRv4 单图识别。
+  description: Qwen4 多图、9B 文本对话或 PP-OCRv4 单图识别。
 - name: 文件
   description: 上传和下载 project 隔离的输入与结果文件。
 - name: 异步任务
@@ -288,18 +288,27 @@ paths:
   /maas/v1/chat/completions:
     post:
       operationId: maasChatOCR
-      summary: 同步文本或单图 OCR（Chat 格式）
+      summary: Qwen 文本、多图生成或单图 OCR（Chat 格式）
       description: '按模型执行同步推理。`qwen3.5-9b-fp8` 接收纯文本消息，返回文本和上游 token 用量。PP-OCRv4 接收单图，`choices[0].message.content`
         为需要二次解析的 OCR JSON 字符串。
 
 
-        - 9B 默认关闭思考，与 Responses 共用每就绪实例 20 路。纯文本 Chat 支持 `stream=true`，响应为 `text/event-stream`。单图 OCR 使用 `stream=false`。
+        - `qwen4-35b-a3b-ud-q4-k-xl` 支持文本或多图。`messages[].content` 中按顺序放 `text` 和 `image_url`，图片使用 `image_url.url`
+        内嵌 JPEG/PNG。每次最多 60 张，解码后合计 10 MiB，请求体默认 20 MiB。
+
+        - Qwen4 的 `response_format.type` 可选 `text`、`json_object` 或 `json_schema`。结构定义放在 `response_format.json_schema.schema`。流式需拼接正文，在
+        `finish_reason=stop` 且收到 `[DONE]` 后再解析 JSON。
+
+        - Qwen4 仅支持关闭思考，Chat 与 Responses 共享每就绪实例 2 路，总上下文 33,792 token。
+
+        - 9B 默认关闭思考，与 Responses 共用每就绪实例 20 路。Qwen 文本与多图 Chat 均支持 `stream=true`，响应为 `text/event-stream`。单图 OCR 使用
+        `stream=false`。
 
         - `stream_options.include_usage=true` 时，`[DONE]` 前可收到最终上游用量分片。MaaS 先确认上游结束并写入成功用量，再发送 `[DONE]`。
 
-        - 文本请求通过 `max_tokens` 或 `max_completion_tokens` 指定输出上限，二选一，默认 512，最大 2048。
+        - 文本请求通过 `max_tokens` 或 `max_completion_tokens` 指定输出上限，二选一，默认 512，9B 最大 2048，Qwen4 最大 8192。
 
-        - Qwen 文本请求可选 `min_tokens`（整数 0–2048），不得超过有效输出上限。省略或 0 允许自然结束。该值控制引擎允许生成结束标记前的生成 token 数，包含思考 token。输入与输出上限合计须符合
+        - 仅 9B 可选 `min_tokens`（整数 0–2048），不得超过有效输出上限。省略或 0 允许自然结束。该值控制引擎允许生成结束标记前的生成 token 数，包含思考 token。输入与输出上限合计须符合
         2048 token 上下文。
 
         - 传输完成状态不明时请避免自动重发，同步请求的重发会被当作新请求处理。'
@@ -382,6 +391,7 @@ paths:
               oneOf:
               - $ref: '#/components/schemas/ChatRequest'
               - $ref: '#/components/schemas/TextChatRequest'
+              - $ref: '#/components/schemas/VisionChatRequest'
             examples:
               textChat:
                 summary: 纯文本生成 · 9B 非流式
@@ -415,6 +425,75 @@ paths:
                     - type: image_url
                       image_url:
                         url: data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAQAAAADCAIAAAA7ljmRAAAAE0lEQVR4nGP8//8/AwwwwVnoHABvLQMDNeDq7AAAAABJRU5ErkJggg==
+              visionChat:
+                summary: 多模态生成 · Qwen4 Chat 双图与 JSON Schema
+                value:
+                  model: qwen4-35b-a3b-ud-q4-k-xl
+                  max_tokens: 128
+                  temperature: 0
+                  messages:
+                  - role: user
+                    content:
+                    - type: text
+                      text: Name both colors in order in JSON. Use lowercase English for first and second.
+                    - type: image_url
+                      image_url:
+                        url: data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAOAAAADgCAIAAACVT/22AAACaklEQVR4nO3SMQEAIAzAsIF/z+CAlx6Jgh5dM2egav8OgBeDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBmXKLmGzAr8aMSKyAAAAAElFTkSuQmCC
+                    - type: image_url
+                      image_url:
+                        url: data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAOAAAADgCAIAAACVT/22AAACaUlEQVR4nO3SMQEAIAzAsIF/z+CAlx6Jgh5dZ6Br/w6AF4OSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGZcouY7ECvxTQrjoAAAAASUVORK5CYII=
+                  response_format:
+                    type: json_schema
+                    json_schema:
+                      name: colors
+                      strict: true
+                      schema:
+                        type: object
+                        additionalProperties: false
+                        properties:
+                          first:
+                            type: string
+                          second:
+                            type: string
+                        required:
+                        - first
+                        - second
+              visionChatStream:
+                summary: 多模态生成 · Qwen4 Chat 双图结构化流式输出与用量
+                value:
+                  model: qwen4-35b-a3b-ud-q4-k-xl
+                  max_tokens: 128
+                  temperature: 0
+                  messages:
+                  - role: user
+                    content:
+                    - type: text
+                      text: Name both colors in order in JSON. Use lowercase English for first and second.
+                    - type: image_url
+                      image_url:
+                        url: data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAOAAAADgCAIAAACVT/22AAACaklEQVR4nO3SMQEAIAzAsIF/z+CAlx6Jgh5dM2egav8OgBeDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBiXNoKQZlDSDkmZQ0gxKmkFJMyhpBmXKLmGzAr8aMSKyAAAAAElFTkSuQmCC
+                    - type: image_url
+                      image_url:
+                        url: data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAOAAAADgCAIAAACVT/22AAACaUlEQVR4nO3SMQEAIAzAsIF/z+CAlx6Jgh5dZ6Br/w6AF4OSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGZcouY7ECvxTQrjoAAAAASUVORK5CYII=
+                  response_format:
+                    type: json_schema
+                    json_schema:
+                      name: colors
+                      strict: true
+                      schema:
+                        type: object
+                        additionalProperties: false
+                        properties:
+                          first:
+                            type: string
+                          second:
+                            type: string
+                        required:
+                        - first
+                        - second
+                  stream: true
+                  stream_options:
+                    include_usage: true
   /maas/v1/responses:
     post:
       operationId: createResponse
@@ -1779,7 +1858,7 @@ paths:
       description: '使用同步响应头 `X-Usage-ID` 或异步结果中的 `metering.id` 查询同 `project` 的唯一最终成功用量收据（独立于结果文件 TTL 长期保存）。
 
 
-        - 本接口返回完整最终收据。文本 Chat 与 Responses 共用 `TextChatUsage`，其用量只包含 `tokens`。`tokens.status` 区分上游已上报与用量不可用。
+        - 本接口返回完整最终收据。Qwen Chat 与 Responses 共用 `TextChatUsage`，其用量只包含 `tokens`。`tokens.status` 区分上游已上报与用量不可用。
 
         - 不存在或跨 `project` 不可见时返回 `404/USAGE_NOT_AVAILABLE`。
 
@@ -1837,7 +1916,7 @@ paths:
                     source_type: sync
                     successful_images: 1
                 syncTokens:
-                  summary: Responses 或文本 Chat 的同步收据
+                  summary: Responses 或 Qwen Chat 的同步收据
                   value:
                     id: usage_sync_example
                     source_type: sync
@@ -1990,7 +2069,7 @@ components:
       schema:
         const: attachment
     XUsageId:
-      description: 非流式 Responses 完成、文本 Chat 或单图 OCR 成功时返回的收据 ID。通过 GET /maas/v1/usages/{ident} 查询。流式用量通过列表按模型、时间与
+      description: 非流式 Responses 完成、Qwen Chat 或单图 OCR 成功时返回的收据 ID。通过 GET /maas/v1/usages/{ident} 查询。流式用量通过列表按模型、时间与
         source_type=sync 查询。
       schema:
         type: string
@@ -2458,11 +2537,6 @@ components:
     SchemaFormat:
       additionalProperties: false
       properties:
-        type:
-          const: json_schema
-          title: Type
-          type: string
-          description: type 字段，约束见 schema。
         name:
           pattern: ^[A-Za-z0-9_-]{1,64}$
           title: Name
@@ -2486,10 +2560,15 @@ components:
           default: null
           title: Description
           description: description 字段，约束见 schema。
+        type:
+          const: json_schema
+          title: Type
+          type: string
+          description: type 字段，约束见 schema。
       required:
-      - type
       - name
       - schema
+      - type
       title: SchemaFormat
       type: object
       description: SchemaFormat（与当前实现一致）
@@ -2500,12 +2579,10 @@ components:
           const: text
           title: Type
           type: string
-          description: type 字段，约束见 schema。
       required:
       - type
       title: TextFormat
       type: object
-      description: TextFormat（与当前实现一致）
     ResponsesRequest:
       additionalProperties: false
       properties:
@@ -3578,7 +3655,7 @@ components:
       - revision
       - tokens
       - recorded_at
-      description: 文本 Chat 与 Responses 共用的同步收据。只计输入和输出 token，多图不另计张数。
+      description: Qwen Chat 与 Responses 共用的同步收据。只计输入和输出 token，多图不另计张数。
       additionalProperties: false
     ChatRequest:
       type: object
@@ -3587,6 +3664,9 @@ components:
           type: string
           description: 已授权模型名，如 PP-OCRv4（兼容逻辑名 ocr.default）。
           example: PP-OCRv4
+          enum:
+          - PP-OCRv4
+          - ocr.default
         stream:
           type: boolean
           const: false
@@ -3692,6 +3772,7 @@ components:
         model:
           title: Model
           type: string
+          const: qwen3.5-9b-fp8
           examples:
           - qwen3.5-9b-fp8
         messages:
@@ -3725,12 +3806,6 @@ components:
           - type: 'null'
           default: null
           title: Max Completion Tokens
-        min_tokens:
-          default: 0
-          maximum: 2048
-          minimum: 0
-          title: Min Tokens
-          type: integer
         temperature:
           anyOf:
           - maximum: 2
@@ -3749,18 +3824,262 @@ components:
           title: Top P
         chat_template_kwargs:
           $ref: '#/components/schemas/TemplateOptions'
+        min_tokens:
+          default: 0
+          maximum: 2048
+          minimum: 0
+          title: Min Tokens
+          type: integer
       required:
       - model
       - messages
       title: ChatRequest
       type: object
-      if:
-        required:
-        - min_tokens
-      then:
-        properties:
-          model:
-            const: qwen3.5-9b-fp8
+      allOf:
+      - not:
+          required:
+          - max_tokens
+          - max_completion_tokens
+          properties:
+            max_tokens:
+              type: integer
+            max_completion_tokens:
+              type: integer
+      - if:
+          required:
+          - stream_options
+          properties:
+            stream_options:
+              type: object
+        then:
+          required:
+          - stream
+          properties:
+            stream:
+              const: true
+    ChatImage:
+      additionalProperties: false
+      properties:
+        type:
+          const: image_url
+          title: Type
+          type: string
+        image_url:
+          $ref: '#/components/schemas/ChatImageURL'
+      required:
+      - type
+      - image_url
+      title: ChatImage
+      type: object
+    ChatImageURL:
+      additionalProperties: false
+      properties:
+        url:
+          minLength: 1
+          title: Url
+          type: string
+          pattern: ^data:image/(jpeg|png);base64,
+          description: 内嵌 JPEG/PNG。每张最多 2,000 万像素，解码后合计最多 10 MiB。
+        detail:
+          anyOf:
+          - const: auto
+            type: string
+          - type: 'null'
+          default: null
+          title: Detail
+      required:
+      - url
+      title: ChatImageURL
+      type: object
+    ChatSchemaFormat:
+      additionalProperties: false
+      properties:
+        type:
+          const: json_schema
+          title: Type
+          type: string
+        json_schema:
+          $ref: '#/components/schemas/SchemaSpec'
+      required:
+      - type
+      - json_schema
+      title: ChatSchemaFormat
+      type: object
+    JsonObjectFormat:
+      additionalProperties: false
+      properties:
+        type:
+          const: json_object
+          title: Type
+          type: string
+      required:
+      - type
+      title: JsonObjectFormat
+      type: object
+    SchemaSpec:
+      additionalProperties: false
+      properties:
+        name:
+          pattern: ^[A-Za-z0-9_-]{1,64}$
+          title: Name
+          type: string
+        schema:
+          additionalProperties: true
+          title: Schema
+          type: object
+          description: 仅 Qwen4。每个节点均须声明 type，支持对象、数组、枚举及长度和数值范围等约束。上限 64 KiB、12 层、512 个节点。不支持引用、正则或递归定义。
+        strict:
+          default: false
+          title: Strict
+          type: boolean
+        description:
+          anyOf:
+          - maxLength: 1024
+            type: string
+          - type: 'null'
+          default: null
+          title: Description
+      required:
+      - name
+      - schema
+      title: SchemaSpec
+      type: object
+    VisionMessage:
+      additionalProperties: false
+      properties:
+        role:
+          enum:
+          - system
+          - user
+          - assistant
+          title: Role
+          type: string
+        content:
+          anyOf:
+          - minLength: 1
+            type: string
+          - items:
+              discriminator:
+                mapping:
+                  image_url: '#/components/schemas/ChatImage'
+                  text: '#/components/schemas/TextPart'
+                propertyName: type
+              oneOf:
+              - $ref: '#/components/schemas/TextPart'
+              - $ref: '#/components/schemas/ChatImage'
+            maxItems: 128
+            minItems: 1
+            type: array
+          title: Content
+      required:
+      - role
+      - content
+      title: VisionMessage
+      type: object
+    VisionChatRequest:
+      additionalProperties: false
+      properties:
+        model:
+          const: qwen4-35b-a3b-ud-q4-k-xl
+          title: Model
+          type: string
+        messages:
+          items:
+            $ref: '#/components/schemas/VisionMessage'
+          maxItems: 128
+          minItems: 1
+          title: Messages
+          type: array
+        stream:
+          default: false
+          title: Stream
+          type: boolean
+        stream_options:
+          anyOf:
+          - $ref: '#/components/schemas/StreamOptions'
+          - type: 'null'
+          default: null
+        max_tokens:
+          anyOf:
+          - maximum: 8192
+            minimum: 1
+            type: integer
+          - type: 'null'
+          default: null
+          title: Max Tokens
+        max_completion_tokens:
+          anyOf:
+          - maximum: 8192
+            minimum: 1
+            type: integer
+          - type: 'null'
+          default: null
+          title: Max Completion Tokens
+        temperature:
+          anyOf:
+          - maximum: 2
+            minimum: 0
+            type: number
+          - type: 'null'
+          default: null
+          title: Temperature
+        top_p:
+          anyOf:
+          - exclusiveMinimum: 0
+            maximum: 1
+            type: number
+          - type: 'null'
+          default: null
+          title: Top P
+        chat_template_kwargs:
+          $ref: '#/components/schemas/TemplateOptions'
+          properties:
+            enable_thinking:
+              const: false
+        response_format:
+          anyOf:
+          - discriminator:
+              mapping:
+                json_object: '#/components/schemas/JsonObjectFormat'
+                json_schema: '#/components/schemas/ChatSchemaFormat'
+                text: '#/components/schemas/TextFormat'
+              propertyName: type
+            oneOf:
+            - $ref: '#/components/schemas/TextFormat'
+            - $ref: '#/components/schemas/JsonObjectFormat'
+            - $ref: '#/components/schemas/ChatSchemaFormat'
+          - type: 'null'
+          default: null
+          title: Response Format
+          description: 普通文本、JSON 对象或带 json_schema 的结构化输出。
+      required:
+      - model
+      - messages
+      title: VisionChatRequest
+      type: object
+      description: Qwen4 多图 Chat。图片只放在 user 消息中，最多 60 张。默认并且仅支持关闭思考。
+      allOf:
+      - not:
+          required:
+          - max_tokens
+          - max_completion_tokens
+          properties:
+            max_tokens:
+              type: integer
+            max_completion_tokens:
+              type: integer
+      - if:
+          required:
+          - stream_options
+          properties:
+            stream_options:
+              type: object
+        then:
+          required:
+          - stream
+          properties:
+            stream:
+              const: true
     ModelResponse:
       type: object
       properties:
@@ -3860,7 +4179,7 @@ components:
                     type:
                     - string
                     - 'null'
-                    description: 文本模型直接返回文字。PP-OCRv4 返回 JSON 编码的 OCRResult 字符串。
+                    description: Qwen 返回文本，结构化输出时为 JSON 字符串。PP-OCRv4 返回 JSON 编码的 OCRResult 字符串。
                   role:
                     type: string
                     description: 通常为 assistant。

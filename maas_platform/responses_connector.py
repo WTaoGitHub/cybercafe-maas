@@ -47,12 +47,15 @@ class TextFormat(StrictModel):
     type: Literal['text']
 
 
-class SchemaFormat(StrictModel):
-    type: Literal['json_schema']
+class SchemaSpec(StrictModel):
     name: str = Field(pattern=r'^[A-Za-z0-9_-]{1,64}$')
     definition: dict = Field(alias='schema')
     strict: bool = False
     description: str | None = Field(default=None, max_length=1024)
+
+
+class SchemaFormat(SchemaSpec):
+    type: Literal['json_schema']
 
 
 class ResponseText(StrictModel):
@@ -80,21 +83,25 @@ def invalid(param, message):
     return error
 
 
-def check_schema(schema):
+def check_schema(schema, param='text.format.schema'):
     """Bound the tested grammar subset before sending it to the inference server."""
-    if len(json.dumps(schema, ensure_ascii=False, allow_nan=False).encode()) > 65536:
-        raise invalid('text.format.schema', 'JSON Schema exceeds 64 KiB')
+    try:
+        size = len(json.dumps(schema, ensure_ascii=False, allow_nan=False).encode())
+    except (ValueError, RecursionError):
+        raise invalid(param, 'Invalid JSON Schema') from None
+    if size > 65536:
+        raise invalid(param, 'JSON Schema exceeds 64 KiB')
     pending = [(schema, 1)]
     count = 0
     while pending:
         node, depth = pending.pop()
         count += 1
         if depth > 12 or count > 512:
-            raise invalid('text.format.schema', 'JSON Schema exceeds depth or node limit')
+            raise invalid(param, 'JSON Schema exceeds depth or node limit')
         try:
             part = SchemaNode.model_validate(node)
         except ValidationError:
-            raise invalid('text.format.schema', 'Invalid or unsupported JSON Schema') from None
+            raise invalid(param, 'Invalid or unsupported JSON Schema') from None
         children = list(part.properties.values()) + part.prefixItems
         if part.items is not None:
             children.append(part.items)
@@ -135,6 +142,17 @@ class SchemaNode(StrictModel):
         return self
 
 
+def validate_inline_images(urls, byte_limit, param):
+    if len(urls) > 60:
+        raise invalid(param, 'At most 60 images per request')
+    for url in urls:
+        if not url.startswith('data:'):
+            raise invalid(param, 'Use inline JPEG or PNG data URLs')
+        raw, media = decode_base64(url, byte_limit)
+        validate_image(raw, media)
+        byte_limit -= len(raw)
+
+
 def responses_input(body, byte_limit):
     try:
         req = ResponsesRequest.model_validate(body)
@@ -159,14 +177,7 @@ def responses_input(body, byte_limit):
                   for part in msg.content if isinstance(part, InputImage)]
         if images and not vision:
             raise invalid('input', 'This model accepts only text')
-        if len(images) > 60:
-            raise invalid('input', 'At most 60 images per request')
-        for image in images:
-            if not image.image_url.startswith('data:'):
-                raise invalid('input', 'Use inline JPEG or PNG data URLs')
-            raw, media = decode_base64(image.image_url, byte_limit)
-            validate_image(raw, media)
-            byte_limit -= len(raw)
+        validate_inline_images([image.image_url for image in images], byte_limit, 'input')
     result = req.model_dump(by_alias=True, exclude_none=True)
     if vision:
         if ((req.reasoning and req.reasoning.effort != 'none')

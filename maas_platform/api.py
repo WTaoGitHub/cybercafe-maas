@@ -129,12 +129,12 @@ def create_app(settings=None, auth=None):
     @app.post('/gpustack/v1/chat/completions')
     async def synchronous(request:Request,who=Depends(identity)):
         try:body=await request.json()
-        except ValueError:raise ServiceError('SYNC_INPUT','Request must be JSON',422) from None
+        except (ValueError, RecursionError):raise ServiceError('SYNC_INPUT','Request must be JSON',422) from None
         if isinstance(body, dict) and isinstance(body.get('model'), str):
             body['model'] = catalog_model_id(body['model'])
         return await app.state.sync_ingress.infer(
             who, body, request_id=request.state.request_id,
-            allow_text_chat=request.url.path == '/maas/v1/chat/completions')
+            allow_generation_chat=request.url.path == '/maas/v1/chat/completions')
 
     @app.post('/maas/v1/responses')
     async def responses(request: Request, who=Depends(identity)):

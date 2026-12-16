@@ -44,6 +44,7 @@ Issue正文包含当前状态、既有优先级/排期、待办、验收条件�
 | MaaS Responses | [#136 两款 Qwen4 多图与结构化输出及 Qwen3.5-9B 文本推理](https://github.com/WTaoGitHub/cybercafe-maas/issues/136) | OPEN（[原生预检 42/42 通过](../../results/responses-20261215/README.md)，[三款模型已向原试点凭据发布，Qwen4 每就绪实例两路](../../results/responses-20261215/MAAS.md)，[Q4_K_XL 计数对照](../../results/responses-20261215/COUNTING.md)，[接入计划](../framework/RESPONSES-API-PLAN.md)） |
 | E14 URL 文件异步下载 | [#137 先返回任务 ID 再独立准备推理输入](https://github.com/WTaoGitHub/cybercafe-maas/issues/137) | OPEN（[详细设计与验收](../framework/ASYNC-URL-DOWNLOAD.md)，后续版本，未排期、未实施） |
 | 客户 API 文档 | [#138 按调用方式分组整理 MaaS 客户 API 文档](https://github.com/WTaoGitHub/cybercafe-maas/issues/138) | [六款模型共用五组指南](../api/README.md)，保留[统一 OpenAPI 规范](../api/OPENAPI.md) |
+| Qwen4 原生 Chat | [#139 为 Q4_K_XL 开放 MaaS Chat Completions](https://github.com/WTaoGitHub/cybercafe-maas/issues/139) | [多图、流式和结构化输出](../api/MULTIMODAL.md#chat-completions)，与 Responses 共享容量 |
 
 ## 状态和职责
 

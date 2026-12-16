@@ -13,7 +13,7 @@ from starlette.concurrency import run_in_threadpool
 from .adapters import supports_sync
 from .capacity_admission import Admission, follows_ready_capacity, unavailable
 from .capacity_trace import record_transport
-from .chat_connector import CHAT_DRIVER, chat_input, chat_output
+from .chat_connector import CHAT_DRIVER, VISION_CHAT_MODEL, chat_input, chat_output, vision_chat_input
 from .chat_stream import ChatStreamResponse, SyncStreamResponse
 from .responses_connector import RESPONSES_DRIVER, TEXT_MODEL, VISION_MODELS, responses_input, response_output
 from .responses_stream import ResponsesStreamResponse
@@ -178,16 +178,16 @@ class SyncIngress:
                     persist(c,row['project'],metering)
             return row and row['state'] == 'RESOLVED'
 
-    async def infer(self,who,body,probe=False,prepare_input=None,map_output=None,request_id=None,*,allow_text_chat=True,responses=False):
+    async def infer(self,who,body,probe=False,prepare_input=None,map_output=None,request_id=None,*,allow_generation_chat=True,responses=False):
         slots = self.request_slots
         if slots is None:
-            return await self._infer(who, body, probe, prepare_input, map_output, request_id, allow_text_chat, responses)
+            return await self._infer(who, body, probe, prepare_input, map_output, request_id, allow_generation_chat, responses)
         if not slots.acquire(blocking=False):
             raise ServiceError('SYNC_CONTROLLER_CAPACITY',
                                f'Synchronous controller capacity is full ({self.request_capacity_basis})',429,True)
         response = None
         try:
-            response = await self._infer(who, body, probe, prepare_input, map_output, request_id, allow_text_chat, responses)
+            response = await self._infer(who, body, probe, prepare_input, map_output, request_id, allow_generation_chat, responses)
             if isinstance(response, SyncStreamResponse):
                 response.release_slot = slots.release
             return response
@@ -195,25 +195,29 @@ class SyncIngress:
             if not isinstance(response, SyncStreamResponse):
                 slots.release()
 
-    async def _infer(self,who,body,probe,prepare_input,map_output,request_id,allow_text_chat,responses):
+    async def _infer(self,who,body,probe,prepare_input,map_output,request_id,allow_generation_chat,responses):
         if not isinstance(body,dict) or not isinstance(body.get('model'),str) or type(body.get('stream',False)) is not bool:
             raise ServiceError('SYNC_INPUT', 'Use a registered logical model and a boolean stream value', 422)
         name=body['model'];model=self.service.model(name)
         text_chat = model['driver'] == CHAT_DRIVER
+        vision_chat = model['driver'] == RESPONSES_DRIVER and name == VISION_CHAT_MODEL
+        generation_chat = text_chat or vision_chat
         if responses:
             if not ((text_chat and name == TEXT_MODEL) or
                     (model['driver'] == RESPONSES_DRIVER and name in VISION_MODELS)):
                 raise ServiceError('SYNC_UNSUPPORTED', 'Model does not support Responses', 422)
             if probe and body.get('stream'):
                 raise ServiceError('SYNC_INPUT', 'Recovery requires a non-streaming response', 422)
-        elif (not supports_sync(model['driver']) or model['driver'] == RESPONSES_DRIVER
-              or (text_chat and not allow_text_chat)):
+        elif (not supports_sync(model['driver']) or (model['driver'] == RESPONSES_DRIVER and not vision_chat)
+              or (generation_chat and not allow_generation_chat)):
             raise ServiceError('SYNC_UNSUPPORTED', 'Model does not support Chat Completions', 422)
-        elif body.get('stream') and (not text_chat or probe):
-            raise ServiceError('SYNC_INPUT', 'Only text Chat Completions supports stream=true', 422)
+        elif body.get('stream') and (not generation_chat or probe):
+            raise ServiceError('SYNC_INPUT', 'Streaming is unsupported for this request', 422)
         self.service.auth.authorize(who,name,model)
         if responses:
             body = await run_in_threadpool(responses_input, body, self.service.settings.max_input_bytes)
+        elif vision_chat:
+            body = await run_in_threadpool(vision_chat_input, body, self.service.settings.max_input_bytes)
         elif text_chat:
             if 'min_tokens' in body and name != TEXT_MODEL:
                 raise ServiceError('SYNC_INPUT', 'min_tokens is supported only for qwen3.5-9b-fp8 text chat', 422)
@@ -283,7 +287,7 @@ class SyncIngress:
                             confirmed = True
                             raw = json.dumps(envelope, ensure_ascii=False, allow_nan=False).encode()
                         else:
-                            if text_chat:
+                            if generation_chat:
                                 envelope = chat_output(envelope)
                                 if envelope.get('model') != name:
                                     envelope['model'] = name
@@ -293,10 +297,10 @@ class SyncIngress:
                             raise ServiceError('OUTPUT_SIZE','Converted inference output exceeds limit',502)
                         from .metering import receipt,tokens_from_response,single_image_ocr
                         successful = not responses or envelope['status'] == 'completed'
-                        if successful and not probe and (responses or text_chat or single_image_ocr(body,envelope)):
+                        if successful and not probe and (responses or generation_chat or single_image_ocr(body,envelope)):
                             metering=receipt('sync',token,name,model['revision'],
                                              tokens_from_response(envelope, responses=responses),
-                                             tokens_only=responses or text_chat)
+                                             tokens_only=responses or generation_chat)
                         response_headers={'Cache-Control':'no-store'}
                         if metering:response_headers['X-Usage-ID']=metering['id']
                         return Response(output,media_type='application/json',headers=response_headers)
