@@ -170,6 +170,22 @@ def validate_chat_stream(value, validator):
     raise AssertionError('Stream did not end with [DONE] or error')
 
 
+def validate_response_example(value):
+    """Check totals and structured text after validating the non-streaming Response schema."""
+    usage = value.get('usage')
+    if usage is not None:
+        assert usage['total_tokens'] == usage['input_tokens'] + usage['output_tokens'], 'Invalid Responses total'
+    if value['status'] != 'completed':
+        return
+    fmt = (value.get('text') or {}).get('format', {})
+    if fmt.get('type') == 'json_schema':
+        assert 'schema' in fmt, 'Structured Responses example must include the schema used for validation'
+        text = ''.join(part['text'] for item in value['output'] if item['type'] == 'message'
+                       for part in item['content'] if part['type'] == 'output_text')
+        Draft202012Validator.check_schema(fmt['schema'])
+        Draft202012Validator(fmt['schema']).validate(json.loads(text))
+
+
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
     doc = json.loads((ROOT / 'docs/api/openapi.json').read_text())
@@ -284,6 +300,8 @@ def main(argv=None):
                     values.append(media['example'])
                 for value in values:
                     Draft202012Validator(schema, format_checker=FormatChecker()).validate(value)
+                    if media['schema'].get('$ref') == '#/components/schemas/ModelResponse':
+                        validate_response_example(value)
                     count += 1
             req_body = operation.get('requestBody')
             if req_body:

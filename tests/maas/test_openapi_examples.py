@@ -4,13 +4,13 @@ from typing import get_args
 from unittest.mock import Mock
 import pytest
 from fastapi.testclient import TestClient
-from jsonschema import Draft202012Validator
+from jsonschema import Draft202012Validator, ValidationError
 from maas_platform.api import create_app
 from maas_platform.config import Settings
 from maas_platform.consumer_ocr import AsyncConsumerOCRRequest
 from maas_platform.metering import UsageType
 from maas_platform.schemas import TaskDetail
-from scripts.api.validate_openapi import check_schema_keywords, validate_chat_stream
+from scripts.api.validate_openapi import check_schema_keywords, validate_chat_stream, validate_response_example
 
 
 def test_task_detail_schema_matches_runtime_envelope():
@@ -178,6 +178,94 @@ def test_customer_docs_only_advertise_listed_qwen_models():
     assert set(spec['components']['schemas']['ResponsesRequest']['properties']['model']['enum']) == expected
     examples = spec['paths']['/maas/v1/responses']['post']['requestBody']['content']['application/json']['examples']
     assert {e['value']['model'] for e in examples.values()} == expected
+
+
+@pytest.fixture
+def responses_json():
+    """After export, run python -m pytest tests/maas/test_openapi_examples.py from the repo root."""
+    spec = json.loads((Path(__file__).resolve().parents[2] / 'docs/api/openapi.json').read_text())
+    media = spec['paths']['/maas/v1/responses']['post']['responses']['200']['content']['application/json']
+    validator = Draft202012Validator({'components': spec['components'], **media['schema']})
+    return validator, {name: ex['value'] for name, ex in media['examples'].items()}
+
+
+def test_non_streaming_response_examples(responses_json):
+    validator, examples = responses_json
+    assert set(examples) == {'textCompleted', 'visionCompleted', 'visionJsonSchemaCompleted', 'incomplete', 'failed'}
+    for name, body in examples.items():
+        validator.validate(body)
+        validate_response_example(body)
+        assert body['status'] == (name if name in ('incomplete', 'failed') else 'completed')
+    text, vision = examples['textCompleted'], examples['visionCompleted']
+    assert text['model'] == 'qwen3.5-9b-fp8' and 'error' not in text
+    assert vision['model'] == 'qwen4-35b-a3b-ud-q4-k-xl' and vision['error'] is None
+    assert text['output'][0]['content'][0]['logprobs'] is None
+    assert vision['output'][0]['content'][0]['logprobs'] == []
+    assert 'cache_write_tokens' in text['usage']['input_tokens_details']
+    assert 'cache_write_tokens' not in vision['usage']['input_tokens_details']
+    assert examples['failed']['error'] == {'code': 'server_error', 'message': 'Inference failed'}
+    short = examples['incomplete']
+    assert short['incomplete_details']['reason'] == 'max_output_tokens'
+    assert short['usage']['output_tokens'] == 1 and short['output'][0]['status'] == 'incomplete'
+    with pytest.raises(json.JSONDecodeError):
+        json.loads(short['output'][0]['content'][0]['text'])
+
+
+def test_response_output_constraints(responses_json):
+    validator, examples = responses_json
+    body = examples['textCompleted']
+    msg, = body['output']
+    part, = msg['content']
+    for field in ('id', 'object', 'created_at', 'model', 'status', 'output'):
+        assert not validator.is_valid({k: v for k, v in body.items() if k != field}), field
+    assert not validator.is_valid({**body, 'model': 'unknown'})
+    assert not validator.is_valid({**body, 'status': 'queued'})
+    assert not validator.is_valid({**body, 'status': 'failed', 'output': []})
+    assert not validator.is_valid({**examples['failed'], 'error': None})
+    validator.validate({**body, 'status': 'incomplete', 'output': []})
+    extension = {'type': 'other'}
+    validator.validate({**body, 'output': [extension, {**msg, 'content': [extension, part]}]})
+    for output in ([], [{}], [extension], [{**msg, 'content': [extension]}], [{**msg, 'role': 'user'}]):
+        assert not validator.is_valid({**body, 'output': output}), output
+    # A valid second message must not hide malformed fields in the first.
+    for field in ('id', 'type', 'role', 'status', 'content'):
+        invalid = {k: v for k, v in msg.items() if k != field}
+        assert not validator.is_valid({**body, 'output': [invalid, msg]}), field
+    for field in ('type', 'text', 'annotations'):
+        invalid = {k: v for k, v in part.items() if k != field}
+        assert not validator.is_valid({**body, 'output': [{**msg, 'content': [invalid, part]}]}), field
+
+
+def test_response_usage_constraints(responses_json):
+    validator, examples = responses_json
+    body = examples['visionCompleted']
+    validator.validate({k: v for k, v in body.items() if k != 'usage'})
+    validator.validate({**body, 'usage': None})
+    usage = body['usage']
+    for field in ('input_tokens', 'output_tokens', 'total_tokens', 'input_tokens_details', 'output_tokens_details'):
+        partial = {k: v for k, v in usage.items() if k != field}
+        assert not validator.is_valid({**body, 'usage': partial}), field
+    for invalid in ({'input_tokens_details': {}}, {'output_tokens_details': {}}, {'input_tokens': -1},
+                    {'input_tokens_details': {'cached_tokens': 0, 'cache_write_tokens': -1}},
+                    {'output_tokens_details': {'reasoning_tokens': 0, 'output_tokens_per_turn': [True]}}):
+        assert not validator.is_valid({**body, 'usage': {**usage, **invalid}}), invalid
+    with pytest.raises(AssertionError, match='Invalid Responses total'):
+        validate_response_example({**body, 'usage': {**usage, 'total_tokens': 0}})
+
+
+def test_response_json_schema_text_is_assembled_before_validation(responses_json):
+    validator, examples = responses_json
+    body = examples['visionJsonSchemaCompleted']
+    msg, = body['output']
+    part, = msg['content']
+    assert json.loads(part['text']) == {'first': 'blue', 'second': 'red'}
+    left, right = part['text'][:5], part['text'][5:]
+    msg['content'] = [{**part, 'text': left}, {**part, 'text': right}]
+    validator.validate(body)
+    validate_response_example(body)
+    msg['content'] = [{**part, 'text': '{}'}]
+    with pytest.raises(ValidationError):
+        validate_response_example(body)
 
 
 def test_non_streaming_chat_response_contract():

@@ -347,22 +347,140 @@ S['ResponsesRequest']['allOf'] = [
          'input': {'items': {'properties': {'content': {'items': ref('InputText')}}}},
      }}},
 ]
+
+
+# Responses output is more permissive than the request, especially for nullable
+# fields and engine-specific metadata. Keep the two sets of schemas separate.
+def response_count(description):
+    return {'type': 'integer', 'minimum': 0, 'description': description}
+
+
+def turn_counts(description):
+    return {'type': 'array', 'items': {'type': 'integer', 'minimum': 0}, 'description': description}
+
+
+S['ResponseInputTokensDetails'] = obj({
+    'cached_tokens': response_count('复用缓存的输入 token 数，已计入 input_tokens。'),
+    'cache_write_tokens': response_count('写入缓存的输入 token 数。9B 可返回，Qwen4 可省略。'),
+    'input_tokens_per_turn': turn_counts('9B 按轮次报告的输入 token 数，可为空数组。'),
+    'cached_tokens_per_turn': turn_counts('9B 按轮次报告的缓存命中 token 数。'),
+}, ['cached_tokens'], additionalProperties=True)
+S['ResponseOutputTokensDetails'] = obj({
+    'reasoning_tokens': response_count('思考 token 数，已计入 output_tokens。两款模型均关闭思考。'),
+    'tool_output_tokens': response_count('9B 的工具输出计数。当前接口不支持工具调用。'),
+    'output_tokens_per_turn': turn_counts('9B 按轮次报告的输出 token 数，可为空数组。'),
+    'tool_output_tokens_per_turn': turn_counts('9B 按轮次报告的工具输出 token 数。'),
+}, ['reasoning_tokens'], additionalProperties=True)
+S['ResponseUsage'] = obj({
+    'input_tokens': response_count('总输入 token 数，包含图片和缓存命中部分。'),
+    'input_tokens_details': ref('ResponseInputTokensDetails'),
+    'output_tokens': response_count('总输出 token 数。'),
+    'output_tokens_details': ref('ResponseOutputTokensDetails'),
+    'total_tokens': response_count('input_tokens 与 output_tokens 之和。明细无需重复相加。'),
+}, ['input_tokens', 'input_tokens_details', 'output_tokens', 'output_tokens_details', 'total_tokens'],
+    additionalProperties=True, description='上游报告的整次请求用量，截断时也可能返回。')
+
+S['ResponseOutputText'] = obj({
+    'type': {'const': 'output_text'},
+    'text': string('生成正文。Qwen4 使用 JSON Schema 时仍为字符串，仅在 completed 后解析拼接的 JSON。'),
+    'annotations': {'type': 'array', 'items': {'type': 'object'}, 'description': '正文注释，通常为空数组。'},
+    'logprobs': {'type': ['array', 'null'], 'items': {'type': 'object'},
+                 'description': '逐 token 对数概率。9B 可返回 null，Qwen4 可返回空数组。'},
+}, ['type', 'text', 'annotations'], additionalProperties=True)
+
+
+def response_item(kind, schema):
+    """Allow unknown item types without letting invalid known items bypass validation."""
+    return {'oneOf': [
+        ref(schema),
+        obj({'type': {'type': 'string', 'not': {'const': kind}}}, ['type'], additionalProperties=True,
+            description='其他上游扩展项，提取正文时跳过。'),
+    ]}
+
+
+S['ResponseOutputMessage'] = obj({
+    'id': string('上游消息标识。'),
+    'type': {'const': 'message'},
+    'role': {'const': 'assistant'},
+    'status': {'enum': ['in_progress', 'completed', 'incomplete'], 'description': '当前消息的生成状态。'},
+    'phase': {'type': ['string', 'null'], 'description': '上游报告的消息阶段，9B 可返回 null。'},
+    'content': {'type': 'array', 'items': response_item('output_text', 'ResponseOutputText')},
+}, ['id', 'type', 'role', 'status', 'content'], additionalProperties=True)
+S['ResponseIncompleteDetails'] = obj({
+    'reason': string('未完成原因。max_output_tokens 表示已达输出上限，正文可能被截断。'),
+}, additionalProperties=True)
+S['ResponseError'] = obj({
+    'code': {'const': 'server_error'},
+    'message': {'const': 'Inference failed'},
+}, ['code', 'message'], additionalProperties=True,
+    description='HTTP 200 且 status=failed 时，MaaS 统一返回此错误，隐藏上游错误详情。')
+S['ResponseReasoningConfig'] = obj({
+    'effort': {'type': ['string', 'null'], 'description': '9B 可返回 none，Qwen4 可返回 null。两款模型均关闭思考。'},
+    'summary': {'type': ['string', 'null'], 'description': '上游报告的思考摘要配置。'},
+}, additionalProperties=True)
+S['ResponseTextConfig'] = obj({
+    'format': obj({
+        'type': {'enum': ['text', 'json_schema']},
+        'name': {'type': 'string'},
+        'schema': {'type': 'object', 'description': 'Qwen4 回显的 JSON Schema。'},
+        'strict': {'type': 'boolean'},
+    }, ['type'], additionalProperties=True),
+}, additionalProperties=True, description='输出格式配置。正文位于 output 中。')
+
 S['ModelResponse'] = obj({
-    'id': {'type': 'string'}, 'object': {'const': 'response'}, 'model': {'type': 'string'},
+    'id': string('上游生成结果标识。查询成功收据请使用响应头 X-Usage-ID。', minLength=1),
+    'object': {'const': 'response'},
+    'created_at': {'type': 'number', 'description': '创建时间（Unix 秒）。'},
+    'completed_at': {'type': ['number', 'null'], 'description': '完成时间（Unix 秒）。Qwen4 完成时可返回。'},
+    'model': string('MaaS 逻辑模型名。', enum=[TEXT_MODEL, *LISTED_VISION_MODELS]),
     'status': {'enum': ['completed', 'incomplete', 'failed'],
                'description': 'HTTP 200 后仍需判断此字段。仅 completed 产生成功收据。'},
-    'incomplete_details': {'type': ['object', 'null'], 'properties': {'reason': {'type': 'string'}}},
-    'error': {'type': ['object', 'null']},
-    'output': {'type': 'array', 'description': '拼接 message 的 content 中各 output_text 项的 text。',
-               'items': obj({'type': string('输出项类型。'), 'role': {'type': 'string'},
-                             'content': {'type': 'array', 'items': obj({
-                                 'type': {'type': 'string'}, 'text': {'type': 'string'}})}})},
-    'usage': {'type': ['object', 'null'], 'properties': {
-        **{k: {'type': 'integer', 'minimum': 0} for k in ('input_tokens', 'output_tokens', 'total_tokens')},
-        'input_tokens_details': obj({'cached_tokens': {'type': 'integer', 'minimum': 0}}),
-        'output_tokens_details': obj({'reasoning_tokens': {'type': 'integer', 'minimum': 0}}),
-    }, 'description': '上游用量。缓存与图片已计入输入，思考已计入输出。缺失或无效时收据标记 unavailable。'},
-}, ['id', 'object', 'model', 'status', 'output'])
+    'incomplete_details': {'anyOf': [ref('ResponseIncompleteDetails'), {'type': 'null'}]},
+    'error': {'anyOf': [ref('ResponseError'), {'type': 'null'}],
+              'description': '失败时必填。正常完成时 9B 可省略，Qwen4 可返回 null。'},
+    'output': {'type': 'array', 'items': response_item('message', 'ResponseOutputMessage'),
+               'description': '依次拼接各 message 的 content 中所有 output_text 项的 text。SDK 的 output_text 是便捷属性。'},
+    'usage': {'anyOf': [ref('ResponseUsage'), {'type': 'null'}],
+              'description': '可省略或为 null，缺失不代表零消耗。成功收据按输入和输出计数生成。'
+                             '上游漏报总量或明细时，仍可使用有效的输入和输出计数。缺少用量、输入输出计数无效'
+                             '或上报总量不符时，收据的 tokens.status 为 unavailable。'},
+    'reasoning': {'anyOf': [ref('ResponseReasoningConfig'), {'type': 'null'}]},
+    'text': {'anyOf': [ref('ResponseTextConfig'), {'type': 'null'}]},
+    'instructions': {'type': ['string', 'null']},
+    'max_output_tokens': {'type': ['integer', 'null']},
+    'temperature': {'type': ['number', 'null']},
+    'top_p': {'type': ['number', 'null']},
+    'top_logprobs': {'type': ['integer', 'null']},
+    'presence_penalty': {'type': ['number', 'null']},
+    'frequency_penalty': {'type': ['number', 'null']},
+    'background': {'type': 'boolean'},
+    'store': {'type': 'boolean'},
+    'metadata': {'type': ['object', 'null']},
+    'previous_response_id': {'type': ['string', 'null']},
+    'parallel_tool_calls': {'type': 'boolean', 'description': '上游兼容字段。即使为 true，MaaS 也未开放工具调用。'},
+    'tools': {'type': 'array', 'items': {'type': 'object'}},
+    'tool_choice': {'type': ['string', 'object']},
+    'max_tool_calls': {'type': ['integer', 'null']},
+    'truncation': {'type': ['string', 'null']},
+    'service_tier': {'type': ['string', 'null']},
+    'user': {'type': ['string', 'null']},
+    'prompt': {'type': ['object', 'null']},
+    'prompt_cache_key': {'type': ['string', 'null']},
+    'prompt_cache_options': {'type': ['object', 'null']},
+    'prompt_cache_retention': {'type': ['string', 'null']},
+    'safety_identifier': {'type': ['string', 'null']},
+}, ['id', 'object', 'created_at', 'model', 'status', 'output'], additionalProperties=True,
+    description='两款 Qwen 的非流式 Response。MaaS 保留上游扩展字段。上游响应异常时，MaaS 不补齐缺失的'
+                ' created_at、消息元数据、用量总数或明细。请核对正文与成功收据。',
+    allOf=[
+        {'if': {'properties': {'status': {'const': 'completed'}}},
+         'then': {'properties': {'output': {'contains': {
+             'properties': {'type': {'const': 'message'}, 'content': {'contains': ref('ResponseOutputText')}},
+             'required': ['type', 'content'],
+         }}}}},
+        {'if': {'properties': {'status': {'const': 'failed'}}},
+         'then': {'required': ['error'], 'properties': {'error': {'type': 'object'}}}},
+    ])
 
 S['ChatCompletionMessage'] = obj({
     'role': {'const': 'assistant'},
@@ -990,35 +1108,107 @@ add(
     '- `qwen3.5-9b-fp8` 仅支持文本，与 Chat 共享每就绪实例 20 路，总上下文 2,048 token。\n'
     f'- `{LISTED_VISION_MODELS[0]}` 每个就绪实例支持 2 路，总上下文为 33,792 token。支持多图及 `text.format.type=json_schema`。\n'
     '- 所有支持的输入均可流式或非流式返回。只支持无状态创建，不支持存储、按 ID 续聊、工具或后台执行。\n'
+    '- 非流式收到 HTTP 200 后先检查 `status`。当状态为 `completed` 时，遍历 `output` 中的 `message`，'
+    '按顺序拼接 `content` 中各 `output_text` 项的 `text`。Qwen4 的结构化输出也需要先拼接，再解析 JSON。\n'
+    '- `incomplete` 时检查 `incomplete_details.reason`，正文可能被截断。`failed` 时检查 `error`。'
+    '这两种状态均不返回 `X-Usage-ID`。\n'
     '- 成功时写入一笔同步 token 收据。非流式通过 `X-Usage-ID` 查询，流式按模型与入账时间查询用量列表。'
-    '截断保留实际用量，不生成成功收据。发送后不确定是否完成时避免自动重发。',
+    '截断时保留上游报告的用量，不生成成功收据。发送后不确定是否完成时避免自动重发。',
     'Responses',
     {200: json_response('非流式 Response 对象或流式 SSE。', ref('ModelResponse'), copy.deepcopy(sync_headers))},
     {'required': True, 'content': {'application/json': {
         'schema': ref('ResponsesRequest'), 'examples': response_examples}}},
     codes=['400', '404', '409', '415', '429', '502'], overrides={'400': 'BadRequest'},
 )
-completed_response = {
+
+
+def response_example(ident, model, text, input_tokens, output_tokens, limit, *, config=None, incomplete=False):
+    """Keep model-specific fields from the non-streaming samples, with example IDs and timestamps."""
+    is_text_model = model == TEXT_MODEL
+    status = 'incomplete' if incomplete else 'completed'
+    message = {
+        'id': 'msg_' + ident, 'type': 'message', 'role': 'assistant', 'status': status,
+        'content': [{'type': 'output_text', 'text': text, 'annotations': [],
+                     'logprobs': None if is_text_model else []}],
+    }
+    usage = {
+        'input_tokens': input_tokens, 'input_tokens_details': {'cached_tokens': 0},
+        'output_tokens': output_tokens, 'output_tokens_details': {'reasoning_tokens': 0},
+        'total_tokens': input_tokens + output_tokens,
+    }
+    result = {
+        'id': 'resp_' + ident, 'object': 'response', 'created_at': 1797414728, 'model': model, 'status': status,
+        'incomplete_details': {'reason': 'max_output_tokens'} if incomplete else None,
+        'output': [message], 'usage': usage, 'background': False, 'instructions': None, 'max_output_tokens': limit,
+        'parallel_tool_calls': True, 'previous_response_id': None, 'temperature': 0.0, 'tools': [],
+        'top_logprobs': None, 'truncation': 'disabled', 'user': None,
+    }
+    if is_text_model:
+        message['phase'] = None
+        usage['input_tokens_details'].update(cache_write_tokens=0, input_tokens_per_turn=[], cached_tokens_per_turn=[])
+        usage['output_tokens_details'].update(tool_output_tokens=0, output_tokens_per_turn=[], tool_output_tokens_per_turn=[])
+        result.update(
+            metadata=None, tool_choice='none', top_p=1.0, max_tool_calls=None, prompt=None,
+            prompt_cache_options=None, prompt_cache_key=None, prompt_cache_retention=None,
+            reasoning={'context': None, 'effort': 'none', 'generate_summary': None, 'mode': None, 'summary': None},
+            safety_identifier=None, service_tier='auto', text=None, presence_penalty=0.0, frequency_penalty=0.0,
+            kv_transfer_params=None, ec_transfer_params=None, input_messages=None, output_messages=None,
+        )
+    else:
+        result.update(error=None, metadata={}, tool_choice='auto', top_p=None, store=False,
+                      reasoning={'effort': None, 'summary': None}, text=config or {'format': {'type': 'text'}})
+        if not incomplete:
+            result['completed_at'] = result['created_at']
+    return result
+
+
+response_media = P['/maas/v1/responses']['post']['responses']['200']['content']
+colors_config = response_examples['visionSchema']['value']['text']
+response_media['application/json']['examples'] = {
+    'textCompleted': {
+        'summary': 'Qwen3.5-9B 文本生成完成',
+        'description': '9B 可省略 error，返回额外的缓存与分轮用量字段。空数组表示上游没有列出分轮数据。',
+        'value': response_example('text', TEXT_MODEL, '42', 24, 3, 32),
+    },
+    'visionCompleted': {
+        'summary': 'Qwen4 文本生成完成',
+        'value': response_example('vision', LISTED_VISION_MODELS[0], '42', 35, 3, 32),
+    },
+    'visionJsonSchemaCompleted': {
+        'summary': 'Qwen4 双图输入，按 JSON Schema 输出两种颜色',
+        'description': 'text.format 回显格式配置。拼接 output_text 的 text 后解析 JSON。',
+        'value': response_example('colors', LISTED_VISION_MODELS[0], '{"first": "blue", "second": "red"}',
+                                  169, 13, 64, config=colors_config),
+    },
+    'incomplete': {
+        'summary': 'Qwen4 双图结构化输出达到上限',
+        'description': '输出上限为 1 token，保留实际用量。正文只有 JSON 开头，不能解析。无成功收据。',
+        'value': response_example('short', LISTED_VISION_MODELS[0], '{"', 169, 1, 1,
+                                  config=colors_config, incomplete=True),
+    },
+    'failed': {
+        'summary': '推理失败，HTTP 200 且无成功收据',
+        'description': '按 MaaS 的错误处理逻辑构造。客户端检查 error，不应自动重发。',
+        'value': {
+            'id': 'resp_failed', 'object': 'response', 'created_at': 1797414728, 'model': TEXT_MODEL,
+            'status': 'failed', 'output': [], 'error': {'code': 'server_error', 'message': 'Inference failed'},
+        },
+    },
+}
+
+# The streaming example is a separate excerpt of the terminal event.
+stream_response_excerpt = {
     'id': 'resp_example', 'object': 'response', 'model': TEXT_MODEL, 'status': 'completed',
     'output': [{'type': 'message', 'role': 'assistant', 'content': [{'type': 'output_text', 'text': '42'}]}],
     'usage': {'input_tokens': 27, 'output_tokens': 3, 'total_tokens': 30,
               'input_tokens_details': {'cached_tokens': 0}, 'output_tokens_details': {'reasoning_tokens': 0}},
-}
-response_media = P['/maas/v1/responses']['post']['responses']['200']['content']
-response_media['application/json']['examples'] = {
-    'completed': {'summary': '文本生成完成，字段节选', 'value': completed_response},
-    'incomplete': {'summary': '达到输出上限，无成功收据', 'value': {
-        'id': 'resp_short', 'object': 'response', 'model': TEXT_MODEL, 'status': 'incomplete',
-        'output': [{'type': 'message', 'role': 'assistant', 'content': [{'type': 'output_text', 'text': '4'}]}],
-        'incomplete_details': {'reason': 'max_output_tokens'},
-        'usage': {'input_tokens': 27, 'output_tokens': 1, 'total_tokens': 28}}},
 }
 response_media['text/event-stream'] = {
     'schema': {'type': 'string', 'description': '正文与完成事件节选。流式用量见 response.completed 中的 response.usage。'
                '单独处理 response.incomplete、response.failed、error 和断流，无需等待 [DONE]。'},
     'example': 'event: response.output_text.delta\ndata: {"type":"response.output_text.delta","delta":"42"}\n\n'
                'event: response.completed\ndata: ' + json.dumps(
-                   {'type': 'response.completed', 'response': {**completed_response, 'model': LISTED_VISION_MODELS[0]}},
+                   {'type': 'response.completed', 'response': {**stream_response_excerpt, 'model': LISTED_VISION_MODELS[0]}},
                    separators=(',', ':')) + '\n\n',
 }
 
