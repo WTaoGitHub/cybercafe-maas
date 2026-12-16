@@ -29,13 +29,14 @@
 
 ## 模型与额度
 
-| `model` 完整名称 | 文本 | 多图与 Schema | 每个就绪实例的并发 | 总上下文 | `max_output_tokens` 上限 |
+| `model` 完整名称 | 文本 | 多图与 Schema | 每个就绪实例的并发 | 总上下文 | `max_output_tokens` 请求参数最大值 |
 |---|---|---|---|---:|---:|
 | `qwen3.5-9b-fp8` | 支持 | 不支持 | 与 Chat 共用 20 路 | 2,048 | 2,048 |
 | `qwen4-35b-a3b-ud-q4-k-xl` | 支持 | 支持 | 与 Chat 共用 2 路 | 33,792 | 8,192 |
 
 - 就绪实例是已加载模型、可以接单的推理服务。Qwen4 有一个就绪实例时可同时处理两笔请求。同一模型的流式和非流式请求共享额度，满载时可能返回 `429 SYNC_CAPACITY`。
 - token 是模型处理文本和图片时使用的计量单位。总上下文限制了输入与生成内容合计的 token 数。设置输出上限时，需要给输入、图片和消息模板预留空间。表中是当前部署参数，实际容量随实例就绪状态和运维设置变化。
+- 9B 的输入包含指令、历史消息和聊天模板。输入不足 2048 token 时，引擎按 `min(请求上限, 2048 - 输入 token 数)` 限制输出。输入 1800 token 时，默认上限 512 会缩至 248。响应中的 `max_output_tokens` 可回显调整后的上限，实际输出量见 `usage.output_tokens`。输入达到或超过 2048 token 时返回 `400 UPSTREAM_REJECTED`，请求上限超过 2048 时返回 `422 SYNC_INPUT`。
 - 只使用 `GET /maas/v1/models` 返回的授权名称。也可用 [Qwen4 多图 Chat](MULTIMODAL.md#chat-completions) 或 [9B 文本 Chat](TEXT.md#文本-chat)。这两款模型均不通过异步任务接口提交。
 
 ## Python SDK

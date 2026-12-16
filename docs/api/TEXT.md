@@ -43,8 +43,9 @@ EOF
 ### 请求参数
 
 - `messages` 支持 `system`、`user`、`assistant` 角色，至少有一条 `user` 消息。内容可用字符串或 `{"type":"text","text":"..."}` 组成的数组。
-- `max_tokens` 或 `max_completion_tokens` 二选一。MaaS 接口接受 1–2048，默认 512。现役 9B 的总上下文为 2,048 token，展开聊天模板后的输入 token 与请求的输出上限之和须在此范围内。支持 `temperature` 和 `top_p`。`chat_template_kwargs.enable_thinking` 可省略或传 `false`，传 `true` 返回 422。
-- `qwen3.5-9b-fp8` 的流式和非流式文本请求均可传 `min_tokens`，取 0–2048 的整数，且须小于等于有效输出上限。例如，`"min_tokens": 180, "max_tokens": 256` 让引擎至少生成 180 个 token 后才允许自然结束。省略或传 0 时允许随时自然结束。超时或断流可中断响应。字段类型或取值不符合要求时返回 `422 SYNC_INPUT`。
+- `max_completion_tokens` 或 `max_tokens` 二选一。MaaS 接受 1–2048，默认 512。9B 的输入包含指令、历史消息和聊天模板。输入不足 2048 token 时，引擎按 `min(请求上限, 2048 - 输入 token 数)` 限制输出。输入 1800 token 时，默认最多生成 248 token。输入达到或超过 2048 token 时，返回 `400 UPSTREAM_REJECTED`。
+- 流式和非流式均支持 `min_tokens`（整数 0–2048）。例如，`"min_tokens": 180, "max_tokens": 256` 让引擎至少生成 180 个 token 后才允许自然结束。省略或传 0 时允许随时自然结束。超时或断流可中断响应。下限超过请求上限时返回 `422 SYNC_INPUT`。若只超过调整后的有效上限，则返回 `400 UPSTREAM_REJECTED`。
+- 支持 `temperature` 和 `top_p`。`chat_template_kwargs.enable_thinking` 可省略或传 `false`，传 `true` 返回 422。
 
 ### 响应与计量
 

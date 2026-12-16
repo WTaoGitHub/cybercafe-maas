@@ -404,7 +404,24 @@ for request, limit in ((text_chat, 2048), (vision_chat, 8192)):
         {'if': {'required': ['stream_options'], 'properties': {'stream_options': {'type': 'object'}}},
          'then': {'required': ['stream'], 'properties': {'stream': {'const': True}}}},
     ]
-describe_fields(text_chat, min_tokens='仅 9B Chat 支持。最少生成的 token 数，默认 0，不得超过有效输出上限。')
+# See results/qwen35-context-20261216. The adapter validates the requested cap.
+# Only the engine knows the input length after applying the chat template.
+QWEN_9B_BUDGET = (
+    '9B 总上下文为 2048 token。输入 token 数包含指令、历史消息和聊天模板。'
+    '输入不足 2048 token 时，引擎自动按剩余空间调整，`有效输出上限 = min(请求上限, 2048 - 输入 token 数)`。'
+    '模型可以提前结束。'
+)
+QWEN_9B_LIMITS = (
+    f'- {QWEN_9B_BUDGET}流式和非流式请求规则相同。\n'
+    '- 9B 请求上限为 1–2048，默认 512。输入 1800 token 时，默认最多生成 248 token。'
+    '输入 31 token 时，即使请求 2048，也最多生成 2017 token。\n'
+    '- 9B 请求上限超过 2048 时，MaaS 返回 `422 SYNC_INPUT`。输入本身达到或超过 2048 token 时，'
+    '已无生成空间，返回 `400 UPSTREAM_REJECTED`，请缩短输入。\n'
+)
+for field in ('max_completion_tokens', 'max_tokens'):
+    text_chat['properties'][field]['description'] += QWEN_9B_BUDGET
+describe_fields(text_chat, min_tokens='仅 9B Chat 支持。最少生成的 token 数，默认 0。超过请求上限（默认 512）返回 422 SYNC_INPUT。'
+                '通过此校验后，若超过引擎根据剩余上下文调整的有效输出上限，则返回 400 UPSTREAM_REJECTED。')
 text_chat['allOf'].append({
     'if': {'properties': {k: {'type': 'null'} for k in ('max_tokens', 'max_completion_tokens')}},
     'then': {'properties': {'min_tokens': {'maximum': 512}}},
@@ -419,7 +436,7 @@ responses_request['properties']['store']['const'] = False
 describe_fields(responses_request,
     input='非空字符串或 1–128 条消息。9B 的消息数组至少包含一条 user 消息。仅 Qwen4 支持图片，每次请求合计最多 60 张。',
     instructions='可选的非空指令字符串，用于指定本次回复的要求。',
-    max_output_tokens='输出 token 上限，默认 512，最小 1。9B 最大 2048，Qwen4 最大 8192。输入、模板和输出共享上下文。',
+    max_output_tokens='请求上限为正整数，默认 512。Qwen4 最大 8192，9B 最大 2048。' + QWEN_9B_BUDGET,
     store='仅允许 false（默认值），不保存响应，不支持按 ID 续聊。',
     text='默认普通文本。9B 仅支持 text.format.type=text，Qwen4 还支持 json_schema。均不支持 json_object。',
     reasoning='默认关闭思考，仅支持 effort=none。不能与 chat_template_kwargs 同时传入对象，空对象也算已传入。',
@@ -539,7 +556,8 @@ S['ModelResponse'] = obj({
     'reasoning': {'anyOf': [ref('ResponseReasoningConfig'), {'type': 'null'}]},
     'text': {'anyOf': [ref('ResponseTextConfig'), {'type': 'null'}]},
     'instructions': {'type': ['string', 'null']},
-    'max_output_tokens': {'type': ['integer', 'null']},
+    'max_output_tokens': {'type': ['integer', 'null'],
+                          'description': '9B 可回显引擎调整后的有效输出上限，可能小于请求值。实际输出量见 usage.output_tokens。'},
     'temperature': {'type': ['number', 'null']},
     'top_p': {'type': ['number', 'null']},
     'top_logprobs': {'type': ['integer', 'null']},
@@ -1206,10 +1224,12 @@ add(
     '省略或设为 false 只影响该分片的返回，MaaS 仍在发送 `[DONE]` 前写入成功收据。流式响应不带 `X-Usage-ID`，'
     '请通过 `GET /maas/v1/usages` 按 `model`、时间范围和 `source_type=sync` 核对。\n'
     '- 开流前的错误使用 HTTP 错误状态码。开流后若收到 `error` 或连接关闭前未收到 `[DONE]`，无法确认完整结束，请先核对收据。\n'
-    '- Qwen 通过 `max_completion_tokens` 指定输出上限，仍兼容 `max_tokens`。最多指定一个非空整数，默认 512，'
-    '9B 最大 2048，Qwen4 最大 8192。模板、输入和输出共享总上下文。\n'
-    '- 仅 9B 可选 `min_tokens`（整数 0–2048），不得超过有效输出上限。省略或 0 允许自然结束。'
-    '该值控制引擎允许生成结束标记前的生成 token 数。输入与输出上限合计须符合 2048 token 上下文。\n'
+    '- Qwen 通过 `max_completion_tokens` 指定输出上限，仍兼容 `max_tokens`。最多指定一个非空整数，默认 512。'
+    'Qwen4 最大 8192。模板、输入和输出共享总上下文。\n'
+    f'{QWEN_9B_LIMITS}'
+    '- 仅 9B 可选 `min_tokens`（整数 0–2048）。省略或 0 允许自然结束。超过请求上限返回 `422 SYNC_INPUT`。'
+    '若只超过调整后的有效上限，则返回 `400 UPSTREAM_REJECTED`。例如输入 2047 token、请求上限 512 时，'
+    '`min_tokens=1` 可生成 1 个 token，`min_tokens=2` 会被拒绝。Chat 不回显有效上限。\n'
     '- Chat 的 HTTP 错误直接读取 `error.code`，不依赖 `type` 和 `param`。' + SYNC_RETRY_GUIDE,
     'Chat Completions',
     {200: json_response('非流式 Chat JSON 或流式 SSE。', {'oneOf': [ref('ChatResponse'), ref('OCRChatResponse')]},
@@ -1413,7 +1433,10 @@ chat_examples['visionChatStream'] = {
 add(
     '/maas/v1/responses', 'post', 'createResponse', '文本与多图 Responses',
     'OpenAI SDK 的 `base_url` 使用入口根地址加 `/maas/v1`。思考模式固定关闭，开启时返回 422。\n\n'
-    '- `qwen3.5-9b-fp8` 仅支持文本，与 Chat 共享每就绪实例 20 路，总上下文 2,048 token。\n'
+    '- `qwen3.5-9b-fp8` 仅支持文本，与 Chat 共享每就绪实例 20 路。通过 `max_output_tokens` 指定请求上限。\n'
+    f'{QWEN_9B_LIMITS}'
+    '- 9B 的响应字段 `max_output_tokens` 可回显有效上限。实测输入 2047 token，默认上限缩至 1，'
+    '生成 1 个 token 后返回 `incomplete`，原因为 `max_output_tokens`。实际生成量见 `usage.output_tokens`。\n'
     f'- `{LISTED_VISION_MODELS[0]}` 每个就绪实例支持 2 路，总上下文为 33,792 token。支持多图及 `text.format.type=json_schema`。\n'
     '- 所有支持的输入均可流式或非流式返回。只支持无状态创建，不支持存储、按 ID 续聊、工具或后台执行。\n'
     '- `input` 可传非空字符串。传消息数组时，9B 至少需要一条 `user` 消息。'

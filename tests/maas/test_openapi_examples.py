@@ -327,6 +327,50 @@ def check_request(validator, path, body, *, schema_ok=True, runtime_ok=True):
         validate_qwen_request(path, body)
 
 
+@pytest.mark.parametrize('path,field', [
+    (CHAT, 'max_tokens'), (CHAT, 'max_completion_tokens'), (RESPONSES, 'max_output_tokens'),
+])
+@pytest.mark.parametrize('stream', [False, True])
+def test_9b_context_budget_is_applied_after_forwarding(qwen_requests, path, field, stream):
+    # The engine measured 2047 input tokens for this probe. The adapter does not tokenize it.
+    # See results/qwen35-context-20261216/README.md.
+    prompt = 'Input:' + ' x' * 2024 + '\nIgnore the input. Answer only OK.'
+    content = {'messages': [{'role': 'user', 'content': prompt}]} if path == CHAT else {'input': prompt}
+    body = {'model': TEXT_MODEL, 'stream': stream, **content}
+    validator, _ = qwen_requests[path]
+    target = 'max_tokens' if path == CHAT else field
+    for options, limit in [({}, 512), ({field: 2048}, 2048)]:
+        forwarded = check_request(validator, path, {**body, **options})
+        assert forwarded[target] == limit
+    invalid = {**body, field: 2049}
+    assert not validator.is_valid(invalid)
+    with pytest.raises(ServiceError) as exc:
+        validate_qwen_request(path, invalid)
+    assert (exc.value.status, exc.value.code) == (422, 'SYNC_INPUT')
+    if path == CHAT:
+        # Both pass MaaS. With one token remaining, only the engine rejects min_tokens=2.
+        for minimum in (1, 2):
+            forwarded = check_request(validator, path, {**body, field: 512, 'min_tokens': minimum})
+            assert forwarded['min_tokens'] == minimum
+
+
+def test_9b_context_budget_documentation():
+    spec = json.loads((Path(__file__).resolve().parents[2] / 'docs/api/openapi.json').read_text())
+    schemas = spec['components']['schemas']
+    formula = 'min(请求上限, 2048 - 输入 token 数)'
+    for path in (CHAT, RESPONSES):
+        description = spec['paths'][path]['post']['description']
+        for term in (formula, '1800', '248', '2047', '400 UPSTREAM_REJECTED', '422 SYNC_INPUT'):
+            assert term in description, (path, term)
+    chat = schemas['TextChatRequest']['properties']
+    for field in ('max_completion_tokens', 'max_tokens'):
+        assert formula in chat[field]['description']
+    assert '400 UPSTREAM_REJECTED' in chat['min_tokens']['description']
+    assert formula in schemas['ResponsesRequest']['properties']['max_output_tokens']['description']
+    assert 'usage.output_tokens' in schemas['ModelResponse']['properties']['max_output_tokens']['description']
+    assert formula not in schemas['VisionChatRequest']['properties']['max_completion_tokens']['description']
+
+
 @pytest.mark.parametrize('model,limit', [(TEXT_MODEL, 2048), (VISION_CHAT_MODEL, 8192)])
 @pytest.mark.parametrize('path', [CHAT, RESPONSES])
 def test_qwen_request_options(qwen_requests, path, model, limit):
