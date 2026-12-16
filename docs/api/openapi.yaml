@@ -24,6 +24,9 @@ info:
     通过 `GET /maas/v1/models` 查询当前凭据可见的对外模型（仅返回新名，兼容别名沿用同一授权）。
 
 
+    文档中的示例 ID 仅用于展示接口格式。实际调用时，请使用接口返回的真实 ID。
+
+
     > **Batch 批处理状态提示**：Batch 批处理尚未实现，仅作参考；其独立草案维护在仓库 `docs/api/batch.openapi.yaml`（[E2 #3](https://github.com/WTaoGitHub/cybercafe-maas/issues/3)），不包含在本正式规范中。
 
 
@@ -130,8 +133,7 @@ info:
     - 网关代理层在 `413`/`504` 等异常时可能返回 `text/html` 错误页，客户端应先校验 HTTP 状态码与 `Content-Type`。
 
     - 仅任务详情 `GET /maas/v1/tasks/{ident}` 支持 `usage_type` 筛选（`images` / `pages` / `tokens`），省略时返回完整最终收据（尚无最终收据时 `usage`
-    为 `null`）；三个专用用量接口 `/maas/v1/usages`、`/maas/v1/usages/{ident}` 与 `/maas/v1/tasks/{ident}/usage` 始终返回完整最终收据。部分示例响应取自脱敏历史验收数据，历史
-    ID 不可直接复用。'
+    为 `null`）；三个专用用量接口 `/maas/v1/usages`、`/maas/v1/usages/{ident}` 与 `/maas/v1/tasks/{ident}/usage` 始终返回完整最终收据。'
 servers:
 - url: http://{host}:{port}
   description: 受控 HTTP 业务入口，替换为管理员提供的主机名与端口。

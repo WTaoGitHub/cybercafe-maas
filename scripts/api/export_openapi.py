@@ -1182,6 +1182,7 @@ doc = {
             '- **Responses** 通过 `POST /maas/v1/responses` 提交文本和 Qwen4 多图结构化请求，按输入输出 token 计量。\n'
             '- **文本对话（`qwen3.5-9b-fp8`）**：通过 `POST /maas/v1/chat/completions` 发送纯文本消息，成功收据记录上游 token 用量。\n\n'
             '通过 `GET /maas/v1/models` 查询当前凭据可见的对外模型（仅返回新名，兼容别名沿用同一授权）。\n\n'
+            '文档中的示例 ID 仅用于展示接口格式。实际调用时，请使用接口返回的真实 ID。\n\n'
             '> **Batch 批处理状态提示**：Batch 批处理尚未实现，仅作参考；其独立草案维护在仓库 `docs/api/batch.openapi.yaml`（[E2 #3](https://github.com/WTaoGitHub/cybercafe-maas/issues/3)），不包含在本正式规范中。\n\n'
             '## 认证与隔离\n'
             '- 所有接口均使用管理员登记且已授权的 **Bearer 推理 Key**（非管理 Key）。\n'
@@ -1201,7 +1202,7 @@ doc = {
             '## 幂等、错误处理与计量\n'
             '- 异步任务创建使用 `Idempotency-Key` 保证项目内幂等；完成状态不明的推理不得换键重发。\n'
             '- 网关代理层在 `413`/`504` 等异常时可能返回 `text/html` 错误页，客户端应先校验 HTTP 状态码与 `Content-Type`。\n'
-            '- 仅任务详情 `GET /maas/v1/tasks/{ident}` 支持 `usage_type` 筛选（`images` / `pages` / `tokens`），省略时返回完整最终收据（尚无最终收据时 `usage` 为 `null`）；三个专用用量接口 `/maas/v1/usages`、`/maas/v1/usages/{ident}` 与 `/maas/v1/tasks/{ident}/usage` 始终返回完整最终收据。部分示例响应取自脱敏历史验收数据，历史 ID 不可直接复用。'
+            '- 仅任务详情 `GET /maas/v1/tasks/{ident}` 支持 `usage_type` 筛选（`images` / `pages` / `tokens`），省略时返回完整最终收据（尚无最终收据时 `usage` 为 `null`）；三个专用用量接口 `/maas/v1/usages`、`/maas/v1/usages/{ident}` 与 `/maas/v1/tasks/{ident}/usage` 始终返回完整最终收据。'
         ),
     },
     'servers': [
