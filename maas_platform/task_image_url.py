@@ -3,7 +3,7 @@ import asyncio
 import hashlib
 from contextlib import contextmanager
 import psycopg
-from .documents import DOCUMENT_MEDIA_TYPES, MAX_DIRECT_DOCUMENT_BYTES, validate_document_input
+from .documents import DOCUMENT_MEDIA_TYPES, MAX_DOCUMENT_IMAGE_BYTES, MAX_PDF_BYTES, PDF_HEADER, validate_document_input
 from .errors import ServiceError
 from .image_fetch import PublicImageFetcher, image_url
 from .consumer_ocr import validate_image
@@ -66,10 +66,15 @@ def submit_url(service, identity, body, idem, model, inp, params, *, source='ima
         limit = service.settings.max_input_bytes
         options = {}
         if source == 'document':
-            limit = min(limit, MAX_DIRECT_DOCUMENT_BYTES)
+            limit = min(limit, MAX_DOCUMENT_IMAGE_BYTES)
             options['accept'] = ','.join(DOCUMENT_MEDIA_TYPES)
+            options['pdf_limit'] = MAX_PDF_BYTES
         raw = asyncio.run(fetch_image(url, limit, **options))
-        if not raw or len(raw) > min(limit, service.settings.max_input_bytes):
+        if source == 'document' and raw.startswith(PDF_HEADER):
+            limit = MAX_PDF_BYTES
+        else:
+            limit = min(limit, service.settings.max_input_bytes)
+        if not raw or len(raw) > limit:
             raise ServiceError('INPUT_SIZE', 'Empty or oversized input file', 413)
         media = validate_document_input(raw, params['dpi']) if source == 'document' else validate_image(raw)
         fresh=service.auth.for_task(identity.credential_id,identity.project)

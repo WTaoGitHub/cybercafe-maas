@@ -227,7 +227,7 @@ Idempotency-Key: client-business-request-001
 | timeout_seconds | 否 | 1–3,600 秒，自受理起计时，包含排队、执行、重试与结果保存。PP-OCRv4 和 OvisOCR3 默认 120 秒，Unlimited-OCR-2 默认 900 秒。 |
 | max_attempts | 否 | 适用于所有异步任务。每个任务默认最多尝试 2 次，可设为 1–3 次，包含首次尝试。 |
 
-请求包络、模型输入和参数只接受声明的字段。内嵌文件支持严格的裸 Base64 或 data URL，URL 输入要求使用受限公开 HTTP(S) 地址。Unlimited-OCR-2 的内嵌或下载文件最多 10 MiB。PDF 通过 artifact 上传时最多 90 MiB。示例中的 300 秒是任务总期限，单次模型执行仍受模型预算限制。[文档输入说明](../../deploy/maas/DOCUMENT-OCR.md)
+请求包络、模型输入和参数只接受声明的字段。内嵌文件支持严格的裸 Base64 或 data URL，解码后默认最多 10 MiB。URL 输入要求使用受限公开 HTTP(S) 地址。Unlimited-OCR-2 通过 `document_url` 下载的 PDF 最多 90 MiB，PNG/JPEG 默认最多 10 MiB。下载总时限为 10 秒，超时不创建任务。慢速源站的 PDF 可先上传再引用 `artifact_id`。示例中的 300 秒是任务总期限，单次模型执行仍受模型预算限制。[文档输入说明](../../deploy/maas/DOCUMENT-OCR.md)
 
 内嵌图片示例（已部署，无须预先上传）：
 
@@ -392,7 +392,7 @@ text为合并文字；lines为行级文本/框/置信度，空文字图可返回
 |---|---|
 | 请求体 | Chat、Responses、`/maas/v1/ocr` 和内嵌 Base64 的任务 JSON 默认 20 MiB，包含编码开销。任务引用文件 ID 或 URL 时为 64 KiB |
 | 图片 | PNG/JPEG，解码后的文件默认最多 10 MiB，每张最多 2,000 万像素。Responses 多图合计 10 MiB，最多 60 张 |
-| PDF | 无加密 PDF，1–10 页。通过文件接口上传最多 90 MiB。文档内嵌或远程下载最多 10 MiB |
+| PDF | 无加密 PDF，1–10 页。文件上传或 `document_url` 下载最多 90 MiB，URL 下载总时限 10 秒。`document_base64` 解码后默认最多 10 MiB |
 | 并发 | 见 [Qwen 额度](RESPONSES.md#模型与额度)。同步额度满时可能返回 `429 SYNC_CAPACITY`。异步队列满时返回 `429 QUEUE_FULL`，排队时间计入任务总期限 |
 | 输入及结果文件 | 默认分别从上传或创建时起保留 24 小时，过期下载返回 410。活动任务引用保护只影响清理，不延长客户下载期限 |
 | 维护及断流 | 暂停接单时可能返回 503。单笔推理无法确认结束时记为 `UNKNOWN`，应先核对收据，避免重复提交 |

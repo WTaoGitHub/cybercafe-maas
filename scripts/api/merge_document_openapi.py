@@ -8,6 +8,7 @@ from maas_platform.documents import MAX_PDF_BYTES
 def merge_document(doc):
     schemas, paths = doc['components']['schemas'], doc['paths']
     pdf_upload_limit = f'{MAX_PDF_BYTES // 1024**2} MiB（{MAX_PDF_BYTES:,} 字节）'
+    url_limits = f'PDF 最多 {pdf_upload_limit}，PNG/JPEG 默认最多 10 MiB。下载总时限为 10 秒。'
     ref = lambda name: {'$ref': '#/components/schemas/' + name}
 
     for model in (DocumentInput, DocumentParameters):
@@ -25,7 +26,7 @@ def merge_document(doc):
         '严格的裸 Base64 或 PDF/PNG/JPEG data URL。解码后默认最多 10 MiB。'
     )
     schemas['URLDocument']['properties']['document_url']['description'] = (
-        '公开 HTTP(S) PDF/PNG/JPEG URL。MaaS 受理前下载并校验，文件默认最多 10 MiB。'
+        f'公开 HTTP(S) 文件 URL。MaaS 在受理前下载并校验。{url_limits}'
     )
     schemas['DocumentParameters']['description'] = 'Unlimited-OCR-2 文档参数。'
     schemas['DocumentParameters']['properties']['dpi']['description'] = (
@@ -229,8 +230,9 @@ def merge_document(doc):
     doc_rule = (
         '- **多页文档解析（`Unlimited-OCR-2` / `document.unlimited-ocr-2`）**：'
         '`input.document` 支持 PDF、PNG 或 JPEG，使用 `artifact_id`、`document_base64` 或 `document_url` 三选一。'
-        'Base64 解码或 URL 下载的文件默认最多 10 MiB，受理前校验并保存。'
-        '文档 URL 与图片 URL 共用公网地址检查、下载超时和并发槽位。'
+        'Base64 解码后各格式默认最多 10 MiB。'
+        f'通过 `document_url` 下载时，{url_limits}'
+        '文档 URL 与图片 URL 共用公网地址检查和并发槽位。下载、校验并保存成功后才受理任务。'
         'PDF 渲染 `dpi` 仅允许 `150` 或 `200`（默认 `150`），'
         '执行时校验每页 ≤ 10,000,000 像素、整份总像素 ≤ 21,770,000 且发往上游的完整 JSON ≤ 96 MiB；'
         '每次尝试最多 600 秒。任务总期限可设为 1–3,600 秒，默认 900 秒。所有页面完整后才发布结果 JSON 与成功页收据。'
@@ -332,7 +334,10 @@ def merge_document(doc):
     )
 
     doc_info_rule = (
-        f'- `Unlimited-OCR-2` 单请求 PDF 契约：1–10 页、≤ {pdf_upload_limit}，渲染 150/200 DPI（默认 150），'
+        '- **异步文档**使用 `document_base64` 时，解码后的 PDF、PNG 或 JPEG 默认最多 10 MiB。'
+        f'使用 `document_url` 时，{url_limits}若无法在时限内下载 PDF，可先上传再引用 `artifact_id`。\n'
+        f'- **PDF 原始上传**最多 {pdf_upload_limit}。\n'
+        '- **`Unlimited-OCR-2` PDF 处理限制**为 1–10 页，渲染 150/200 DPI（默认 150），'
         '单页 ≤ 10,000,000 像素、整份 ≤ 21,770,000 像素。单次尝试最多 600 秒，任务总期限默认 900 秒，可设为 1–3,600 秒。'
     )
     doc['info']['description'] = doc['info']['description'].replace(

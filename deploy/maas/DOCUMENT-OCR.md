@@ -16,7 +16,9 @@ PDF解析/渲染在独立进程执行：Linux地址空间512 MiB、CPU时间15�
 |---|---|
 | `artifact_id` | 引用同 project 已上传且未过期的文件。PDF 上传限额为 90 MiB。 |
 | `document_base64` | 严格的裸 Base64 或 PDF/PNG/JPEG data URL。整个 JSON 请求体默认最多 20 MiB，解码后的文件最多 10 MiB。 |
-| `document_url` | 公开 HTTP(S) 文件 URL。请求 JSON 最多 64 KiB，下载文件最多 10 MiB。共用图片 URL 的公网地址检查、10 秒下载预算和全局／每 project 4 个下载槽。 |
+| `document_url` | 公开 HTTP(S) 文件 URL。请求 JSON 最多 64 KiB。PDF 最多 90 MiB，PNG/JPEG 默认最多 10 MiB。共用图片 URL 的公网地址检查、10 秒下载预算和全局／每 project 4 个下载槽。 |
+
+URL 下载在受理前使用内存缓冲，按文件头选择字节上限，再校验完整内容。4 路同时下载 90 MiB PDF 时，文件数据合计可达 360 MiB，内存峰值还包括缓冲区复制和校验开销。下载超时不创建任务。源站较慢时可先上传 PDF，再用 `artifact_id` 提交。
 
 内嵌或远程文档由 MaaS 在受理前校验并保存。同键重提沿用原请求体，已受理的 URL 不重复下载。下面使用 `artifact_id` 示范提交。
 

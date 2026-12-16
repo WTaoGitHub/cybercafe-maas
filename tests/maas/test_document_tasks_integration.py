@@ -78,8 +78,9 @@ def test_document_direct_sources_save_one_input_and_run_async(env, monkeypatch, 
     url = 'https://example.org/document.pdf?signature=fixture'
     fetched = []
 
-    async def fetch(self, address, limit, *, accept):
+    async def fetch(self, address, limit, *, accept, pdf_limit):
         assert address == url and limit == 10 * 1024**2 and 'application/pdf' in accept
+        assert pdf_limit == 90 * 1024**2
         fetched.append(address)
         return raw
 

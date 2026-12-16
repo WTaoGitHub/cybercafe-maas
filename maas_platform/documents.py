@@ -11,6 +11,7 @@ import time
 from .errors import ServiceError
 
 MAX_PDF_BYTES = 90 * 1024**2
+PDF_HEADER = b'%PDF-'
 MAX_DOCUMENT_IMAGE_BYTES = 10 * 1024**2
 MAX_DIRECT_DOCUMENT_BYTES = 10 * 1024**2
 DOCUMENT_MEDIA_TYPES = ('application/pdf', 'image/png', 'image/jpeg')
@@ -91,7 +92,7 @@ def validate_pdf_dpi(dpi):
 
 
 def validate_document_input(data, dpi, declared=None):
-    if data.startswith(b'%PDF-') or declared == 'application/pdf':
+    if data.startswith(PDF_HEADER) or declared == 'application/pdf':
         if declared not in (None, 'application/pdf'):
             raise ServiceError('DOCUMENT_FORMAT', 'Data URL media type does not match the PDF', 415)
         validate_pdf_dpi(dpi)

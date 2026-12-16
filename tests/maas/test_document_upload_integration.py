@@ -1,12 +1,15 @@
-"""Exercise the public raw-PDF upload route with a disposable PostgreSQL database."""
+"""PDF upload and URL boundaries. Run pytest with MAAS_TEST_DATABASE_URL set to a disposable *_test DB."""
 import asyncio
+import base64
 import hashlib
 import os
 import time
 
-from httpx import ASGITransport, AsyncClient
+from httpx import ASGITransport, AsyncByteStream, AsyncClient, ByteStream, MockTransport, Response
 import pytest
+from maas_platform.image_fetch import PublicImageFetcher
 
+from test_document_ocr import png
 from test_document_tasks_integration import setup
 from test_documents import pdf
 from test_integration import env, headers
@@ -27,6 +30,63 @@ def padded_pdf(pdf_bytes, size):
         yield chunk[:count]
         padding -= count
     yield prefix[start:] + marker + str(new_offset).encode() + eol + eof
+
+
+def mock_document_download(monkeypatch, stream):
+    def reply(request):
+        assert 'application/pdf' in request.headers['accept']
+        return Response(200, stream=stream)
+
+    fetcher = PublicImageFetcher(lambda **kw: AsyncClient(transport=MockTransport(reply), **kw))
+    monkeypatch.setattr('maas_platform.task_image_url.PublicImageFetcher', lambda: fetcher)
+
+
+@pytest.mark.parametrize('extra,status', [(0, 202), (1, 413)])
+def test_document_url_pdf_boundary_before_acceptance(env, monkeypatch, extra, status):
+    client, service, _, calls = setup(env, monkeypatch)
+    size = 94_371_840 + extra
+
+    class PDFStream(AsyncByteStream):
+        async def __aiter__(self):
+            chunks = padded_pdf(pdf(), size)
+            first = next(chunks)
+            yield first[:2]
+            yield first[2:]
+            for chunk in chunks:
+                yield chunk
+
+    mock_document_download(monkeypatch, PDFStream())
+    response = client.post('/maas/v1/tasks', headers=headers(idem='pdf-url-limit'), json={
+        'model': 'Unlimited-OCR-2', 'input': {'document': {'document_url': 'https://example.org/file'}},
+    })
+    assert response.status_code == status, response.json()
+    with service.db.transaction() as connection:
+        rows = connection.execute('SELECT size, media_type FROM artifacts').fetchall()
+        assert connection.execute('SELECT count(*) n FROM tasks').fetchone()['n'] == (0 if extra else 1)
+    if extra:
+        assert response.json()['error']['code'] == 'INPUT_SIZE'
+        assert not rows
+    else:
+        assert rows == [{'size': size, 'media_type': 'application/pdf'}]
+    assert not calls
+
+
+def test_document_image_url_and_base64_pdf_keep_ten_mib_limit(env, monkeypatch):
+    client, service, _, calls = setup(env, monkeypatch)
+    size = 10 * 1024**2 + 1
+    mock_document_download(monkeypatch, ByteStream(png().ljust(size, b' ')))
+    for field, value in [
+        ('document_url', 'https://example.org/image.pdf'),
+        ('document_base64', base64.b64encode(b''.join(padded_pdf(pdf(), size))).decode()),
+    ]:
+        response = client.post('/maas/v1/tasks', headers=headers(idem=field), json={
+            'model': 'Unlimited-OCR-2', 'input': {'document': {field: value}},
+        })
+        assert response.status_code == 413 and response.json()['error']['code'] == 'INPUT_SIZE'
+    with service.db.transaction() as connection:
+        assert not connection.execute('SELECT id FROM tasks').fetchall()
+        assert not connection.execute('SELECT id FROM artifacts').fetchall()
+    assert not calls
 
 
 def streamed_upload(app, chunks):

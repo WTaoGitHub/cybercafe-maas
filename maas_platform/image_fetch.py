@@ -1,6 +1,7 @@
 """Bounded public image fetches with connection-time IP pinning and normal TLS."""
 import asyncio,ipaddress,socket
 import httpcore,httpx
+from .documents import PDF_HEADER
 from .errors import ServiceError
 
 
@@ -61,7 +62,7 @@ class PublicImageTransport(httpx.AsyncHTTPTransport):
 class PublicImageFetcher:
     def __init__(self,client_factory=None):self.client_factory=client_factory
 
-    async def fetch(self, url, limit, *, accept='image/png,image/jpeg'):
+    async def fetch(self, url, limit, *, accept='image/png,image/jpeg', pdf_limit=None):
         url=image_url(url)
         try:
             factory=self.client_factory or httpx.AsyncClient
@@ -76,15 +77,25 @@ class PublicImageFetcher:
                         raise ServiceError('IMAGE_FETCH_FAILED','Image host did not return a successful response',422)
                     if response.headers.get('content-encoding','identity').lower()!='identity':
                         raise ServiceError('IMAGE_ENCODING','HTTP-compressed image downloads are unsupported',422)
-                    length=response.headers.get('content-length')
-                    if length:
-                        try:size=int(length)
-                        except ValueError:raise ServiceError('IMAGE_FETCH_FAILED','Invalid image length',422) from None
-                        if size<0:raise ServiceError('IMAGE_FETCH_FAILED','Invalid image length',422)
-                        if size>limit:raise ServiceError('INPUT_SIZE','Image exceeds the decoded byte limit',413)
-                    raw=bytearray()
+                    # Only document URLs can opt into the larger PDF budget.
+                    byte_limit = pdf_limit if pdf_limit is not None else limit
+                    try:
+                        declared_size = int(response.headers.get('content-length') or 0)
+                    except ValueError:
+                        raise ServiceError('IMAGE_FETCH_FAILED', 'Invalid image length', 422) from None
+                    if declared_size < 0:
+                        raise ServiceError('IMAGE_FETCH_FAILED', 'Invalid image length', 422)
+                    if declared_size > byte_limit:
+                        raise ServiceError('INPUT_SIZE', 'File exceeds the download limit', 413)
+                    raw = bytearray()
                     async for chunk in response.aiter_raw():
-                        if len(raw)+len(chunk)>limit:raise ServiceError('INPUT_SIZE','Image exceeds the decoded byte limit',413)
+                        # The signature may span chunks. Never trust URL suffixes or Content-Type.
+                        if pdf_limit is not None and len(raw) < len(PDF_HEADER):
+                            prefix = raw + chunk[:len(PDF_HEADER) - len(raw)]
+                            if not PDF_HEADER.startswith(prefix):
+                                byte_limit = limit
+                        if declared_size > byte_limit or len(raw) + len(chunk) > byte_limit:
+                            raise ServiceError('INPUT_SIZE', 'File exceeds the download limit', 413)
                         raw.extend(chunk)
                     return bytes(raw)
         except ServiceError:raise
