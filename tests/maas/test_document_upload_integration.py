@@ -71,6 +71,34 @@ def test_document_url_pdf_boundary_before_acceptance(env, monkeypatch, extra, st
     assert not calls
 
 
+def test_document_url_deadline_during_continuous_download(env, monkeypatch):
+    """Exercise the real 10 s total timeout even when every individual read is fast."""
+    client, service, _, calls = setup(env, monkeypatch)
+    received = 0
+
+    class SlowPDF(AsyncByteStream):
+        async def __aiter__(self):
+            nonlocal received
+            for chunk in padded_pdf(pdf(), 94_371_840):
+                if received:
+                    await asyncio.sleep(0.4)
+                received += len(chunk)
+                yield chunk
+
+    mock_document_download(monkeypatch, SlowPDF())
+    start = time.monotonic()
+    response = client.post('/maas/v1/tasks', headers=headers(idem='pdf-url-deadline'), json={
+        'model': 'Unlimited-OCR-2', 'input': {'document': {'document_url': 'https://example.org/slow.pdf'}},
+    })
+    elapsed = time.monotonic() - start
+    assert response.status_code == 408 and response.json()['error']['code'] == 'IMAGE_FETCH_TIMEOUT'
+    assert 9.9 <= elapsed < 13 and 0 < received < 94_371_840
+    with service.db.transaction() as connection:
+        assert not connection.execute('SELECT id FROM tasks').fetchall()
+        assert not connection.execute('SELECT id FROM artifacts').fetchall()
+    assert not calls and not list(service.store.root.glob('*art_*'))
+
+
 def test_document_image_url_and_base64_pdf_keep_ten_mib_limit(env, monkeypatch):
     client, service, _, calls = setup(env, monkeypatch)
     size = 10 * 1024**2 + 1
