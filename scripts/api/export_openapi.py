@@ -5,7 +5,6 @@ from io import BytesIO
 import json
 import sys
 from pathlib import Path
-from typing import get_args
 
 from PIL import Image
 
@@ -14,7 +13,6 @@ sys.path.insert(0, str(ROOT))
 
 from maas_platform.consumer_ocr import AsyncConsumerOCRRequest
 from maas_platform.chat_connector import ChatRequest as TextChatRequest, VISION_CHAT_MODEL, VisionChatRequest
-from maas_platform.metering import UsageType
 from maas_platform.model_ids import UNLISTED_MODELS
 from maas_platform.responses_connector import ResponsesRequest, TEXT_MODEL, VISION_MODELS
 from maas_platform.ocr_connector import OCRInput, OCRParameters, OCRResult
@@ -23,7 +21,8 @@ from maas_platform.schemas import (
     TaskCreate, TaskDetail, TaskResponse, TaskView,
 )
 
-USAGE_TYPES = list(get_args(UsageType))
+# Publish only the usage dimensions covered by the customer examples.
+USAGE_TYPES = ['images', 'tokens']
 LISTED_VISION_MODELS = [name for name in VISION_MODELS if name not in UNLISTED_MODELS]
 HTTP_SERVER_URL = 'http://maas-service:18831'
 
@@ -66,10 +65,7 @@ for model in (ResponsesRequest, ModelList, TaskCreate, TaskView, TaskResponse, T
     S.update(schema.pop('$defs', {}))
     S[model.__name__] = schema
 
-canonical_model_note = (
-    '规范逻辑模型名（提交的对外模型名如 PP-OCRv4、OvisOCR3、Unlimited-OCR-2 '
-    '会归一化为 ocr.default、ocr.ovisocr3、document.unlimited-ocr-2 返回）。'
-)
+canonical_model_note = '规范逻辑模型名。例如，提交 PP-OCRv4 时返回 ocr.default。'
 max_attempts_note = (
     f'适用于所有异步任务。每个任务默认最多尝试 {DEFAULT_MAX_ATTEMPTS} 次，可设为 1–{MAX_ATTEMPTS} 次，包含首次尝试。'
     '后台执行结果无法确认且仍有剩余次数时，任务可按原任务 ID 重新排队。'
@@ -94,10 +90,10 @@ notes = {
                    'DELETED 表示已登记清理，METADATA_UNAVAILABLE 表示关联元数据不可确认。'),
     },
     'TaskCreate': {
-        'model': '已授权模型名。',
+        'model': '已授权的 PP-OCRv4 或其兼容名 ocr.default。',
         'input': '按模型校验输入。',
-        'parameters': '按模型校验参数。',
-        'timeout_seconds': '自受理开始的任务总期限，包含排队、执行、重试与结果保存。调用方可指定 1–3,600 秒。PP-OCRv4 和 OvisOCR3 默认 120 秒，Unlimited-OCR-2 默认 900 秒。',
+        'parameters': '使用 return_boxes 指定是否返回文字坐标。',
+        'timeout_seconds': '自受理开始的任务总期限，包含排队、执行、重试与结果保存。调用方可指定 1–3,600 秒。PP-OCRv4 默认 120 秒。',
         'max_attempts': max_attempts_note,
     },
     'TaskView': {
@@ -396,6 +392,7 @@ S['ChatResponse'] = obj(
 # Keep the component in its existing position in the published files.
 S['TaskDetail'] = S.pop('TaskDetail')
 S['TaskDetail']['description'] = '任务详情（与当前实现一致）'
+S['TaskDetail']['properties']['result'] = {'oneOf': [ref('OCRResult'), {'type': 'null'}]}
 
 HEADERS = {
     'XRequestId': {
@@ -475,12 +472,12 @@ PARAMETERS = {
         'required': False,
         'description': (
             '仅用于任务详情 GET /maas/v1/tasks/{ident} 的可选计量维度筛选：images 返回单图成功图片数；'
-            'pages 返回文档成功页数；tokens 仅在可核验上游用量可用时返回。'
+            'tokens 仅在可核验上游用量可用时返回。'
             '单位不匹配或 token 不可用时返回 422/USAGE_TYPE_UNSUPPORTED。'
             '省略时返回完整最终收据（尚无最终收据时 usage 为 null）。'
         ),
-        'schema': {'type': 'string', 'enum': list(USAGE_TYPES)},
-        'examples': {'images': {'value': 'images'}, 'pages': {'value': 'pages'}, 'tokens': {'value': 'tokens'}},
+        'schema': {'type': 'string', 'enum': USAGE_TYPES},
+        'examples': {unit: {'value': unit} for unit in USAGE_TYPES},
     },
     'UsageStartTime': {
         'name': 'start_time',
@@ -509,7 +506,7 @@ PARAMETERS = {
         'name': 'model',
         'in': 'query',
         'required': False,
-        'description': '按模型筛选；同时支持对外模型名（如 PP-OCRv4、OvisOCR3、Unlimited-OCR-2）与规范逻辑名（如 ocr.default、ocr.ovisocr3、document.unlimited-ocr-2）。',
+        'description': '按模型筛选。可传对外模型名（如 PP-OCRv4）或规范逻辑名（如 ocr.default）。',
         'schema': {'type': 'string', 'minLength': 1, 'maxLength': 128},
         'example': 'PP-OCRv4',
     },
@@ -539,7 +536,6 @@ PARAMETERS = {
 ERROR_RESPONSES = {
     'BadRequest': ('400', '请求无效。'),
     'BadRequestIdempotency': ('400', '请求无效或缺少 Idempotency-Key（IDEMPOTENCY_REQUIRED）。'),
-    'BadRequestUploadInterrupted': ('400', '上传 PDF 时连接中断（UPLOAD_INTERRUPTED）。'),
     'Unauthorized': ('401', '缺少或未登记的 Bearer 凭据。'),
     'Forbidden': ('403', '凭据已撤销、模型无权限或上游拒绝。'),
     'NotFound': ('404', '资源不存在、跨 project 不可见，或模型未登记。'),
@@ -654,7 +650,7 @@ add(
     'post',
     'submitOcrTask',
     '提交异步 OCR 任务（快捷入口）',
-    '仅受理标准 OCR 模型（`PP-OCRv4` / 兼容名 `ocr.default`）；提交 `OvisOCR3`、`Unlimited-OCR-2` 或其他模型返回 `422/INPUT_INVALID`，请直接使用 `POST /maas/v1/tasks`。\n\n'
+    '仅受理标准 OCR 模型（`PP-OCRv4` / 兼容名 `ocr.default`）。提交其他模型返回 `422/INPUT_INVALID`。\n\n'
     '- 将顶层图片字段转换为任务 `input.image`，任务总期限固定为 120 秒。\n'
     '- 新任务返回 `202`，幂等复用返回 `200`，并通过 `Location` 返回任务查询路径。\n'
     '- 幂等键按优先级依次取 `Idempotency-Key`、去首尾空白后非空的 `X-Request-ID`、请求体 `request_id`，均缺失时自动生成（超过 128 字符的备用 ID 按 SHA-256 映射）。如需安全重试，请显式传入稳定键；与 `/maas/v1/tasks` 共享项目内幂等空间。',
@@ -817,7 +813,7 @@ response_media['text/event-stream'] = {
 # 3. /maas/v1/artifacts POST
 upload_body = {
     'required': True,
-    'description': '原始非空字节，不是 JSON 对象、base64 或 multipart。图片等默认 ≤ 10 MiB（10,485,760 字节）；已授权文档模型的 PDF 另有独立上限。允许的非图片 MIME 不代表 OCR 可处理。',
+    'description': '原始非空字节，不是 JSON 对象、base64 或 multipart。文件默认最多 10 MiB（10,485,760 字节）。允许的非图片 MIME 不代表 OCR 可处理。',
     'content': {
         m: {'schema': {'type': 'string', 'format': 'binary'}}
         for m in ['image/png', 'image/jpeg', 'text/plain', 'application/json', 'application/octet-stream']
@@ -834,7 +830,6 @@ add(
     {201: json_response('文件已保存。', ref('ArtifactCreated'), copy.deepcopy(std_headers))},
     upload_body,
     codes=['400', '415', '429'],
-    overrides={'400': 'BadRequestUploadInterrupted'},
 )
 
 # 4. /maas/v1/artifacts/{ident} GET
@@ -871,9 +866,7 @@ add(
     '提交异步任务',
     '统一异步任务受理入口，按 `model` 校验输入与参数；新任务返回 `202`，幂等复用返回 `200`（受理仅表示入队；维护暂停期间仍可能入队，等待队列满返回 `429` 且不创建任务）。\n\n'
     '### 模型与输入规则\n'
-    '- **通用文字识别（`PP-OCRv4` / `ocr.default`）**：`input.image` 支持 `artifact_id`、`image_base64`（严格 PNG/JPEG 裸 base64 或 data URL）或公开 `image_url` 三选一（保留旧 `data_url`/`url` 弃用别名，不可混用）。`image_url` 在返回 `202` 前同步抓取（10 秒超时、限公网 80/443 无重定向、并发全局 4 / 每 project 4，满额 `429/IMAGE_FETCH_CAPACITY`），同键抓取中返回 `409/IDEMPOTENCY_IN_PROGRESS`。所有输入方式的 JSON 请求体默认最多 20 MiB。Base64 解码后或从 URL 下载的 PNG/JPEG 文件默认最多 10 MiB，图片宽 × 高最多 20,000,000 像素。`parameters` 支持 `return_boxes`。\n'
-    '- **单图信息提取（`OvisOCR3` / `ocr.ovisocr3`）**：`input` 支持上述三类单图及可选 `prompt`（1–8000 字符）；`parameters` 支持 `max_tokens`（1–8192，默认 4096）、`temperature`（0.0–1.0，默认 0.0）与 `response_format`（`text` / `json_object` / ≤16384B `json_schema`），`enable_thinking` 固定关闭；输出为 `OvisOCRResult`。\n'
-    '- **多页文档解析（`Unlimited-OCR-2` / `document.unlimited-ocr-2`）**：在文档合并模块补充规则。\n\n'
+    '- **通用文字识别（`PP-OCRv4` / `ocr.default`）**：`input.image` 支持 `artifact_id`、`image_base64`（严格 PNG/JPEG 裸 base64 或 data URL）或公开 `image_url` 三选一（保留旧 `data_url`/`url` 弃用别名，不可混用）。`image_url` 在返回 `202` 前同步抓取（10 秒超时、限公网 80/443 无重定向、并发全局 4 / 每 project 4，满额 `429/IMAGE_FETCH_CAPACITY`），同键抓取中返回 `409/IDEMPOTENCY_IN_PROGRESS`。所有输入方式的 JSON 请求体默认最多 20 MiB。Base64 解码后或从 URL 下载的 PNG/JPEG 文件默认最多 10 MiB，图片宽 × 高最多 20,000,000 像素。`parameters` 支持 `return_boxes`。\n\n'
     '### 调用与重试注意事项\n'
     f'- `max_attempts` {max_attempts_note}\n'
     '- 每次新业务操作请生成新的 `Idempotency-Key`，重试沿用原键与原请求体；不得对完成状态不明的请求换键重发。\n'
@@ -950,7 +943,7 @@ add(
     '- 轮询状态时可传 `include_result=false`。此时不打开结果文件，`result` 为 `null`，查询也不会报告文件读取错误。可用 `result_artifact_id` 单独下载。\n'
     '- `status` 为 `SUCCEEDED` 后，使用 `result_artifact.status` 判断结果文件生命周期。比如 `EXPIRED` 表示任务已成功，结果文件已过期。\n'
     '- `input_artifact` 和 `result_artifact` 只根据数据库元数据描述文件生命周期，`include_result=false` 时也返回。`AVAILABLE` 表示符合下载期限和清理规则，实际可读性以读取结果为准。\n'
-    '- 任务已有最终收据时，省略 `usage_type` 返回完整最终收据（`OCRUsage` / `DocumentUsage`，含去重 `id` 与 `tokens`），传入 `usage_type` 则按指定维度筛选；尚无最终收据时 `usage` 为 `null`（结果文件过期后仍可查询）。',
+    '- 任务已有最终收据时，省略 `usage_type` 返回完整最终收据（`OCRUsage`，含去重 `id` 与 `tokens`），传入 `usage_type` 则按指定维度筛选；尚无最终收据时 `usage` 为 `null`（结果文件过期后仍可查询）。',
     '异步任务',
     {200: json_response('当前任务状态（需检查 status 字段判断任务是否成功）。', ref('TaskDetail'),
                         {**std_headers, 'Cache-Control': href('CacheControlNoStore')})},
@@ -996,8 +989,8 @@ add(
     'get',
     'listModels',
     '列出可用模型',
-    '返回当前凭据已获授权且上游可见的公开模型列表（按对外模型 ID 排序，如 `PP-OCRv4`、`OvisOCR3`、`Unlimited-OCR-2`）；无匹配项时 `data` 为空数组。\n\n'
-    '兼容请求别名 `ocr.default`、`ocr.ovisocr3`、`document.unlimited-ocr-2` 沿用对应授权，列表中仅展示对外模型 ID。',
+    '返回当前凭据已获授权且上游可见的公开模型列表（按对外模型 ID 排序）；无匹配项时 `data` 为空数组。\n\n'
+    '列表仅展示对外模型 ID。例如，`PP-OCRv4` 和兼容名 `ocr.default` 共用授权，列表中只显示 `PP-OCRv4`。',
     '模型能力',
     {
         200: json_response(
@@ -1014,9 +1007,7 @@ P['/maas/v1/models']['get']['responses']['200']['content']['application/json']['
         'value': {
             'object': 'list',
             'data': [
-                {'id': 'OvisOCR3', 'object': 'model', 'created': 1796356588, 'owned_by': 'gpustack'},
                 {'id': 'PP-OCRv4', 'object': 'model', 'created': 1796356587, 'owned_by': 'gpustack'},
-                {'id': 'Unlimited-OCR-2', 'object': 'model', 'created': 1796356588, 'owned_by': 'gpustack'},
                 *[{'id': name, 'object': 'model', 'created': 1796356588, 'owned_by': 'gpustack'}
                   for name in sorted((TEXT_MODEL, *LISTED_VISION_MODELS))],
             ],
@@ -1104,7 +1095,7 @@ add(
     'getTaskUsage',
     '按任务查询最终用量',
     '按任务 ID 直接查询唯一的最终成功用量收据（无需先下载结果文件；文件过期不删除收据）。\n\n'
-    '- 本接口始终返回完整最终收据（单图模型为 `OCRUsage`，文档模型为 `DocumentUsage`），不支持 `usage_type` 或其他查询参数。\n'
+    '- 本接口始终返回完整最终收据（`OCRUsage`），不支持 `usage_type` 或其他查询参数。\n'
     '- 任务不存在或跨 `project` 不可见时返回 `404/NOT_FOUND`；任务存在但尚无最终收据（排队中、执行中、失败、已取消或历史旧任务）时返回 `404/USAGE_NOT_AVAILABLE`。\n'
     '- 建议使用分工：轮询任务状态/结果（含 `?usage_type=` 筛选）请用 `GET /maas/v1/tasks/{ident}`；独立计费服务已知 `task_id` 单独拉取最终收据请用本接口；已知 `X-Usage-ID` 或收据 `id` 请用 `GET /maas/v1/usages/{ident}`。',
     '计量',
@@ -1245,14 +1236,6 @@ doc = {
             '- `POST /ocr` 异步识别选 `base64`，任务总期限为 120 秒。\n'
             '- `POST /tasks` 异步识别选 `inlineBase64`。\n\n'
             '两种异步任务成功后都从 `result.lines` 读取每行文字。\n\n'
-            '### 单图信息提取 · `OvisOCR3`（兼容名 `ocr.ovisocr3`）\n\n'
-            '- `POST /tasks` 返回 JSON 对象选 `ovisJsonObject`，指定 JSON 结构选 `ovisJsonSchema`。\n'
-            '- 在 `input.image` 中传入图片，可用 `input.prompt` 指定提取要求。\n'
-            '- 从 `result.text` 读取字符串。若请求结构化输出，再将字符串解析为 JSON。\n\n'
-            '### 文档解析 · `Unlimited-OCR-2`（兼容名 `document.unlimited-ocr-2`）\n\n'
-            '- `POST /tasks` 在 `input.document` 中提交 PDF、PNG 或 JPEG。\n'
-            '- 已上传的文件选 `documentReference`，内嵌文件选 `documentBase64`，远程文件选 `documentUrl`。\n'
-            '- 从 `result.pages` 逐页读取内容，或从 `result.markdown` 获取全文。\n\n'
             '### 查询异步任务\n\n'
             '调用 `GET /tasks/{ident}` 查询状态和结果。将 `{ident}` 替换为提交任务时返回的 ID。\n\n'
             '文档中的示例 ID 仅用于展示格式。实际调用时，请使用接口返回的真实 ID。\n\n'
@@ -1264,7 +1247,7 @@ doc = {
             '- 所有接口均使用管理员登记且已授权的 **Bearer 推理 Key**（非管理 Key）。\n'
             '- `project` 是 MaaS 的资源隔离与配额归属边界（不是 GPUStack cluster 或最终用户账号），由管理员在服务端绑定至 Bearer Key：一个 Key 唯一绑定一个 `project`，多个 Key 可共用同一 `project` 并共享其任务、文件、幂等空间及配额。\n'
             '- 调用方无需也不能在请求中指定或切换 `project`（`X-Project`、`X-User-ID` 等请求头不改变归属）；如需访问其他 `project`，请切换对应的 Bearer Key。跨 `project` 访问资源返回 `404`。\n\n'
-            '## 输入与文档限额\n\n'
+            '## 请求体和图片限制\n\n'
             '### 1. JSON 请求体大小限制\n\n'
             '以下接口均接收 JSON，请求体默认最多 `20 MiB`（20,971,520 字节）。按整个请求体计量，包括 Base64 字符串及其他字段。\n\n'
             '```\n'
@@ -1274,11 +1257,15 @@ doc = {
             'POST /maas/v1/tasks\n'
             '```\n\n'
             '创建任务时，内嵌 Base64、传入文件 URL 或引用 `artifact_id` 均适用同一上限。通过 URL 下载或通过 ID 引用的文件另按下方文件大小限制计算。\n\n'
-            '- `Unlimited-OCR-2` 单请求 PDF 契约待文档模块合并补充。\n\n'
+            '### 2. 图片大小和像素限制\n\n'
+            '- 异步任务的 PNG、JPEG 图片默认最多 `10 MiB`（10,485,760 字节），宽 × 高不得超过 `20,000,000` 像素。\n'
+            '- 内嵌 Base64 按解码后的大小计算，同时须满足 JSON 请求体限制。\n'
+            '- URL 按实际下载的大小计算，下载总时限为 `10 秒`。\n'
+            '- 若下载超时，可用 `POST /maas/v1/artifacts` 上传图片原始字节，再通过 `artifact_id` 提交任务。\n\n'
             '## 幂等、错误处理与计量\n'
             '- 异步任务创建使用 `Idempotency-Key` 保证项目内幂等；完成状态不明的推理不得换键重发。\n'
             '- 网关代理层在 `413`/`504` 等异常时可能返回 `text/html` 错误页，客户端应先校验 HTTP 状态码与 `Content-Type`。\n'
-            '- 仅任务详情 `GET /maas/v1/tasks/{ident}` 支持 `usage_type` 筛选（`images` / `pages` / `tokens`），省略时返回完整最终收据（尚无最终收据时 `usage` 为 `null`）；三个专用用量接口 `/maas/v1/usages`、`/maas/v1/usages/{ident}` 与 `/maas/v1/tasks/{ident}/usage` 始终返回完整最终收据。'
+            '- 仅任务详情 `GET /maas/v1/tasks/{ident}` 支持 `usage_type` 筛选（`images` / `tokens`），省略时返回完整最终收据（尚无最终收据时 `usage` 为 `null`）；三个专用用量接口 `/maas/v1/usages`、`/maas/v1/usages/{ident}` 与 `/maas/v1/tasks/{ident}/usage` 始终返回完整最终收据。'
         ),
     },
     'servers': [
@@ -1299,7 +1286,7 @@ doc = {
         {'name': '文件', 'description': '上传和下载 project 隔离的输入与结果文件。'},
         {'name': '异步任务', 'description': '受理、查询和取消持久任务。'},
         {'name': '模型能力', 'description': '查询已授权的公开模型名称，实际并发取决于可用容量。'},
-        {'name': '计量', 'description': '最终成功图片/页数与上游真实 token 用量事实，价格与计费归下游。'},
+        {'name': '计量', 'description': '成功处理的图片数与上游报告的 token 用量，价格与计费归下游。'},
     ],
     'paths': P,
     'components': {
@@ -1320,12 +1307,6 @@ doc = {
         'schemas': S,
     },
 }
-
-from merge_document_openapi import merge_document
-merge_document(doc)
-
-from merge_ovis_openapi import merge_ovis
-merge_ovis(doc)
 
 out_path = ROOT / 'docs/api/openapi.json'
 out_path.write_text(json.dumps(doc, ensure_ascii=False, indent=2) + '\n')

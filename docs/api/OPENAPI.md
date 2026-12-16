@@ -15,8 +15,6 @@
 | [多模态生成](MULTIMODAL.md) | `/responses` 的 `visionSchema` 或 `stream`，`/chat/completions` 的 `visionChat` 或 `visionChatStream` | Responses 取 `output`，Chat 取 `choices` |
 | [纯文本生成](TEXT.md) | `/responses` 的 `text`，`/chat/completions` 的 `textChat` 或 `textChatStream` | Responses 取 `output`，Chat 取 `choices` |
 | [通用文字识别](CONSUMER-OCR.md) | `/chat/completions` 的 `chatOCR`，`/ocr` 的 `base64`，`/tasks` 的 `inlineBase64` | 同步二次解析 `choices[0].message.content`，异步取 `result.lines` |
-| [单图信息提取](EXTRACTION.md) | `/tasks` 的 `ovisJsonObject` 或 `ovisJsonSchema` | `result.text` |
-| [文档解析](DOCUMENT.md) | `/tasks` 的 `documentReference`、`documentBase64` 或 `documentUrl` | `result.pages` 或 `result.markdown` |
 
 异步示例先返回任务 ID。用 [`GET /maas/v1/tasks/{ident}`](README.md#get-maasv1tasksident) 查询结果。
 
@@ -61,7 +59,7 @@ Responses 还可能收到 `response.incomplete`、`response.failed` 或 `error`�
 
 三个专用用量接口均返回完整的最终收据。分页查询可用 `start_time` 和 `end_time` 指定含起点、不含终点的入账时间窗口，并按 `source_type`（`task` 或 `sync`）及 `model` 筛选。翻页时将上一页的 `next_cursor` 原样传给 `cursor`，并保持筛选条件不变。同步调用断连后，可通过分页接口按时间窗口核对已入账的收据。
 
-仅任务详情 `GET /maas/v1/tasks/{ident}` 支持 `usage_type` 筛选（`images`、`pages` 或 `tokens`）。省略时返回完整的最终收据，尚无最终收据时 `usage` 为 `null`。Qwen Chat 和 Responses 共用 `TextChatUsage`，只计输入、输出 token，PP-OCRv4 的 token 用量状态为 `unavailable`。
+仅任务详情 `GET /maas/v1/tasks/{ident}` 支持 `usage_type` 筛选（`images` 或 `tokens`）。省略时返回完整的最终收据，尚无最终收据时 `usage` 为 `null`。Qwen Chat 和 Responses 共用 `TextChatUsage`，只计输入、输出 token，PP-OCRv4 的 token 用量状态为 `unavailable`。
 
 ## 生成和校验
 

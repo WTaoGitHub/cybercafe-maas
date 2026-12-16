@@ -104,7 +104,6 @@ def test_openapi_enum_and_open_string_contracts():
         ('ApiErrorDetail', 'code'),
         ('TaskError', 'code'),
         ('TaskView', 'error_code'),
-        ('DocumentLayoutBlock', 'label'),
     ):
         prop = schemas[schema_name]['properties'][field]
         assert 'enum' not in prop and 'example' in prop
@@ -114,12 +113,13 @@ def test_openapi_enum_and_open_string_contracts():
     assert 'enum' not in published_lang
     assert published_lang['anyOf'] == runtime_lang['anyOf']
 
-    expected_usage_types = list(get_args(UsageType))
-    assert params['UsageType']['schema']['enum'] == expected_usage_types
+    public_units = params['UsageType']['schema']['enum']
+    assert public_units == ['images', 'tokens']
+    assert set(public_units) <= set(get_args(UsageType))
+    assert set(params['UsageType']['examples']) == set(public_units)
     assert 'UsageTypeDetail' not in params and 'UsageTypeReceipt' not in params
     detail_usage_one_of = schemas['TaskDetail']['properties']['usage']['oneOf']
     assert {'$ref': '#/components/schemas/OCRUsage'} in detail_usage_one_of
-    assert {'$ref': '#/components/schemas/DocumentUsage'} in detail_usage_one_of
     assert {'type': 'null'} in detail_usage_one_of
 
     assert {'/maas/v1/usages', '/maas/v1/usages/{ident}', '/maas/v1/tasks/{ident}/usage'} <= paths.keys()
@@ -130,7 +130,7 @@ def test_openapi_enum_and_open_string_contracts():
     ):
         op = paths[receipt_path]['get']
         assert {'$ref': '#/components/parameters/UsageType'} not in op['parameters']
-        expected = {'OCRUsage', 'DocumentUsage'}
+        expected = {'OCRUsage'}
         if receipt_path == '/maas/v1/usages/{ident}':
             expected.add('TextChatUsage')
         variants = op['responses']['200']['content']['application/json']['schema']['oneOf']
@@ -144,9 +144,30 @@ def test_openapi_enum_and_open_string_contracts():
     assert list_op['responses']['200']['content']['application/json']['schema'] == {'$ref': '#/components/schemas/UsageList'}
 
     assert 'image_base64' in schemas['InlineImage']['properties']
-    assert 'prompt' in schemas['OvisOCRInput']['properties']
-    assert {'max_tokens', 'temperature', 'response_format'} <= schemas['OvisOCRParameters']['properties'].keys()
-    assert 'schema' in schemas['JsonSchemaSpec']['properties'] and 'schema_' not in schemas['JsonSchemaSpec']['properties']
+
+
+def test_customer_openapi_only_publishes_standard_ocr_tasks():
+    """Check the exported specs offline with pytest tests/maas/test_openapi_examples.py."""
+    docs = Path(__file__).resolve().parents[2] / 'docs/api'
+    hidden_markers = (
+        'ovisocr', 'ovisjson', 'unlimited-ocr', 'documentinput', 'documentresult',
+        'documentusage', 'document_url', 'successful_pages', 'application/pdf', '单图信息提取', '文档解析',
+    )
+    for name in ('openapi.json', 'openapi.yaml'):
+        text = (docs / name).read_text().lower()
+        for marker in hidden_markers:
+            assert marker not in text, (name, marker)
+
+    spec = json.loads((docs / 'openapi.json').read_text())
+    schemas = spec['components']['schemas']
+    task = schemas['TaskCreate']['properties']
+    assert task['input']['$ref'] == '#/components/schemas/OCRInput'
+    assert task['parameters']['$ref'] == '#/components/schemas/OCRParameters'
+    assert schemas['TaskDetail']['properties']['result']['oneOf'] == [
+        {'$ref': '#/components/schemas/OCRResult'}, {'type': 'null'},
+    ]
+    examples = spec['paths']['/maas/v1/tasks']['post']['requestBody']['content']['application/json']['examples']
+    assert {example['value']['model'] for example in examples.values()} == {'PP-OCRv4'}
 
 
 def test_customer_docs_only_advertise_listed_qwen_models():
