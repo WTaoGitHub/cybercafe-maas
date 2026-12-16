@@ -77,14 +77,22 @@ def test_failure_orphan_gc_and_no_broken_reference(env,monkeypatch,kind):
     assert not list(s.store.root.glob('art_*'))
 
 
-def test_large_inline_request_not_subject_to_old_64k_json_limit(env,monkeypatch):
+def test_task_json_limit_includes_all_fields_and_ignores_input_source(env,monkeypatch):
     client,s,_=setup(env,monkeypatch)
-    # A valid image followed by >64KiB whitespace in JSON still identifies the inline source.
-    value={'model':'ocr.default','input':{'image':{'image_base64':data_url()}}}
-    response=client.post('/maas/v1/tasks',headers={**headers(idem='large-inline'),'Content-Type':'application/json'},content=json.dumps(value)+' '*70000)
-    assert response.status_code==202
-    value['input']={'image':{'artifact_id':'art_example'}}
-    assert client.post('/maas/v1/tasks',headers={**headers(idem='large-ref'),'Content-Type':'application/json'},content=json.dumps(value)+' '*70000).status_code==413
+    def submit(key, image, size):
+        raw=json.dumps({'model':'ocr.default','input':{'image':image}}).encode().ljust(size,b' ')
+        return client.post('/maas/v1/tasks',headers={**headers(idem=key),'Content-Type':'application/json'},content=raw)
+
+    assert submit('large-inline',{'image_base64':data_url()},65537).status_code==202
+    with s.db.transaction() as c:
+        ident=c.execute('SELECT input_artifact_id FROM tasks').fetchone()['input_artifact_id']
+    ref={'artifact_id':ident}
+    limit=20*1024**2
+    assert submit('large-ref',ref,limit).status_code==202
+    response=submit('too-large-ref',ref,limit+1)
+    assert response.status_code==413 and response.json()['error']['code']=='REQUEST_SIZE'
+    assert submit('invalid',{'image_base64':'broken'},65537).status_code==422
+    assert counts(s)==[2,1]
 
 
 def test_commit_ack_loss_recovers_same_task_without_second_input(env,monkeypatch):

@@ -26,20 +26,6 @@ class JsonBodyLimit:
             if len(body)>limit:
                 await too_large();return
             if not event.get('more_body',False):break
-        if scope.get('path')=='/maas/v1/tasks' and len(body)>self.limit:
-            try:
-                value=json.loads(body)
-                inp = value['input']
-                image = inp.get('image')
-                document = inp.get('document')
-                inline = (
-                    isinstance(image, dict) and any(isinstance(image.get(key), str) for key in ('image_base64', 'data_url'))
-                    or isinstance(document, dict) and isinstance(document.get('document_base64'), str)
-                )
-            except (ValueError, KeyError, TypeError, AttributeError):
-                inline = False
-            if not inline:
-                await too_large();return
         sent=False
         async def replay():
             nonlocal sent

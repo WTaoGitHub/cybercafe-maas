@@ -25,6 +25,14 @@ def mock_fetch(monkeypatch,action=None):
     return calls
 
 
+def test_large_url_request_uses_task_limit(env,monkeypatch):
+    client,s,_=setup(env,monkeypatch)
+    calls=mock_fetch(monkeypatch)
+    raw=json.dumps({'model':'ocr.default','input':{'image':{'image_url':URL}}}).encode().ljust(65537,b' ')
+    response=client.post('/maas/v1/tasks',headers={**headers(idem='large-url'),'Content-Type':'application/json'},content=raw)
+    assert response.status_code==202 and calls==[URL] and counts(s)==[1,1]
+
+
 def test_remote_input_persisted_idempotency_no_redownload_and_result(env,monkeypatch):
     client,s,_=setup(env,monkeypatch);calls=mock_fetch(monkeypatch)
     r=post(client);assert r.status_code==202 and counts(s)==[1,1]
