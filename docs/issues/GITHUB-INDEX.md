@@ -46,6 +46,7 @@ Issue正文包含当前状态、既有优先级/排期、待办、验收条件�
 | 客户 API 文档 | [#138 按调用方式分组整理 MaaS 客户 API 文档](https://github.com/WTaoGitHub/cybercafe-maas/issues/138) | [六款模型共用五组指南](../api/README.md)，保留[统一 OpenAPI 规范](../api/OPENAPI.md) |
 | Qwen4 原生 Chat | [#139 为 Q4_K_XL 开放 MaaS Chat Completions](https://github.com/WTaoGitHub/cybercafe-maas/issues/139) | [多图、流式和结构化输出](../api/MULTIMODAL.md#chat-completions)，与 Responses 共享容量 |
 | E16 成功计量 | [#140 评审并收敛 MaaS 成功计量，复用 GPUStack 原生推理消耗统计](https://github.com/WTaoGitHub/cybercafe-maas/issues/140) | OPEN（[Next Release](https://github.com/WTaoGitHub/cybercafe-maas/milestone/1)，[方案比较与验收](../framework/ENHANCEMENTS.md#e16-success-metering)，待评审定案） |
+| Qwen4 局域网长稳 | [#142 Q4_K_XL 双路多图视频标注 12 小时压测](https://github.com/WTaoGitHub/cybercafe-maas/issues/142) | OPEN（[运行与验收](../../tests/deploy/qwen4_video/LAN-12H.md)，已准备，未开跑） |
 
 ## 状态和职责
 
