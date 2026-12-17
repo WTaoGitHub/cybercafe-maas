@@ -2,6 +2,12 @@
 
 2026-11-18 · [统一接入与迁移跟踪 #62](https://github.com/WTaoGitHub/cybercafe-maas/issues/62)
 
+## 长期架构决策
+
+2026-12-17 确认，**长期只维护一套 MaaS，各模型共用一个 PostgreSQL 业务任务库**。新增模型接入现有 MaaS，沿用统一的任务、权限和计量机制。旧文档库仅用于历史归档。
+
+[按模型跨库切换](TASK-CUTOVER.md)曾用于合并业务入口，后续拟退役其中的跨库导出和导入功能。[同库发布](UNLIMITED-OCR-2-CONTROLLED-RELEASE.md)仍需按模型暂停受理新异步任务、确认已有任务排空并恢复受理。本次决定不改变现有幂等保护，跨库工具仍在，连续切库问题由 [#123](https://github.com/WTaoGitHub/cybercafe-maas/issues/123) 跟踪。
+
 ### GPU 模型接入
 
 共用测试环境的新 GPU 模型使用 GPUStack 原生路由和就绪副本。MaaS 目录和容量池绑定其模型与路由，按现有入口验证推理、成功计量和副本重建。UNKNOWN 按现行策略留档并释放额度。[现役接入及验收](../../docs/framework/DYNAMIC-CONCURRENCY-IMPLEMENTATION.md#三个现役模型切换)
