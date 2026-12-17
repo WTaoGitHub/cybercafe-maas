@@ -4,9 +4,9 @@
 
 ## 支持的模型
 
-`qwen3.5-9b-fp8` 只接收文本。两种接口都支持流式和非流式，思考模式固定关闭，共用[并发和上下文额度](RESPONSES.md#模型与额度)。token 是模型处理文本的计量单位。需要图片或指定 JSON 结构时用[多模态生成](MULTIMODAL.md)。
+`qwen3.5-9b-fp8` 只接收文本。Chat 和 Responses 均支持流式和非流式，思考模式固定关闭。两种接口共享[并发额度](RESPONSES.md#模型与额度)，每个请求独立计算上下文用量。token 是模型处理文本的计量单位。需要图片或指定 JSON 结构时，请使用 [`qwen4-35b-a3b-ud-q4-k-xl`](MULTIMODAL.md)。
 
-9B 的 Chat 和 Responses [同步时限均为 60 秒](README.md#qwen-同步超时)。流式分片不会重置计时。客户端总超时还需留出上传、等待准入和网络传输时间。
+Chat 和 Responses 的[同步时限均为 60 秒](README.md#生成模型同步超时)。流式分片不会重置计时。客户端总超时还需留出上传、等待准入和网络传输时间。
 
 ## 快速开始
 
@@ -45,7 +45,7 @@ EOF
 ### 请求参数
 
 - `messages` 支持 `system`、`user`、`assistant` 角色，至少有一条 `user` 消息。内容可用字符串或 `{"type":"text","text":"..."}` 组成的数组。
-- `max_completion_tokens` 或 `max_tokens` 二选一。MaaS 接受 1–2048，默认 512。9B 的输入包含指令、历史消息和聊天模板。输入不足 2048 token 时，引擎按 `min(请求上限, 2048 - 输入 token 数)` 限制输出。输入 1800 token 时，默认最多生成 248 token。输入达到或超过 2048 token 时，返回 `400 UPSTREAM_REJECTED`。
+- `max_completion_tokens` 或 `max_tokens` 二选一。MaaS 接受 1–2048，默认 512。`qwen3.5-9b-fp8` 的输入包含指令、历史消息和聊天模板。输入不足 2048 token 时，引擎按 `min(请求上限, 2048 - 输入 token 数)` 限制输出。输入 1800 token 时，默认最多生成 248 token。输入达到或超过 2048 token 时，返回 `400 UPSTREAM_REJECTED`。
 - 流式和非流式均支持 `min_tokens`（整数 0–2048）。例如，`"min_tokens": 180, "max_tokens": 256` 让引擎至少生成 180 个 token 后才允许自然结束。省略或传 0 时允许随时自然结束。超时或断流可中断响应。下限超过请求上限时返回 `422 SYNC_INPUT`。若只超过调整后的有效上限，则返回 `400 UPSTREAM_REJECTED`。
 - 支持 `temperature` 和 `top_p`。`chat_template_kwargs.enable_thinking` 可省略或传 `false`，传 `true` 返回 422。
 

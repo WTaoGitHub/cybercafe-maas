@@ -64,7 +64,7 @@ Chat 的 `textChat`、`textChatStream`、`visionChat`、`visionChatStream` 和 `
 
 在 `POST /maas/v1/chat/completions` 下选 `visionChat`，可直接提交蓝、红两张内嵌图片。预期 `choices[0].message.content` 是包含 `first` 和 `second` 的 JSON 字符串。`visionChatStream` 使用相同输入并请求用量分片。见[双图示例](MULTIMODAL.md#chat-completions)。
 
-[同步时限](README.md#qwen-同步超时)按模型区分，`qwen3.5-9b-fp8` 为 60 秒，`qwen4-35b-a3b-ud-q4-k-xl` 为 120 秒。客户端总超时还需留出上传、等待准入和传输时间。
+[同步时限](README.md#生成模型同步超时)按模型区分，`qwen3.5-9b-fp8` 为 60 秒，`qwen4-35b-a3b-ud-q4-k-xl` 为 120 秒。客户端总超时还需留出上传、等待准入和传输时间。
 
 ### 生成客户端时注意可选字段
 

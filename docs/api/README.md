@@ -36,18 +36,25 @@ Chat 指 `/maas/v1/chat/completions`，Responses 指 `/maas/v1/responses`。模�
 
 ### 文本生成协议对照
 
-两组生成模型均支持 [Responses](RESPONSES.md)。已有 Chat 客户端可选 [Qwen4 多图 Chat](MULTIMODAL.md#chat-completions) 或 [9B 文本 Chat](TEXT.md#文本-chat)。同一模型的两种协议共享并发额度。流式响应通过同一连接逐段发送事件，需按协议判断是否成功结束。
+[`qwen3.5-9b-fp8`](TEXT.md#文本-chat) 和 [`qwen4-35b-a3b-ud-q4-k-xl`](MULTIMODAL.md#chat-completions) 均支持 Chat 和 [Responses](RESPONSES.md)。同一模型的两种协议共享并发额度。流式响应通过同一连接逐段发送事件，需按协议判断是否成功结束。
 
 | 协议 | 请求字段 | 非流式正文 | 流式正文 | 流式成功标记 |
 |---|---|---|---|---|
 | Responses | `input`、`max_output_tokens` | SDK 的 `output_text`，或读取 `output` 中的消息 | `response.output_text.delta` 事件的 `delta` | `response.completed` |
-| Qwen Chat | `messages`、`max_tokens` 或 `max_completion_tokens` | `choices[0].message.content` | `choices[0].delta.content` | `[DONE]` |
+| Chat Completions | `messages`、`max_tokens` 或 `max_completion_tokens` | `choices[0].message.content` | `choices[0].delta.content` | `[DONE]` |
 
 两种协议的非流式成功响应都可通过 `X-Usage-ID` 查收据。流式请求用[用量列表](#用量列表分页与对账)核对。
 
-### Qwen 同步超时
+<a name="qwen-同步超时"></a>
 
-Chat 和 Responses 使用相同的计时规则。MaaS 调用 GPUStack 时开始计时，时限为 `min(max_runtime_s, 120)` 秒。`max_runtime_s` 由服务端为每个模型配置，当前 **9B 为 60 秒，Qwen4 为 120 秒**。流式请求从建立上游连接到读完响应共用这段时间，收到分片不会重新计时。
+### 生成模型同步超时
+
+| `model` | Chat 和 Responses 的同步时限 |
+|---|---|
+| `qwen3.5-9b-fp8` | 60 秒 |
+| `qwen4-35b-a3b-ud-q4-k-xl` | 120 秒 |
+
+MaaS 调用 GPUStack 时开始计时，时限为 `min(max_runtime_s, 120)` 秒。`max_runtime_s` 由服务端为每个模型配置。流式请求从建立上游连接到读完响应共用这段时间，收到分片不会重新计时。
 
 客户端设置总超时时，请在模型时限之外为上传、等待准入和网络传输留出余量。输入处理和生成都耗时。若请求经常接近时限，可减少图片或历史消息，或调低 Chat 的 `max_completion_tokens`、Responses 的 `max_output_tokens`。
 
@@ -290,9 +297,9 @@ UNKNOWN不是任务查询的 status，而是内部远端活动状态；任务可
 | 项目 | 限制或行为 |
 |---|---|
 | 请求体 | Chat、Responses、`/maas/v1/ocr` 和 `/maas/v1/tasks` 的整个 JSON 请求体默认最多 20 MiB，包含 Base64 编码开销。任务使用 URL 或 `artifact_id` 时上限相同 |
-| 图片 | PNG/JPEG，解码后的文件默认最多 10 MiB，每张最多 2,000 万像素。Qwen4 Chat 和 Responses 多图均合计 10 MiB，最多 60 张 |
+| 图片 | PNG/JPEG，解码后的文件默认最多 10 MiB，每张最多 2,000 万像素。`qwen4-35b-a3b-ud-q4-k-xl` 的 Chat 和 Responses 每次请求最多 60 张，解码后合计不超过 10 MiB |
 | PDF | 无加密 PDF，1–10 页。文件上传或 `document_url` 下载最多 90 MiB，URL 下载总时限 10 秒。`document_base64` 解码后默认最多 10 MiB |
-| 并发 | 见 [Qwen 额度](RESPONSES.md#模型与额度)。同步额度满时可能返回 `429 SYNC_CAPACITY`。异步队列满时返回 `429 QUEUE_FULL`，排队时间计入任务总期限 |
+| 并发 | 见[生成模型的并发额度](RESPONSES.md#模型与额度)。同步额度满时可能返回 `429 SYNC_CAPACITY`。异步队列满时返回 `429 QUEUE_FULL`，排队时间计入任务总期限 |
 | 输入及结果文件 | 默认分别从上传或创建时起保留 24 小时，过期下载返回 410。活动任务引用保护只影响清理，不延长客户下载期限 |
 | 维护及断流 | 暂停接单时可能返回 503。单笔推理无法确认结束时记为 `UNKNOWN`，应先核对收据，避免重复提交 |
 
@@ -353,7 +360,7 @@ retryable表示错误类型的建议，不是无限重试许可。同步发送�
 | 异步任务 ID | `GET /maas/v1/tasks/{ident}/usage` |
 | 流式请求、响应头丢失或批量对账 | `GET /maas/v1/usages`，按入账时间、模型及来源筛选 |
 
-token 是模型处理文本和图片的计量单位。Qwen Chat 与 Responses 共用 `TextChatUsage` 收据，仅记录输入和输出 token。同一模型两个协议的收据会出现在同一模型列表中。Qwen4 的图片用量已包含在输入 token 中。
+token 是模型处理文本和图片的计量单位。`qwen3.5-9b-fp8` 和 `qwen4-35b-a3b-ud-q4-k-xl` 的 Chat 与 Responses 都使用 `TextChatUsage` 收据，只记录输入和输出 token。按模型查询时，结果包含该模型两种协议的收据。`qwen4-35b-a3b-ud-q4-k-xl` 的图片用量计入输入 token。
 
 - 新生成的异步 OCR 结果通过 `metering` 提供用量收据。历史文件可能仍含固定任务计数 `usage`。也可直接调用 `GET /maas/v1/tasks/{ident}/usage` 查询收据。
 - 同步单图 OCR 成功时响应头 `X-Usage-ID` 可用于 `GET /maas/v1/usages/{计量ID}` 查询；原 OCR/Chat 响应体不变。

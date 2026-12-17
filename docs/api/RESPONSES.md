@@ -4,11 +4,11 @@
 
 `POST /maas/v1/responses` · [客户手册](README.md) · [OpenAPI YAML](openapi.yaml) · [OpenAPI JSON](openapi.json)
 
-按任务选择[纯文本生成](TEXT.md)或[多模态生成](MULTIMODAL.md)。本页说明两组共用的请求格式、事件和收据。支持无状态文本生成，Qwen4 还支持多图、JSON Schema 以及两者组合。所有支持的输入都可选择流式或非流式。**两款模型均固定关闭思考，无需额外传参。**
+[`qwen3.5-9b-fp8`](TEXT.md) 和 [`qwen4-35b-a3b-ud-q4-k-xl`](MULTIMODAL.md) 均支持无状态文本生成，可选流式或非流式。**两款模型均固定关闭思考，无需额外传参。** 如需多图输入、按 JSON Schema 输出或同时使用这两项能力，请选择 `qwen4-35b-a3b-ud-q4-k-xl`。
 
 ## 快速开始
 
-按[接入说明](README.md#base-url)设置环境变量，选择 [9B 文本请求](TEXT.md#responses)或 [Qwen4 多图请求](MULTIMODAL.md#多图与-json-schema)。以下是 9B 计算 17 + 25 的响应。
+按[接入说明](README.md#base-url)设置环境变量。以下示例用 `qwen3.5-9b-fp8` [计算 17 + 25](TEXT.md#responses)。如需图片输入，见 [`qwen4-35b-a3b-ud-q4-k-xl` 的多图请求](MULTIMODAL.md#多图与-json-schema)。
 
 先检查 HTTP 状态，再检查响应体的 `status`。下面是非流式成功响应的字段节选，ID 和用量仅作示意。
 
@@ -36,11 +36,11 @@
 | `qwen3.5-9b-fp8` | 支持 | 不支持 | 与 Chat 共用 20 路 | 2,048 | 2,048 |
 | `qwen4-35b-a3b-ud-q4-k-xl` | 支持 | 支持 | 与 Chat 共用 2 路 | 33,792 | 8,192 |
 
-- 就绪实例是已加载模型、可以接单的推理服务。Qwen4 有一个就绪实例时可同时处理两笔请求。同一模型的流式和非流式请求共享额度，满载时可能返回 `429 SYNC_CAPACITY`。
+- 就绪实例是已加载模型、可以接单的推理服务。`qwen4-35b-a3b-ud-q4-k-xl` 有一个就绪实例时可同时处理两笔请求。同一模型的流式和非流式请求共享额度，满载时可能返回 `429 SYNC_CAPACITY`。
 - token 是模型处理文本和图片时使用的计量单位。每个请求的输入和输出共用上下文，并发请求各自计算。表中是当前部署参数，实际容量随实例就绪状态和运维设置变化。
-- Qwen4 要留足 8,192 token 输出，图片、文字和消息模板合计最多可占 25,600 token。见[60 张图的预算示例](MULTIMODAL.md#单次请求的输出预算)。
-- 9B 的输入包含指令、历史消息和聊天模板。输入不足 2048 token 时，引擎按 `min(请求上限, 2048 - 输入 token 数)` 限制输出。输入 1800 token 时，默认上限 512 会缩至 248。响应中的 `max_output_tokens` 可回显调整后的上限，实际输出量见 `usage.output_tokens`。输入达到或超过 2048 token 时返回 `400 UPSTREAM_REJECTED`，请求上限超过 2048 时返回 `422 SYNC_INPUT`。
-- 只使用 `GET /maas/v1/models` 返回的授权名称。也可用 [Qwen4 多图 Chat](MULTIMODAL.md#chat-completions) 或 [9B 文本 Chat](TEXT.md#文本-chat)。这两款模型均不通过异步任务接口提交。
+- `qwen4-35b-a3b-ud-q4-k-xl` 要留足 8,192 token 输出，图片、文字和消息模板合计最多可占 25,600 token。见[60 张图的预算示例](MULTIMODAL.md#单次请求的输出预算)。
+- `qwen3.5-9b-fp8` 的输入包含指令、历史消息和聊天模板。输入不足 2048 token 时，引擎按 `min(请求上限, 2048 - 输入 token 数)` 限制输出。输入 1800 token 时，默认上限 512 会缩至 248。响应中的 `max_output_tokens` 可回显调整后的上限，实际输出量见 `usage.output_tokens`。输入达到或超过 2048 token 时返回 `400 UPSTREAM_REJECTED`，请求上限超过 2048 时返回 `422 SYNC_INPUT`。
+- 通过 `GET /maas/v1/models` 查看已授权的模型。也可使用 Chat，见 [`qwen3.5-9b-fp8` 的文本示例](TEXT.md#文本-chat)和 [`qwen4-35b-a3b-ud-q4-k-xl` 的多图示例](MULTIMODAL.md#chat-completions)。表中两款模型均不通过异步任务接口提交。
 
 ## Python SDK
 
@@ -107,21 +107,28 @@ with client.responses.create(
         raise RuntimeError("流结束时未收到终态事件")
 ```
 
-上例使用 Qwen4。纯文本请求也可将 `model` 改为 `qwen3.5-9b-fp8`。多图流式输出的 JSON 解析见[多模态响应](MULTIMODAL.md#响应与计量)。
+上例使用 `qwen4-35b-a3b-ud-q4-k-xl`。纯文本请求也可将 `model` 改为 `qwen3.5-9b-fp8`。多图流式输出的 JSON 解析见[多模态响应](MULTIMODAL.md#响应与计量)。
 
 ## 请求参数
 
 | 字段 | 约束及默认值 |
 |---|---|
-| `model`、`input` | 必填。`input` 接收非空字符串或 1–128 条消息。9B 的消息数组必须包含 `user`，Qwen4 无此要求。`content` 可为非空字符串或 1–128 个内容项。两款模型均支持 `input_text`，仅 Qwen4 的 `user` 和 `assistant` 可含 `input_image`。`system` 和 `developer` 仅接受文本。违反角色限制时返回 `422 SYNC_INPUT`，`error.param=input` |
+| `model`、`input` | 必填。`input` 接收非空字符串或 1–128 条消息。每条消息的 `content` 可为非空字符串或 1–128 个内容项。见下方的消息限制 |
 | `instructions` | 可选的非空指令字符串 |
 | `max_output_tokens` | 正整数，默认 512，按上表限制。Chat 的 `max_tokens`、`min_tokens` 不适用 |
 | `temperature`、`top_p` | 可选，分别为 0–2 和大于 0 且不超过 1 |
 | `stream`、`store` | 均默认 `false`。`store` 仅允许 `false`。不支持按 ID 续聊、工具或后台任务 |
 | `reasoning.effort` | 仅接受 `none`，传 `low`、`medium` 或 `high` 返回 422 |
 | `chat_template_kwargs.enable_thinking` | 仅接受 `false`。传 `true` 或与 `reasoning` 同传均返回 422 |
-| `seed` | 仅 Qwen4，整数 0–2,147,483,647。`0` 是有效种子，省略或传 `null` 时不指定种子。固定种子可提高输出一致性，但不保证逐字复现 |
-| `text.format` | 默认普通文本 `{"type":"text"}`。仅 Qwen4 支持 `{"type":"json_object"}` 和 `type=json_schema`。只有 `json_schema` 需要 `name`、`schema`，另可选传 `strict`（默认 `false`）和 `description`（最多 1,024 字符） |
+| `seed` | 仅 `qwen4-35b-a3b-ud-q4-k-xl` 支持，整数 0–2,147,483,647。`0` 是有效种子，省略或传 `null` 时不指定种子。固定种子可提高输出一致性，但不保证逐字复现 |
+| `text.format` | 默认普通文本 `{"type":"text"}`。仅 `qwen4-35b-a3b-ud-q4-k-xl` 支持 `{"type":"json_object"}` 和 `type=json_schema`。只有 `json_schema` 需要 `name`、`schema`，另可选传 `strict`（默认 `false`）和 `description`（最多 1,024 字符） |
+
+当 `input` 是消息数组时，按 `model` 检查以下限制。违反角色限制时返回 `422 SYNC_INPUT`，`error.param=input`。
+
+| `model` | 必须包含 `user` 消息 | 支持的内容项 |
+|---|---|---|
+| `qwen3.5-9b-fp8` | 是 | 仅 `input_text` |
+| `qwen4-35b-a3b-ud-q4-k-xl` | 否 | 所有角色都可用 `input_text`。仅 `user` 和 `assistant` 可用 `input_image`，`system` 和 `developer` 仅接受文本 |
 
 SDK 传递扩展字段时使用 `extra_body`，例如 `extra_body={"seed": 42}`。仅传本页列出的字段。不要套用 Chat 的 `messages`、`response_format` 或 `stream_options`。
 
@@ -136,9 +143,9 @@ SDK 传递扩展字段时使用 `extra_body`，例如 `extra_body={"seed": 42}`�
 | `failed` | `response.failed` | 本次失败，不产生成功收据 |
 | 超时且结果未确认时返回 `503 UNKNOWN_BACKEND_ACTIVITY` | 开流前同非流式，开流后收到 `error` 或断流 | 保留请求 ID 和时间，先核对已入账收据。服务端可能已完成，重发可能重复计量 |
 
-[同步超时](README.md#qwen-同步超时)为 9B 60 秒、Qwen4 120 秒。流式和非流式相同，收到分片不会延长时限。
+[同步时限](README.md#生成模型同步超时)按模型区分，`qwen3.5-9b-fp8` 为 60 秒，`qwen4-35b-a3b-ud-q4-k-xl` 为 120 秒。流式和非流式相同，收到分片不会延长时限。
 
-两款 Qwen 达到输出上限时与 Chat 的 `finish_reason=length` 一样计量。响应仍为 `incomplete`，请勿把截断的正文当作完整 JSON 解析。上游用量缺失或无效时，收据标记 `tokens.status=unavailable`，不估算用量。
+`qwen3.5-9b-fp8` 和 `qwen4-35b-a3b-ud-q4-k-xl` 达到输出上限时，Responses 与 Chat 的 `finish_reason=length` 一样按实际用量计量。响应仍为 `incomplete`，请勿把截断的正文当作完整 JSON 解析。上游用量缺失或无效时，收据标记 `tokens.status=unavailable`，不估算用量。
 
 非流式正常完成或因输出上限截断时，从响应头读取 `X-Usage-ID`，赋给下方的 `USAGE_ID`。流式在发送对应终态事件前入账，不返回此响应头，用第二条命令按来源和模型查列表。
 
