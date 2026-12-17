@@ -7,7 +7,7 @@ import threading
 import time
 import httpx
 import pytest
-from test_integration import env,headers,sync_setup
+from test_integration import env,headers,sync_setup,expose_benchmark_model
 from test_consumer_ocr import png,response
 from maas_bench.backend import DatabaseObserver,TaskBackend
 from maas_bench.contracts import Parameters
@@ -20,6 +20,7 @@ def setup(env,monkeypatch,tmp_path):
     lines=[{'text':'hello','score':.9,'box':[[0,0],[2,0],[2,2],[0,2]]}]
     client,s,settings=sync_setup(env,monkeypatch,lambda req:httpx.Response(200,content=response(lines)))
     client.headers.update(headers())
+    expose_benchmark_model(env, 'ocr.default')
     image=tmp_path/'input.png';image.write_bytes(png())
     manifest=tmp_path/'manifest.json';manifest.write_text(json.dumps([{'id':'one','file':image.name,'sha256':hashlib.sha256(image.read_bytes()).hexdigest()}]))
     quality=tmp_path/'quality.json';quality.write_text(json.dumps({'items':{'one':{'text_sha256':hashlib.sha256(b'hello').hexdigest()}}}))

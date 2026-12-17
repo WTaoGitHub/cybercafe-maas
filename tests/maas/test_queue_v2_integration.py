@@ -1,6 +1,6 @@
 """Real disposable PG + mock inference; production source/configuration untouched."""
 import pytest
-from test_integration import env,submit,headers
+from test_integration import env,submit,headers,expose_benchmark_model
 from maas_bench.backend import DatabaseObserver,TaskBackend
 from maas_bench.queue_policy import CompletionClock
 from maas_bench.experiment import fresh_namespace
@@ -47,6 +47,7 @@ def test_v2_arrival_measurement_with_real_api_db_and_mock_runtime(env,tmp_path,m
     import maas_bench.arrival_point as point
     from maas_bench.queue_policy import assess
     client,s,settings,*_=env;settings.max_running=settings.max_project_running=4
+    expose_benchmark_model(env)
     config,policy=setup(tmp_path)
     params=dict(replicas=4,executors=4,global_limit=4,project_limit=4,global_queue=25,project_queue=25,vram_claim_bytes=2147483648)
     fixtures={'fixtures':[{'input':{'text':'mock-input'},'parameters':{}}]};manifest=tmp_path/'fixtures.json';save_private(manifest,fixtures)

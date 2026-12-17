@@ -1,5 +1,7 @@
 """Admission and drain against real disposable PG/API; inference explicitly mocked."""
 import hashlib
+import httpx
+import json
 import time
 import threading
 from test_integration import env
@@ -13,8 +15,11 @@ from maas_platform.worker import Worker
 def prepared(env,monkeypatch,tmp_path):
     client,s,settings,cfg,obs,lines=setup(env,monkeypatch,tmp_path)
     client.app.state.service.settings.max_project_queued=1
-    def execute(self,ctx):return {'text':'hello','lines':lines,'elapsed_ms':1,'node':'mock-only'}
-    monkeypatch.setattr('maas_platform.ocr_connector.OCRAdapter.execute',execute)
+    def upstream(request):
+        result = {'text':'hello','lines':lines,'elapsed_ms':1,'node':'mock-only'}
+        return httpx.Response(200, json={'choices':[{'message':{'content':json.dumps(result)}}]})
+    monkeypatch.setattr('maas_platform.ocr_connector.inference_client',
+                        lambda **kw:httpx.AsyncClient(transport=httpx.MockTransport(upstream),**kw))
     art=client.post('/maas/v1/artifacts',content=png(),headers={'Content-Type':'image/png'}).json()['id']
     fixtures=[{'input':{'image':{'artifact_id':art}},'sha256':hashlib.sha256(png()).hexdigest(),'expected_text_sha256':hashlib.sha256(b'hello').hexdigest()}]
     backend=TaskBackend(client,obs,fixtures);backend.prepare()
