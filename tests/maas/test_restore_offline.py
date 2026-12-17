@@ -115,3 +115,25 @@ def test_unverified_plaintext_never_published(tmp_path, monkeypatch, failure):
         assert output.read_bytes() == b"retained"
         output.unlink()
     assert set(tmp_path.iterdir()) == {encrypted, receipt, key}
+
+
+@pytest.mark.parametrize("bad_field", [None, "ciphertext_hmac_sha256", "ciphertext_sha256", "archive_sha256"])
+def test_control_tar_authenticates_ciphertext_and_checks_both_digests(tmp_path, bad_field):
+    data = pack({"control.json": b"{}"})
+    encrypted, receipt, key, output = encrypt(tmp_path, data, control=True)
+    info = json.loads(receipt.read_bytes())
+    info["format"] = "tar"
+    info["ciphertext_bytes"] = info.pop("encrypted_bytes")
+    info["ciphertext_hmac_sha256"] = info.pop("hmac_sha256")
+    info["ciphertext_sha256"] = hashlib.sha256(encrypted.read_bytes()).hexdigest()
+    info["archive_sha256"] = hashlib.sha256(data).hexdigest()
+    if bad_field:
+        info[bad_field] = "0" * 64
+    receipt.write_text(json.dumps(info))
+    if bad_field:
+        with pytest.raises(ValueError, match="authentication failed|digest mismatch"):
+            restore(encrypted, receipt, key, output, control=True)
+        assert set(tmp_path.iterdir()) == {encrypted, receipt, key}
+    else:
+        restore(encrypted, receipt, key, output, control=True)
+        assert output.read_bytes() == data

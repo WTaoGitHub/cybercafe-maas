@@ -191,7 +191,7 @@ python3 scripts/maas/runtime/maintenance_control.py --config "$MAAS_MAINT_CONFIG
 
 [离线工具](../../scripts/maas/restore_offline.py)先用原密钥核对密文大小和回执中的 HMAC-SHA256，再用 AES-256-CBC 和 PBKDF2（200000 次迭代）解密。任务快照还须通过归档 SHA-256、清单、成员大小与摘要、内外层归档路径检查。只生成新的私有文件，不解包、不连接主机、不写数据库、不覆盖既有文件。验证失败时保留原件，先核对回执和密钥，禁止绕过认证。
 
-恢复演练仅使用隔离库和私有文件目录。配套核对 `database.dump`、`artifacts.tar`、`config.tar` 和 `manifest.json`，验证任务、成功事件、结果摘要与凭据权限。E9 控制材料使用独立的 [`--control` 流程](../../tests/maas/fixtures/README.md#e9-仓库补充包)，需按包类型另验内容。完成或意外中断后核对并清除本次专用目录中的明文和临时副本。原位恢复须单独安排，先隔离写入并保留故障卷与日志。
+恢复演练仅使用隔离库和私有文件目录。配套核对 `database.dump`、`artifacts.tar`、`config.tar` 和 `manifest.json`，验证任务、成功事件、结果摘要与凭据权限。E9 控制材料用同一命令加 `--control`，传入对应的密文、回执和输出路径。控制归档回执含 `ciphertext_hmac_sha256` 时，工具还会核对密文及明文的 SHA-256。其余控制材料按回执校验密文。解密后按包类型另验内容，见[控制材料恢复说明](../../results/maas-control-plane-baseline-20261203/SAME-HOST-ROLLBACK.md)和[仓库补充包示例](../../tests/maas/fixtures/README.md#e9-仓库补充包)。完成或意外中断后核对并清除本次专用目录中的明文和临时副本。原位恢复须单独安排，先隔离写入并保留故障卷与日志。
 
 ## 9. 发布与回退
 

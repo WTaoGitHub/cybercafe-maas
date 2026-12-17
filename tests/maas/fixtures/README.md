@@ -14,7 +14,7 @@ python3 tests/maas/fixtures/verify_ocr_result.py document.unlimited-ocr-2 result
 
 ## E9 仓库补充包
 
-使用[离线恢复工具](../../../scripts/maas/restore_offline.py)和原密钥。按[运维手册](../../../docs/handbooks/OPERATIONS.md#8-备份异机保管与恢复)准备私有目录 `PRIVATE_DIR`，将 `BUNDLE` 设为受控的仓库补充包目录。E9 回执只提供密文校验，须在解密后执行第二步，核对所有随包对象的摘要、大小、清单引用和标签归属。两步均在仓库根目录执行。
+使用[离线恢复工具](../../../scripts/maas/restore_offline.py)和原密钥。按[运维手册](../../../docs/handbooks/OPERATIONS.md#8-备份异机保管与恢复)准备私有目录 `PRIVATE_DIR`，将 `BUNDLE` 设为受控的仓库补充包目录。仓库补充包的回执只提供密文校验，须在解密后执行第二步，核对所有随包对象的摘要、大小、清单引用和标签归属。两步均在仓库根目录执行。
 
 ```sh
 .venv-maas/bin/python -m scripts.maas.restore_offline --control \

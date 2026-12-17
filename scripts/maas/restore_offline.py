@@ -12,11 +12,13 @@ import tempfile
 from maas_platform.backup_validation import validate_members
 
 
-def verify_snapshot(path: Path, expected_digest: str) -> None:
+def verify_digest(path: Path, expected: str) -> None:
     with path.open("rb") as stream:
-        if hashlib.file_digest(stream, "sha256").hexdigest() != expected_digest:
-            raise ValueError("Snapshot digest mismatch")
+        if hashlib.file_digest(stream, "sha256").hexdigest() != expected:
+            raise ValueError("Backup digest mismatch")
 
+
+def verify_snapshot(path: Path) -> None:
     files = {"database.dump", "artifacts.tar", "config.tar"}
     with tarfile.open(path, "r:") as archive:
         validate_members(archive.getmembers(), files | {"manifest.json"})
@@ -44,11 +46,22 @@ def restore(ciphertext: Path, receipt: Path, key: Path, output: Path, *, control
     if not secret:
         raise ValueError("Missing recovery key")
     info = json.loads(receipt.read_bytes())
+    if not isinstance(info, dict):
+        raise ValueError("Expected a JSON receipt")
     if control:
         if "id" in info or not (info.get("format") or info.get("scheme")):
             raise ValueError("Expected an E9 control receipt")
-    elif not info.get("archive_sha256"):
+    elif not info.get("id") or not info.get("archive_sha256"):
         raise ValueError("Missing snapshot digest")
+
+    # The E9 control tar uses a separate receipt schema with both SHA-256 digests.
+    control_tar = control and any(k.startswith("ciphertext_") for k in info)
+    if control_tar:
+        if "hmac_sha256" in info or "encrypted_bytes" in info or not info.get("archive_sha256"):
+            raise ValueError("Invalid control archive receipt")
+        size, tag = info["ciphertext_bytes"], info["ciphertext_hmac_sha256"]
+    else:
+        size, tag = info["encrypted_bytes"], info["hmac_sha256"]
 
     # Only decrypt the exact bytes authenticated, even if the source changes during recovery.
     with tempfile.TemporaryDirectory(dir=output.parent) as work:
@@ -58,10 +71,10 @@ def restore(ciphertext: Path, receipt: Path, key: Path, output: Path, *, control
             for block in iter(lambda: source.read(1024 * 1024), b""):
                 mac.update(block)
                 target.write(block)
-        if copy.stat().st_size != info["encrypted_bytes"] or not hmac.compare_digest(
-            mac.hexdigest(), info["hmac_sha256"]
-        ):
+        if copy.stat().st_size != size or not hmac.compare_digest(mac.hexdigest(), tag):
             raise ValueError("Ciphertext authentication failed")
+        if control_tar:
+            verify_digest(copy, info["ciphertext_sha256"])
 
         plain = Path(work) / "plaintext"
         with plain.open("xb") as target:
@@ -71,8 +84,10 @@ def restore(ciphertext: Path, receipt: Path, key: Path, output: Path, *, control
                  "-pass", "stdin", "-in", str(copy)],
                 input=secret, stdout=target, stderr=subprocess.PIPE, check=True,
             )
+        if "archive_sha256" in info:
+            verify_digest(plain, info["archive_sha256"])
         if not control:
-            verify_snapshot(plain, info["archive_sha256"])
+            verify_snapshot(plain)
         # Publish only a complete result, without replacing even a concurrently created path.
         os.link(plain, output)
 
