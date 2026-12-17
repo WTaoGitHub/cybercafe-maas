@@ -21,6 +21,7 @@ docker compose --env-file "$DEPLOY_ENV" -f "$STACK/compose.yaml" \
 
 - `fixed_gpu` 表示指定了具体 GPU，`fixed_worker` 表示指定了 worker 名称。按[部署规范](../../../../../AGENTS.md#模型部署)核对绑定原因。获准保留绑定的部署也由人工管理副本数。依赖 `worker-name` 的旧冷启动试点不能通过常规调节器自动起副本。
 - `unsupported_gpu_count` 表示副本卡数不受支持。自动选卡的单卡部署可用 `gpu_selector: null`，也可设置 `gpu_ids: []` 和 `gpus_per_replica: 1`。普通分组标签仍然生效。
+- `gpu_ids_required` 表示已有选卡对象缺少设备列表或列表为 `null`。GPUStack 2.2.3 在零副本时允许保留此配置，扩容时却会[遍历设备列表](https://github.com/gpustack/gpustack/blob/v2.2.3/gpustack/routes/models.py#L474)。需要自动选卡时将列表设为 `[]`，或在无需指定卡数时将整个 `gpu_selector` 设为 `null`。
 - 调节器保留这些部署的当前目标和资源占用，不主动改写选卡配置。其他部署仍受显存、在途启动数和未确认写入等保护约束。仅在确认模型满足自动调度条件后，通过 GPUStack 修正配置。下次完整观测应不再列出该模型，资源不足导致的 Pending 缩容须重新连续观察 180 秒。
 
 ## 交接和原机回退
