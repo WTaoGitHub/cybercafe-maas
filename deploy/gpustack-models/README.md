@@ -52,7 +52,9 @@ cmd=(python3 -B deploy/gpustack-models/apply.py
 "${cmd[@]}"
 ```
 
-检查目标集群、模型、后端版本、访问策略及副本数。仅原版 FL2VA 需要在数组里增加 `--gpu-id "$TARGET_GPU"`，值按目标环境的 `worker-name:cuda:0` 格式填写，先核实该机拥有清单中的 Tela 本地缓存。其他配置由 GPUStack 自动选择 worker。
+检查目标集群、模型、后端版本、访问策略和副本数。按[模型部署规范](../../AGENTS.md#模型部署)，常规部署由 GPUStack 自动选卡。可用 `worker_selector` 按业务组等标签筛选，禁止通过 `worker-name` 或其他标签绑定具体节点。优先使用 `gpu_selector: null`，也可用 `gpus_per_replica` 指定每个副本的正整数卡数，此时 `gpu_ids` 应省略或留空。MaaS 自动调节只支持单卡副本。清单检查覆盖脚本预览和创建，通过 GPUStack 网页或 API 操作时也需遵守相同规范。
+
+唯一固定设备例外是[原版 FL2VA](models/minimax-h3-fl2va-int4.yaml)，其 Tela 权重仅缓存于目标 worker。先核实缓存，取得用户明确批准，在部署记录中写明原因、目标集群、worker 和 GPU 编号。仅该清单可在预览和创建的命令数组中加 `--gpu-id "$TARGET_GPU"`，格式为 `worker-name:cuda:0`。权重改用共享存储后应撤销例外，恢复自动调度。
 
 ```sh
 # 在授权发布窗口创建，再按原参数只读查询

@@ -10,6 +10,45 @@ from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_ope
 import yaml
 
 
+LOCAL_FL2VA = Path(__file__).resolve().parent / "models/minimax-h3-fl2va-int4.yaml"
+
+
+def configure_placement(config, model, gpu_id):
+    labels = model["worker_selector"]
+    if labels is None:
+        labels = {}
+    if not isinstance(labels, dict) or not all(
+            isinstance(k, str) and k.strip() and isinstance(v, str) and v.strip()
+            for k, v in labels.items()):
+        raise ValueError("Expected worker labels with nonempty string keys and values")
+    selector = model["gpu_selector"]
+    if selector is None:
+        selector = {}
+    if not isinstance(selector, dict) or selector.keys() - {"gpu_ids", "gpus_per_replica"}:
+        raise ValueError("Invalid GPU selector")
+    count = selector.get("gpus_per_replica")
+    if count is not None and (type(count) is not int or count < 1):
+        raise ValueError("Expected a positive integer for gpus_per_replica")
+
+    # Only this archived deployment needs files cached on one specific worker.
+    if config.resolve() == LOCAL_FL2VA:
+        if (model["name"] != LOCAL_FL2VA.stem or model["backend"] != "tela-h3-w4a8-custom"
+                or model["source"] != "local_path"
+                or model["local_path"] != "/srv/maas/model-cache/tela-v0.5.18-fl2va/SHA256SUMS"
+                or labels != {"worker-name": "<WORKER>"}
+                or selector.get("gpu_ids") != ["<GPU>"] or count != 1):
+            raise ValueError("Unexpected worker-local FL2VA configuration")
+        if not gpu_id or not re.fullmatch(r"[\w.-]+:cuda:[0-9]+", gpu_id):
+            raise ValueError("Worker-local files require an approved --gpu-id worker-name:cuda:index")
+        model["worker_selector"] = {"worker-name": gpu_id.split(":")[0]}
+        selector["gpu_ids"] = [gpu_id]
+    elif gpu_id is not None or "worker-name" in labels or selector.get("gpu_ids") not in (None, []):
+        raise ValueError("This deployment requires automatic placement")
+    elif model["gpu_selector"] is not None:
+        # GPUStack 2.2.3 iterates gpu_ids when replicas > 0, even for count-only selectors.
+        selector["gpu_ids"] = []
+
+
 def render(config, registry, cluster_id, *, replicas=None, gpu_id=None):
     if registry is not None and (
             not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.-]*(?::[0-9]{1,5})?", registry)
@@ -49,16 +88,7 @@ def render(config, registry, cluster_id, *, replicas=None, gpu_id=None):
     if not ((model["source"] == "model_scope" and model.get("model_scope_model_id"))
             or (model["source"] == "local_path" and model.get("local_path"))):
         raise ValueError("Expected a ModelScope model or a local model path")
-    selector = model["gpu_selector"] or {}
-    if model["worker_selector"] == {"worker-name": "<WORKER>"}:
-        if selector.get("gpu_ids") != ["<GPU>"]:
-            raise ValueError("Missing target GPU placeholder")
-        if not gpu_id or not re.fullmatch(r"[\w.-]+:cuda:[0-9]+", gpu_id):
-            raise ValueError("Worker-local files require --gpu-id worker-name:cuda:index")
-        model["worker_selector"] = {"worker-name": gpu_id.split(":")[0]}
-        selector["gpu_ids"] = [gpu_id]
-    elif gpu_id or model["worker_selector"] or selector.get("gpu_ids"):
-        raise ValueError("This deployment requires automatic placement")
+    configure_placement(config, model, gpu_id)
     if replicas is not None:
         model["replicas"] = replicas
     if type(model["replicas"]) is not int or model["replicas"] not in (0, 1):
@@ -199,7 +229,7 @@ def main():
     parser.add_argument("--config", required=True, type=Path, help="Path to models/<name>.yaml")
     parser.add_argument("--registry", help="Private registry host[:port]")
     parser.add_argument("--replicas", type=int, choices=(0, 1), help="Target for new deployments only")
-    parser.add_argument("--gpu-id", help="worker-name:cuda:index for worker-local files only")
+    parser.add_argument("--gpu-id", help="Approved worker-name:cuda:index for the local FL2VA cache only")
     parser.add_argument("--cluster-id", type=int, required=True)
     parser.add_argument("--url")
     parser.add_argument("--key-file", type=Path)

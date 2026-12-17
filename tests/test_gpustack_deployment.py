@@ -209,6 +209,35 @@ class DeploymentTest(unittest.TestCase):
             deploy(self.api, *render(config, "registry.example", 47), apply=True)
         self.assertEqual(len(self.posts), 2)
 
+    def test_group_labels_and_gpu_counts_leave_device_choice_to_gpustack(self):
+        for selector in (None, {}, {"gpu_ids": [], "gpus_per_replica": 1},
+                         {"gpus_per_replica": 2}, {"gpu_ids": None, "gpus_per_replica": 1}):
+            with self.subTest(selector=selector):
+                model = dict(self.model, worker_selector={"group": "ocr"}, gpu_selector=selector)
+                expected = deepcopy(model)
+                if selector is not None:
+                    expected["gpu_selector"]["gpu_ids"] = []
+                package["configure_placement"](QWEN, model, None)
+                self.assertEqual(model, expected)
+
+    def test_reject_pinning_and_malformed_selectors(self):
+        for fields in ({"worker_selector": {"group": "ocr", "worker-name": "one"}},
+                       {"gpu_selector": {"gpu_ids": ["one:cuda:0"]}},
+                       {"gpu_selector": {"gpu_ids": ""}},
+                       {"worker_selector": {"group": 1}},
+                       {"gpu_selector": []},
+                       {"gpu_selector": {"unknown": "one"}},
+                       *({"gpu_selector": {"gpus_per_replica": x}} for x in (0, -1, 1.5, True, "1"))):
+            with self.subTest(fields=fields), self.assertRaises(ValueError):
+                package["configure_placement"](QWEN, dict(self.model, **fields), None)
+
+    def test_worker_local_placeholders_do_not_grant_an_exception(self):
+        local = package["yaml"].safe_load(LOCAL.read_text())["model"]
+        for path, model in ((QWEN, local), (LOCAL, dict(local, local_path="/shared/weights")),
+                            (LOCAL, dict(local, name="another-model"))):
+            with self.subTest(path=path, name=model["name"]), self.assertRaises(ValueError):
+                package["configure_placement"](path, model, "one:cuda:0")
+
     def test_community_defaults_and_environment_drift(self):
         config = ROOT / "models/minicpm5-15b-a2.5b-q4-k-m.yaml"
         args = render(config, None, 47)
