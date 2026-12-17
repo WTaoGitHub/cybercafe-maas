@@ -1242,7 +1242,9 @@ add(
     f'`{TEXT_MODEL}` 仅支持文本，Qwen4（`{VISION_CHAT_MODEL}`）支持文本和多图，两者均可流式返回。'
     'PP-OCRv4 仅支持非流式单图识别。先确认 `choices[0].message.content` 存在且为字符串，再解析其中的 OCR JSON。\n\n'
     '- 两款 Qwen 的 `messages` 必须包含 `user` 消息。只支持 `system`、`user`、`assistant` 角色。'
-    'Qwen4 仅允许在 `user` 消息中放图片。9B 不接受 `response_format`，普通文本也请省略此参数。\n'
+    '9B 不接受 `response_format`，普通文本也请省略此参数。\n'
+    '- 为兼容 OpenAI Chat Completions 的消息格式，Qwen4 Chat 只允许在 `user` 消息中放图片。'
+    '如果 `assistant` 历史消息需要带图，请改用 `POST /maas/v1/responses`，将图片作为 `input_image` 传入。\n'
     '- 两款 Qwen 均只支持关闭思考，开启时返回 422。可省略 `chat_template_kwargs` 或指定 `chat_template_kwargs.enable_thinking=false`。'
     'OpenAI Python SDK 通过 `extra_body` 传递扩展参数 `chat_template_kwargs` 和 9B 的 `min_tokens`。'
     '不支持 `reasoning_effort`、`reasoning`、`store`、`tools`、`stop` 和 `n`。'
@@ -1310,6 +1312,10 @@ add(
     codes=SYNC_ERRORS, overrides=sync_errors(responses=False),
 )
 chat_media = P['/maas/v1/chat/completions']['post']['responses']['200']['content']
+text_chat_usage = {
+    'prompt_tokens': 27, 'completion_tokens': 3, 'total_tokens': 30,
+    'completion_tokens_details': {'reasoning_tokens': 0},
+}
 chat_media['application/json']['examples'] = {
     'textChat': {
         'summary': 'Qwen3.5-9B 纯文本回复',
@@ -1319,8 +1325,7 @@ chat_media['application/json']['examples'] = {
             'choices': [{'index': 0, 'message': {'role': 'assistant', 'content': '42', 'refusal': None,
                                                 'audio': None, 'function_call': None, 'reasoning': None},
                          'logprobs': None, 'finish_reason': 'stop'}],
-            'usage': {'prompt_tokens': 27, 'completion_tokens': 3, 'total_tokens': 30,
-                      'completion_tokens_details': {'reasoning_tokens': 0}},
+            'usage': text_chat_usage,
         },
     },
     'visionChat': {
@@ -1384,8 +1389,7 @@ chat_media['text/event-stream'] = {
             chat_chunk(TEXT_MODEL, 'chatcmpl-text', {'content': '2'}),
             chat_chunk(TEXT_MODEL, 'chatcmpl-text', {'content': ''}, 'stop'),
             chat_chunk(TEXT_MODEL, 'chatcmpl-text', usage={
-                'prompt_tokens': 26, 'completion_tokens': 3, 'total_tokens': 29,
-                'completion_tokens_details': {'reasoning_tokens': 0},
+                **text_chat_usage,
                 'time_to_first_token_ms': 61, 'time_per_output_token_ms': 13, 'tokens_per_second': 76.92,
             }),
         ], '开启 include_usage。拼接两段正文得到 42，读取用量后等待 [DONE]。'),
@@ -1511,6 +1515,8 @@ add(
     '- `input` 可传非空字符串。传消息数组时，9B 至少需要一条 `user` 消息，Qwen4 无此要求。'
     'Qwen4 只有 `user` 和 `assistant` 消息可含图片，`system` 和 `developer` 仅接受文本。'
     '违反角色限制时 MaaS 在派发前返回 `422 SYNC_INPUT`，`error.param=input`。\n'
+    '- 多轮对话请提取上一轮的回复正文，用非空字符串或 `input_text` 内容项构造 `assistant` 历史消息，见 `textHistory` 示例。'
+    '将上一轮的 `response.output` 原样追加到 `input`，或直接传入 `output_text` 内容项，都会返回 `422 SYNC_INPUT`。\n'
     '- 默认关闭思考。显式配置时只传 `reasoning.effort=none` 或 `chat_template_kwargs.enable_thinking=false` 中的一种。'
     'OpenAI Python SDK 通过 `extra_body` 传递扩展参数 `chat_template_kwargs` 和 Qwen4 的 `seed`。'
     '普通文本可省略 `text`。\n'

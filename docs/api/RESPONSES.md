@@ -27,6 +27,8 @@
 
 直接使用 HTTP 时，遍历 `output` 中的 `message`，只处理含 `content` 数组的消息。按顺序拼接其中 `type=output_text` 且 `text` 为字符串的项。成功完成只保证至少有一项符合条件。使用 SDK 时直接读取 `result.output_text`。响应体的 `id` 标识生成结果，查收据请使用响应头 `X-Usage-ID`。
 
+**多轮对话**　请提取上一轮的回复正文，用非空字符串或 `input_text` 内容项构造 `assistant` 历史消息。将上一轮的 `response.output` 原样追加到 `input`，或直接传入 `output_text` 内容项，都会返回 `422 SYNC_INPUT`。完整请求见 OpenAPI 的 `textHistory` 示例。
+
 ## 模型与额度
 
 | `model` 完整名称 | 文本 | 多图与 Schema | 每个就绪实例的并发 | 每个请求的上下文（token） | `max_output_tokens` 请求参数最大值 |
@@ -64,6 +66,15 @@ if result.status == "completed":
     print(raw.headers.get("X-Usage-ID"))  # 保存此 ID，用于查询收据
 else:
     print(result.status, result.incomplete_details, result.error)
+```
+
+沿用上例的 `result`。回复完成且正文非空时，将原问题、回复和追问按顺序放入 `history`，作为下一次请求的 `input`。
+
+```python
+if result.status == "completed" and result.output_text:
+    history = [{"role": "user", "content": "用一句话解释什么是显存。"}]
+    history.append({"role": "assistant", "content": result.output_text})
+    history.append({"role": "user", "content": "它和内存有什么区别？"})
 ```
 
 ### 多图与 JSON Schema

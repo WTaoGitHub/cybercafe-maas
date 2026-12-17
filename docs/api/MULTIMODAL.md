@@ -116,7 +116,8 @@ else:
 
 ### Chat 参数
 
-- `messages` 为 1–128 条消息，角色为 `system`、`user` 或 `assistant`，至少一条 `user`。纯文本可直接使用 `"content":"你好"`。数组中的内容项为 `text` 或 `image_url`，每条消息最多 128 项。图片只放在 `user` 消息中。
+- `messages` 为 1–128 条消息，角色为 `system`、`user` 或 `assistant`，至少一条 `user`。纯文本可直接使用 `"content":"你好"`。数组中的内容项为 `text` 或 `image_url`，每条消息最多 128 项。
+- 为兼容 OpenAI Chat Completions 的消息格式，Qwen4 Chat 只允许在 `user` 消息中放图片。如果 `assistant` 历史消息需要带图，请改用 [Responses](#responses)，将图片作为 `input_image` 传入。
 - `max_tokens` 或 `max_completion_tokens` 二选一，1–8,192，默认 512。实际可用空间见[单次请求的输出预算](#单次请求的输出预算)。`temperature` 为 0–2，`top_p` 大于 0 且不超过 1。思考固定关闭。`min_tokens` 仅供 9B 文本 Chat 使用。
 - `seed` 是可选的随机种子，取值为 0–2,147,483,647 的整数。流式和非流式均可在请求顶层传 `"seed": 42`。`0` 是有效种子，省略或传 `null` 时不指定种子。固定种子可提高输出一致性，但不保证逐字复现。
 - `response_format` 可省略或使用 `{"type":"text"}`。只要求 JSON 对象时传 `{"type":"json_object"}` 并在提示词中要求 JSON。需要指定字段时使用上例的 `json_schema`。两种结构化输出的正文都是字符串，解析后仍应检查业务字段。
