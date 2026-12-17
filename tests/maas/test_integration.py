@@ -836,6 +836,30 @@ def test_result_quota_failure_has_no_success_usage(env):
     assert not list(s.store.root.glob('art_*'))
 
 
+def test_failed_error_writeback_leaves_task_for_lease_recovery(env, monkeypatch):
+    client, service, *_ = env
+    task = submit(client, parameters={'fail_first_attempts': 1}, max_attempts=2).json()
+    writes = []
+
+    def unavailable(row, *, error):
+        writes.append((row['token'], error.code))
+        raise OSError('uncommitted write')
+
+    with monkeypatch.context() as patch:
+        patch.setattr(service, 'finish', unavailable)
+        assert Worker(service).run_once()
+    with service.db.transaction() as c:
+        row = c.execute('SELECT * FROM tasks WHERE id=%s', (task['id'],)).fetchone()
+        assert row['state'] == 'RUNNING' and row['attempts'] == 1
+        assert writes == [(row['token'], 'MOCK_TRANSIENT')]
+        c.execute('UPDATE tasks SET lease_until=now() WHERE id=%s', (task['id'],))
+    assert service.recover() == 1
+    assert Worker(service).run_once()
+    detail = client.get('/maas/v1/tasks/' + task['id'], headers=headers()).json()
+    assert detail['status'] == 'SUCCEEDED' and detail['attempts'] == 2
+    assert service.metrics()['successful_tasks'] == 1
+
+
 def test_worker_unexpected_exception_is_redacted(env,monkeypatch,caplog):
     from maas_platform.adapters import adapter_for
     client,s,*_=env

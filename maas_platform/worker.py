@@ -83,6 +83,14 @@ class Worker:
         return ExecutionContext(task, self.service, threading.Event(), deadline, model, identity)
 
     async def _execute(self, task, client):
+        try:
+            await self._attempt(task, client)
+        except Exception as exc:
+            # Leave an unconfirmed write to lease recovery. Cancellation still propagates.
+            log.error('attempt_failed executor=%s task=%s attempt=%s error=%s',
+                      self.executor_id, task['id'], task['attempts'], type(exc).__name__)
+
+    async def _attempt(self, task, client):
         if self.draining():
             await asyncio.to_thread(self.service.defer_dispatch, task, reason='EXECUTOR_DRAINING')
             log.info('task_deferred executor=%s task=%s reason=EXECUTOR_DRAINING', self.executor_id, task['id'])
@@ -104,9 +112,6 @@ class Worker:
                 await asyncio.to_thread(self.service.defer_dispatch, task, reason=exc.code)
             elif exc.code != 'DISPATCH_DEFERRED':
                 await asyncio.to_thread(self.service.finish, task, error=exc)
-        except Exception:
-            # Keep lease for recovery rather than releasing an uncommitted/unknown attempt.
-            log.error('attempt_failed executor=%s task=%s attempt=%s', self.executor_id, task['id'], task['attempts'])
         finally:
             self.active.pop(task['token'])
             log.info('task_released executor=%s task=%s elapsed_seconds=%.3f', self.executor_id, task['id'], time.monotonic()-started)
