@@ -87,6 +87,10 @@ def placement_issue(model):
     count = selector.get("gpus_per_replica")
     if count is not None and (type(count) is not int or count != 1):
         return "unsupported_gpu_count"
+    # GPUStack 2.2.3 accepts a null ID list at zero replicas, but iterates it
+    # on a positive-replica PUT. The writer may change only the replica count.
+    if selector.get("gpu_ids") is None:
+        return "gpu_ids_required"
     return None
 
 

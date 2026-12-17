@@ -12,7 +12,7 @@ class TargetsTest(unittest.TestCase):
     def test_count_only_one_gpu_preserves_group_label_filter(self):
         cards = {pool: Device(i, 0, 8, (1 << 30) + 8, 0, 1 << 30, (('pool', pool),), 'cuda')
                  for i, pool in enumerate(('ocr', 'llm'), 1)}
-        for selector in (None, {}, {'gpu_ids': []}, {'gpus_per_replica': 1},
+        for selector in (None, {'gpu_ids': []},
                          {'gpu_ids': [], 'gpus_per_replica': 1}):
             for pool, expected in [('ocr', 2), ('missing', 0)]:
                 with self.subTest(selector=selector, pool=pool):

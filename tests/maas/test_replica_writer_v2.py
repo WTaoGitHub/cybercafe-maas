@@ -518,6 +518,26 @@ class WriterV2Test(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(plan['unsupported_placement'], {1: 'fixed_gpu'})
         self.assertEqual(plan['policy_target'][1], 0)
 
+    async def test_null_gpu_ids_cannot_trigger_unsafe_positive_replica_put(self):
+        self.add_automatic_deployment()
+        row = self.rows['models'][1]
+        for selector in ({}, {'gpus_per_replica': 1}, {'gpu_ids': None, 'gpus_per_replica': 1}):
+            row['gpu_selector'] = selector
+            await self.advance()
+            plan = self.observer.view['plan']
+            self.assertEqual(plan['unsupported_placement'], {1: 'gpu_ids_required'})
+            self.assertEqual(plan['policy_target'][1], 0)
+            self.assertEqual(row['gpu_selector'], selector)
+            self.assertIsNone(self.journal.read())
+        self.assertEqual([r['name'] for r in self.writes], ['second'])
+        # After an operator fixes the list, ordinary planning resumes.
+        self.rows['models'][2]['ready_replicas'] = 1
+        self.rows['model-instances'][1].update(state='running', worker_id=4, gpu_indexes=[0],
+                                                computed_resource_claim={'vram': {'0': 4}})
+        row['gpu_selector'] = {'gpu_ids': [], 'gpus_per_replica': 1}
+        self.assertEqual(await self.advance(), 'confirmed')
+        self.assertEqual([r['name'] for r in self.writes], ['second', 'ocr'])
+
     async def test_only_automatic_deployment_can_shrink_above_cap(self):
         self.add_automatic_deployment()
         self.set_running(3)
