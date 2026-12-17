@@ -6,7 +6,7 @@
 
 2026-12-17 确认，**长期只维护一套 MaaS，各模型共用一个 PostgreSQL 业务任务库**。新增模型接入现有 MaaS，沿用统一的任务、权限和计量机制。旧文档库仅用于历史归档。
 
-[按模型跨库切换](TASK-CUTOVER.md)曾用于合并业务入口，后续拟退役其中的跨库导出和导入功能。[同库发布](UNLIMITED-OCR-2-CONTROLLED-RELEASE.md)仍需按模型暂停受理新异步任务、确认已有任务排空并恢复受理。本次决定不改变现有幂等保护，跨库工具仍在，连续切库问题由 [#123](https://github.com/WTaoGitHub/cybercafe-maas/issues/123) 跟踪。
+接入统一任务框架的异步模型共用[按模型冻结、检查排空和恢复受理](TASK-CUTOVER.md)的能力。[同库发布](UNLIMITED-OCR-2-CONTROLLED-RELEASE.md)继续保留本库任务的项目内幂等保护。跨库切换工具和旧库幂等键占位分两阶段退役，见 [#123](https://github.com/WTaoGitHub/cybercafe-maas/issues/123)。
 
 ### GPU 模型接入
 
@@ -82,6 +82,4 @@ MAAS_TEST_DATABASE_URL='<独立 PostgreSQL 测试库 URL>' \
 | 故障影响范围 | 当前线上版本的 `UNKNOWN` 会阻止同库继续派发。共库候选已增加按逻辑模型、原上游路由和已绑定部署池的局部隔离，原派发的确认证据可自动解封。正式采用前需验收旧在途记录、共同容量和部署回退。详见[局部隔离规则](INFERENCE-QUARANTINE.md)。 |
 | 容量与回退 | 用混合负载验收共用 GPU 的确切布局、短图延迟和文档并发上限。观察动态策略或用经批准的保守静态预算验证。正式切换及回退都先冻结新提交、排空在途、核对两端账本；回退恢复入口与版本，并保留切换后已写入的任务、文件和收据供原位置查询。 |
 
-本轮验证限于隔离任务库和模拟上游。正式迁移、GPU 混合负载、历史跨库合并及下游切换待单独验收。
-
-后续已完成 [真实 GPU 共库联调](../../results/maas-unified-live-20261118/REPORT.md) 和 [任务切换、回退及历史恢复演练](TASK-CUTOVER.md)。现网切换前仍需验证实际代理及下游重试行为。
+后续已完成[真实 GPU 共库联调](../../results/maas-unified-live-20261118/REPORT.md)、[代理及下游重试验证](../../results/maas-cutover-edge-20261118/REPORT.md)和[统一业务入口切换](../../results/maas-cutover-apply-20261118/REPORT.md#统一业务入口)。
