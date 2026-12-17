@@ -210,13 +210,14 @@ class DeploymentTest(unittest.TestCase):
         self.assertEqual(len(self.posts), 2)
 
     def test_group_labels_and_gpu_counts_leave_device_choice_to_gpustack(self):
-        for selector in (None, {}, {"gpu_ids": [], "gpus_per_replica": 1},
+        for selector in (None, {}, {"gpu_ids": []}, {"gpu_ids": [], "gpus_per_replica": 1},
                          {"gpus_per_replica": 2}, {"gpu_ids": None, "gpus_per_replica": 1}):
             with self.subTest(selector=selector):
                 model = dict(self.model, worker_selector={"group": "ocr"}, gpu_selector=selector)
                 expected = deepcopy(model)
                 if selector is not None:
                     expected["gpu_selector"]["gpu_ids"] = []
+                    expected["gpu_selector"].setdefault("gpus_per_replica", None)
                 package["configure_placement"](QWEN, model, None)
                 self.assertEqual(model, expected)
 

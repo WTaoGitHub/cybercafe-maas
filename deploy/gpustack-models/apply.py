@@ -45,8 +45,8 @@ def configure_placement(config, model, gpu_id):
     elif gpu_id is not None or "worker-name" in labels or selector.get("gpu_ids") not in (None, []):
         raise ValueError("This deployment requires automatic placement")
     elif model["gpu_selector"] is not None:
-        # GPUStack 2.2.3 iterates gpu_ids when replicas > 0, even for count-only selectors.
-        selector["gpu_ids"] = []
+        # GPUStack 2.2.3 iterates gpu_ids at startup and returns both keys on readback.
+        model["gpu_selector"] = {"gpu_ids": [], "gpus_per_replica": count}
 
 
 def render(config, registry, cluster_id, *, replicas=None, gpu_id=None):
