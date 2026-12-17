@@ -15,12 +15,18 @@ def test_boundary_covers_host_dnat_direct_container_and_ipv6_without_ssh():
     assert '40000:40063' in mod.PORTS and '18830' in mod.PORTS
 
 
-def test_only_explicit_trusted_interfaces_return_before_reject():
-    v4=mod.chain_rules(INV,4);v6=mod.chain_rules(INV,6)
-    assert not any('ESTABLISHED' in r or 'ACCEPT' in r for r in v4+v6)
-    assert v6==['-A MAAS-P3-HOST -i lo -j RETURN','-A MAAS-P3-HOST -p tcp -j REJECT --reject-with tcp-reset']
-    for r in v4:
-        if '-j RETURN' in r:assert '-i lo ' in r or ('-s ' in r and '-i ' in r)
+def test_only_trusted_sources_and_established_replies_return_before_reject():
+    reply = '-m conntrack --ctstate ESTABLISHED --ctdir REPLY -j RETURN'
+    reject = '-p tcp -j REJECT --reject-with tcp-reset'
+    loopback = '-A MAAS-P3-HOST -i lo -j RETURN'
+    assert mod.chain_rules(INV,6) == [loopback, '-A MAAS-P3-HOST '+reply, '-A MAAS-P3-HOST '+reject]
+    expected = [loopback]
+    for chain in ('MAAS-P3-HOST', 'MAAS-P3-DOCKER'):
+        expected.append(f'-A {chain} {reply}')
+        expected.extend(f'-A {chain} -i ens18 -s {ip}/32 -j RETURN' for ip in mod.NODES.values())
+        expected.append(f'-A {chain} -i docker0 -s {INV["trusted_bridge"][0]}/32 -j RETURN')
+        expected.append(f'-A {chain} {reject}')
+    assert mod.chain_rules(INV,4) == expected
 
 
 def test_prior_accept_or_return_invalidates_existing_hooks():
