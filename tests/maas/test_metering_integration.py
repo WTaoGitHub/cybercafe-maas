@@ -79,7 +79,7 @@ def test_task_query_through_nginx(env, monkeypatch, tmp_path):
         command = [nginx, '-p', str(tmp_path), '-c', str(config)]
         subprocess.run([*command, '-t'], check=True, timeout=5)
 
-        server = uvicorn.Server(uvicorn.Config(client.app, lifespan='off', log_level='warning'))
+        server = uvicorn.Server(uvicorn.Config(client.app, lifespan='off', log_config=None))
         thread = Thread(target=server.run, kwargs={'sockets': [api_socket]})
         thread.start()
         edge_socket.close()
