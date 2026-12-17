@@ -87,3 +87,13 @@ def test_first_release_ignores_but_preserves_reserved_keys(monkeypatch, request)
     with service.db.transaction() as c:
         assert c.execute('SELECT * FROM task_external_keys').fetchall() == [
             {'project': 'a', 'key_hash': digest, 'task_id': 'archived'}]
+
+
+def test_fresh_database_has_only_local_task_keys(env):
+    client, service, *_ = env
+    service.db.migrate()
+    with service.db.transaction() as c:
+        assert c.execute("SELECT to_regclass('public.task_external_keys') AS old").fetchone()['old'] is None
+        assert not c.execute('SELECT 1 FROM task_submission_freezes').fetchone()
+    first = submit(client)
+    assert first.status_code == 202 and submit(client).json()['id'] == first.json()['id']

@@ -144,3 +144,43 @@ def test_backup_restores_receipt_idempotency_and_freeze(unified, tmp_path):
         assert history(proof, ident) == expected
         assert document(proof, art, 'snapshot-page', 200)['id'] == ident
         assert document(proof, art, 'new-key', 503)['error']['code'] == 'MODEL_SUBMISSIONS_CLOSED'
+
+
+def test_upgrade_and_first_release_rollback_preserve_local_tasks(monkeypatch, request):
+    from maas_platform import db
+
+    # Load the real 027 schema before the shared app fixture starts and migrates.
+    rollback_schema = [p for p in db.migration_files() if p.name < '028']
+    with monkeypatch.context() as old:
+        old.setattr(db, 'migration_files', lambda: rollback_schema)
+        client, service, settings, *_ = request.getfixturevalue('unified')
+        artifact = upload(client)
+        ident = document(client, artifact, 'current')['id']
+        assert Worker(service).run_once()
+        proof = history(client, ident)
+        SubmissionControl(settings, DOCUMENT).freeze()
+        with service.db.transaction() as c:
+            c.execute("INSERT INTO task_external_keys(project,key_hash,task_id) VALUES('a',%s,'archived')",
+                      (hashlib.sha256(b'legacy').hexdigest(),))
+
+    service.db.migrate()
+    service.db.migrate()
+    with service.db.transaction() as c:
+        assert c.execute("SELECT to_regclass('public.task_external_keys') AS old").fetchone()['old'] is None
+        assert c.execute("SELECT 1 FROM maas_migrations WHERE name='029_retire_task_external_keys.sql'").fetchone()
+    assert history(client, ident) == proof
+    assert document(client, artifact, 'current', 200)['id'] == ident
+    assert document(client, artifact, 'legacy', 503)['error']['code'] == 'MODEL_SUBMISSIONS_CLOSED'
+
+    # The first release has the same application code but lacks 029. Its startup must
+    # neither recreate the retired table nor require it to process a new submission.
+    monkeypatch.setattr(db, 'migration_files', lambda: rollback_schema)
+    with TestClient(create_app(settings, upstream_auth(settings))) as rollback:
+        assert history(rollback, ident) == proof
+        assert document(rollback, artifact, 'current', 200)['id'] == ident
+        SubmissionControl(settings, 'Unlimited-OCR-2').unfreeze()
+        new_id = document(rollback, artifact, 'legacy')['id']
+        assert new_id != ident and document(rollback, artifact, 'legacy', 200)['id'] == new_id
+        assert document(rollback, upload(rollback), 'legacy', 409)['error']['code'] == 'IDEMPOTENCY_CONFLICT'
+    with service.db.transaction() as c:
+        assert c.execute("SELECT to_regclass('public.task_external_keys') AS old").fetchone()['old'] is None
