@@ -15,6 +15,14 @@ docker compose --env-file "$DEPLOY_ENV" -f "$STACK/compose.yaml" \
 
 仅渲染第一份清单时，调节器启动为 Observe，使用现行策略计算目标。Apply 的挂载与授权只出现在第二份清单中。两个计量进程各挂自己的只读 pgpass 和 GPUStack 只读凭据。限权 SQL 在完成迁移 007、008 并创建两个专用登录角色后，由表所有者执行。原机用仅匹配这两个角色、指定数据库和回环地址的 SCRAM 规则校验密码。[表与列授权](metering-grants.sql) · [两种调节模式的部署配置](compose.apply.yaml)
 
+## v2 调节器跳过单个部署时
+
+部署包含 [#86](https://github.com/WTaoGitHub/cybercafe-maas/issues/86) 修复的版本后，检查调节器状态目录的 `status.json`。出现 `unsupported_placement` 时，按模型 ID 查看原因。首次发现或原因变化时，调节器也会写入警告日志。
+
+- `fixed_gpu` 表示指定了具体 GPU，`fixed_worker` 表示指定了 worker 名称。按[部署规范](../../../../../AGENTS.md#模型部署)核对绑定原因。获准保留绑定的部署也由人工管理副本数。依赖 `worker-name` 的旧冷启动试点不能通过常规调节器自动起副本。
+- `unsupported_gpu_count` 表示副本卡数不受支持。自动选卡的单卡部署可用 `gpu_selector: null`，也可设置 `gpu_ids: []` 和 `gpus_per_replica: 1`。普通分组标签仍然生效。
+- 调节器保留这些部署的当前目标和资源占用，不主动改写选卡配置。其他部署仍受显存、在途启动数和未确认写入等保护约束。仅在确认模型满足自动调度条件后，通过 GPUStack 修正配置。下次完整观测应不再列出该模型，资源不足导致的 Pending 缩容须重新连续观察 180 秒。
+
 ## 交接和原机回退
 
 1. 记录采样和日报锁、新鲜采样、最近封存日期。另存原角色容器 ID、镜像、重启策略、策略摘要、授权模型、暂停代次及待确认日志。先让候选 Observe 报告完整订阅、原生现况和目标，再停旧写入者。
