@@ -3,6 +3,7 @@ import asyncio
 from dataclasses import asdict
 import hashlib
 import json
+import logging
 import time
 
 from .replica_targets import plan_controlled_capacity
@@ -13,6 +14,8 @@ from .replica_state import ControlState, atomic_private
 from .replica_pending import PendingControl
 from maas_replica_policy import summarize
 
+LOG = logging.getLogger(__name__)
+
 
 class ReconcileObserve:
     def __init__(self, normalize, pressure, *, state_directory=None,
@@ -22,6 +25,7 @@ class ReconcileObserve:
         self.state = ControlState(state_directory, clock=wall_clock) if state_directory else None
         self.pending_control = PendingControl(self.state, clock=clock, wall=wall_clock) if self.state else None
         self.signature = self.stable_since = None
+        self.unsupported = {}
         self.view = None
 
     async def tick(self, client, listing, policy, *, subscribed, pending_journal=None):
@@ -67,6 +71,11 @@ class ReconcileObserve:
             plan = await asyncio.to_thread(plan_controlled_capacity, runtime_policy, devices,
                                            list(map(_namespace, models.values())),
                                            list(map(_namespace, instances.values())), incremental=True)
+            unsupported = plan.get('unsupported_placement', {})
+            for ident, reason in unsupported.items():
+                if self.unsupported.get(ident) != reason:
+                    LOG.warning('Replica adjustment skipped for model %s (unsupported placement: %s)', ident, reason)
+            self.unsupported = unsupported
             decisions = (self.pending_control.observe(runtime_policy, devices, selected, instances, native,
                                                       pending=pending) if self.pending_control else {})
             targets = plan['policy_target'].copy()

@@ -33,7 +33,11 @@ def plan_controlled_capacity(policy, devices, models, instances, *, incremental=
                        for key, card in devices.items()}
     plan = plan_capacity(policy, startup_devices, planning_models, instances,
                          parallel=policy.startup.parallel_startup, incremental=incremental)
-    rules, execution = policy.effective(None)
+    all_rules, execution = policy.effective(None)
+    blocked = plan.get('unsupported_placement', {})
+    # Keep the claims reserved above. Never count a fixed deployment's memory
+    # as reclaimable or include its weight when allocating the remaining pool.
+    rules = {key: rule for key, rule in all_rules.items() if key not in blocked}
     cards = sorted(devices.values(), key=lambda card: (card.worker_id, card.index))
     indexes = {(card.worker_id, card.index): i for i, card in enumerate(cards)}
     selected = {model.id: model for model in models if model.id in rules}
@@ -107,13 +111,16 @@ def plan_controlled_capacity(policy, devices, models, instances, *, incremental=
         capacity = {key: min(plan['policy_target'][key], rules[key].max_replicas) for key in rules}
     targets = {}
     for key, count in plan['current'].items():
+        if key in blocked:
+            capacity[key] = targets[key] = count
+            continue
         desired = min(rules[key].max_replicas, capacity[key])
         # New starts retain the existing additive/whole-pending-card proof.
         # A hypothetical repacking of current replicas never authorizes starts.
         if desired > count:
             desired = min(desired, plan['policy_target'][key])
         targets[key] = desired
-    preview = summarize(rules, execution, targets, plan['current'],
+    preview = summarize(all_rules, execution, targets, plan['current'],
                         plan['global_inflight'], plan['cluster_inflight'])
     return {**plan, **preview, 'capacity_target': capacity,
             'capacity_kind': 'independent_upper_bound' if incremental else 'joint_inventory',

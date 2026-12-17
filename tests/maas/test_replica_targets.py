@@ -9,6 +9,37 @@ from test_replica_reconcile import model
 
 
 class TargetsTest(unittest.TestCase):
+    def test_count_only_one_gpu_preserves_group_label_filter(self):
+        cards = {pool: Device(i, 0, 8, (1 << 30) + 8, 0, 1 << 30, (('pool', pool),), 'cuda')
+                 for i, pool in enumerate(('ocr', 'llm'), 1)}
+        for selector in (None, {}, {'gpu_ids': []}, {'gpus_per_replica': 1},
+                         {'gpu_ids': [], 'gpus_per_replica': 1}):
+            for pool, expected in [('ocr', 2), ('missing', 0)]:
+                with self.subTest(selector=selector, pool=pool):
+                    row = SimpleNamespace(**model())
+                    row.gpu_selector, row.worker_selector = selector, {'pool': pool}
+                    plan = plan_controlled_capacity(ControlPolicy(config()), cards, [row], [], incremental=True)
+                    self.assertFalse(plan.get('unsupported_placement'))
+                    self.assertEqual(plan['capacity_target'], {1: expected})
+                    self.assertEqual(plan['startup_order'], [1] if expected else [])
+
+    def test_fixed_instance_claim_survives_lagging_worker_allocation(self):
+        raw = config()
+        raw['models']['2'] = dict(raw['models']['1'])
+        models = [SimpleNamespace(**model()), SimpleNamespace(**{**model(), 'id': 2})]
+        models[0].replicas = models[0].ready_replicas = 1
+        models[0].gpu_selector = {'gpu_ids': ['old:cuda:0']}
+        instance = SimpleNamespace(id=1, model_id=1, state='running', worker_id=4,
+                                   gpu_indexes=[0], computed_resource_claim={'vram': {'0': 4}})
+        for incremental in (True, False):
+            for available, expected in [(4, 0), (8, 1)]:
+                with self.subTest(incremental=incremental, available=available):
+                    card = Device(4, 0, available, (1 << 30) + available, 0, 1 << 30, (), 'cuda')
+                    plan = plan_controlled_capacity(ControlPolicy(raw), {'gpu': card}, models,
+                                                    [instance], incremental=incremental)
+                    self.assertEqual(plan['capacity_target'], {1: 1, 2: expected})
+                    self.assertEqual(plan['policy_target'], {1: 1, 2: expected})
+
     def plan(self, *, current=3, total=12, allocated=12, instances=None, extra_models=(), maximum=8):
         raw = config()
         raw['models']['1']['max_replicas'] = maximum

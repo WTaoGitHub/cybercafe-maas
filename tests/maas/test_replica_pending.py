@@ -36,6 +36,20 @@ class PendingTest(unittest.IsolatedAsyncioTestCase):
             result = await self.f.advance()
         return result
 
+    async def test_fixed_gpu_cancels_pending_observation_and_unpinning_restarts_it(self):
+        self.assertEqual(await self.observe_for(179), 'pending_observation')
+        row = self.f.rows['models'][1]
+        row['gpu_selector'] = {'gpu_ids': ['old:cuda:0'], 'gpus_per_replica': 1}
+        self.assertEqual(await self.observe_for(190), 'idle')
+        self.assertEqual(self.f.observer.view['plan']['pending_control'][1]['state'], 'unsupported_placement')
+        self.assertEqual(self.f.observer.pending_control.read()['models'], {})
+        row['gpu_selector'] = {'gpu_ids': [], 'gpus_per_replica': 1}
+        self.assertEqual(await self.observe_for(179), 'pending_observation')
+        self.assertEqual(self.f.writes, [])
+        self.f.now += 1
+        self.assertEqual(await self.f.advance(), 'confirmed')
+        self.assertEqual([r['replicas'] for r in self.f.writes], [2])
+
     async def test_startup_headroom_alone_never_qualifies_existing_pending_for_contraction(self):
         # One Pending PP fits the native budget, while a new MaaS request would not.
         claim = 3584 << 20

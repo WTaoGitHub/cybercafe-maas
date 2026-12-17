@@ -8,6 +8,7 @@ from types import SimpleNamespace
 from uuid import uuid4
 
 from maas_replica_native import resource_pending, unassigned
+from maas_replica_planner import placement_issue
 from .replica_contract import private_json
 from .replica_state import atomic_private
 from .replica_targets import reserve_native_claims
@@ -96,6 +97,12 @@ class PendingControl:
                     if row and row['phase'] == 'reanalyzing':
                         data['models'].pop(name)
                     result[key] = {'state': 'pending_write_read_only', 'suppress': True}
+                    continue
+                if placement_issue(SimpleNamespace(**model)):
+                    # A newly unsupported layout ends any previous shortage
+                    # observation. On return to automatic placement start afresh.
+                    data['models'].pop(name, None)
+                    result[key] = {'state': 'unsupported_placement', 'suppress': True}
                     continue
                 # A hold ignores our own Pending deletion/target events, but
                 # releases on real resource/config/Ready changes or external D.

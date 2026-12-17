@@ -492,6 +492,63 @@ class WriterV2Test(unittest.IsolatedAsyncioTestCase):
         claim = int(self.rows['models'][1]['env']['GPUSTACK_MODEL_VRAM_CLAIM'])
         self.rows['workers'][4]['status']['gpu_devices'][0]['memory']['allocated'] = ready * claim
 
+    def add_automatic_deployment(self):
+        raw = config(mode='apply')
+        raw['models']['2'] = dict(raw['models']['1'])
+        raw['reconcile']['stability_s'] = 0
+        self.policy = self.refresh_value = ControlPolicy(raw, allow_apply=True)
+        self.writer.model_caps = {1: 2, 2: 2}
+        self.rows['models'][2] = dict(model(), id=2, name='second',
+                                      gpu_selector={'gpu_ids': [], 'gpus_per_replica': 1})
+        self.state.adopt(self.policy, self.rows['models'], expected_targets={1: 0, 2: 0})
+
+    async def test_fixed_zero_replica_does_not_block_other_start_or_repeat_warning(self):
+        self.add_automatic_deployment()
+        self.rows['models'][1]['gpu_selector'] = {'gpu_ids': ['private-worker:cuda:0']}
+        with self.assertLogs('maas_platform.replica_reconcile', level='WARNING') as log:
+            self.assertEqual(await self.advance(), 'confirmed')
+            self.assertEqual(await self.advance(), 'idle')
+        self.assertEqual(len(log.output), 1)
+        self.assertIn('fixed_gpu', log.output[0])
+        self.assertNotIn('private-worker', log.output[0])
+        self.assertEqual([r['name'] for r in self.writes], ['second'])
+        self.assertEqual(self.writes[0]['gpu_selector'], {'gpu_ids': [], 'gpus_per_replica': 1})
+        plan = self.observer.view['plan']
+        self.assertTrue(plan['snapshot_complete'])
+        self.assertEqual(plan['unsupported_placement'], {1: 'fixed_gpu'})
+        self.assertEqual(plan['policy_target'][1], 0)
+
+    async def test_only_automatic_deployment_can_shrink_above_cap(self):
+        self.add_automatic_deployment()
+        self.set_running(3)
+        self.rows['models'][1]['worker_selector'] = {'worker-name': 'fixed'}
+        self.rows['models'][2].update(replicas=3, ready_replicas=3)
+        rows = self.rows['model-instances']
+        for ident, row in list(rows.items()):
+            rows[ident+3] = dict(row, id=ident+3, model_id=2)
+        self.assertEqual(await self.advance(), 'confirmed')
+        plan = self.observer.view['plan']
+        self.assertEqual(plan['unsupported_placement'], {1: 'fixed_worker'})
+        self.assertEqual(plan['policy_target'][1], 3)
+        self.assertEqual([(r['name'], r['replicas']) for r in self.writes], [('second', 2)])
+
+    async def test_selector_change_before_write_then_stable_does_not_remove_healthy_replicas(self):
+        self.set_running(3)
+        await self.observer.tick(None, self.listing, self.policy, subscribed=False)
+        self.rows['models'][1]['gpu_selector'] = {'gpu_ids': ['old:cuda:0']}
+        self.assertEqual(await self.writer.reconcile(self.policy, self.observer, refresh=lambda: self.policy),
+                         'native_snapshot_changed')
+        for changes in ({}, {'gpu_selector': {'gpus_per_replica': 2}},
+                        {'gpu_selector': {'gpus_per_replica': True}},
+                        {'gpu_selector': {'unknown': 1}},
+                        {'gpu_selector': None, 'distributed_inference_across_workers': True}):
+            self.rows['models'][1].update(changes)
+            for _ in range(2):
+                self.assertEqual(await self.advance(), 'idle')
+                self.assertEqual(self.observer.view['plan']['policy_target'], {1: 3})
+        self.assertEqual(self.writes, [])
+        self.assertIsNone(self.journal.read())
+
     async def test_external_over_scale_shrinks_one_at_a_time_to_capacity_not_old_target(self):
         self.set_running(4)
         self.assertEqual(await self.advance(), 'confirmed')

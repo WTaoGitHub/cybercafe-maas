@@ -63,6 +63,33 @@ def plan_snapshot(policy, event, devices, model_rows, instance_rows):
     return plan_capacity(policy, devices, model_rows, instance_rows, event=event)
 
 
+def placement_issue(model):
+    """v2 controls automatically placed, single-GPU replicas only."""
+    if model.cpu_offloading or model.distributed_inference_across_workers:
+        return "offload_or_distributed"
+    if getattr(model, "gpu_type_selector", None):
+        return "gpu_type_selector"
+    labels = model.worker_selector
+    if labels is not None:
+        if not isinstance(labels, dict) or not all(
+                isinstance(k, str) and k.strip() and isinstance(v, str) and v.strip()
+                for k, v in labels.items()):
+            return "invalid_worker_selector"
+        if "worker-name" in labels:
+            return "fixed_worker"
+    selector = model.gpu_selector
+    if selector is None:
+        return None
+    if not isinstance(selector, dict) or selector.keys() - {"gpu_ids", "gpus_per_replica"}:
+        return "invalid_gpu_selector"
+    if selector.get("gpu_ids") not in (None, []):
+        return "fixed_gpu"
+    count = selector.get("gpus_per_replica")
+    if count is not None and (type(count) is not int or count != 1):
+        return "unsupported_gpu_count"
+    return None
+
+
 def plan_capacity(policy, devices, model_rows, instance_rows, *, event=None, parallel=False,
                   incremental=False):
     """Pure current-capacity preview; no event or execution authority is implied."""
@@ -75,12 +102,17 @@ def plan_capacity(policy, devices, model_rows, instance_rows, *, event=None, par
         raise ValueError("Managed deployment scope mismatch")
     cards = sorted(devices.values(), key=lambda card: (card.worker_id, card.index))
     indexes = {(card.worker_id, card.index): i for i, card in enumerate(cards)}
-    eligible = {}
+    eligible, blocked = {}, {}
     for key, model in models.items():
-        if (model.cpu_offloading or model.distributed_inference_across_workers
-                or model.gpu_selector or getattr(model, "gpu_type_selector", None)
-                or str((model.env or {}).get("GPUSTACK_MODEL_VRAM_CLAIM"))
-                != str(rules[key].vram_claim_bytes)):
+        if str((model.env or {}).get("GPUSTACK_MODEL_VRAM_CLAIM")) != str(rules[key].vram_claim_bytes):
+            raise ValueError("GPU claim mismatch")
+        if getattr(policy, "schema_version", 1) == 2:
+            issue = placement_issue(model)
+            if issue:
+                blocked[key] = issue
+                continue
+        elif (model.cpu_offloading or model.distributed_inference_across_workers
+              or model.gpu_selector or getattr(model, "gpu_type_selector", None)):
             raise ValueError("Unsupported placement or GPU claim mismatch")
         selector = model.worker_selector or {}
         eligible[key] = [i for i, card in enumerate(cards)
@@ -130,22 +162,25 @@ def plan_capacity(policy, devices, model_rows, instance_rows, *, event=None, par
                (not parallel and any(running.get(key, 0) + len(inactive.get(key, ())) < count
                                      for key, count in current.items())))
     target = current.copy()
-    details = {}
+    # Keep all observed replicas in native accounting and in-flight guards.
+    # Only participating models compete for the next startup slot.
+    active = {key: rule for key, rule in rules.items() if key not in blocked}
+    details = {"unsupported_placement": blocked} if blocked else {}
     if incremental:
         limit = 32 if parallel else 1
         slots = max(0, min(execution['scale_up_batch_max'],
                            min(limit, execution['max_inflight_global']) - global_inflight,
                            min(limit, execution['max_inflight_per_cluster']) - cluster_inflight))
         order, timed_out = [], False
-        if slots and not waiting:
+        if active and slots and not waiting:
             target, order, timed_out = plan_startup_batch(
-                rules, budgets, eligible, current, slots, execution.get('solve_timeout_s', 1),
+                active, budgets, eligible, current, slots, execution.get('solve_timeout_s', 1),
                 minimum_priorities=getattr(policy, 'minimum_start_priorities', None))
-        details = {'startup_order': order, 'startup_plan_timed_out': timed_out,
-                   'inactive_instance_ids': inactive}
-    elif not waiting:
-        target = solve(rules, budgets, eligible, current,
-                       execution.get("solve_timeout_s", 1), additive=True)
+        details.update(startup_order=order, startup_plan_timed_out=timed_out,
+                       inactive_instance_ids=inactive)
+    elif active and not waiting:
+        target.update(solve(active, budgets, eligible, current,
+                            execution.get("solve_timeout_s", 1), additive=True))
     preview = summarize(rules, execution, target, current, global_inflight, cluster_inflight)
     return {"revision": policy.revision, "event": event, "cluster": policy.cluster,
             "global_inflight": global_inflight, "cluster_inflight": cluster_inflight,
