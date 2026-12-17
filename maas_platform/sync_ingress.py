@@ -199,7 +199,8 @@ class SyncIngress:
     async def _infer(self,who,body,probe,prepare_input,map_output,request_id,allow_generation_chat,responses):
         if not isinstance(body,dict) or not isinstance(body.get('model'),str) or type(body.get('stream',False)) is not bool:
             raise ServiceError('SYNC_INPUT', 'Use a registered logical model and a boolean stream value', 422)
-        name=body['model'];model=self.service.model(name)
+        name = body['model']
+        model = await run_in_threadpool(self.service.model, name)
         text_chat = model['driver'] == CHAT_DRIVER
         vision_chat = model['driver'] == RESPONSES_DRIVER and name == VISION_CHAT_MODEL
         generation_chat = text_chat or vision_chat
@@ -214,7 +215,7 @@ class SyncIngress:
             raise ServiceError('SYNC_UNSUPPORTED', 'Model does not support Chat Completions', 422)
         elif body.get('stream') and (not generation_chat or probe):
             raise ServiceError('SYNC_INPUT', 'Streaming is unsupported for this request', 422)
-        self.service.auth.authorize(who,name,model)
+        await run_in_threadpool(self.service.auth.authorize, who, name, model)
         if responses:
             body = await run_in_threadpool(responses_input, body, self.service.settings.max_input_bytes)
         elif vision_chat:
@@ -224,7 +225,7 @@ class SyncIngress:
                 raise ServiceError('SYNC_INPUT', 'min_tokens is supported only for qwen3.5-9b-fp8 text chat', 422)
             body = chat_input(body)
         endpoint = self.service.settings.gpustack_url + ('/v1/responses' if responses else '/v1/chat/completions')
-        key=self.service.auth.key_for(who)
+        key = await run_in_threadpool(self.service.auth.key_for, who)
         runtime=min(model['max_runtime_s'],120)
         if prepare_input and getattr(self.service.settings, 'capacity_policy_file', None):
             input_slots = self.input_slots if self.request_slots is None else None

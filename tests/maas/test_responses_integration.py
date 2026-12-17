@@ -1,6 +1,8 @@
 import base64
+from concurrent.futures import ThreadPoolExecutor
 from io import BytesIO
 import json
+from threading import Event, get_ident
 
 import httpx
 from PIL import Image
@@ -8,7 +10,7 @@ import pytest
 
 from maas_platform.recovery import probe_registered_models
 from maas_platform.responses_connector import VISION_CHAT_MODEL, VISION_MODELS, responses_input
-from test_chat_integration import MODEL, ROUTE, CHAT, BODY, chat_env, apply_ready_capacity, mock_upstream
+from test_chat_integration import MODEL, ROUTE, CHAT, BODY, chat_env, apply_ready_capacity, completion, mock_upstream
 from test_chat_stream_integration import Upstream, records, response
 from test_integration import env, headers
 
@@ -67,6 +69,41 @@ def image():
     buf = BytesIO()
     Image.new('RGB', (128, 128), 'red').save(buf, format='JPEG')
     return {'type': 'input_image', 'image_url': 'data:image/jpeg;base64,' + base64.b64encode(buf.getvalue()).decode()}
+
+
+@pytest.mark.parametrize('path,payload', [(CHAT, BODY), (PATH, REQUEST)])
+def test_slow_model_authorization_allows_health_check(models, monkeypatch, path, payload):
+    client, service = models
+    loop_thread = client.portal.call(get_ident)
+    entered, release = Event(), Event()
+    calls = []
+
+    def watch(target, name):
+        original = getattr(target, name)
+
+        def checked(*args, **kwargs):
+            calls.append((name, get_ident()))
+            if name == 'authorize':
+                entered.set()
+                assert release.wait(3), 'health check stalled behind authorization'
+            return original(*args, **kwargs)
+
+        monkeypatch.setattr(target, name, checked)
+
+    watch(service, 'model')
+    watch(service.auth, 'authorize')
+    watch(service.auth, 'key_for')
+    mock_upstream(client, lambda _: completion() if path == CHAT else httpx.Response(200, json=result()))
+    with ThreadPoolExecutor(1) as pool:
+        request = pool.submit(client.post, path, headers=headers(), json={**payload, 'model': VISION_CHAT_MODEL})
+        try:
+            assert entered.wait(3)
+            assert client.get('/healthz').status_code == 200
+        finally:
+            release.set()
+        assert request.result().status_code == 200
+    assert {name for name, _ in calls} == {'model', 'authorize', 'key_for'}
+    assert not [name for name, thread in calls if thread == loop_thread]
 
 
 def test_unlisted_model_remains_callable_only_when_authorized(models, monkeypatch):

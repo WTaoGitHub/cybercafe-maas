@@ -737,6 +737,26 @@ def test_storage_quota_ttl_orphans_and_active_input(env):
     assert s.cleanup_orphans()==0
 
 
+def test_upload_waiting_for_artifact_lock_allows_health_check(env, monkeypatch):
+    from maas_platform.artifacts import lifecycle_lock
+    client, service, *_ = env
+    entered = threading.Event()
+    original = service.upload
+
+    def upload(*args):
+        entered.set()
+        return original(*args)
+
+    monkeypatch.setattr(service, 'upload', upload)
+    with ThreadPoolExecutor(2) as pool:
+        with lifecycle_lock(service.store):
+            pending = pool.submit(client.post, '/maas/v1/artifacts', headers=headers(), content=b'fixture')
+            assert entered.wait(3)
+            assert pool.submit(client.get, '/healthz').result(timeout=3).status_code == 200
+            assert not pending.done()
+        assert pending.result().status_code == 201
+
+
 def test_orphan_gc_waits_for_upload_commit(env,monkeypatch):
     client,s,settings,auth,_=env
     a=auth.authenticate('gpustack_registered_a')
