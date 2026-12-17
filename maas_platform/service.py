@@ -13,7 +13,7 @@ from .metering import decode_usage_cursor, encode_usage_cursor, usage_filter_fin
 from .model_ids import catalog_model_id
 from .capacity_admission import Admission, configuration, queue_counts, read_budget, unavailable
 from .quarantine import save_scope, blocks, unresolved
-from .task_cutover import existing_submission
+from .task_submission import existing_submission
 
 ACTIVE = ('QUEUED', 'RETRY_WAIT', 'RUNNING', 'CANCEL_REQUESTED')
 

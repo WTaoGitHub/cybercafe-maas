@@ -136,3 +136,25 @@ def test_project_and_global_download_slots(env, monkeypatch):
             with download_slot(s.db.url,'project-capped','third'):pass
         assert exc.value.code=='IMAGE_FETCH_CAPACITY'
     with download_slot(s.db.url,'fifth','key'):pass
+
+
+def test_freeze_checked_before_and_after_url_download(env, monkeypatch):
+    from maas_platform.task_submission import SubmissionControl
+    client, service, settings = setup(env, monkeypatch)
+    control = SubmissionControl(settings, 'PP-OCRv4')
+    calls = mock_fetch(monkeypatch)
+    original = post(client).json()['id']
+    control.freeze()
+    assert post(client).json()['id'] == original
+    assert post(client, 'new').status_code == 503 and calls == [URL]
+    assert Worker(service).run_once()
+    control.unfreeze()
+
+    def freeze_during_download():
+        control.freeze()
+        return png()
+
+    before = counts(service)
+    calls = mock_fetch(monkeypatch, freeze_during_download)
+    assert post(client, 'new').status_code == 503
+    assert calls == [URL] and counts(service) == before

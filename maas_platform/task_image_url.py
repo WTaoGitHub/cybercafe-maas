@@ -7,7 +7,7 @@ from .documents import DOCUMENT_MEDIA_TYPES, MAX_DOCUMENT_IMAGE_BYTES, MAX_PDF_B
 from .errors import ServiceError
 from .image_fetch import PublicImageFetcher, image_url
 from .consumer_ocr import validate_image
-from .task_cutover import existing_submission
+from .task_submission import existing_submission
 
 MAX_GLOBAL_DOWNLOADS = 4
 MAX_PROJECT_DOWNLOADS = 4
