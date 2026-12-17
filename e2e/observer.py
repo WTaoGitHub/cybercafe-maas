@@ -28,7 +28,10 @@ import json,subprocess,sys,time
 from pathlib import Path
 p=PAYLOAD
 if p['kind'] in ('task_usage','sync_usage'):
- r=subprocess.run(['docker','exec','-i','maas-tasks-api-1','python','-c',SQL],
+ running=subprocess.check_output(['docker','ps','--format','{{.Names}}'],text=True,timeout=10).splitlines()
+ apis=[name for name in ('maas-core-api-1','maas-tasks-api-1') if name in running]
+ if len(apis)!=1: raise RuntimeError('Expected a single MaaS API for usage evidence')
+ r=subprocess.run(['docker','exec','-i',apis[0],'python','-c',SQL],
                   input=json.dumps(p),capture_output=True,text=True,timeout=15)
  if r.returncode: raise RuntimeError('Read-only database evidence unavailable')
  print(r.stdout)

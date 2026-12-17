@@ -253,10 +253,10 @@ class Context:
         return {'model': self.model, 'input': {'image': {'artifact_id': artifact}},
                 'parameters': {}, 'timeout_seconds': 120, 'max_attempts': 1}
 
-    def submit(self, body, idem=None):
+    def submit(self, body, idem=None, *, ocr=False):
         idem = idem or 'e2e-' + uuid.uuid4().hex
         self.track('idempotency_key', idem)  # Before submission; do not lose recovery handle.
-        r = self.request('POST', '/maas/v1/tasks', body=body,
+        r = self.request('POST', '/maas/v1/ocr' if ocr else '/maas/v1/tasks', body=body, inference=ocr,
                          headers={'Idempotency-Key': idem}).expect(202)
         row = r.json()
         self.track('task', row['id'])
@@ -267,12 +267,14 @@ class Context:
     def wait(self, ident):
         deadline = time.monotonic() + self.config.get('poll_timeout', 150)
         while True:
-            row = self.request('GET', '/maas/v1/tasks/' + ident).expect(200).json()
+            response = self.request('GET', '/maas/v1/tasks/' + ident).expect(200)
+            row = response.json()
             if ((row.get('error') or {}).get('code') or row.get('error_code')) == 'UNKNOWN_BACKEND_ACTIVITY':
                 self.blocked = True
                 self.save()
             if row.get('status', row.get('state')) in ('SUCCEEDED', 'FAILED', 'CANCELLED'):
                 self.pending_tasks.discard(ident)
+                check(response.headers.get('cache-control') == 'no-store', 'Missing no-store on task detail')
                 return row
             if time.monotonic() >= deadline:
                 self.blocked = True

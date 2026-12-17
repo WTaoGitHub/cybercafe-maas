@@ -1,6 +1,6 @@
 from ..core import case, check
 from ..observer import observe
-from .ocr import lines
+from .ocr import chat_body, chat_lines
 
 
 @case('OPS-001', 'operations', 'Current control plane components running', ('operations', 'readonly', 'optional'),
@@ -56,17 +56,19 @@ def task_event(c):
 def sync_event(c):
     check(c.config['exclusive_project'] is True, 'Requires an exclusively used test project')
     before = observe(c, 'sync_usage', project=c.config['project'])['success_events']
-    lines(c.request('POST', '/ocr', body=c.ocr_body(), inference=True).expect(200).json())
+    response = c.request('POST', '/maas/v1/chat/completions', body=chat_body(c), inference=True)
+    chat_lines(response.expect(200).json())
     after = observe(c, 'sync_usage', project=c.config['project'])['success_events']
     check(after - before == 1, 'Unexpected event delta; verify configured project and exclusive use')
     c.current['observations'] = {'event_delta': after-before}
 
 
-@case('METER-003', 'metering', 'Invalid image creates no successful sync event',
+@case('METER-003', 'metering', 'Invalid Chat stream flag creates no successful sync event',
       ('metering', 'negative', 'exclusive', 'optional'), ('write',), ('operator', 'project', 'exclusive_project'))
 def failed_event(c):
     check(c.config['exclusive_project'] is True, 'Requires an exclusively used test project')
     before = observe(c, 'sync_usage', project=c.config['project'])['success_events']
-    c.request('POST', '/ocr', body=c.ocr_body(image_base64='invalid!')).expect(422, 'IMAGE_BASE64')
+    body = {'model': c.model, 'stream': 'false', 'messages': []}
+    c.request('POST', '/maas/v1/chat/completions', body=body).expect(422, 'SYNC_INPUT')
     after = observe(c, 'sync_usage', project=c.config['project'])['success_events']
     check(after == before, 'Invalid input unexpectedly increased successful event count')

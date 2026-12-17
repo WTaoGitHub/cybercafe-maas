@@ -1,20 +1,21 @@
 import base64
 import json
 import math
+import uuid
 from ..core import case, check
 from ..fixtures import blank_png, oversized_pixel_png
 
 
-def lines(value):
+def lines(value, return_boxes=True):
     check(isinstance(value, dict) and isinstance(value.get('lines'), list), 'Missing lines array')
     for row in value['lines']:
-        check(isinstance(row.get('text'), str), 'Invalid line text')
-        if 'confidence' in row:
-            n = row['confidence']
-            check(isinstance(n, (int, float)) and not isinstance(n, bool)
-                  and math.isfinite(n) and 0 <= n <= 1, 'Invalid confidence')
-        if 'polygon' in row:
-            box = row['polygon']
+        check(isinstance(row, dict) and isinstance(row.get('text'), str), 'Invalid line text')
+        n = row.get('score')
+        check(isinstance(n, (int, float)) and not isinstance(n, bool)
+              and math.isfinite(n) and 0 <= n <= 1, 'Invalid score')
+        check(('box' in row) == return_boxes, 'Unexpected OCR box presence')
+        if return_boxes:
+            box = row['box']
             check(isinstance(box, list) and len(box) == 4, 'Invalid polygon')
             for point in box:
                 check(isinstance(point, list) and len(point) == 2
@@ -23,56 +24,66 @@ def lines(value):
     return value['lines']
 
 
-@case('OCR-001', 'ocr', 'Bare base64 through real OCR', ('positive', 'gpu', 'smoke'), ('inference',))
+def ocr_lines(c, **inputs):
+    task, _ = c.submit({'model': c.model, 'max_attempts': 1, **inputs}, ocr=True)
+    row = c.wait(task['id'])
+    check(row['status'] == 'SUCCEEDED', 'OCR task failed')
+    result = row['result']
+    check(isinstance(result, dict) and 'choices' not in result, 'Expected OCR result without Chat envelope')
+    return lines(result, inputs.get('return_boxes', True))
+
+
+@case('OCR-001', 'ocr', 'Bare base64 through real OCR', ('positive', 'gpu', 'smoke', 'async'), ('write', 'inference'))
 def bare(c):
-    r = c.request('POST', '/ocr', body=c.ocr_body(request_id=c.run_id), inference=True).expect(200)
-    rows = lines(r.json())
-    check('choices' not in r.json(), 'Facade must not return Chat envelope')
-    check(r.headers.get('cache-control') == 'no-store', 'Missing no-store response')
+    rows = ocr_lines(c, **c.ocr_body(request_id=c.run_id))
     c.current['observations'] = {'line_count': len(rows)}
 
 
-@case('OCR-002', 'ocr', 'Data URL via v1 alias with polygons omitted', ('positive', 'gpu', 'contract'), ('inference',))
+@case('OCR-002', 'ocr', 'Data URL with boxes omitted', ('positive', 'gpu', 'contract', 'async'), ('write', 'inference'))
 def alias(c):
-    raw = c.image()
-    media = 'image/jpeg' if raw.startswith(b'\xff\xd8') else 'image/png'
-    body = {'model': c.model, 'image_base64': 'data:' + media + ';base64,' + base64.b64encode(raw).decode(),
-            'return_boxes': False, 'language': 'auto'}
-    task = c.request('POST', '/maas/v1/ocr', body=body, inference=True).expect(202).json()
-    c.pending_tasks.add(task['id'])
-    row = c.wait(task['id'])
-    check(row['status'] == 'SUCCEEDED', 'OCR task failed')
-    check(all('box' not in line for line in lines(row['result'])), 'return_boxes=false was ignored')
+    ocr_lines(c, image_base64=data_url(c.image()), return_boxes=False, language='auto')
 
 
-@case('OCR-003', 'ocr', 'Blank PNG yields successful empty lines', ('positive', 'gpu', 'fixture'), ('inference',))
+@case('OCR-003', 'ocr', 'Blank PNG yields successful empty lines', ('positive', 'gpu', 'fixture', 'async'), ('write', 'inference'))
 def blank(c):
-    body = {'model': c.model, 'image_base64': base64.b64encode(blank_png()).decode()}
-    check(c.request('POST', '/ocr', body=body, inference=True).expect(200).json() == {'lines': []},
+    check(ocr_lines(c, image_base64=base64.b64encode(blank_png()).decode()) == [],
           'Blank fixture should have no recognized lines')
 
 
-@case('OCR-004', 'ocr', 'Real JPEG fixture accepted', ('positive', 'gpu', 'optional'),
-      ('inference',), ('jpeg_file',))
+@case('OCR-004', 'ocr', 'Real JPEG fixture accepted', ('positive', 'gpu', 'optional', 'async'),
+      ('write', 'inference'), ('jpeg_file',))
 def jpeg(c):
-    body = {'model': c.model, 'image_base64': base64.b64encode(c.image('jpeg_file')).decode()}
-    lines(c.request('POST', '/ocr', body=body, inference=True).expect(200).json())
+    ocr_lines(c, image_base64=base64.b64encode(c.image('jpeg_file')).decode())
 
 
-@case('OCR-005', 'ocr', 'Public image URL downloaded and inferred', ('positive', 'gpu', 'external', 'optional'),
-      ('inference',), ('public_image_url',))
+@case('OCR-005', 'ocr', 'Public image URL downloaded and inferred', ('positive', 'gpu', 'external', 'optional', 'async'),
+      ('write', 'inference'), ('public_image_url',))
 def public_url(c):
-    lines(c.request('POST', '/ocr', body={'model': c.model, 'image_url': c.config['public_image_url']},
-                    inference=True).expect(200).json())
+    ocr_lines(c, image_url=c.config['public_image_url'])
 
 
-@case('OCR-006', 'ocr', 'Configured bilingual expected text is recognized', ('accuracy', 'gpu', 'optional'),
-      ('inference',), ('image_file', 'expected_text_contains'))
+@case('OCR-006', 'ocr', 'Configured bilingual expected text is recognized', ('accuracy', 'gpu', 'optional', 'async'),
+      ('write', 'inference'), ('image_file', 'expected_text_contains'))
 def accuracy(c):
-    rows = lines(c.request('POST', '/ocr', body=c.ocr_body(), inference=True).expect(200).json())
+    rows = ocr_lines(c, **c.ocr_body())
     text = '\n'.join(row['text'] for row in rows)
     check(all(piece in text for piece in c.config['expected_text_contains']),
           'Expected fixture text was not found (recognized text excluded from report)')
+
+
+def expect_ocr_rejection(c, status, code, *, body=None, raw=None):
+    # Even a negative case can enqueue a task if server-side validation regresses.
+    idem = c.track('idempotency_key', 'e2e-' + uuid.uuid4().hex)
+    if body is not None:
+        body = {**body, 'max_attempts': 1}
+    response = c.request('POST', '/maas/v1/ocr', body=body, raw=raw,
+                         headers={'Idempotency-Key': idem})
+    if response.status == 202:
+        c.blocked = True
+        ident = response.json()['id']
+        c.pending_tasks.add(ident)
+        c.track('task', ident)
+    response.expect(status, code)
 
 
 def negative(ident, title, patch, code, status=422):
@@ -80,7 +91,7 @@ def negative(ident, title, patch, code, status=422):
     def run(c):
         body = c.ocr_body()
         patch(body)
-        c.request('POST', '/ocr', body=body).expect(status, code)
+        expect_ocr_rejection(c, status, code, body=body)
 
 
 negative('OCR-V001', 'Missing image source', lambda b: b.pop('image_base64'), 'INPUT_INVALID')
@@ -103,29 +114,37 @@ def prohibited(c):
     for url in ('http://127.0.0.1/a.png', 'http://169.254.169.254/latest/meta-data/',
                 'http://10.11.31.1/a.png', 'https://example.org:8443/a.png',
                 'https://user:password@example.org/a.png'):
-        c.request('POST', '/ocr', body={'model': c.model, 'image_url': url}).expect(422, 'IMAGE_URL_NOT_ALLOWED')
+        expect_ocr_rejection(c, 422, 'IMAGE_URL_NOT_ALLOWED', body={'model': c.model, 'image_url': url})
 
 
 @case('OCR-V014', 'ocr_validation', 'Malformed JSON safely rejected', ('negative', 'contract'), ('write',))
 def bad_json(c):
-    c.request('POST', '/ocr', raw=b'{').expect(422, 'INPUT_INVALID')
+    expect_ocr_rejection(c, 422, 'INPUT_INVALID', raw=b'{')
+
+
+def data_url(raw):
+    media = 'image/jpeg' if raw.startswith(b'\xff\xd8') else 'image/png'
+    return 'data:' + media + ';base64,' + base64.b64encode(raw).decode()
 
 
 def chat_body(c):
-    raw = c.image()
-    media = 'image/jpeg' if raw.startswith(b'\xff\xd8') else 'image/png'
     return {'model': c.model, 'stream': False, 'messages': [{'role': 'user', 'content': [
-        {'type': 'image_url', 'image_url': {'url': 'data:'+media+';base64,'+base64.b64encode(raw).decode()}}]}]}
+        {'type': 'image_url', 'image_url': {'url': data_url(c.image())}}]}]}
+
+
+def chat_lines(value):
+    check(value['object'] == 'chat.completion', 'Missing Chat completion envelope')
+    output = json.loads(value['choices'][0]['message']['content'])
+    check(isinstance(output['text'], str), 'Invalid OCR text')
+    return lines(output)
 
 
 @case('CHAT-001', 'chat', 'Legacy Chat envelope and nested OCR JSON', ('positive', 'gpu', 'legacy'), ('inference',))
 def chat(c):
     value = c.request('POST', '/gpustack/v1/chat/completions', body=chat_body(c), inference=True).expect(200).json()
-    check(value['object'] == 'chat.completion', 'Missing Chat completion envelope')
-    output = json.loads(value['choices'][0]['message']['content'])
-    check(isinstance(output['text'], str) and isinstance(output['lines'], list), 'Invalid legacy OCR output')
+    chat_lines(value)
 
 
-@case('CHAT-002', 'chat', 'Streaming not supported on MaaS Chat', ('negative', 'legacy'), ('write',))
+@case('CHAT-002', 'chat', 'Streaming rejected for legacy OCR Chat', ('negative', 'legacy'), ('write',))
 def stream(c):
     c.request('POST', '/gpustack/v1/chat/completions', body={'model': c.model, 'stream': True, 'messages': []}).expect(422, 'SYNC_INPUT')
