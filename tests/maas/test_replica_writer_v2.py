@@ -608,6 +608,36 @@ class WriterV2Test(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.writes, [])
         self.assertEqual(self.writer.downscale_retries, {})
 
+    async def test_fresh_downscale_preserves_scope_across_lost_response_and_restart(self):
+        self.set_running(4)
+        self.outcome = 'after_commit_timeout'
+        self.assertEqual(await self.advance(), 'unresolved')
+        pending = self.journal.read()
+        self.assertEqual((pending.before, pending.after), (4, 3))
+        self.observer = ReconcileObserve(native_devices, self.gate, state_directory=self.root/'state',
+                                         clock=lambda: self.now, wall_clock=lambda: self.now)
+        self.state = self.observer.state
+        self.writer = self.make_writer()
+        control = self.observer.pending_control
+        saved = control.read()
+        self.assertEqual(saved['models'], {})
+        with patch.object(self.policy, 'owner', self.policy.owner + 1):
+            with self.assertRaisesRegex(ValueError, 'scope changed'):
+                control.observe(self.policy, {}, {}, {}, None, pending=pending)
+        self.assertEqual(control.read(), saved)
+        self.assertEqual(self.journal.read(), pending)
+
+        plan = await self.observer.tick(None, self.listing, self.policy, subscribed=False,
+                                        pending_journal=self.journal)
+        self.assertEqual(plan['execution_state'], 'pending_write_read_only')
+        self.assertFalse(plan['writes_enabled'])
+        self.assertIsNotNone(saved['scope'])
+        self.assertEqual(await self.writer.reconcile(self.policy, self.observer, refresh=lambda: self.policy),
+                         'confirmed')
+        self.assertEqual(self.state.read()['models']['1']['target'], 3)
+        self.assertIsNone(self.journal.read())
+        self.assertEqual(len(self.writes), 1)
+
     async def test_downscale_put_errors_with_old_target_only_read_even_after_restart(self):
         self.set_running(4)
         for err in (HTTPError('test', 503, 'Unavailable', {}, None),
