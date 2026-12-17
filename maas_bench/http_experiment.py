@@ -35,9 +35,19 @@ def window_summary(value):
 class MockConsumers:
     def __init__(self,service,count):
         from maas_platform.worker import Worker
+        def respond(request):
+            output = {'text':'hello','lines':[{'text':'hello','score':.99,'box':[[0,0],[2,0],[2,2],[0,2]]}],
+                      'elapsed_ms':0,'node':'CONTROLLED-MOCK-NO-GPU'}
+            return httpx.Response(200, json={'choices':[{'message':{'content':json.dumps(output)}}]})
+
+        class MockWorker(Worker):
+            async def _execute(self, task, client):
+                async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as mock:
+                    await super()._execute(task, mock)
+
         self.halt=threading.Event();self.paused=False;self.active=0;self.lock=threading.Lock();self.errors=[];self.threads=[]
         def loop():
-            worker=Worker(service,stop_claiming=self.halt)
+            worker=MockWorker(service,stop_claiming=self.halt)
             try:
                 while not self.halt.is_set():
                     with self.lock:
@@ -73,7 +83,6 @@ class MockConsumers:
 def run(config,test_auth_client=None):
     from maas_platform.api import create_app
     from maas_platform.config import Settings
-    from maas_platform.ocr_connector import OCRAdapter
     from maas_platform.auth import AuthConnector
     validation=config.get('tool_validation_only',False)
     if test_auth_client is not None and not validation:raise ValueError('Authentication stub cannot be used for capacity evidence')
@@ -81,14 +90,13 @@ def run(config,test_auth_client=None):
     dsn=read_secret(config['test_database_dsn_file'])
     if not psycopg.conninfo.conninfo_to_dict(dsn)['dbname'].endswith('_test'):raise ValueError('Explicitly disposable test database required')
     if config.get('allow_reset_test_schema') is not True:raise ValueError('Explicit test schema reset required')
-    with psycopg.connect(dsn) as c:c.execute('DROP SCHEMA public CASCADE');c.execute('CREATE SCHEMA public')
+    with psycopg.connect(dsn) as c:
+        c.execute('DROP SCHEMA IF EXISTS e17 CASCADE')
+        c.execute('DROP SCHEMA public CASCADE')
+        c.execute('CREATE SCHEMA public')
     settings=Settings(dsn,out/'artifacts',config['gpustack_url'],Path(config['bindings_file']),Path(config['catalog_file']),Path(config['pepper_file']),
         max_running=12,max_project_running=12,max_queued=100,max_project_queued=100,min_free_bytes=2*1024**3)
-    def mock_execute(self,ctx):
-        ctx.read_input();ctx.check()
-        return {'text':'hello','lines':[{'text':'hello','score':.99,'box':[[0,0],[2,0],[2,2],[0,2]]}],'elapsed_ms':0,'node':'CONTROLLED-MOCK-NO-GPU'}
-    OCRAdapter.execute=mock_execute
-    app=create_app(settings,AuthConnector(settings,test_auth_client));server=uvicorn.Server(uvicorn.Config(app,host='127.0.0.1',port=config['api_port'],log_level='error',access_log=False))
+    app=create_app(settings,AuthConnector(settings,test_auth_client));server=uvicorn.Server(uvicorn.Config(app,host='127.0.0.1',port=config['api_port'],log_config=None))
     server_thread=threading.Thread(target=server.run);server_thread.start();consumers=None;stop=threading.Event();halt=threading.Event();errors=[];resources=[];lock=threading.Lock()
     log=os.fdopen(os.open(out/'events.jsonl',os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600),'w')
     def emit(row):
@@ -128,7 +136,7 @@ def run(config,test_auth_client=None):
                 nonlocal number
                 prefix='e3-http-isolated-20261029-'+str(number)+':';number+=1
                 obs=DatabaseObserver(dsn,config['project'],'ocr.default',config['revision'],prefix,statement_ms=1000)
-                b=TaskBackend(client,obs,fixtures);b.prepare();a=AdmissionBackend(b,emit);samples=[];sample_halt=threading.Event();probes=[]
+                samples=[];sample_halt=threading.Event();probes=[]
                 def sample():
                     try:
                         last_probe=0
@@ -145,8 +153,12 @@ def run(config,test_auth_client=None):
                                 probes.append(time.monotonic()-began);last_probe=time.monotonic()
                             sample_halt.wait(.1)
                     except BaseException as exc:errors.append(type(exc).__name__);stop.set()
-                sampler=threading.Thread(target=sample);sampler.start()
+                sampler=threading.Thread(target=sample)
                 try:
+                    b=TaskBackend(client,obs,fixtures)
+                    b.prepare()
+                    a=AdmissionBackend(b,emit)
+                    sampler.start()
                     if rate is not None:value=drive(a.submit,clients=c,seconds=seconds,rate=rate,stop=stop)
                     elif clients_count is not None:value=drive(a.submit,clients=c,count=clients_count,stop=stop)
                     else:value=timed_prepared(lambda _,n:a.submit(n),[None],c,seconds=seconds,min_successes=1 if kind=='reject' or validation else 200,max_seconds=seconds if kind=='reject' else max(seconds,180),stop=stop,max_calls=10000 if kind=='reject' else 100000)
@@ -171,7 +183,10 @@ def run(config,test_auth_client=None):
                     summary['stable_202_window']=bool(kind=='accept' and not a.rejected and samples and max(r['own_queued'] for r in samples)<100 and sum(r['own_queued'] for r in samples[-max(1,len(samples)//4):])/max(1,len(samples)//4)<=sum(r['own_queued'] for r in samples[:max(1,len(samples)//4)])/max(1,len(samples)//4)+12)
                     save_private(out/('point-'+str(number)+'.json'),summary);return summary
                 finally:
-                    sample_halt.set();sampler.join(15);obs.close()
+                    sample_halt.set()
+                    if sampler.ident is not None:
+                        sampler.join(15)
+                    obs.close()
             tiers=(1,2) if validation else (1,2,4,8,16)
             for c in tiers:result['acceptance'].append(point(c,'accept',seconds=1 if validation else 60));checkpoint()
             healthy=[r for r in result['acceptance'] if r['stable_202_window'] and r['http_groups']['202']['p95']<=.5 and r['http_groups']['202']['p99']<=1.5]
