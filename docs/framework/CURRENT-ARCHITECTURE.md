@@ -1,5 +1,7 @@
 # 当前系统架构与服务暴露
 
+> 本页保留 2026 年 10 月旧控制端的拓扑和验收记录。[双机网络工具已退役](P3-BOUNDARY.md)。新 PC 以[控制平面部署归属](E9-CONTROL-PLANE-PLAN.md#部署归属与决策)、[同机容器入口](../../deploy/maas/CONTAINER-HTTP.md)和 [worker 网关](../../deploy/maas/control-plane/stacks/worker-gateway/README.md)为准。
+
 > **2026-10-29 E3复测已按异常中断要求停止**：无副本时原生已分配显存指标省略，测试脚本误报StopIteration；指标接口HTTP200、worker正常，未出现新503。未完成新容量点。已保留中断记录、修正脚本（21项回归）并恢复原4副本/真实探针，MaaS接单generation48、UNKNOWN=0、监控正常；本轮未重启负载。详见[E3中断与恢复](../../results/maas-e3-final-20261029/REPORT.md)。
 
 

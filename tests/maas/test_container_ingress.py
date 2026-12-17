@@ -1,53 +1,69 @@
+import json
 from pathlib import Path
 import re
+from unittest.mock import Mock
+
 import pytest
-from maas_platform.container_ingress import (
-    container_http_clients, render_nginx, render_private_consumer_nginx,
-)
-from maas_platform.boundary_policy import rules
 
-BASE = {'node':'XZ-31-001','interface':'enp3s0','bridge_subnets':['172.17.0.0/16']}
-CLIENT = {'interface':'br-bac8bba30f24','source_cidr':'172.18.0.0/16',
-          'listen_address':'172.18.0.1','port':18831}
+from maas_platform.container_ingress import render_private_consumer_nginx
+from scripts.maas.runtime import sync_consumer_private
 
 
-def test_exception_is_scoped_to_bridge_source_destination_and_business_port():
-    cfg={**BASE,'container_http_clients':[CLIENT]}
-    extra=set(rules(cfg,4))-set(rules(BASE,4))
-    assert extra=={'-A MAAS-P4-EARLY -i br-bac8bba30f24 -s 172.18.0.0/16 -d 172.18.0.1/32 -p tcp --dport 18831 -j RETURN'}
-    assert rules(cfg,6)==rules(BASE,6)
-    rows=rules(cfg,4)
-    assert rows.index(next(iter(extra))) < next(i for i,r in enumerate(rows) if '--dst-type LOCAL' in r)
-
-
-@pytest.mark.parametrize('patch',[
-    {'source_cidr':'0.0.0.0/0'}, {'source_cidr':'8.8.8.0/24','listen_address':'8.8.8.1'},
-    {'listen_address':'0.0.0.0'}, {'listen_address':'10.11.31.1'},
-    {'listen_address':'172.18.255.255'}, {'listen_address':'172.18.0.0'},
-    {'interface':'enp3s0'}, {'interface':'br-x;evil'}, {'port':18830},
-])
-def test_widened_or_malformed_policy_is_rejected(patch):
-    with pytest.raises(ValueError):
-        container_http_clients({**BASE,'container_http_clients':[{**CLIENT,**patch}]})
-
-
-def test_non_controller_and_duplicate_addresses_rejected():
-    for cfg in ({**BASE,'node':'XZ-31-002','container_http_clients':[CLIENT]},
-                {**BASE,'container_http_clients':[CLIENT,CLIENT]}):
-        with pytest.raises(ValueError):container_http_clients(cfg)
-
-
-def test_new_process_only_binds_gateway_and_retains_business_contract():
-    template=(Path(__file__).resolve().parents[2]/'deploy/maas/edge.nginx.conf').read_text()
-    output=render_nginx(template,{**BASE,'container_http_clients':[CLIENT]})
-    assert 'listen 172.18.0.1:18831;' in output
-    assert 'listen 127.0.0.1' not in output and 'listen [::1]' not in output
-    assert 'allow 172.18.0.0/16;\n        deny all;' in output
-    for retained in ('/ocr 1;', '/maas/v1/ocr 1;', 'proxy_set_header Authorization $http_authorization;',
+def test_private_consumer_edge_preserves_business_contract():
+    template = (Path(__file__).resolve().parents[2] / 'deploy/maas/edge.nginx.conf').read_text()
+    output = render_private_consumer_nginx(template, '10.20.30.40')
+    for retained in ('/maas/v1/ocr 1;', 'proxy_set_header Authorization $http_authorization;',
                      'proxy_next_upstream off;', 'if ($maas_path = 0)', 'client_max_body_size 20m;',
                      'proxy_set_header X-Project "";', 'proxy_pass http://127.0.0.1:18830;'):
         assert retained in output
-    assert 'listen 127.0.0.1:18831;' in template
+    assert output.replace('listen 10.20.30.40:18831;',
+                          'listen 127.0.0.1:18831;\n        listen [::1]:18831;') == template
+    with pytest.raises(ValueError, match='loopback'):
+        render_private_consumer_nginx(template.replace('127.0.0.1:18831', '0.0.0.0:18831'), '10.20.30.40')
+    with pytest.raises(ValueError, match='loopback'):
+        render_private_consumer_nginx(template.replace('server_name _;', 'listen 0.0.0.0:18831;'), '10.20.30.40')
+
+
+def test_private_consumer_policy_tracks_only_local_business_bridges(monkeypatch):
+    # Simulate Docker and kernel inventory without touching the host network.
+    business = dict(Name='business', Driver='bridge', Scope='local', Internal=False,
+                    Id='abcdef0123456789', Options={})
+    networks = [
+        business,
+        dict(business, Name='maas-backend', Id='111111111111'),
+        dict(business, Name='internal', Id='222222222222', Internal=True),
+        dict(business, Name='deleted', Id='333333333333'),
+        dict(business, Name='bridge', Id='444444444444',
+             Options={'com.docker.network.bridge.name': 'docker0'}),
+    ]
+    links = ['docker0', 'br-abcdef012345', 'br-111111111111', 'br-222222222222']
+
+    def run(*args):
+        if args[:3] == ('docker', 'network', 'ls'):
+            return '\n'.join(row['Id'] for row in networks)
+        if args[:3] == ('docker', 'network', 'inspect'):
+            return json.dumps(networks)
+        assert args == ('ip', '-j', 'link', 'show', 'type', 'bridge')
+        return json.dumps([{'ifname': name} for name in links])
+
+    monkeypatch.setattr(sync_consumer_private, 'run', run)
+    assert sync_consumer_private.business_interfaces() == ['br-abcdef012345', 'docker0']
+    business['Id'] = '555555555555'
+    links.append('br-555555555555')
+    assert sync_consumer_private.business_interfaces() == ['br-555555555555', 'docker0']
+
+
+@pytest.mark.parametrize('interfaces', [[], ['br-abcdef012345']])
+def test_private_consumer_policy_blocks_other_sources_even_without_bridges(monkeypatch, interfaces):
+    run = Mock()
+    monkeypatch.setattr(sync_consumer_private, 'run', run)
+    sync_consumer_private.apply('10.20.30.40', interfaces)
+    run.assert_called_once()
+    assert run.call_args.args == ('nft', '-f', '-')
+    rules = [line for line in run.call_args.kwargs['input'].splitlines() if line.startswith('add rule ')]
+    prefix = 'add rule inet maas_consumer_private input ip daddr 10.20.30.40 tcp dport 18831 '
+    allows = [prefix + 'iifname { "br-abcdef012345" } return'] if interfaces else []
+    assert rules == allows + [prefix + 'counter drop']
 
 
 def test_private_consumer_edge_binds_only_configured_private_address():

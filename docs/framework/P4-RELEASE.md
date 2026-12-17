@@ -5,7 +5,7 @@
 
 2026-10-21。用户选择暂不开放公网，仅验证私有TLS。短时发布/恢复检查已通过，8小时测试已改为今晚19:00定时启动（北京时间），阶段暂不整体验收。[报告](../../results/maas-p4-release/REPORT.html)。
 
-## 入口与监控
+## 入口与监控（双机试点历史记录）
 
 - 原HTTP回环18831保持；新增HTTPS回环18832，独立 `maas-private-tls.service`，同样限制路径与方法。90天自签证书、TLS1.2/1.3，证书及私钥仅在001；本机`.maas/private-tls.crt`为公开证书副本，不是私钥。
 - SSH转发18832后，可用 `curl --cacert .maas/private-tls.crt https://127.0.0.1:18832/` 验证TLS，根路径返回404是预期。不要使用跳过证书校验的参数。推理仍须受限key，不能使用管理key。
@@ -15,14 +15,7 @@
 
 ## 网络持久化
 
-两节点安装 `maas-boundary-boot.service`，Docker通过drop-in依赖该服务；在Docker启动前写入自有raw/pre-DNAT链，直接保护本机模型/API端口及已批准Docker桥网段。只管理自身链，不全局flush，SSH不在拦截范围。
-
-`maas-boundary-refresh.service/.timer`在Docker就绪及每10秒核对实际容器清单，刷新运行期P3规则和内容固定的server桥地址。源镜像、Docker网段、节点集合或可信网络变更需要审查；当前只批准001/002、单Docker引擎和默认桥网段，不支持任意新worker自动接入。
-
-```sh
-python3 scripts/maas/runtime/persist_boundary.py status
-systemctl is-active maas-boundary-boot.service maas-boundary-refresh.timer
-```
+旧双机的固定网卡规则、Docker 启动依赖安装器和定时刷新工具已随 [#52](https://github.com/WTaoGitHub/cybercafe-maas/issues/52) 退役。不要对复用同名节点的 worker 套用旧配置，也不要直接删除仍有 Docker 启动依赖的主机文件。现役网络保护与核对方式见[运维手册](../handbooks/OPERATIONS.md#10-网络持久性与环境变化)。
 
 已在正式全局维护STOPPED阶段重启两个既有Docker引擎，IPv4/IPv6 raw拦截分别抽样218/224次，缺失样本0；之后实际监听模型端口、Docker直连及IPv6隔离复测通过，SSH可达。未实际重启VM或切换系统；不能将抽样结果等同于所有启动场景的绝对证明。
 

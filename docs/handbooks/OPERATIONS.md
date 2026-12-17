@@ -64,31 +64,17 @@ TLS/Nginx根路径返回404是预期，不代表不可用。`/healthz`需直查1
 
 ## 3. 日常巡检（只读）
 
-在001执行：
+在新 PC 的控制端核对 [MaaS 核心服务](../../deploy/maas/control-plane/stacks/maas-core/README.md)和[私网入口](../../deploy/maas/CONTAINER-HTTP.md)。
 
 ```sh
-cd /root/wtaobj/maas-framework
-docker compose --env-file /root/wtaobj/maas-live/app.env -f deploy/maas/compose.yaml ps
 curl -fsS http://127.0.0.1:18830/healthz
-
-docker compose --env-file /root/wtaobj/maas-live/app.env -f deploy/maas/compose.yaml exec -T api python -m maas_platform.cli drain-status
-docker compose --env-file /root/wtaobj/maas-live/app.env -f deploy/maas/compose.yaml exec -T api python -m maas_platform.cli alerts
-
-systemctl is-active maas-collector.service maas-live-monitor.timer maas-private-tls.service
-cat /root/wtaobj/maas-runtime/health.json
-cat /root/wtaobj/maas-live/monitor/status.json
-journalctl -u maas-collector.service -u maas-live-monitor.service -n 50 --no-pager
+docker inspect -f '{{.State.Health.Status}}' maas-control-db-1
+docker ps --filter label=com.docker.compose.project=maas-core --format '{{.Names}} {{.Status}}'
+systemctl is-active maas-consumer-private.service maas-consumer-private-policy.timer
+systemctl show -p Result maas-consumer-private-policy.service
 ```
 
-预期：API/DB健康、执行器与observer运行，collector/monitor状态新鲜，无UNKNOWN，无非预期暂停。`healthz.ok`只说明API可访问DB，不能证明推理可用。`cli status`输出聚合指标，维护准入详情应使用 `drain-status`。
-
-需要时分别在001/002只读检查：
-
-```sh
-python3 /root/wtaobj/maas-framework/scripts/maas/runtime/persist_boundary.py status
-systemctl is-active maas-boundary-boot.service maas-boundary-refresh.timer
-nvidia-smi
-```
+核对 API 和任务库健康、执行器和观察器状态、未确认任务及维护暂停原因。健康检查通过只证明 API 可以访问数据库。模型实例及 worker 状态通过 GPUStack 核对，网络策略见[第 10 节](#10-网络持久性与环境变化)。
 
 不要打印app.env、bindings、key、完整docker inspect环境或完整Compose展开结果。允许 `docker compose … config --quiet` 校验语法。日志、状态文件或截图转交前也须核对没有敏感配置。
 
@@ -225,9 +211,9 @@ docker compose --env-file /root/wtaobj/maas-live/app.env -f deploy/maas/compose.
 
 ## 10. 网络持久性与环境变化
 
-两节点raw/pre-DNAT自有链MAAS-P4-EARLY在Docker前安装，runtime每10秒核对容器/可信地址；仅批准001/002及既定单引擎/桥网段。两个Docker引擎重启已测试，真实VM重启/断电尚未测试。
+旧双机工具已[退役](../framework/P3-BOUNDARY.md)。新 PC 用[独立防火墙策略](../../deploy/maas/CONTAINER-HTTP.md)限制客户入口，仅允许本机符合条件的 Docker 业务网桥。网络重建后核对刷新结果，确认新网桥生效、旧网桥不再放行、物理接口不能访问。没有可用业务网桥时应拒绝全部来源。
 
-新增节点、Docker桥网段、server镜像/地址或IPv6拓扑变更必须重审规则，不能关防火墙“临时解决”。不全局flush、不改SSH边界、不新增worker/daemon做故障替身。Nginx门禁不能替代原生GPUStack/Playground/worker旁路限制。H3容器与隧道保持停用，保留镜像/模型。
+worker 接入按[网关清单](../../deploy/maas/control-plane/stacks/worker-gateway/README.md)核对监听、来源限制和证书。无盘节点保留[克隆网络保护](../../deploy/bootstrap/clone/network/README.md)。变更拓扑前复核各自的访问范围，禁止清空防火墙或按旧主机名套用规则。若旧安装仍在使用，先核对 Docker 启动依赖和回退材料，再单独安排迁移。
 
 ## 11. 耐久测试与验收
 
