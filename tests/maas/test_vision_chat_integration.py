@@ -26,17 +26,18 @@ def photo():
 
 
 BODY = {'model': MODEL, 'messages': [message('Reply with OK.')]}
+LITE = 'Qwen4-35B-A3B-Lite'
 FORMAT = {'type': 'json_schema', 'json_schema': {k: v for k, v in SCHEMA.items() if k != 'type'}}
 
 
 @pytest.mark.parametrize('stream,include_usage', [(False, False), (True, False), (True, True)])
-@pytest.mark.parametrize('fmt', [None, {'type': 'json_object'}, FORMAT])
-def test_native_multimodal_and_metering(models, stream, include_usage, fmt):
+@pytest.mark.parametrize('name,fmt', [(MODEL, None), (MODEL, {'type': 'json_object'}), (MODEL, FORMAT), (LITE, None)])
+def test_native_multimodal_and_metering(models, stream, include_usage, name, fmt):
     client, service = models
     photos = [photo(), photo()]
     photos[1]['image_url']['detail'] = 'auto'
     parts = [{'type': 'text', 'text': 'Return JSON.'}, *photos]
-    body = {**BODY, 'messages': [message(parts)], 'stream': stream, 'max_completion_tokens': 8192}
+    body = {**BODY, 'model': name, 'messages': [message(parts)], 'stream': stream, 'max_completion_tokens': 8192}
     if include_usage:
         body['stream_options'] = {'include_usage': True}
     if fmt:
@@ -75,6 +76,8 @@ def test_native_multimodal_and_metering(models, stream, include_usage, fmt):
         text = r.json()['choices'][0]['message']['content']
     assert json.loads(text) == {'ok': True}
     receipt, = client.get('/maas/v1/usages', headers=headers()).json()['items']
+    if name == LITE:
+        assert client.get('/maas/v1/usages', headers=headers(), params={'model': LITE}).json()['items'] == [receipt]
     assert receipt['model'] == MODEL and 'successful_images' not in receipt
     assert receipt['tokens']['input_tokens'] == 9 and receipt['tokens']['output_tokens'] == 1
     if not stream:
@@ -109,6 +112,7 @@ def test_reject_before_dispatch(models):
     client, service = models
     mock_upstream(client, lambda _: pytest.fail('Invalid request reached the engine'))
     assert client.post(CHAT, headers=headers('b'), json=BODY).status_code == 403
+    assert client.post(CHAT, headers=headers('b'), json={**BODY, 'model': LITE}).status_code == 403
     assert client.post('/gpustack/v1/chat/completions', headers=headers(), json=BODY).status_code == 422
     img = photo()
     for extra in [
@@ -129,7 +133,8 @@ def test_reject_before_dispatch(models):
     assert not client.get('/maas/v1/usages', headers=headers()).json()['items']
 
 
-def test_chat_and_responses_share_model_capacity(models):
+@pytest.mark.parametrize('name', [MODEL, LITE])
+def test_chat_and_responses_share_model_capacity(models, name):
     client, _ = models
     entered, release = Event(), Event()
 
@@ -141,7 +146,7 @@ def test_chat_and_responses_share_model_capacity(models):
 
     mock_upstream(client, upstream)
     with ThreadPoolExecutor(max_workers=1) as pool:
-        chat = pool.submit(client.post, CHAT, json=BODY, headers=headers())
+        chat = pool.submit(client.post, CHAT, json={**BODY, 'model': name}, headers=headers())
         try:
             assert entered.wait(5)
             r = client.post(PATH, json={'model': MODEL, 'input': 'Hello'}, headers=headers())

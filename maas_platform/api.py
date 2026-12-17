@@ -19,7 +19,7 @@ from .service import TaskService
 from .sync_ingress import SyncIngress
 from .consumer_ocr import AsyncConsumerOCRRequest
 from .metering import UsageType, select_usage
-from .model_ids import CATALOG_MODEL_IDS, PUBLIC_MODEL_IDS, UNLISTED_MODELS, catalog_model_id
+from .model_ids import CATALOG_MODEL_IDS, GENERATION_ALIASES, PUBLIC_MODEL_IDS, UNLISTED_MODELS, catalog_model_id
 from .gpu_time_web import router as gpu_time_router
 from .gpu_daily import router as gpu_daily_router
 from .replica_control_web import router as replica_control_router
@@ -142,6 +142,8 @@ def create_app(settings=None, auth=None):
             body = await request.json()
         except (ValueError, RecursionError):
             raise ServiceError('SYNC_INPUT', 'Invalid JSON request', 422) from None
+        if isinstance(body, dict) and isinstance(body.get('model'), str):
+            body['model'] = GENERATION_ALIASES.get(body['model'], body['model'])
         return await app.state.sync_ingress.infer(who, body, request_id=request.state.request_id, responses=True)
 
     @app.post('/maas/v1/artifacts', status_code=201)

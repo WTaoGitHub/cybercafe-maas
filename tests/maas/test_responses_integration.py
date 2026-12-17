@@ -102,11 +102,12 @@ def test_unlisted_model_remains_callable_only_when_authorized(models, monkeypatc
 
 
 @pytest.mark.parametrize('stream', [False, True])
-@pytest.mark.parametrize('name', [MODEL, *VISION_MODELS])
-def test_authorized_default_thinking_and_receipt(models, stream, name):
+@pytest.mark.parametrize('requested,name', [(m, m) for m in (MODEL, *VISION_MODELS)] +
+                         [('Qwen4-35B-A3B-Lite', VISION_CHAT_MODEL)])
+def test_authorized_default_thinking_and_receipt(models, stream, requested, name):
     client, service = models
     sent = []
-    payload = {**REQUEST, 'model': name, 'stream': stream}
+    payload = {**REQUEST, 'model': requested, 'stream': stream}
     if name != MODEL:
         payload.update(input=[{'role': 'user', 'content': [{'type': 'input_text', 'text': 'Check.'}] + [image()] * 60}],
                        text={'format': SCHEMA}, max_output_tokens=8192, seed=42)
