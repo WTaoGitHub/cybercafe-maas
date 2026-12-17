@@ -215,12 +215,17 @@ def create_app(settings=None, auth=None):
     @app.get('/maas/v1/tasks/{ident}', response_model=TaskDetail)
     def get_task(ident: str, usage_type: UsageType | None = None, include_result: bool = True, who=Depends(identity)):
         task = task_response(service.get(who, ident))
-        if task['usage'] is not None:
-            task['usage'] = select_usage(task['usage'], usage_type)
+        # Use the original receipt even if the model has left the catalog.
+        usage = task['usage']
+        if usage is not None:
+            is_ocr = 'successful_images' in usage or 'successful_pages' in usage
+            task['usage'] = select_usage(usage, usage_type)
+        else:
+            # Historical tasks predate OCR receipts.
+            is_ocr = task['model'].startswith(('ocr.', 'document.'))
         error = task['error']
         result = None
-        if (include_result and task['status'] == 'SUCCEEDED' and task['result_artifact_id']
-                and task['model'].startswith(('ocr.', 'document.'))):
+        if include_result and is_ocr and task['status'] == 'SUCCEEDED' and task['result_artifact_id']:
             try:
                 data, _ = service.artifact(who, task['result_artifact_id'])
                 result = json.loads(data)['outputs']

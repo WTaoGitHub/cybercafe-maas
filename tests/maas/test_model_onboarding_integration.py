@@ -70,12 +70,12 @@ def unified(env, monkeypatch):
     return client, service, settings, calls, failures
 
 
-def add_compatible_model(settings):
+def add_compatible_model(settings, name=ADDED):
     models = json.loads(settings.catalog_file.read_text())
-    models[ADDED] = {**models[IMAGE], 'revision': 'pp-second-fixture-v1', 'upstream_model': ADDED_ROUTE}
+    models[name] = {**models[IMAGE], 'revision': 'pp-second-fixture-v1', 'upstream_model': ADDED_ROUTE}
     settings.catalog_file.write_text(json.dumps(models))
     bindings = json.loads(settings.bindings_file.read_text())
-    bindings['credentials'][0]['models'].append(ADDED)
+    bindings['credentials'][0]['models'].append(name)
     settings.bindings_file.write_text(json.dumps(bindings))
 
 
@@ -115,6 +115,31 @@ def check_task(client, ident, name, unit, value):
     result = client.get('/maas/v1/artifacts/' + task['result_artifact_id'], headers=headers())
     assert result.status_code == 200
     return result.json()['outputs']
+
+
+def test_custom_ocr_task_results_survive_catalog_removal(unified):
+    client, service, settings, _, _ = unified
+    name = 'custom-image-v2'
+    original = settings.catalog_file.read_text()
+    add_compatible_model(settings, name)
+    ident = submit_image(client, name, 'custom-result')
+    assert Worker(service).run_once()
+    settings.catalog_file.write_text(original)
+    path = '/maas/v1/tasks/' + ident
+    task = client.get(path, headers=headers()).json()
+    assert task['status'] == 'SUCCEEDED' and task['result']['text'] == ADDED_ROUTE
+    assert client.get(path, headers=headers(), params={'include_result': False}).json()['result'] is None
+    filtered = client.get(path, headers=headers(), params={'usage_type': 'images'}).json()
+    assert filtered['result'] == task['result'] and filtered['usage'] == {'successful_images': 1}
+    assert client.get(path, headers=headers('b')).status_code == 404
+
+
+def test_legacy_ocr_result_without_receipt(unified):
+    client, service, *_ = unified
+    ident = submit_image(client)
+    assert service.finish(service.claim(), output={'outputs': {'text': 'legacy'}})
+    detail = client.get('/maas/v1/tasks/' + ident, headers=headers()).json()
+    assert detail['usage'] is None and detail['result'] == {'text': 'legacy'}
 
 
 def test_two_ocr_protocols_and_config_only_third_model(unified):
