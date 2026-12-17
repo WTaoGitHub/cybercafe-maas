@@ -1,4 +1,5 @@
 """Run against a disposable PostgreSQL database, never the GPUStack database."""
+import asyncio
 import json, os, threading, time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -262,14 +263,45 @@ def test_task_artifact_summary_hides_foreign_metadata(env):
     assert client.get(path, headers=headers('b')).status_code == 404
 
 
-def test_chunked_json_limit_and_local_disable(env):
-    client,s,settings,*_=env
-    response=client.post('/maas/v1/tasks',headers={**headers(),'Content-Type':'application/json'},content=iter([b'x'*40000,b'x'*40000]))
-    assert response.status_code==413
-    assert response.json()['error']['code']=='REQUEST_SIZE'
-    assert response.json()['error']['request_id']==response.headers['x-request-id']
-    data=json.loads(settings.bindings_file.read_text());data['credentials'][0]['enabled']=False;settings.bindings_file.write_text(json.dumps(data))
-    assert submit(client).status_code==401
+@pytest.mark.parametrize('extra, status, code', [
+    (0, 202, None),
+    (1, 413, 'REQUEST_SIZE'),
+    (None, 422, 'INPUT_INVALID'),
+], ids=['at-limit', 'one-byte-over', 'malformed-within-limit'])
+def test_chunked_task_json_limit(env, extra, status, code):
+    client, _, settings, *_ = env
+    limit = max(65536, 2 * settings.max_input_bytes)
+
+    async def body():
+        if extra is None:
+            yield b'x' * 40000
+            yield b'x' * 40000
+            return
+        # Padding is valid JSON whitespace. Only the cumulative size crosses the limit.
+        payload = b'{"model":"mock.echo","input":{"text":"hello"}}'
+        yield b' ' * (limit // 2)
+        yield b' ' * (limit + extra - limit // 2 - len(payload)) + payload
+
+    async def post():
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=client.app), base_url='http://test') as api:
+            return await api.post('/maas/v1/tasks', content=body(),
+                                  headers={**headers(idem='chunked'), 'Content-Type': 'application/json'})
+
+    response = asyncio.run(post())
+    assert response.status_code == status
+    if code:
+        error = response.json()['error']
+        assert error['code'] == code
+        assert error['request_id'] == response.headers['x-request-id']
+
+
+def test_local_disable_rejects_next_submission(env):
+    client, _, settings, *_ = env
+    assert submit(client).status_code == 202
+    data = json.loads(settings.bindings_file.read_text())
+    data['credentials'][0]['enabled'] = False
+    settings.bindings_file.write_text(json.dumps(data))
+    assert submit(client, idem='after-disable').status_code == 401
 
 
 def test_heartbeat_keeps_live_attempt_and_schema_errors(env):
