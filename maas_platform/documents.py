@@ -1,8 +1,12 @@
 """Private temporary rendering with cancellation and a wall-clock budget."""
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
+import fcntl
 import json
+import logging
 import os
 from pathlib import Path
+import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -18,6 +22,43 @@ DOCUMENT_MEDIA_TYPES = ('application/pdf', 'image/png', 'image/jpeg')
 DEFAULT_PDF_DPI = 150
 PDF_DPI = (150, 200)
 RENDER_SLOT = threading.BoundedSemaphore(1)
+RENDER_PREFIX = 'maas-document-'
+RENDER_MARKER = '.maas-document-render-v1'
+
+
+def cleanup_render_directories():
+    for root in Path(tempfile.gettempdir()).glob(RENDER_PREFIX + '*'):
+        try:
+            if not stat.S_ISDIR(root.lstat().st_mode):
+                continue
+            fd = os.open(root, os.O_DIRECTORY | os.O_NOFOLLOW)
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                info = os.fstat(fd)
+                if info.st_uid != os.getuid() or info.st_mode & 0o077:
+                    continue
+                marker = os.stat(RENDER_MARKER, dir_fd=fd, follow_symlinks=False)
+                if (stat.S_ISREG(marker.st_mode) and marker.st_uid == info.st_uid
+                        and os.path.samefile(root, fd)):
+                    shutil.rmtree(root)
+            finally:
+                os.close(fd)
+        except (BlockingIOError, FileNotFoundError):
+            continue
+        except OSError:
+            logging.getLogger(__name__).warning('document_cleanup_failed')
+
+
+@contextmanager
+def _render_directory():
+    with ExitStack() as locks, tempfile.TemporaryDirectory(prefix=RENDER_PREFIX) as directory:
+        root = Path(directory)
+        fd = os.open(root, os.O_DIRECTORY | os.O_NOFOLLOW)
+        locks.callback(os.close, fd)
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        # Publish only after locking. Older renderers have no ownership marker.
+        (root / RENDER_MARKER).touch(mode=0o600, exist_ok=False)
+        yield root, fd
 
 
 @contextmanager
@@ -28,16 +69,17 @@ def _process(data, media, dpi, check, mode):
         check()
     try:
         check()
-        with tempfile.TemporaryDirectory(prefix='maas-document-') as directory:
-            root = Path(directory)
+        with _render_directory() as (root, fd):
             if isinstance(data, Path):
                 source = data
             else:
                 source = root / 'input'
                 source.write_bytes(data)
+            # Keep the directory locked while a child outlives a killed executor.
             process = subprocess.Popen([sys.executable, '-m', 'maas_platform.document_render',
                 str(os.getpid()), mode, str(source), str(root), media, str(dpi)],
-                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                pass_fds=(fd,))
             deadline = time.monotonic() + (5 if mode == 'inspect' else 30)
             try:
                 while process.poll() is None:

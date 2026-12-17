@@ -1,11 +1,17 @@
 from concurrent.futures import ThreadPoolExecutor
+import fcntl
 import io
+import multiprocessing
 from pathlib import Path
 import tempfile
 from threading import Event
+from types import SimpleNamespace
 import pytest
 from PIL import Image
-from maas_platform.documents import RENDER_SLOT, prepare_document, validate_pdf
+from maas_platform.artifact_gc import PeriodicArtifactCleanup
+from maas_platform.documents import (
+    RENDER_MARKER, RENDER_SLOT, cleanup_render_directories, prepare_document, validate_pdf,
+)
 from maas_platform.errors import ServiceError
 
 pdfium = pytest.importorskip('pypdfium2', reason='Install requirements-document.txt for PDF tests')
@@ -39,6 +45,66 @@ def pixel_budget_pdf(dpi, *, over=False):
     dimensions = [(1654, 2339), (2339, 3308), (2339, 3308)]
     dimensions += [(1547, 793), (1548, 775)] if over else [(1547, 794), (1548, 774)]
     return pdf(sizes=[((w - .2) * 72 / dpi, (h - .2) * 72 / dpi) for w, h in dimensions])
+
+
+def hold_render(directory, conn):
+    tempfile.tempdir = str(directory)
+    with prepare_document(pdf(), 'application/pdf') as (root, metadata):
+        conn.send(root / metadata['pages'][0]['filename'])
+        conn.poll(20)
+
+
+def test_cleanup_after_executor_kill_preserves_active_and_unmanaged_directories(tmp_path, monkeypatch):
+    monkeypatch.setattr(tempfile, 'tempdir', str(tmp_path))
+    legacy = tmp_path / 'maas-document-legacy'
+    legacy.mkdir(mode=0o700)
+    ctx = multiprocessing.get_context('spawn')
+    parent, child = ctx.Pipe()
+    other = ctx.Process(target=hold_render, args=(tmp_path, child))
+    other.start()
+    child.close()
+    try:
+        with prepare_document(pdf(), 'application/pdf') as (root, metadata):
+            assert parent.poll(10)
+            orphan = parent.recv()
+            assert orphan.is_relative_to(tmp_path) and orphan.parent != root
+            other.kill()
+            other.join(5)
+            assert not other.is_alive() and orphan.is_file()
+            # Every executor must scan its own temp volume, even without shared GC leadership.
+            service = SimpleNamespace(store=SimpleNamespace(root=tmp_path),
+                                      settings=SimpleNamespace(cleanup_interval_seconds=5))
+            with (tmp_path / '.gc-coordinator.lock').open('a+b') as leader:
+                fcntl.flock(leader, fcntl.LOCK_EX)
+                assert not PeriodicArtifactCleanup(service).tick()
+            assert not orphan.parent.exists() and legacy.exists()
+            page = root / metadata['pages'][0]['filename']
+            assert page.read_bytes().startswith(b'\x89PNG')
+    finally:
+        if other.is_alive():
+            other.kill()
+        other.join(5)
+        parent.close()
+    assert not root.exists()
+
+
+def test_cleanup_skips_symlinks_and_nonprivate_directories(tmp_path, monkeypatch):
+    monkeypatch.setattr(tempfile, 'tempdir', str(tmp_path))
+    target = tmp_path / 'not-a-render'
+    target.mkdir(mode=0o700)
+    (target / RENDER_MARKER).touch()
+    link = tmp_path / 'maas-document-link'
+    link.symlink_to(target, target_is_directory=True)
+    indirect = tmp_path / 'maas-document-indirect'
+    indirect.mkdir(mode=0o700)
+    (indirect / RENDER_MARKER).symlink_to(target / RENDER_MARKER)
+    shared = tmp_path / 'maas-document-shared'
+    shared.mkdir()
+    shared.chmod(0o750)
+    (shared / RENDER_MARKER).touch()
+    cleanup_render_directories()
+    assert link.is_symlink() and (target / RENDER_MARKER).is_file()
+    assert (indirect / RENDER_MARKER).is_symlink() and (shared / RENDER_MARKER).exists()
 
 
 def test_pdf_render_and_private_cleanup(tmp_path, monkeypatch):
