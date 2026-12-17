@@ -83,6 +83,45 @@ def setup_single_slot_env(env, tmp_path, monkeypatch, *, wait_seconds=3.0, wait_
     return client, service, settings, auth, set_replicas, install_transport, enqueue, sync_call
 
 
+@pytest.mark.parametrize('scenario', ['zero_ready', 'no_executor', 'gateway_503'])
+def test_cold_start_distinguishes_admission_from_uncertain_dispatch(env, tmp_path, monkeypatch, scenario):
+    client, service, _, _, set_replicas, install, enqueue, _ = setup_single_slot_env(env, tmp_path, monkeypatch)
+    calls = []
+
+    async def cold_gateway(request):
+        calls.append(request.url.path)
+        return httpx.Response(503)
+
+    install(cold_gateway)
+    if scenario == 'zero_ready':
+        set_replicas(0)
+    sent = scenario == 'gateway_503'
+    if scenario != 'no_executor':
+        response = client.post('/maas/v1/chat/completions', headers=headers(), json={'model': 'pp', 'messages': []})
+        assert response.status_code == 503
+        error = response.json()['error']
+        assert error['code'] == ('UNKNOWN_BACKEND_ACTIVITY' if sent else 'CAPACITY_UNAVAILABLE')
+        assert error['retryable'] is not sent
+    path = '/maas/v1/tasks/' + enqueue(scenario)
+    if scenario != 'no_executor':
+        assert bool(Worker(service).run_once()) == sent
+    task = client.get(path, headers=headers()).json()
+    assert task['result'] is None and task['usage'] is None
+    if sent:
+        assert task['status'] == 'FAILED' and task['attempts'] == 1
+        assert task['error']['code'] == 'UNKNOWN_BACKEND_ACTIVITY'
+    else:
+        assert task['status'] == 'QUEUED' and task['attempts'] == 0
+        assert client.post(path + '/cancel', headers=headers()).json()['status'] == 'CANCELLED'
+    assert calls == ['/v1/chat/completions'] * (2 if sent else 0)
+    metrics = service.metrics()
+    assert metrics['unknown_sync_activity'] == metrics['unknown_backend_activity'] == int(sent)
+    assert metrics['successful_tasks'] == 0
+    with service.db.transaction() as c:
+        assert not c.execute('SELECT 1 FROM sync_usage_events LIMIT 1').fetchone()
+        assert not c.execute('SELECT 1 FROM ocr_usage_records LIMIT 1').fetchone()
+
+
 def wait_for(predicate, timeout=5.0):
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
