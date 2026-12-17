@@ -2,7 +2,7 @@
 
 [客户手册](README.md) · [Responses 公共协议](RESPONSES.md) · [模型与并发](RESPONSES.md#模型与额度) · [用量对账](README.md#用量列表分页与对账)
 
-本文于 2026-12-16 更新，对应 `info.version` 为 `2026-12-16` 的客户规范。两种格式均为 OpenAPI **3.1.0**，可导入支持 3.1 的 Swagger Editor 或 Swagger UI。 [openapi.yaml](openapi.yaml) · [openapi.json](openapi.json)
+本文于 2026-12-17 更新，对应 `info.version` 为 `2026-12-17` 的客户规范。两种格式均为 OpenAPI **3.1.0**，可导入支持 3.1 的 Swagger Editor 或 Swagger UI。 [openapi.yaml](openapi.yaml) · [openapi.json](openapi.json)
 
 规范覆盖 12 个客户操作，均使用 Bearer 推理 Key 鉴权。管理员在服务端将 Key 绑定到 `project`，任务、文件、幂等键空间和用量收据均按项目隔离。
 
@@ -12,27 +12,27 @@
 
 导入统一规范后，在对应的 POST 操作下选择请求示例。下表列出示例键，预览工具也可能显示中文标题。表中路径相对于 `/maas/v1`。
 
-Qwen4 的 `/responses` 双图示例中，`visionJsonObject` 只要求 JSON 对象，`visionSchema` 还约束字段。给 `visionJsonObject` 加上 `"stream": true` 可对照 `visionJsonObjectStream` 查看流式结果。
+用 `qwen4-35b-a3b-ud-q4-k-xl` 调用 `/responses` 时，双图示例 `visionJsonObject` 只要求 JSON 对象，`visionSchema` 还约束字段。给 `visionJsonObject` 加上 `"stream": true` 可对照 `visionJsonObjectStream` 查看流式结果。
 
-两个接口都可选 `visionSeed` 查看 Qwen4 的随机种子用法。示例使用相同提示词和 `"seed": 42`。固定种子不保证两次生成的正文完全一致。
+在 Chat 和 Responses 中，选择 `visionSeed` 可查看 `qwen4-35b-a3b-ud-q4-k-xl` 的随机种子用法。示例使用相同提示词和 `"seed": 42`。固定种子不保证两次生成的正文完全一致。
 
 | 模型组 | 操作与示例 | 成功后读取 |
 |---|---|---|
-| [多模态生成](MULTIMODAL.md) | `/responses` 的 `visionSchema` 或 `stream`，`/chat/completions` 的 `visionChat` 或 `visionChatStream` | Responses 取 `output`，Chat 取 `choices` |
-| [纯文本生成](TEXT.md) | `/responses` 的 `text`，`/chat/completions` 的 `textChat` 或 `textChatStream` | Responses 取 `output`，Chat 取 `choices` |
+| [多模态生成](MULTIMODAL.md) `qwen4-35b-a3b-ud-q4-k-xl` | `/responses` 的 `visionSchema` 或 `stream`，`/chat/completions` 的 `visionChat` 或 `visionChatStream` | Responses 取 `output`，Chat 取 `choices` |
+| [纯文本生成](TEXT.md) `qwen3.5-9b-fp8` | `/responses` 的 `text`，`/chat/completions` 的 `textChat` 或 `textChatStream` | Responses 取 `output`，Chat 取 `choices` |
 | [通用文字识别](CONSUMER-OCR.md) | `/chat/completions` 的 `chatOCR`，`/ocr` 的 `base64`，`/tasks` 的 `inlineBase64` | 同步二次解析 `choices[0].message.content`，异步取 `result.lines` |
 
 异步示例先返回任务 ID。用 [`GET /maas/v1/tasks/{ident}`](README.md#get-maasv1tasksident) 查询结果。
 
-### 对照 Qwen 请求和成功响应
+### 对照生成请求和成功响应
 
 Chat 的 `textChat`、`textChatStream`、`visionChat`、`visionChatStream` 和 `visionReport` 均有同名响应。文本示例计算 17 + 25，双图示例按顺序识别蓝色和红色。`visionReport` 使用[季度服务报告](../../tests/ovisocr3/fixtures/service-report.png)，将 `choices[0].message.content` 解析为 JSON 后可读取报告编号等四个字段。
 
 | Responses 输入 | 非流式请求 → 响应 | 流式请求 → 响应 |
 |---|---|---|
-| 9B 计算 17 + 25 | `text` → `textCompleted` | `textStream` → `textCompletedStream` |
-| Qwen4 计算 17 + 25 | `visionText` → `visionCompleted` | `stream` → `visionCompletedStream` |
-| Qwen4 双图颜色识别 | `visionSchema` → `visionJsonSchemaCompleted` | `visionSchemaStream` → `visionJsonSchemaStream` |
+| `qwen3.5-9b-fp8` 计算 17 + 25 | `text` → `textCompleted` | `textStream` → `textCompletedStream` |
+| `qwen4-35b-a3b-ud-q4-k-xl` 计算 17 + 25 | `visionText` → `visionCompleted` | `stream` → `visionCompletedStream` |
+| `qwen4-35b-a3b-ud-q4-k-xl` 双图颜色识别 | `visionSchema` → `visionJsonSchemaCompleted` | `visionSchemaStream` → `visionJsonSchemaStream` |
 
 以上示例显式设置了 Responses 的输出上限和温度。省略 `max_output_tokens` 时 MaaS 默认传 512，省略 `temperature` 时由上游决定。示例中的标识、时间、用量、性能数据和分片仅作示意。
 
@@ -41,8 +41,8 @@ Chat 的 `textChat`、`textChatStream`、`visionChat`、`visionChatStream` 和 `
 | 方法 | 路径 | 用途 |
 | --- | --- | --- |
 | POST | `/maas/v1/ocr` | 异步提交 PP-OCRv4 单图任务，固定总期限 120 秒。`Idempotency-Key` 可选，新任务返回 `202`，幂等复用返回 `200`。 |
-| POST | `/maas/v1/chat/completions` | [Qwen4 文本、多图和结构化输出](MULTIMODAL.md#chat-completions)及 9B 文本均支持流式。单图 OCR 仅非流式。 |
-| POST | `/maas/v1/responses` | [Qwen 无状态推理](RESPONSES.md)，支持流式、非流式及 Qwen4 多图和 JSON Schema。 |
+| POST | `/maas/v1/chat/completions` | [文本和多图生成](MULTIMODAL.md#chat-completions)均支持流式。单图 OCR 仅非流式。 |
+| POST | `/maas/v1/responses` | [无状态生成](RESPONSES.md)，支持流式和非流式。多图和 JSON Schema 请使用 `qwen4-35b-a3b-ud-q4-k-xl`。 |
 | POST | `/maas/v1/artifacts` | 上传文件原始字节，取得文件 ID。 |
 | GET | `/maas/v1/artifacts/{ident}` | 下载输入文件或任务结果。 |
 | POST | `/maas/v1/tasks` | 使用 `Idempotency-Key` 提交异步任务。 |
@@ -57,18 +57,18 @@ Chat 的 `textChat`、`textChatStream`、`visionChat`、`visionChatStream` 和 `
 
 1. 用 Swagger UI 或支持 OpenAPI 3.1 的客户端导入 YAML 或 JSON。把服务器地址替换成管理员提供的业务根地址。规范路径已含 `/maas/v1`。
 2. 在 Authorize 中输入推理凭据，不要把真实密钥写入文件。先调用 `GET /maas/v1/models`，选择授权的模型。模型可见时仍可能因没有空闲名额返回 429。
-3. 展开 `POST /maas/v1/responses`，选择 9B 文本、Qwen4 流式文本或 Qwen4 多图输入示例。要按指定格式生成 JSON，选择 `visionSchema`。示例内嵌两张纯色 PNG。每次执行都会发起真实推理。
+3. 展开 `POST /maas/v1/responses`，选择 `text` 试用 `qwen3.5-9b-fp8` 的文本生成。使用 `qwen4-35b-a3b-ud-q4-k-xl` 时，选择 `stream` 查看流式文本，选择 `visionSchema` 按指定格式生成 JSON。`visionSchema` 内嵌两张纯色 PNG。每次执行都会发起真实推理。
 4. “Try it out” 要求浏览器能访问目标地址并信任证书。若受跨域策略限制，用 [curl 或 Python](RESPONSES.md#快速开始)。遇到代理错误先检查 HTTP 状态和 `Content-Type`，部分错误页可能为 HTML。
 
-**Qwen4 图片限制**　Responses 和 Chat 每次请求最多支持 60 张图片，所有图片经 Base64 解码后的文件大小合计不能超过 10 MiB。图片和文字都占用[单次请求的上下文](MULTIMODAL.md#单次请求的输出预算)。
+**`qwen4-35b-a3b-ud-q4-k-xl` 图片限制**　Responses 和 Chat 每次请求最多支持 60 张图片，所有图片经 Base64 解码后的文件大小合计不能超过 10 MiB。图片和文字都占用[单次请求的上下文](MULTIMODAL.md#单次请求的输出预算)。
 
 在 `POST /maas/v1/chat/completions` 下选 `visionChat`，可直接提交蓝、红两张内嵌图片。预期 `choices[0].message.content` 是包含 `first` 和 `second` 的 JSON 字符串。`visionChatStream` 使用相同输入并请求用量分片。见[双图示例](MULTIMODAL.md#chat-completions)。
 
-两款 Qwen 的[同步时限](README.md#qwen-同步超时)分别为 9B 60 秒、Qwen4 120 秒。客户端总超时还需留出上传、等待准入和传输时间。
+[同步时限](README.md#qwen-同步超时)按模型区分，`qwen3.5-9b-fp8` 为 60 秒，`qwen4-35b-a3b-ud-q4-k-xl` 为 120 秒。客户端总超时还需留出上传、等待准入和传输时间。
 
 ### 生成客户端时注意可选字段
 
-- Qwen Chat 的 `id`、`created` 和 `choices[0].index` 在非流式响应和流式分片中均可省略。非流式先检查 `message.content` 是否为字符串，再读取正文。
+- `qwen3.5-9b-fp8` 和 `qwen4-35b-a3b-ud-q4-k-xl` 的 Chat 响应中，`id`、`created` 和 `choices[0].index` 在非流式响应和流式分片中均可省略。非流式先检查 `message.content` 是否为字符串，再读取正文。
 - Chat 流中先检查 `error`。普通分片含 `object`、`model`、`choices`。仅当 `choices` 非空时读取 `choices[0].delta`，其中的 `content` 也可能缺失。用量分片的 `choices` 为空数组。
 - Responses 非流式响应和流式终态中的 `response` 对象都含 `id`、`object`、`model`、`status`、`output`。仅 `completed` 保证至少一条消息含字符串正文。其他输出项可能缺字段。
 - Responses 的非终态 `response.*` 事件只保证 `type`。快照、序号、索引和增量正文等都可能缺失。若提供非空 `response`，MaaS 检查 `id` 并写入 `model`。
@@ -82,15 +82,15 @@ Chat 的 `textChat`、`textChatStream`、`visionChat`、`visionChatStream` 和 `
 | 接口 | 获取正文 | 如何确认成功 | 上游用量 |
 |---|---|---|---|
 | Responses | 增量可选，完整正文取完成事件的 `response.output` | 收到 `response.completed` 表示正文生成完成 | 从 `response.completed` 或 `response.incomplete` 读取 `response.usage` |
-| Qwen4 和 9B Chat | `choices[0].delta.content` | 收到 `data: [DONE]` | 传 `stream_options.include_usage=true` 后读取结束前的用量分片 |
+| Chat Completions | `choices[0].delta.content` | 收到 `data: [DONE]` | 传 `stream_options.include_usage=true` 后读取结束前的用量分片 |
 
-两款 Qwen 的 Responses 因 `max_output_tokens` 截断时，在发送 `response.incomplete` 前按实际用量写入一笔成功收据，正文仍可能不完整。其他未完成原因或 `response.failed` 不产生收据。收到 `error` 或终态前断开连接时，先核对收据，避免自动重发。PP-OCRv4 同步 Chat 只支持非流式。见 [Responses 示例](RESPONSES.md#流式生成) 和 [Chat 示例](TEXT.md#流式响应)。
+Responses 因 `max_output_tokens` 截断时，在发送 `response.incomplete` 前按实际用量写入一笔成功收据，正文仍可能不完整。其他未完成原因或 `response.failed` 不产生收据。收到 `error` 或终态前断开连接时，先核对收据，避免自动重发。PP-OCRv4 同步 Chat 只支持非流式。见 [Responses 示例](RESPONSES.md#流式生成) 和 [Chat 示例](TEXT.md#流式响应)。
 
 ## 用量查询
 
 三个专用用量接口均返回完整的最终收据。分页查询可用 `start_time` 和 `end_time` 指定含起点、不含终点的入账时间窗口，并按 `source_type`（`task` 或 `sync`）及 `model` 筛选。翻页时将上一页的 `next_cursor` 原样传给 `cursor`，并保持筛选条件不变。同步调用断连后，可通过分页接口按时间窗口核对已入账的收据。
 
-仅任务详情 `GET /maas/v1/tasks/{ident}` 支持 `usage_type` 筛选（`images` 或 `tokens`）。省略时返回完整的最终收据，尚无最终收据时 `usage` 为 `null`。Qwen Chat 和 Responses 共用 `TextChatUsage`，只计输入、输出 token，PP-OCRv4 的 token 用量状态为 `unavailable`。
+仅任务详情 `GET /maas/v1/tasks/{ident}` 支持 `usage_type` 筛选（`images` 或 `tokens`）。省略时返回完整的最终收据，尚无最终收据时 `usage` 为 `null`。`qwen3.5-9b-fp8` 和 `qwen4-35b-a3b-ud-q4-k-xl` 的 Chat 和 Responses 共用 `TextChatUsage`，只计输入、输出 token，PP-OCRv4 的 token 用量状态为 `unavailable`。
 
 ## 生成和校验
 

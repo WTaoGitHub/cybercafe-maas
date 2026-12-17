@@ -1,14 +1,17 @@
 openapi: 3.1.0
 info:
   title: Cybercafe MaaS 推理 API
-  version: '2026-12-16'
+  version: '2026-12-17'
   description: '## 按任务选择模型和示例
 
 
     先调用 `GET /maas/v1/models` 查看已授权的模型，再展开对应接口，选择下方的请求示例。
 
 
-    以下路径省略了 `/maas/v1` 前缀。模型名和兼容名共用同一授权。Qwen 响应示例用于说明字段和读取方式，标识、时间、用量、性能数据和分片仅作示意。
+    以下路径省略了 `/maas/v1` 前缀。模型名和兼容名共用同一授权。下文的生成模型为 `qwen3.5-9b-fp8` 和 `qwen4-35b-a3b-ud-q4-k-xl`。请求时将对应的完整 ID 填入 `model`。
+
+
+    文本和多模态生成的响应示例用于说明字段和读取方式，标识、时间、用量、性能数据和分片仅作示意。
 
 
     ### 多模态生成 · `qwen4-35b-a3b-ud-q4-k-xl`
@@ -137,7 +140,7 @@ tags:
 - name: Responses
   description: 无状态文本、多图和结构化输出。
 - name: Chat Completions
-  description: Qwen4 多图、9B 文本对话或 PP-OCRv4 单图识别。
+  description: 文本生成、多图理解或 PP-OCRv4 单图识别。
 - name: 文件
   description: 上传和下载 project 隔离的输入与结果文件。
 - name: 异步任务
@@ -239,32 +242,65 @@ paths:
   /maas/v1/chat/completions:
     post:
       operationId: createChatCompletion
-      summary: Chat Completions 支持 9B 文本生成、Qwen4 文本与多图生成及单图 OCR
-      description: '`qwen3.5-9b-fp8` 仅支持文本，Qwen4（`qwen4-35b-a3b-ud-q4-k-xl`）支持文本和多图，两者均可流式返回。PP-OCRv4 仅支持非流式单图识别。先确认
-        `choices[0].message.content` 存在且为字符串，再解析其中的 OCR JSON。
+      summary: Chat Completions 文本生成、多图理解与单图 OCR
+      description: '单图 OCR 使用 `PP-OCRv4`，仅支持非流式（`stream=false`）。先确认 `choices[0].message.content` 存在且为字符串，再解析其中的
+        OCR JSON。
 
 
-        - 两款 Qwen 的 `messages` 必须包含 `user` 消息。只支持 `system`、`user`、`assistant` 角色。9B 不接受 `response_format`，普通文本也请省略此参数。
+        ### `qwen3.5-9b-fp8` · 纯文本
 
-        - 为兼容 OpenAI Chat Completions 的消息格式，Qwen4 Chat 只允许在 `user` 消息中放图片。如果 `assistant` 历史消息需要带图，请改用 `POST /maas/v1/responses`，将图片作为
+
+        - 不接受 `response_format`，普通文本也请省略此参数。传入 `seed` 会返回 `422 SYNC_INPUT`。
+
+        - Chat 与 Responses 在每个就绪实例上共享 20 路并发。
+
+        - qwen3.5-9b-fp8 的上下文上限为 2048 token。输入 token 数包含指令、历史消息和聊天模板。输入不足 2048 token 时，引擎自动按剩余空间调整，`有效输出上限 = min(请求上限,
+        2048 - 输入 token 数)`。模型可以提前结束。流式和非流式请求规则相同。
+
+        - 请求的输出上限为 1–2048，默认 512。输入 1800 token 时，默认最多生成 248 token。输入 31 token 时，即使请求 2048，也最多生成 2017 token。
+
+        - 请求的输出上限超过 2048 时，MaaS 返回 `422 SYNC_INPUT`。输入本身达到或超过 2048 token 时，已无生成空间，返回 `400 UPSTREAM_REJECTED`，请缩短输入。
+
+        - 可选 `min_tokens`（整数 0–2048）。省略或 0 允许自然结束。超过请求上限返回 `422 SYNC_INPUT`。若只超过调整后的有效上限，则返回 `400 UPSTREAM_REJECTED`。例如输入
+        2047 token、请求上限 512 时，`min_tokens=1` 可生成 1 个 token，`min_tokens=2` 会被拒绝。Chat 不回显有效上限。OpenAI Python SDK 通过
+        `extra_body` 传递 `min_tokens`。
+
+
+        ### `qwen4-35b-a3b-ud-q4-k-xl` · 文本与多图
+
+
+        - 为兼容 OpenAI Chat Completions 的消息格式，只允许在 `user` 消息中放图片。如果 `assistant` 历史消息需要带图，请改用 `POST /maas/v1/responses`，将图片作为
         `input_image` 传入。
 
-        - 两款 Qwen 均只支持关闭思考，开启时返回 422。可省略 `chat_template_kwargs` 或指定 `chat_template_kwargs.enable_thinking=false`。OpenAI
-        Python SDK 通过 `extra_body` 传递扩展参数 `chat_template_kwargs` 和 9B 的 `min_tokens`。不支持 `reasoning_effort`、`reasoning`、`store`、`tools`、`stop`
-        和 `n`。请只传列出的参数，整数使用 JSON 整数（如 `1`），传 `1.0` 会返回 422。
+        - 在 `messages[].content` 中按顺序放 `text` 和 `image_url`，图片使用 `image_url.url` 内嵌 JPEG/PNG。每次最多 60 张，解码后合计 10
+        MiB，请求体默认 20 MiB。
 
-        - 可选参数 `seed`（例如 `"seed": 42`）。仅 Qwen4 支持。随机种子为 0–2147483647 的整数，省略或传 null 时不指定种子。固定种子可提高重复请求的输出一致性，但不保证逐字复现。9B
-        Chat 传入该字段会返回 `422 SYNC_INPUT`。
-
-        - Qwen 非流式响应从 `choices[0].message.content` 读取正文。`usage` 可省略、为 null 或只含部分计数。用响应头 `X-Usage-ID` 查询最终收据。
-
-        - Qwen4 的 `messages[].content` 中按顺序放 `text` 和 `image_url`，图片使用 `image_url.url` 内嵌 JPEG/PNG。每次最多 60 张，解码后合计
-        10 MiB，请求体默认 20 MiB。
-
-        - Qwen4 的 `response_format.type` 可选 `text`、`json_object` 或 `json_schema`。结构定义放在 `response_format.json_schema.schema`。流式需拼接正文，在
+        - `response_format.type` 可选 `text`、`json_object` 或 `json_schema`。结构定义放在 `response_format.json_schema.schema`。流式需拼接正文，在
         `finish_reason=stop` 且收到 `[DONE]` 后再解析 JSON。
 
-        - 9B 的 Chat 与 Responses 在每个就绪实例上共享 20 路并发。Qwen 设置 `stream=true` 时响应为 `text/event-stream`。单图 OCR 使用 `stream=false`。
+        - 可选参数 `seed`（例如 `"seed": 42`）。随机种子为 0–2147483647 的整数，省略或传 null 时不指定种子。固定种子可提高重复请求的输出一致性，但不保证逐字复现。
+
+        - Chat 与 Responses 在每个就绪实例上共享 2 路并发。
+
+        - qwen4-35b-a3b-ud-q4-k-xl 的上下文上限为 33,792 token，输入（含图片和消息模板）与输出合计不能超过此值。
+
+        - 输出上限默认为 512，最多可设为 8,192。要留足 8,192 token，输入最多可占 25,600。例如，若 60 张图连同文字和模板共占 26,820 token，最多还剩 6,972。图片张数相同，输入量也可能不同。
+
+
+        ### 共同规则（`qwen3.5-9b-fp8` 和 `qwen4-35b-a3b-ud-q4-k-xl`）
+
+
+        - `messages` 必须包含 `user` 消息。只支持 `system`、`user`、`assistant` 角色。
+
+        - 通过 `max_completion_tokens` 指定输出上限，仍兼容 `max_tokens`。最多指定一个非空整数，默认 512。
+
+        - 仅支持关闭思考，开启时返回 422。可省略 `chat_template_kwargs` 或指定 `chat_template_kwargs.enable_thinking=false`。OpenAI Python
+        SDK 通过 `extra_body` 传递扩展参数 `chat_template_kwargs`。不支持 `reasoning_effort`、`reasoning`、`store`、`tools`、`stop`
+        和 `n`。请只传列出的参数，整数使用 JSON 整数（如 `1`），传 `1.0` 会返回 422。
+
+        - 非流式响应从 `choices[0].message.content` 读取正文。`usage` 可省略、为 null 或只含部分计数。用响应头 `X-Usage-ID` 查询最终收据。
+
+        - 设置 `stream=true` 时响应为 `text/event-stream`。
 
         - 流式按空行分隔 SSE 事件。对 `choices` 非空的分片，先拼接 `choices[0].delta.content`，再看 `finish_reason`。生成结束后继续读取，直到收到 `data:
         [DONE]`。
@@ -274,29 +310,14 @@ paths:
 
         - 开流前的错误使用 HTTP 错误状态码。开流后若收到 `error` 或连接关闭前未收到 `[DONE]`，无法确认完整结束，请先核对收据。
 
-        - Qwen 通过 `max_completion_tokens` 指定输出上限，仍兼容 `max_tokens`。最多指定一个非空整数，默认 512。
-
-        - Qwen4 的 Chat 与 Responses 在每个就绪实例上共享 2 路并发。Qwen4 每个请求的上下文上限为 33,792 token，输入（含图片和消息模板）与输出合计不能超过此值。
-
-        - Qwen4 输出上限默认为 512，最多可设为 8,192。要留足 8,192 token，输入最多可占 25,600。例如，若 60 张图连同文字和模板共占 26,820 token，最多还剩 6,972。图片张数相同，输入量也可能不同。
-
-        - 9B 每个请求的上下文上限为 2048 token。输入 token 数包含指令、历史消息和聊天模板。输入不足 2048 token 时，引擎自动按剩余空间调整，`有效输出上限 = min(请求上限, 2048
-        - 输入 token 数)`。模型可以提前结束。流式和非流式请求规则相同。
-
-        - 9B 请求上限为 1–2048，默认 512。输入 1800 token 时，默认最多生成 248 token。输入 31 token 时，即使请求 2048，也最多生成 2017 token。
-
-        - 9B 请求上限超过 2048 时，MaaS 返回 `422 SYNC_INPUT`。输入本身达到或超过 2048 token 时，已无生成空间，返回 `400 UPSTREAM_REJECTED`，请缩短输入。
-
-        - 仅 9B 可选 `min_tokens`（整数 0–2048）。省略或 0 允许自然结束。超过请求上限返回 `422 SYNC_INPUT`。若只超过调整后的有效上限，则返回 `400 UPSTREAM_REJECTED`。例如输入
-        2047 token、请求上限 512 时，`min_tokens=1` 可生成 1 个 token，`min_tokens=2` 会被拒绝。Chat 不回显有效上限。
-
         - Chat 的 HTTP 错误直接读取 `error.code`，不依赖 `type` 和 `param`。
 
 
-        ### 两款 Qwen 的同步超时与重试
+        ### 生成请求的同步超时与重试
 
 
-        - MaaS 调用 GPUStack 的总时限为 `min(max_runtime_s, 120)` 秒，当前 9B 为 60 秒，Qwen4 为 120 秒。流式分片不会重置计时。客户端总超时应另留上传、等待准入和网络传输时间。长请求可减少输入或调低输出上限。
+        - MaaS 调用 GPUStack 的总时限为 `min(max_runtime_s, 120)` 秒，当前 qwen3.5-9b-fp8 为 60 秒，qwen4-35b-a3b-ud-q4-k-xl 为
+        120 秒。流式分片不会重置计时。客户端总超时应另留上传、等待准入和网络传输时间。长请求可减少输入或调低输出上限。
 
         - 超时且无法确认推理结果时，非流式或开流前返回 HTTP 503 `UNKNOWN_BACKEND_ACTIVITY`。开流后 HTTP 状态仍为 200，连接可写时发送错误事件。Chat 读取 `error.code`，Responses
         读取 `type=error` 事件的 `code`，错误码相同。
@@ -326,7 +347,7 @@ paths:
                 - $ref: '#/components/schemas/OCRChatResponse'
               examples:
                 textChat:
-                  summary: Qwen3.5-9B 纯文本回复
+                  summary: qwen3.5-9b-fp8 纯文本回复
                   description: 以 17 + 25 为例。标识、时间和用量为示意值，省略部分上游扩展字段。
                   value:
                     id: chatcmpl-example-001
@@ -351,7 +372,7 @@ paths:
                       completion_tokens_details:
                         reasoning_tokens: 0
                 visionChat:
-                  summary: Qwen4 双图颜色识别，按指定格式生成 JSON
+                  summary: qwen4-35b-a3b-ud-q4-k-xl 双图颜色识别，按指定格式生成 JSON
                   description: 对应 visionChat 请求。解析 message.content 后，first 和 second 分别是第一张和第二张图片的颜色。
                   value:
                     id: chatcmpl-colors
@@ -369,7 +390,7 @@ paths:
                       completion_tokens: 20
                       total_tokens: 191
                 visionReport:
-                  summary: Qwen4 单图报表提取，按指定格式生成 JSON
+                  summary: qwen4-35b-a3b-ud-q4-k-xl 单图报表提取，按指定格式生成 JSON
                   description: 对应 visionReport 请求，使用季度服务报告样本。解析 message.content 后可读取四个报表字段。
                   value:
                     id: chatcmpl-example-002
@@ -437,7 +458,7 @@ paths:
                 - $ref: '#/components/schemas/ChatStreamError'
               examples:
                 textChatStream:
-                  summary: Qwen3.5-9B 文本生成与用量
+                  summary: qwen3.5-9b-fp8 文本生成与用量
                   description: 开启 include_usage。拼接两段正文得到 42，读取用量后等待 [DONE]。
                   value: |+
                     data: {"id":"chatcmpl-text","object":"chat.completion.chunk","created":1797414728,"model":"qwen3.5-9b-fp8","choices":[{"index":0,"delta":{"role":"assistant","content":""},"finish_reason":null,"logprobs":null}]}
@@ -453,7 +474,7 @@ paths:
                     data: [DONE]
 
                 visionChatStream:
-                  summary: Qwen4 双图 JSON 输出、引擎耗时与用量
+                  summary: qwen4-35b-a3b-ud-q4-k-xl 双图 JSON 输出、引擎耗时与用量
                   description: 开启 include_usage。为便于阅读，合并了正文分片。timings 在 stop 分片中，累计用量在下一条分片中。
                   value: |+
                     data: {"id":"chatcmpl-vision","object":"chat.completion.chunk","created":1797414728,"model":"qwen4-35b-a3b-ud-q4-k-xl","choices":[{"index":0,"delta":{"role":"assistant","content":""},"finish_reason":null}]}
@@ -469,7 +490,7 @@ paths:
                     data: [DONE]
 
                 truncatedChatStream:
-                  summary: Qwen3.5-9B 达到输出上限
+                  summary: qwen3.5-9b-fp8 达到输出上限
                   description: 未请求用量分片。最后一条生成分片仍有正文，收到 [DONE] 也不表示正文完整。
                   value: |+
                     data: {"id":"chatcmpl-short","object":"chat.completion.chunk","created":1797414728,"model":"qwen3.5-9b-fp8","choices":[{"index":0,"delta":{"role":"assistant","content":""},"finish_reason":null,"logprobs":null}]}
@@ -479,7 +500,7 @@ paths:
                     data: [DONE]
 
                 failedChatStream:
-                  summary: 流开始后上游未确认结束
+                  summary: qwen3.5-9b-fp8 流开始后上游未确认结束
                   description: HTTP 状态码已为 200。流内错误后没有 [DONE]，请保留 request_id 核对请求。
                   value: |+
                     data: {"id":"chatcmpl-failed","object":"chat.completion.chunk","created":1797414728,"model":"qwen3.5-9b-fp8","choices":[{"index":0,"delta":{"role":"assistant","content":""},"finish_reason":null,"logprobs":null}]}
@@ -534,7 +555,7 @@ paths:
               - $ref: '#/components/schemas/VisionChatRequest'
             examples:
               textChat:
-                summary: 纯文本生成 · 9B 非流式
+                summary: qwen3.5-9b-fp8 非流式文本
                 value:
                   model: qwen3.5-9b-fp8
                   messages:
@@ -543,7 +564,7 @@ paths:
                   max_tokens: 64
                   stream: false
               textChatStream:
-                summary: 纯文本生成 · 9B 流式
+                summary: qwen3.5-9b-fp8 流式文本
                 value:
                   model: qwen3.5-9b-fp8
                   messages:
@@ -554,7 +575,7 @@ paths:
                   stream_options:
                     include_usage: true
               textSampling:
-                summary: 9B 设置输出上限和采样参数
+                summary: qwen3.5-9b-fp8 设置输出上限和采样参数
                 value:
                   model: qwen3.5-9b-fp8
                   messages:
@@ -565,7 +586,7 @@ paths:
                   temperature: 0.4
                   top_p: 0.9
               textThinkingOff:
-                summary: 9B 显式关闭思考（默认已关闭）
+                summary: qwen3.5-9b-fp8 显式关闭思考（默认已关闭）
                 value:
                   model: qwen3.5-9b-fp8
                   messages:
@@ -574,7 +595,7 @@ paths:
                   chat_template_kwargs:
                     enable_thinking: false
               visionText:
-                summary: Qwen4 纯文本对话
+                summary: qwen4-35b-a3b-ud-q4-k-xl 纯文本对话
                 value:
                   model: qwen4-35b-a3b-ud-q4-k-xl
                   messages:
@@ -584,7 +605,7 @@ paths:
                     content: 什么是显存？
                   max_completion_tokens: 128
               visionSeed:
-                summary: Qwen4 纯文本请求并指定随机种子
+                summary: qwen4-35b-a3b-ud-q4-k-xl 纯文本请求并指定随机种子
                 value:
                   model: qwen4-35b-a3b-ud-q4-k-xl
                   messages:
@@ -592,7 +613,7 @@ paths:
                     content: 为春天写一句短诗。
                   seed: 42
               visionJsonObject:
-                summary: Qwen4 生成 JSON 对象
+                summary: qwen4-35b-a3b-ud-q4-k-xl 生成 JSON 对象
                 value:
                   model: qwen4-35b-a3b-ud-q4-k-xl
                   messages:
@@ -613,7 +634,7 @@ paths:
                       image_url:
                         url: data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAQAAAADCAIAAAA7ljmRAAAAE0lEQVR4nGP8//8/AwwwwVnoHABvLQMDNeDq7AAAAABJRU5ErkJggg==
               visionReport:
-                summary: Qwen4 单图报表提取，按指定格式生成 JSON
+                summary: qwen4-35b-a3b-ud-q4-k-xl 单图报表提取，按指定格式生成 JSON
                 value:
                   model: qwen4-35b-a3b-ud-q4-k-xl
                   temperature: 0
@@ -650,7 +671,7 @@ paths:
                         - average_minutes
                         - status
               visionChat:
-                summary: 多模态生成 · Qwen4 Chat 多图输入，按指定格式生成 JSON
+                summary: qwen4-35b-a3b-ud-q4-k-xl Chat 多图输入，按指定格式生成 JSON
                 value:
                   model: qwen4-35b-a3b-ud-q4-k-xl
                   max_tokens: 128
@@ -683,7 +704,7 @@ paths:
                         - first
                         - second
               visionChatStream:
-                summary: 多模态生成 · Qwen4 Chat 多图输入，流式返回 JSON 和用量
+                summary: qwen4-35b-a3b-ud-q4-k-xl Chat 多图输入，流式返回 JSON 和用量
                 value:
                   model: qwen4-35b-a3b-ud-q4-k-xl
                   max_tokens: 128
@@ -725,43 +746,60 @@ paths:
       description: 'OpenAI SDK 的 `base_url` 使用入口根地址加 `/maas/v1`。思考模式固定关闭，开启时返回 422。
 
 
-        - `qwen3.5-9b-fp8` 仅支持文本，与 Chat 共享每就绪实例 20 路。通过 `max_output_tokens` 指定请求上限。
+        ### `qwen3.5-9b-fp8` · 纯文本
 
-        - 9B 每个请求的上下文上限为 2048 token。输入 token 数包含指令、历史消息和聊天模板。输入不足 2048 token 时，引擎自动按剩余空间调整，`有效输出上限 = min(请求上限, 2048
-        - 输入 token 数)`。模型可以提前结束。流式和非流式请求规则相同。
 
-        - 9B 请求上限为 1–2048，默认 512。输入 1800 token 时，默认最多生成 248 token。输入 31 token 时，即使请求 2048，也最多生成 2017 token。
+        - `input` 传消息数组时至少需要一条 `user` 消息。仅支持普通文本，传入 `json_object` 或 `json_schema` 会返回 `422 SYNC_INPUT`。
 
-        - 9B 请求上限超过 2048 时，MaaS 返回 `422 SYNC_INPUT`。输入本身达到或超过 2048 token 时，已无生成空间，返回 `400 UPSTREAM_REJECTED`，请缩短输入。
+        - Chat 与 Responses 在每个就绪实例上共享 20 路并发。
 
-        - 9B 的响应字段 `max_output_tokens` 可回显有效上限。实测输入 2047 token，默认上限缩至 1，生成 1 个 token 后返回 `incomplete`，原因为 `max_output_tokens`。实际生成量见
+        - qwen3.5-9b-fp8 的上下文上限为 2048 token。输入 token 数包含指令、历史消息和聊天模板。输入不足 2048 token 时，引擎自动按剩余空间调整，`有效输出上限 = min(请求上限,
+        2048 - 输入 token 数)`。模型可以提前结束。流式和非流式请求规则相同。
+
+        - 请求的输出上限为 1–2048，默认 512。输入 1800 token 时，默认最多生成 248 token。输入 31 token 时，即使请求 2048，也最多生成 2017 token。
+
+        - 请求的输出上限超过 2048 时，MaaS 返回 `422 SYNC_INPUT`。输入本身达到或超过 2048 token 时，已无生成空间，返回 `400 UPSTREAM_REJECTED`，请缩短输入。
+
+        - 响应字段 `max_output_tokens` 可回显有效上限。实测输入 2047 token，默认上限缩至 1，生成 1 个 token 后返回 `incomplete`，原因为 `max_output_tokens`。实际生成量见
         `usage.output_tokens`。
 
-        - Qwen4（`qwen4-35b-a3b-ud-q4-k-xl`）支持多图及 JSON 对象和 JSON Schema 输出。
 
-        - Qwen4 的 Chat 与 Responses 在每个就绪实例上共享 2 路并发。Qwen4 每个请求的上下文上限为 33,792 token，输入（含图片和消息模板）与输出合计不能超过此值。
+        ### `qwen4-35b-a3b-ud-q4-k-xl` · 文本与多图
 
-        - Qwen4 输出上限默认为 512，最多可设为 8,192。要留足 8,192 token，输入最多可占 25,600。例如，若 60 张图连同文字和模板共占 26,820 token，最多还剩 6,972。图片张数相同，输入量也可能不同。
+
+        - `input` 传消息数组时可省略 `user` 消息。只有 `user` 和 `assistant` 消息可含图片，`system` 和 `developer` 仅接受文本。违反角色限制时 MaaS 在派发前返回
+        `422 SYNC_INPUT`，`error.param=input`。
+
+        - 若只要求 JSON 对象，传 `"text":{"format":{"type":"json_object"}}`，在提示词中要求 JSON。此模式不接受 `schema`、`name` 或 `strict`。需要约束字段时使用
+        `text.format.type=json_schema`，结构定义放在 `text.format.schema`。
+
+        - OpenAI Python SDK 通过 `extra_body` 传递可选参数 `seed`。随机种子为 0–2147483647 的整数，省略或传 null 时不指定种子。固定种子可提高重复请求的输出一致性，但不保证逐字复现。
+
+        - Chat 与 Responses 在每个就绪实例上共享 2 路并发。
+
+        - qwen4-35b-a3b-ud-q4-k-xl 的上下文上限为 33,792 token，输入（含图片和消息模板）与输出合计不能超过此值。
+
+        - 输出上限默认为 512，最多可设为 8,192。要留足 8,192 token，输入最多可占 25,600。例如，若 60 张图连同文字和模板共占 26,820 token，最多还剩 6,972。图片张数相同，输入量也可能不同。
+
+
+        ### 共同规则（`qwen3.5-9b-fp8` 和 `qwen4-35b-a3b-ud-q4-k-xl`）
+
+
+        - `input` 可传非空字符串或消息数组。通过 `max_output_tokens` 指定输出上限。普通文本可省略 `text`。
 
         - 所有支持的输入均可流式或非流式返回。只支持无状态创建，不支持存储、按 ID 续聊、工具或后台执行。
-
-        - `input` 可传非空字符串。传消息数组时，9B 至少需要一条 `user` 消息，Qwen4 无此要求。Qwen4 只有 `user` 和 `assistant` 消息可含图片，`system` 和
-        `developer` 仅接受文本。违反角色限制时 MaaS 在派发前返回 `422 SYNC_INPUT`，`error.param=input`。
 
         - 多轮对话请提取上一轮的回复正文，用非空字符串或 `input_text` 内容项构造 `assistant` 历史消息，见 `textHistory` 示例。将上一轮的 `response.output`
         原样追加到 `input`，或直接传入 `output_text` 内容项，都会返回 `422 SYNC_INPUT`。
 
         - 默认关闭思考。显式配置时只传 `reasoning.effort=none` 或 `chat_template_kwargs.enable_thinking=false` 中的一种。OpenAI Python
-        SDK 通过 `extra_body` 传递扩展参数 `chat_template_kwargs` 和 Qwen4 的 `seed`。普通文本可省略 `text`。
-
-        - Qwen4 只要求 JSON 对象时传 `"text":{"format":{"type":"json_object"}}`，在提示词中要求 JSON。此模式不接受 `schema`、`name` 或 `strict`。需要约束字段时使用
-        `text.format.type=json_schema`，结构定义放在 `text.format.schema`。9B 不支持这两种格式，传入时返回 `422 SYNC_INPUT`。
+        SDK 通过 `extra_body` 传递扩展参数 `chat_template_kwargs`。
 
         - 只接受列出的字段。不要传 `messages`、`response_format`、`stream_options`、`max_tokens`、`max_completion_tokens`、`min_tokens`、`reasoning_effort`、`tools`、`previous_response_id`
         或 `background`。整数传 `1` 等 JSON 整数，传 `1.0` 会返回 422。
 
         - 非流式收到 HTTP 200 后先检查 `status`。当状态为 `completed` 时，遍历 `output` 中的 `message`，按顺序拼接 `content` 中各 `output_text`
-        项的 `text`。Qwen4 的结构化输出也需要先拼接，再解析 JSON。
+        项的 `text`。收到结构化输出时，先拼接，再解析 JSON。
 
         - `incomplete` 时检查 `incomplete_details.reason`，正文可能被截断，不要当作完整 JSON 解析。`failed` 时检查 `error`。
 
@@ -779,10 +817,11 @@ paths:
         - HTTP 服务错误通常带 `error.type` 和 `error.param`（可为 null）。请求体超限、框架校验或内部异常时可能省略这两个字段。
 
 
-        ### 两款 Qwen 的同步超时与重试
+        ### 生成请求的同步超时与重试
 
 
-        - MaaS 调用 GPUStack 的总时限为 `min(max_runtime_s, 120)` 秒，当前 9B 为 60 秒，Qwen4 为 120 秒。流式分片不会重置计时。客户端总超时应另留上传、等待准入和网络传输时间。长请求可减少输入或调低输出上限。
+        - MaaS 调用 GPUStack 的总时限为 `min(max_runtime_s, 120)` 秒，当前 qwen3.5-9b-fp8 为 60 秒，qwen4-35b-a3b-ud-q4-k-xl 为
+        120 秒。流式分片不会重置计时。客户端总超时应另留上传、等待准入和网络传输时间。长请求可减少输入或调低输出上限。
 
         - 超时且无法确认推理结果时，非流式或开流前返回 HTTP 503 `UNKNOWN_BACKEND_ACTIVITY`。开流后 HTTP 状态仍为 200，连接可写时发送错误事件。Chat 读取 `error.code`，Responses
         读取 `type=error` 事件的 `code`，错误码相同。
@@ -810,8 +849,8 @@ paths:
                 $ref: '#/components/schemas/ModelResponse'
               examples:
                 textCompleted:
-                  summary: Qwen3.5-9B 文本生成完成
-                  description: 对应 text 请求。9B 可省略 error，返回额外的缓存与分轮用量字段。空数组表示上游没有列出分轮数据。
+                  summary: qwen3.5-9b-fp8 文本生成完成
+                  description: 对应 text 请求。qwen3.5-9b-fp8 可省略 error，返回额外的缓存与分轮用量字段。空数组表示上游没有列出分轮数据。
                   value:
                     id: resp_text
                     object: response
@@ -878,7 +917,7 @@ paths:
                     input_messages: null
                     output_messages: null
                 visionCompleted:
-                  summary: Qwen4 文本生成完成
+                  summary: qwen4-35b-a3b-ud-q4-k-xl 文本生成完成
                   description: 对应 visionText 请求。
                   value:
                     id: resp_vision
@@ -928,7 +967,7 @@ paths:
                         type: text
                     completed_at: 1797414728
                 visionJsonObjectCompleted:
-                  summary: Qwen4 双图输入，生成 JSON 对象
+                  summary: qwen4-35b-a3b-ud-q4-k-xl 双图输入，生成 JSON 对象
                   description: 对应 visionJsonObject 请求。拼接 output_text 后解析对象，字段由提示词指定，调用方需检查字段内容。
                   value:
                     id: resp_object
@@ -978,7 +1017,7 @@ paths:
                         type: json_object
                     completed_at: 1797414728
                 visionJsonSchemaCompleted:
-                  summary: Qwen4 双图输入，按 JSON Schema 输出两种颜色
+                  summary: qwen4-35b-a3b-ud-q4-k-xl 双图输入，按 JSON Schema 输出两种颜色
                   description: 对应 visionSchema 请求。text.format 回显格式配置。拼接 output_text 的 text 后解析 JSON。
                   value:
                     id: resp_colors
@@ -1041,7 +1080,7 @@ paths:
                           - second
                     completed_at: 1797414728
                 incomplete:
-                  summary: Qwen4 双图结构化输出达到上限
+                  summary: qwen4-35b-a3b-ud-q4-k-xl 双图结构化输出达到上限
                   description: 将 visionSchema 的 max_output_tokens 改为 1。达到上限后，按实际用量生成一笔收据并返回 X-Usage-ID。正文只有 JSON
                     开头，不能解析。
                   value:
@@ -1105,7 +1144,7 @@ paths:
                           - first
                           - second
                 failed:
-                  summary: 推理失败，HTTP 200 且无成功收据
+                  summary: qwen3.5-9b-fp8 推理失败，HTTP 200 且无成功收据
                   description: 按 MaaS 的错误处理逻辑构造。客户端检查 error，不应自动重发。
                   value:
                     id: resp_failed
@@ -1128,7 +1167,7 @@ paths:
                 $ref: '#/components/schemas/ResponseStreamEvent'
               examples:
                 textCompletedStream:
-                  summary: Qwen3.5-9B 文本生成完成
+                  summary: qwen3.5-9b-fp8 文本生成完成
                   description: 对应 textStream 请求。拼接两次增量得到 42。终态的正文 logprobs 为 null。
                   value: |+
                     event: response.created
@@ -1162,7 +1201,7 @@ paths:
                     data: {"type":"response.completed","sequence_number":9,"response":{"id":"resp_text","object":"response","created_at":1797414728,"model":"qwen3.5-9b-fp8","status":"completed","incomplete_details":null,"output":[{"id":"msg_text","type":"message","role":"assistant","status":"completed","content":[{"type":"output_text","text":"42","annotations":[],"logprobs":null}],"phase":null}],"usage":{"input_tokens":24,"input_tokens_details":{"cached_tokens":0,"cache_write_tokens":0,"input_tokens_per_turn":[],"cached_tokens_per_turn":[]},"output_tokens":3,"output_tokens_details":{"reasoning_tokens":0,"tool_output_tokens":0,"output_tokens_per_turn":[],"tool_output_tokens_per_turn":[]},"total_tokens":27,"time_to_first_token_ms":10,"time_per_output_token_ms":39,"tokens_per_second":25.64},"background":false,"instructions":null,"max_output_tokens":64,"parallel_tool_calls":true,"previous_response_id":null,"temperature":0.0,"tools":[],"top_logprobs":null,"truncation":"disabled","user":null,"metadata":null,"tool_choice":"none","top_p":1.0,"max_tool_calls":null,"prompt":null,"prompt_cache_options":null,"prompt_cache_key":null,"prompt_cache_retention":null,"reasoning":{"context":null,"effort":"none","generate_summary":null,"mode":null,"summary":null},"safety_identifier":null,"service_tier":"auto","text":null,"presence_penalty":0.0,"frequency_penalty":0.0,"kv_transfer_params":null,"ec_transfer_params":null,"input_messages":null,"output_messages":null}}
 
                 visionCompletedStream:
-                  summary: Qwen4 文本生成完成
+                  summary: qwen4-35b-a3b-ud-q4-k-xl 文本生成完成
                   description: 对应 stream 请求。累计用量和性能指标见 response.completed 的 response.usage。
                   value: |+
                     event: response.created
@@ -1196,7 +1235,7 @@ paths:
                     data: {"type":"response.completed","sequence_number":9,"response":{"id":"resp_vision","object":"response","created_at":1797414728,"model":"qwen4-35b-a3b-ud-q4-k-xl","status":"completed","incomplete_details":null,"output":[{"id":"msg_vision","type":"message","role":"assistant","status":"completed","content":[{"type":"output_text","text":"42","annotations":[],"logprobs":[]}]}],"usage":{"input_tokens":35,"input_tokens_details":{"cached_tokens":0},"output_tokens":3,"output_tokens_details":{"reasoning_tokens":0},"total_tokens":38,"time_to_first_token_ms":9,"time_per_output_token_ms":57.5,"tokens_per_second":17.39},"background":false,"instructions":null,"max_output_tokens":32,"parallel_tool_calls":true,"previous_response_id":null,"temperature":0.0,"tools":[],"top_logprobs":null,"truncation":"disabled","user":null,"error":null,"metadata":{},"tool_choice":"auto","top_p":null,"store":false,"reasoning":{"effort":null,"summary":null},"text":{"format":{"type":"text"}},"completed_at":1797414728}}
 
                 visionJsonObjectStream:
-                  summary: Qwen4 双图输入，流式返回 JSON 对象
+                  summary: qwen4-35b-a3b-ud-q4-k-xl 双图输入，流式返回 JSON 对象
                   description: 使用 visionJsonObject 请求并添加 stream=true。收到 response.completed 后解析拼接的正文。
                   value: |+
                     event: response.created
@@ -1251,7 +1290,7 @@ paths:
                     data: {"type":"response.completed","sequence_number":16,"response":{"id":"resp_object","object":"response","created_at":1797414728,"model":"qwen4-35b-a3b-ud-q4-k-xl","status":"completed","incomplete_details":null,"output":[{"id":"msg_object","type":"message","role":"assistant","status":"completed","content":[{"type":"output_text","text":"{\"first\":\"blue\",\"second\":\"red\"}","annotations":[],"logprobs":[]}]}],"usage":{"input_tokens":176,"input_tokens_details":{"cached_tokens":0},"output_tokens":10,"output_tokens_details":{"reasoning_tokens":0},"total_tokens":186,"time_to_first_token_ms":9,"time_per_output_token_ms":24.44,"tokens_per_second":40.91},"background":false,"instructions":null,"max_output_tokens":64,"parallel_tool_calls":true,"previous_response_id":null,"temperature":0.0,"tools":[],"top_logprobs":null,"truncation":"disabled","user":null,"error":null,"metadata":{},"tool_choice":"auto","top_p":null,"store":false,"reasoning":{"effort":null,"summary":null},"text":{"format":{"type":"json_object"}},"completed_at":1797414728}}
 
                 visionJsonSchemaStream:
-                  summary: Qwen4 双图结构化输出完成
+                  summary: qwen4-35b-a3b-ud-q4-k-xl 双图结构化输出完成
                   description: 对应 visionSchemaStream 请求。按顺序拼接 12 条增量，收到 response.completed 后再解析 JSON。
                   value: |+
                     event: response.created
@@ -1315,7 +1354,7 @@ paths:
                     data: {"type":"response.completed","sequence_number":19,"response":{"id":"resp_colors","object":"response","created_at":1797414728,"model":"qwen4-35b-a3b-ud-q4-k-xl","status":"completed","incomplete_details":null,"output":[{"id":"msg_colors","type":"message","role":"assistant","status":"completed","content":[{"type":"output_text","text":"{\"first\": \"blue\", \"second\": \"red\"}","annotations":[],"logprobs":[]}]}],"usage":{"input_tokens":169,"input_tokens_details":{"cached_tokens":0},"output_tokens":13,"output_tokens_details":{"reasoning_tokens":0},"total_tokens":182,"time_to_first_token_ms":12,"time_per_output_token_ms":22.08,"tokens_per_second":45.28},"background":false,"instructions":null,"max_output_tokens":64,"parallel_tool_calls":true,"previous_response_id":null,"temperature":0.0,"tools":[],"top_logprobs":null,"truncation":"disabled","user":null,"error":null,"metadata":{},"tool_choice":"auto","top_p":null,"store":false,"reasoning":{"effort":null,"summary":null},"text":{"format":{"type":"json_schema","name":"colors","strict":true,"schema":{"type":"object","additionalProperties":false,"properties":{"first":{"type":"string"},"second":{"type":"string"}},"required":["first","second"]}}},"completed_at":1797414728}}
 
                 incompleteStream:
-                  summary: Qwen4 双图结构化输出截断
+                  summary: qwen4-35b-a3b-ud-q4-k-xl 双图结构化输出截断
                   description: 将 visionSchemaStream 的 max_output_tokens 改为 1。截断后仍收到 .done，正文无法解析。发送 response.incomplete
                     前已写入一笔收据。
                   value: |+
@@ -1347,7 +1386,7 @@ paths:
                     data: {"type":"response.incomplete","sequence_number":8,"response":{"id":"resp_short","object":"response","created_at":1797414728,"model":"qwen4-35b-a3b-ud-q4-k-xl","status":"incomplete","incomplete_details":{"reason":"max_output_tokens"},"output":[{"id":"msg_short","type":"message","role":"assistant","status":"incomplete","content":[{"type":"output_text","text":"{\"","annotations":[],"logprobs":[]}]}],"usage":{"input_tokens":169,"input_tokens_details":{"cached_tokens":0},"output_tokens":1,"output_tokens_details":{"reasoning_tokens":0},"total_tokens":170,"time_to_first_token_ms":7,"time_per_output_token_ms":0,"tokens_per_second":0},"background":false,"instructions":null,"max_output_tokens":1,"parallel_tool_calls":true,"previous_response_id":null,"temperature":0.0,"tools":[],"top_logprobs":null,"truncation":"disabled","user":null,"error":null,"metadata":{},"tool_choice":"auto","top_p":null,"store":false,"reasoning":{"effort":null,"summary":null},"text":{"format":{"type":"json_schema","name":"colors","strict":true,"schema":{"type":"object","additionalProperties":false,"properties":{"first":{"type":"string"},"second":{"type":"string"}},"required":["first","second"]}}}}}
 
                 failedStream:
-                  summary: 上游确认生成失败
+                  summary: qwen3.5-9b-fp8 上游确认生成失败
                   description: 模拟示例。HTTP 200 后以 response.failed 结束，错误详情见 response.error。
                   value: |+
                     event: response.created
@@ -1360,7 +1399,7 @@ paths:
                     data: {"type":"response.failed","sequence_number":2,"response":{"id":"resp_failed","object":"response","created_at":1797414728,"model":"qwen3.5-9b-fp8","status":"failed","output":[],"error":{"code":"server_error","message":"Inference failed"}}}
 
                 errorStream:
-                  summary: 开流后无法确认终态
+                  summary: qwen3.5-9b-fp8 开流后无法确认终态
                   description: 模拟示例。上游提前断流，MaaS 返回带 request_id 的 error 事件。
                   value: |+
                     event: response.created
@@ -1415,14 +1454,14 @@ paths:
               $ref: '#/components/schemas/ResponsesRequest'
             examples:
               text:
-                summary: 纯文本生成 · 9B 文本
+                summary: qwen3.5-9b-fp8 非流式文本
                 value:
                   model: qwen3.5-9b-fp8
                   input: 17 + 25 等于多少？只回答数字。
                   max_output_tokens: 64
                   temperature: 0
               textHistory:
-                summary: 9B 用 instructions 和消息历史继续对话
+                summary: qwen3.5-9b-fp8 用 instructions 和消息历史继续对话
                 value:
                   model: qwen3.5-9b-fp8
                   instructions: 只回答数字。
@@ -1434,7 +1473,7 @@ paths:
                   - role: user
                     content: 再加 8 等于多少？
               textStream:
-                summary: 9B 流式文本
+                summary: qwen3.5-9b-fp8 流式文本
                 value:
                   model: qwen3.5-9b-fp8
                   input: 17 + 25 等于多少？只回答数字。
@@ -1442,20 +1481,20 @@ paths:
                   temperature: 0
                   stream: true
               textThinkingOff:
-                summary: 9B 显式指定 reasoning.effort=none
+                summary: qwen3.5-9b-fp8 显式指定 reasoning.effort=none
                 value:
                   model: qwen3.5-9b-fp8
                   input: 17 + 25 等于多少？只回答数字。
                   reasoning:
                     effort: none
               visionSeed:
-                summary: Qwen4 纯文本请求并指定随机种子
+                summary: qwen4-35b-a3b-ud-q4-k-xl 纯文本请求并指定随机种子
                 value:
                   model: qwen4-35b-a3b-ud-q4-k-xl
                   input: 为春天写一句短诗。
                   seed: 42
               visionImages:
-                summary: Qwen4 多图输入，输出普通文本
+                summary: qwen4-35b-a3b-ud-q4-k-xl 多图输入，输出普通文本
                 value:
                   model: qwen4-35b-a3b-ud-q4-k-xl
                   input:
@@ -1468,7 +1507,7 @@ paths:
                     - type: input_image
                       image_url: data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAOAAAADgCAIAAACVT/22AAACaUlEQVR4nO3SMQEAIAzAsIF/z+CAlx6Jgh5dZ6Br/w6AF4OSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGJc2gpBmUNIOSZlDSDEqaQUkzKGkGZcouY7ECvxTQrjoAAAAASUVORK5CYII=
               visionJsonObject:
-                summary: Qwen4 双图输入，返回 JSON 对象
+                summary: qwen4-35b-a3b-ud-q4-k-xl 双图输入，返回 JSON 对象
                 value:
                   model: qwen4-35b-a3b-ud-q4-k-xl
                   input:
@@ -1487,14 +1526,14 @@ paths:
                   max_output_tokens: 64
                   temperature: 0
               visionText:
-                summary: Qwen4 非流式文本
+                summary: qwen4-35b-a3b-ud-q4-k-xl 非流式文本
                 value:
                   model: qwen4-35b-a3b-ud-q4-k-xl
                   input: 17 + 25 等于多少？只回答数字。
                   max_output_tokens: 32
                   temperature: 0
               stream:
-                summary: 多模态生成 · Qwen4 流式文本
+                summary: qwen4-35b-a3b-ud-q4-k-xl 流式文本
                 value:
                   model: qwen4-35b-a3b-ud-q4-k-xl
                   input: 17 + 25 等于多少？只回答数字。
@@ -1502,7 +1541,7 @@ paths:
                   temperature: 0
                   stream: true
               visionSchema:
-                summary: 多模态生成 · Qwen4 多图输入，按指定格式生成 JSON
+                summary: qwen4-35b-a3b-ud-q4-k-xl 多图输入，按指定格式生成 JSON
                 value:
                   model: qwen4-35b-a3b-ud-q4-k-xl
                   max_output_tokens: 64
@@ -1533,7 +1572,7 @@ paths:
                         - first
                         - second
               visionSchemaStream:
-                summary: Qwen4 多图输入，流式返回符合 JSON Schema 的文本
+                summary: qwen4-35b-a3b-ud-q4-k-xl 多图输入，流式返回符合 JSON Schema 的文本
                 value:
                   model: qwen4-35b-a3b-ud-q4-k-xl
                   max_output_tokens: 64
@@ -2439,7 +2478,8 @@ paths:
       description: '使用同步响应头 `X-Usage-ID` 或异步结果中的 `metering.id` 查询同 `project` 的唯一最终成功用量收据（独立于结果文件 TTL 长期保存）。
 
 
-        - 本接口返回完整最终收据。Qwen Chat 与 Responses 共用 `TextChatUsage`，其用量只包含 `tokens`。`tokens.status` 区分上游已上报与用量不可用。
+        - 本接口返回完整最终收据。`qwen3.5-9b-fp8` 和 `qwen4-35b-a3b-ud-q4-k-xl` 的 Chat 与 Responses 共用 `TextChatUsage`，其用量只包含
+        `tokens`。`tokens.status` 区分上游已上报与用量不可用。
 
         - 不存在或跨 `project` 不可见时返回 `404/USAGE_NOT_AVAILABLE`。
 
@@ -2496,7 +2536,7 @@ paths:
                     source_type: sync
                     successful_images: 1
                 syncTokens:
-                  summary: Responses 或 Qwen Chat 的同步收据
+                  summary: qwen3.5-9b-fp8 的 Responses 或 Chat 同步收据
                   value:
                     id: usage_sync_example
                     source_type: sync
@@ -2614,7 +2654,7 @@ components:
       schema:
         const: attachment
     XUsageId:
-      description: 非流式 Responses 正常完成或因 max_output_tokens 截断时，以及非流式 Qwen Chat 或单图 OCR 成功时，通过此 ID 调用 GET /maas/v1/usages/{ident}
+      description: 非流式 Responses 正常完成或因 max_output_tokens 截断时，以及非流式 Chat（含单图 OCR）成功时，通过此 ID 调用 GET /maas/v1/usages/{ident}
         查询收据。流式响应不返回此头，按模型、时间与 source_type=sync 查询列表。
       schema:
         type: string
@@ -3043,7 +3083,7 @@ components:
                   retryable: false
                   request_id: req_example
     SyncPayloadTooLarge:
-      description: 缩小请求体（默认 20 MiB）。Qwen4 图片解码后合计最多 10 MiB，每张最多 2000 万像素。
+      description: 缩小请求体（默认 20 MiB）。qwen4-35b-a3b-ud-q4-k-xl 图片解码后合计最多 10 MiB，每张最多 2000 万像素。
       headers:
         X-Request-ID:
           $ref: '#/components/headers/XRequestId'
@@ -3081,7 +3121,7 @@ components:
             type: string
           example: <html>Gateway error 413</html>
     SyncUnsupportedMediaType:
-      description: '`IMAGE_FORMAT` 表示图片未通过 MaaS 校验。Qwen4 请使用静态 JPEG 或 PNG，确保 data URL 声明与图片内容一致。`UPSTREAM_REJECTED`
+      description: '`IMAGE_FORMAT` 表示图片未通过 MaaS 校验。qwen4-35b-a3b-ud-q4-k-xl 请使用静态 JPEG 或 PNG，确保 data URL 声明与图片内容一致。`UPSTREAM_REJECTED`
         表示推理上游返回了 415，MaaS 保留该状态码并返回统一错误体。'
       headers:
         X-Request-ID:
@@ -3108,8 +3148,8 @@ components:
                   retryable: false
                   request_id: req_example
     SyncUnprocessableEntity:
-      description: '`SYNC_INPUT` 表示 JSON、消息或生成参数无效，`SYNC_UNSUPPORTED` 表示模型不支持此接口。9B 仅接受文本。Qwen4 遇到 `IMAGE_BASE64`
-        或 `IMAGE_INVALID` 时检查编码和图片内容。'
+      description: '`SYNC_INPUT` 表示 JSON、消息或生成参数无效，`SYNC_UNSUPPORTED` 表示模型不支持此接口。qwen3.5-9b-fp8 仅接受文本。qwen4-35b-a3b-ud-q4-k-xl
+        遇到 `IMAGE_BASE64` 或 `IMAGE_INVALID` 时检查编码和图片内容。'
       headers:
         X-Request-ID:
           $ref: '#/components/headers/XRequestId'
@@ -3119,7 +3159,7 @@ components:
             $ref: '#/components/schemas/ApiError'
           examples:
             SYNC_INPUT:
-              summary: 请求开启思考
+              summary: qwen4-35b-a3b-ud-q4-k-xl 请求开启思考
               value:
                 error:
                   code: SYNC_INPUT
@@ -3382,7 +3422,7 @@ components:
                   type: invalid_request_error
                   param: null
     ResponsesPayloadTooLarge:
-      description: 缩小请求体（默认 20 MiB）。Qwen4 图片解码后合计最多 10 MiB，每张最多 2000 万像素。
+      description: 缩小请求体（默认 20 MiB）。qwen4-35b-a3b-ud-q4-k-xl 图片解码后合计最多 10 MiB，每张最多 2000 万像素。
       headers:
         X-Request-ID:
           $ref: '#/components/headers/XRequestId'
@@ -3424,7 +3464,7 @@ components:
             type: string
           example: <html>Gateway error 413</html>
     ResponsesUnsupportedMediaType:
-      description: '`IMAGE_FORMAT` 表示图片未通过 MaaS 校验。Qwen4 请使用静态 JPEG 或 PNG，确保 data URL 声明与图片内容一致。`UPSTREAM_REJECTED`
+      description: '`IMAGE_FORMAT` 表示图片未通过 MaaS 校验。qwen4-35b-a3b-ud-q4-k-xl 请使用静态 JPEG 或 PNG，确保 data URL 声明与图片内容一致。`UPSTREAM_REJECTED`
         表示推理上游返回了 415，MaaS 保留该状态码并返回统一错误体。'
       headers:
         X-Request-ID:
@@ -3455,8 +3495,8 @@ components:
                   type: invalid_request_error
                   param: null
     ResponsesUnprocessableEntity:
-      description: '`SYNC_INPUT` 表示 JSON、消息或生成参数无效，`SYNC_UNSUPPORTED` 表示模型不支持此接口。9B 仅接受文本。Qwen4 遇到 `IMAGE_BASE64`
-        或 `IMAGE_INVALID` 时检查编码和图片内容。'
+      description: '`SYNC_INPUT` 表示 JSON、消息或生成参数无效，`SYNC_UNSUPPORTED` 表示模型不支持此接口。qwen3.5-9b-fp8 仅接受文本。qwen4-35b-a3b-ud-q4-k-xl
+        遇到 `IMAGE_BASE64` 或 `IMAGE_INVALID` 时检查编码和图片内容。'
       headers:
         X-Request-ID:
           $ref: '#/components/headers/XRequestId'
@@ -3466,7 +3506,7 @@ components:
             $ref: '#/components/schemas/ApiError'
           examples:
             SYNC_INPUT:
-              summary: 请求开启思考
+              summary: qwen4-35b-a3b-ud-q4-k-xl 请求开启思考
               value:
                 error:
                   code: SYNC_INPUT
@@ -3647,7 +3687,7 @@ components:
       - image_url
       title: InputImage
       type: object
-      description: Qwen4 Responses 图片项。image_url 直接填写字符串。
+      description: qwen4-35b-a3b-ud-q4-k-xl Responses 图片项。image_url 直接填写字符串。
     InputText:
       additionalProperties: false
       properties:
@@ -3722,13 +3762,13 @@ components:
             minContains: 0
             maxContains: 60
           title: Content
-          description: 非空字符串或 1–128 个内容项。Qwen4 的 user 和 assistant 消息可混合 input_text 和 input_image。
+          description: 非空字符串或 1–128 个内容项。qwen4-35b-a3b-ud-q4-k-xl 的 user 和 assistant 消息可混合 input_text 和 input_image。
       required:
       - role
       - content
       title: ResponseMessage
       type: object
-      description: Responses 输入消息。9B 只支持文本。
+      description: Responses 输入消息。qwen3.5-9b-fp8 只支持文本。
       if:
         required:
         - role
@@ -3766,7 +3806,7 @@ components:
           const: false
       title: ResponseTemplate
       type: object
-      description: MaaS 扩展的聊天模板参数，两款模型默认关闭思考。
+      description: MaaS 扩展的聊天模板参数，默认关闭思考。
     ResponseText:
       additionalProperties: false
       properties:
@@ -3782,7 +3822,8 @@ components:
           - $ref: '#/components/schemas/JsonObjectFormat'
           - $ref: '#/components/schemas/SchemaFormat'
           title: Format
-          description: 普通文本使用 text。Qwen4 只要求 JSON 对象时传 {"type":"json_object"}。要求固定字段时使用 json_schema，结构定义放在 text.format.schema。
+          description: 普通文本使用 text。qwen4-35b-a3b-ud-q4-k-xl 如需生成 JSON 对象，传 {"type":"json_object"}。要求固定字段时使用 json_schema，结构定义放在
+            text.format.schema。
       required:
       - format
       title: ResponseText
@@ -3823,7 +3864,7 @@ components:
       - type
       title: SchemaFormat
       type: object
-      description: Qwen4 结构化输出配置，放在 text.format。
+      description: qwen4-35b-a3b-ud-q4-k-xl 结构化输出配置，放在 text.format。
     TextFormat:
       additionalProperties: false
       properties:
@@ -3855,8 +3896,8 @@ components:
             minItems: 1
             type: array
           title: Input
-          description: 非空字符串或 1–128 条消息。9B 消息数组必须包含 user，Qwen4 无此要求。仅 Qwen4 的 user 和 assistant 消息可含图片，每次请求合计最多 60
-            张。违反角色限制时 MaaS 在派发前返回 422 SYNC_INPUT，param 为 input。
+          description: 非空字符串或 1–128 条消息。qwen3.5-9b-fp8 的消息数组必须包含 user 消息且仅接受文本。qwen4-35b-a3b-ud-q4-k-xl 的消息数组可省略
+            user 消息，仅 user 和 assistant 消息可含图片，每次请求合计最多 60 张。违反角色限制时 MaaS 在派发前返回 422 SYNC_INPUT，param 为 input。
         instructions:
           anyOf:
           - minLength: 1
@@ -3871,9 +3912,9 @@ components:
           minimum: 1
           title: Max Output Tokens
           type: integer
-          description: 请求上限为正整数，默认 512。Qwen4 最大 8192，9B 最大 2048。Qwen4 每个请求的上下文上限为 33,792 token，输入（含图片和消息模板）与输出合计不能超过此值。9B
-            每个请求的上下文上限为 2048 token。输入 token 数包含指令、历史消息和聊天模板。输入不足 2048 token 时，引擎自动按剩余空间调整，`有效输出上限 = min(请求上限, 2048
-            - 输入 token 数)`。模型可以提前结束。
+          description: 请求上限为正整数，默认 512。qwen3.5-9b-fp8 最多输出 2048 token，qwen4-35b-a3b-ud-q4-k-xl 最多输出 8192 token。qwen3.5-9b-fp8
+            的上下文上限为 2048 token。输入 token 数包含指令、历史消息和聊天模板。输入不足 2048 token 时，引擎自动按剩余空间调整，`有效输出上限 = min(请求上限, 2048 -
+            输入 token 数)`。模型可以提前结束。qwen4-35b-a3b-ud-q4-k-xl 的上下文上限为 33,792 token，输入（含图片和消息模板）与输出合计不能超过此值。
         temperature:
           anyOf:
           - maximum: 2
@@ -3908,7 +3949,8 @@ components:
           - $ref: '#/components/schemas/ResponseText'
           - type: 'null'
           default: null
-          description: 默认普通文本。9B 仅支持 text.format.type=text，Qwen4 还支持 json_object 和 json_schema。
+          description: 默认普通文本。qwen3.5-9b-fp8 仅支持 text.format.type=text，qwen4-35b-a3b-ud-q4-k-xl 还支持 json_object
+            和 json_schema。
         reasoning:
           anyOf:
           - $ref: '#/components/schemas/ResponseReasoning'
@@ -3929,7 +3971,7 @@ components:
           - type: 'null'
           default: null
           title: Seed
-          description: 仅 Qwen4 支持。随机种子为 0–2147483647 的整数，省略或传 null 时不指定种子。固定种子可提高重复请求的输出一致性，但不保证逐字复现。
+          description: 仅 qwen4-35b-a3b-ud-q4-k-xl 支持。随机种子为 0–2147483647 的整数，省略或传 null 时不指定种子。固定种子可提高重复请求的输出一致性，但不保证逐字复现。
       required:
       - model
       - input
@@ -4837,7 +4879,7 @@ components:
       - revision
       - tokens
       - recorded_at
-      description: Qwen Chat 与 Responses 共用的同步收据。只计输入和输出 token，多图不另计张数。
+      description: '`qwen3.5-9b-fp8` 和 `qwen4-35b-a3b-ud-q4-k-xl` 的 Chat 与 Responses 共用此同步收据。只计输入和输出 token，多图不另计张数。'
       additionalProperties: false
     ChatRequest:
       type: object
@@ -4916,7 +4958,7 @@ components:
       - content
       title: Message
       type: object
-      description: 9B Chat 文本消息。
+      description: qwen3.5-9b-fp8 Chat 文本消息。
     StreamOptions:
       additionalProperties: false
       properties:
@@ -4939,7 +4981,7 @@ components:
           description: 仅支持 false，传 true 返回 422。
       title: TemplateOptions
       type: object
-      description: MaaS 扩展的聊天模板参数，两款模型默认关闭思考。
+      description: MaaS 扩展的聊天模板参数，默认关闭思考。
     TextPart:
       additionalProperties: false
       properties:
@@ -5000,8 +5042,9 @@ components:
           default: null
           title: Max Tokens
           deprecated: true
-          description: OpenAI 已弃用此名称，MaaS 仍兼容。新请求建议使用 max_completion_tokens，两者共用默认上限 512。9B 每个请求的上下文上限为 2048 token。输入
-            token 数包含指令、历史消息和聊天模板。输入不足 2048 token 时，引擎自动按剩余空间调整，`有效输出上限 = min(请求上限, 2048 - 输入 token 数)`。模型可以提前结束。
+          description: OpenAI 已弃用此名称，MaaS 仍兼容。新请求建议使用 max_completion_tokens，两者共用默认上限 512。qwen3.5-9b-fp8 的上下文上限为
+            2048 token。输入 token 数包含指令、历史消息和聊天模板。输入不足 2048 token 时，引擎自动按剩余空间调整，`有效输出上限 = min(请求上限, 2048 - 输入 token
+            数)`。模型可以提前结束。
         max_completion_tokens:
           anyOf:
           - maximum: 2048
@@ -5010,8 +5053,8 @@ components:
           - type: 'null'
           default: null
           title: Max Completion Tokens
-          description: 输出上限为 1–2048 个 token。和 max_tokens 最多指定一个非空整数，均未指定时使用 512。9B 每个请求的上下文上限为 2048 token。输入 token
-            数包含指令、历史消息和聊天模板。输入不足 2048 token 时，引擎自动按剩余空间调整，`有效输出上限 = min(请求上限, 2048 - 输入 token 数)`。模型可以提前结束。
+          description: 输出上限为 1–2048 个 token。和 max_tokens 最多指定一个非空整数，均未指定时使用 512。qwen3.5-9b-fp8 的上下文上限为 2048 token。输入
+            token 数包含指令、历史消息和聊天模板。输入不足 2048 token 时，引擎自动按剩余空间调整，`有效输出上限 = min(请求上限, 2048 - 输入 token 数)`。模型可以提前结束。
         temperature:
           anyOf:
           - maximum: 2
@@ -5039,14 +5082,14 @@ components:
           minimum: 0
           title: Min Tokens
           type: integer
-          description: 仅 9B Chat 支持。最少生成的 token 数，默认 0。超过请求上限（默认 512）返回 422 SYNC_INPUT。通过此校验后，若超过引擎根据剩余上下文调整的有效输出上限，则返回
+          description: 仅 qwen3.5-9b-fp8 Chat 支持。最少生成的 token 数，默认 0。超过请求上限（默认 512）返回 422 SYNC_INPUT。通过此校验后，若超过引擎根据剩余上下文调整的有效输出上限，则返回
             400 UPSTREAM_REJECTED。
       required:
       - model
       - messages
       title: TextChatRequest
       type: object
-      description: 9B 纯文本 Chat。至少包含一条 user 消息。默认输出普通文本，不接受 response_format。
+      description: qwen3.5-9b-fp8 纯文本 Chat。至少包含一条 user 消息。默认输出普通文本，不接受 response_format。
       allOf:
       - not:
           required:
@@ -5158,7 +5201,7 @@ components:
       - schema
       title: SchemaSpec
       type: object
-      description: Qwen4 结构化输出配置，放在 response_format.json_schema。
+      description: qwen4-35b-a3b-ud-q4-k-xl 结构化输出配置，放在 response_format.json_schema。
     VisionMessage:
       additionalProperties: false
       properties:
@@ -5212,7 +5255,7 @@ components:
           content:
             items:
               $ref: '#/components/schemas/TextPart'
-      description: Qwen4 Chat 消息。system 和 assistant 仅接受文本。
+      description: qwen4-35b-a3b-ud-q4-k-xl Chat 消息。system 和 assistant 仅接受文本。
     VisionChatRequest:
       additionalProperties: false
       properties:
@@ -5256,8 +5299,8 @@ components:
           default: null
           title: Max Tokens
           deprecated: true
-          description: OpenAI 已弃用此名称，MaaS 仍兼容。新请求建议使用 max_completion_tokens，两者共用默认上限 512。Qwen4 每个请求的上下文上限为 33,792
-            token，输入（含图片和消息模板）与输出合计不能超过此值。
+          description: OpenAI 已弃用此名称，MaaS 仍兼容。新请求建议使用 max_completion_tokens，两者共用默认上限 512。qwen4-35b-a3b-ud-q4-k-xl
+            的上下文上限为 33,792 token，输入（含图片和消息模板）与输出合计不能超过此值。
         max_completion_tokens:
           anyOf:
           - maximum: 8192
@@ -5266,7 +5309,8 @@ components:
           - type: 'null'
           default: null
           title: Max Completion Tokens
-          description: 输出上限为 1–8192 个 token。和 max_tokens 最多指定一个非空整数，均未指定时使用 512。Qwen4 每个请求的上下文上限为 33,792 token，输入（含图片和消息模板）与输出合计不能超过此值。
+          description: 输出上限为 1–8192 个 token。和 max_tokens 最多指定一个非空整数，均未指定时使用 512。qwen4-35b-a3b-ud-q4-k-xl 的上下文上限为
+            33,792 token，输入（含图片和消息模板）与输出合计不能超过此值。
         temperature:
           anyOf:
           - maximum: 2
@@ -5296,7 +5340,7 @@ components:
           - type: 'null'
           default: null
           title: Seed
-          description: 仅 Qwen4 支持。随机种子为 0–2147483647 的整数，省略或传 null 时不指定种子。固定种子可提高重复请求的输出一致性，但不保证逐字复现。
+          description: 仅 qwen4-35b-a3b-ud-q4-k-xl 支持。随机种子为 0–2147483647 的整数，省略或传 null 时不指定种子。固定种子可提高重复请求的输出一致性，但不保证逐字复现。
         response_format:
           anyOf:
           - discriminator:
@@ -5318,7 +5362,7 @@ components:
       - messages
       title: VisionChatRequest
       type: object
-      description: Qwen4 文本或多图 Chat。至少包含一条 user 消息，图片只允许放在 user 消息中。
+      description: qwen4-35b-a3b-ud-q4-k-xl 文本或多图 Chat。至少包含一条 user 消息，图片只允许放在 user 消息中。
       allOf:
       - not:
           required:
@@ -5343,8 +5387,8 @@ components:
               const: true
     QwenSchemaNode:
       additionalProperties: false
-      description: Qwen4 结构化输出支持的 JSON Schema 子集。每个节点都要声明单个 type，未列出的关键字均不支持。可选约束请直接省略。下限不得超过上限。MaaS 检查整份定义的大小（最多
-        64 KiB）、深度（最多 12 层）和节点数（最多 512）。
+      description: qwen4-35b-a3b-ud-q4-k-xl 结构化输出支持的 JSON Schema 子集。每个节点都要声明单个 type，未列出的关键字均不支持。可选约束请直接省略。下限不得超过上限。MaaS
+        检查整份定义的大小（最多 64 KiB）、深度（最多 12 层）和节点数（最多 512）。
       properties:
         type:
           enum:
@@ -5427,19 +5471,19 @@ components:
         cache_write_tokens:
           type: integer
           minimum: 0
-          description: 写入缓存的输入 token 数。9B 可返回，Qwen4 可省略。
+          description: 写入缓存的输入 token 数。qwen3.5-9b-fp8 可返回，qwen4-35b-a3b-ud-q4-k-xl 可省略。
         input_tokens_per_turn:
           type: array
           items:
             type: integer
             minimum: 0
-          description: 9B 按轮次报告的输入 token 数，可为空数组。
+          description: qwen3.5-9b-fp8 按轮次报告的输入 token 数，可为空数组。
         cached_tokens_per_turn:
           type: array
           items:
             type: integer
             minimum: 0
-          description: 9B 按轮次报告的缓存命中 token 数。
+          description: qwen3.5-9b-fp8 按轮次报告的缓存命中 token 数。
       required: []
       additionalProperties: true
     ResponseOutputTokensDetails:
@@ -5448,23 +5492,23 @@ components:
         reasoning_tokens:
           type: integer
           minimum: 0
-          description: 思考 token 数，已计入 output_tokens。两款模型均关闭思考。
+          description: 思考 token 数，已计入 output_tokens。仅支持关闭思考。
         tool_output_tokens:
           type: integer
           minimum: 0
-          description: 9B 的工具输出计数。当前接口不支持工具调用。
+          description: qwen3.5-9b-fp8 的工具输出计数。当前接口不支持工具调用。
         output_tokens_per_turn:
           type: array
           items:
             type: integer
             minimum: 0
-          description: 9B 按轮次报告的输出 token 数，可为空数组。
+          description: qwen3.5-9b-fp8 按轮次报告的输出 token 数，可为空数组。
         tool_output_tokens_per_turn:
           type: array
           items:
             type: integer
             minimum: 0
-          description: 9B 按轮次报告的工具输出 token 数。
+          description: qwen3.5-9b-fp8 按轮次报告的工具输出 token 数。
       required: []
       additionalProperties: true
     ResponseUsage:
@@ -5496,7 +5540,7 @@ components:
           const: output_text
         text:
           type: string
-          description: 生成正文。Qwen4 使用 JSON Schema 时仍为字符串，仅在 completed 后解析拼接的 JSON。
+          description: 生成正文。qwen4-35b-a3b-ud-q4-k-xl 使用 JSON Schema 时仍为字符串，仅在 completed 后解析拼接的 JSON。
         annotations:
           type: array
           items:
@@ -5508,7 +5552,7 @@ components:
           - 'null'
           items:
             type: object
-          description: 逐 token 对数概率。9B 可返回 null，Qwen4 可返回空数组。
+          description: 逐 token 对数概率。qwen3.5-9b-fp8 可返回 null，qwen4-35b-a3b-ud-q4-k-xl 可返回空数组。
       required: []
       additionalProperties: true
     ResponseOutputMessage:
@@ -5531,7 +5575,7 @@ components:
           type:
           - string
           - 'null'
-          description: 上游报告的消息阶段，9B 可返回 null。
+          description: 上游报告的消息阶段，qwen3.5-9b-fp8 可返回 null。
         content:
           type: array
           items:
@@ -5576,7 +5620,7 @@ components:
           type:
           - string
           - 'null'
-          description: 9B 可返回 none，Qwen4 可返回 null。两款模型均关闭思考。
+          description: qwen3.5-9b-fp8 可返回 none，qwen4-35b-a3b-ud-q4-k-xl 可返回 null。仅支持关闭思考。
         summary:
           type:
           - string
@@ -5599,7 +5643,7 @@ components:
               type: string
             schema:
               type: object
-              description: Qwen4 回显的 JSON Schema。
+              description: qwen4-35b-a3b-ud-q4-k-xl 回显的 JSON Schema。
             strict:
               type: boolean
           required: []
@@ -5623,7 +5667,7 @@ components:
           type:
           - number
           - 'null'
-          description: 完成时间（Unix 秒）。Qwen4 完成时可返回。
+          description: 完成时间（Unix 秒）。qwen4-35b-a3b-ud-q4-k-xl 完成时可返回。
         model:
           type: string
           description: MaaS 逻辑模型名。
@@ -5644,7 +5688,7 @@ components:
           type:
           - object
           - 'null'
-          description: 失败时必填。正常完成时 9B 可省略，Qwen4 可返回 null。
+          description: 失败时必填。正常完成时 qwen3.5-9b-fp8 可省略，qwen4-35b-a3b-ud-q4-k-xl 可返回 null。
         output:
           type: array
           items:
@@ -5683,7 +5727,7 @@ components:
           type:
           - integer
           - 'null'
-          description: 9B 可回显引擎调整后的有效输出上限，可能小于请求值。实际输出量见 usage.output_tokens。
+          description: qwen3.5-9b-fp8 可回显引擎调整后的有效输出上限，可能小于请求值。实际输出量见 usage.output_tokens。
         temperature:
           type:
           - number
@@ -5814,8 +5858,8 @@ components:
           type:
           - string
           - 'null'
-          description: 普通文本为字符串。Qwen4 使用 json_object 或 json_schema 时，正文为 JSON 字符串。仅在 finish_reason=stop 且正文非空时解析，length
-            表示内容可能被截断。
+          description: 普通文本为字符串。qwen4-35b-a3b-ud-q4-k-xl 使用 json_object 或 json_schema 时，正文为 JSON 字符串。仅在 finish_reason=stop
+            且正文非空时解析，length 表示内容可能被截断。
         refusal:
           type:
           - string
@@ -5870,7 +5914,7 @@ components:
           type:
           - object
           - 'null'
-          description: 生成 token 的对数概率信息。9B 可返回 null，Qwen4 可省略此字段。
+          description: 生成 token 的对数概率信息。qwen3.5-9b-fp8 可返回 null，qwen4-35b-a3b-ud-q4-k-xl 可省略此字段。
       required:
       - message
       - finish_reason
@@ -5953,7 +5997,7 @@ components:
           description: 模型接受的候选 token 数。
       required: []
       additionalProperties: true
-      description: Qwen4 推理引擎的可选性能统计，字段随引擎和版本变化。仅供性能分析，不用于计费，也不代表端到端请求耗时。
+      description: qwen4-35b-a3b-ud-q4-k-xl 推理引擎的可选性能统计，字段随引擎和版本变化。仅供性能分析，不用于计费，也不代表端到端请求耗时。
     ChatResponse:
       type: object
       properties:
@@ -5997,8 +6041,8 @@ components:
       - model
       - choices
       additionalProperties: true
-      description: Qwen 非流式成功响应。id、created 和 choices[0].index 可省略。MaaS 保留上游扩展字段。如果上游只返回 reasoning 或 reasoning_content，message.content
-        可能缺失或为 null。读取正文前请检查 content，核对收据请使用响应头 X-Usage-ID。
+      description: '`qwen3.5-9b-fp8` 和 `qwen4-35b-a3b-ud-q4-k-xl` 的非流式 Chat 成功响应。id、created 和 choices[0].index 可省略。MaaS
+        保留上游扩展字段。如果上游只返回 reasoning 或 reasoning_content，message.content 可能缺失或为 null。读取正文前请检查 content，核对收据请使用响应头 X-Usage-ID。'
     ChatStreamUsage:
       description: 整次请求的累计用量。以下三个可选性能指标由上游统计，口径可能与 timings 不同，不代表客户端端到端耗时。
       allOf:
@@ -6047,7 +6091,7 @@ components:
           type:
           - number
           - 'null'
-          description: 完成时间（Unix 秒）。Qwen4 完成时可返回。
+          description: 完成时间（Unix 秒）。qwen4-35b-a3b-ud-q4-k-xl 完成时可返回。
         model:
           type: string
           description: MaaS 逻辑模型名。
@@ -6064,7 +6108,7 @@ components:
           type:
           - object
           - 'null'
-          description: 失败时必填。正常完成时 9B 可省略，Qwen4 可返回 null。
+          description: 失败时必填。正常完成时 qwen3.5-9b-fp8 可省略，qwen4-35b-a3b-ud-q4-k-xl 可返回 null。
         output:
           type: array
           items:
@@ -6103,7 +6147,7 @@ components:
           type:
           - integer
           - 'null'
-          description: 9B 可回显引擎调整后的有效输出上限，可能小于请求值。实际输出量见 usage.output_tokens。
+          description: qwen3.5-9b-fp8 可回显引擎调整后的有效输出上限，可能小于请求值。实际输出量见 usage.output_tokens。
         temperature:
           type:
           - number
@@ -6577,7 +6621,7 @@ components:
           type:
           - object
           - 'null'
-          description: 对数概率信息。9B 可返回 null，Qwen4 可省略。
+          description: 对数概率信息。qwen3.5-9b-fp8 可返回 null，qwen4-35b-a3b-ud-q4-k-xl 可省略。
       required:
       - delta
       additionalProperties: true
@@ -6611,7 +6655,7 @@ components:
           description: 生成分片可携带上游用量。choices 为空数组时必须有 usage 键，值可能为 null 或只有部分字段。
         timings:
           $ref: '#/components/schemas/ChatCompletionTimings'
-          description: Qwen4 可在生成结束分片顶层返回，与 include_usage 无关。
+          description: qwen4-35b-a3b-ud-q4-k-xl 可在生成结束分片顶层返回，与 include_usage 无关。
         service_tier:
           type:
           - string
