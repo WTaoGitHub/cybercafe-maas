@@ -28,30 +28,7 @@ systemctl is-active maas-boundary-boot.service maas-boundary-refresh.timer
 
 ## 备份与恢复
 
-备份范围是正式任务DB、artifact及应用/维护配置，不是GPUStack平台或整机灾备。001上执行：
-
-```sh
-python3 scripts/maas/runtime/backup_live.py create
-```
-
-它要求空闲且无UNKNOWN的基线；暂停准入，停止API/执行器/observer写入，保持数据库运行后做pg_dump和文件归档，再启动应用并通过真实探针恢复接单。恢复watchdog只启动应用，不自动开准入。失败时保留恢复材料和暂停状态；禁止删除正式卷。
-
-输出给出 `snapshot-<ID>`。在本机仓库执行：
-
-```sh
-python3 scripts/maas/backup_transfer.py fetch snapshot-<ID>
-python3 scripts/maas/backup_transfer.py restore-copy snapshot-<ID>
-```
-
-本机`.maas/backups`保存加密归档，`.maas/backup.key`为恢复所需随机密钥，目录/文件私有且Git忽略。OpenSSL AES256-CBC/PBKDF2加密，HMAC-SHA256先认证密文再解密回传；篡改反例已验证。密钥不传到001，不打印或提交Git，需另行安全保管；丢失密钥将无法恢复加密副本。
-
-独立恢复演练需启动已批准测试PostgreSQL容器，然后在001执行：
-
-```sh
-python3 scripts/maas/runtime/restore_backup_test.py snapshot-<ID>
-```
-
-只创建独立`*_test`数据库及私有恢复目录，检查归档路径、文件哈希、任务与成功事件、UID10001读取凭据；完成后删除测试DB和恢复副本，不覆盖正式库。验证且加密下载后删除对应明文staging文件，保留manifest/status审计。首份备份实测恢复6个成功任务、6个成功事件、9个文件；这是该快照时点，不覆盖之后新产生的任务。当前为手动快照，没有生产备份周期/RPO承诺；报告恢复耗时仅数据阶段，不是整机RTO。
+旧双机快照和传输命令已退役。首份快照在当时的隔离演练中恢复了 6 个成功任务、6 个成功事件和 9 个文件，只覆盖快照时点。现存密文使用[离线恢复流程](../handbooks/OPERATIONS.md#8-备份异机保管与恢复)，妥善保管对应回执和原密钥。该演练未覆盖现役控制面的整机恢复。
 
 ## 应用镜像回退
 

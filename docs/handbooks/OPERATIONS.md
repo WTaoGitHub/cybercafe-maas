@@ -191,31 +191,21 @@ python3 scripts/maas/runtime/maintenance_control.py --config "$MAAS_MAINT_CONFIG
 
 ## 8. 备份、异机保管与恢复
 
-备份仅覆盖正式任务DB、artifact及应用/维护配置，**不覆盖整机、GPUStack平台和模型完整灾备**。选择空闲、无UNKNOWN、无其他发布/维护/耐久负载窗口。在001执行：
+旧双机的快照生成、联网传输和远端恢复演练已随 [#126](https://github.com/WTaoGitHub/cybercafe-maas/issues/126) 退役。保留历史密文、受控回执和单独保管的原密钥。现役[发布回退](../../deploy/maas/control-plane/stacks/maas-core/README.md)沿用原库和文件卷，无法应对两者丢失。转生产前需另行确认异机备份周期，并在隔离环境验证同一时点的任务库、输入与结果文件、配置和身份材料能配套恢复。
+
+### 历史快照离线恢复
+
+在运维机仓库根目录使用 Python 3.11+ 和支持 PBKDF2 的 OpenSSL。将 `SNAPSHOT` 设为受控清单中的快照编号（含 `snapshot-` 前缀），`PRIVATE_DIR` 指向本次专用的空目录，权限为 `0700`。密钥文件权限应为 `0600`，不得输出或提交。准备容纳一份密文副本和一份明文的空间。
 
 ```sh
-python3 /root/wtaobj/maas-framework/scripts/maas/runtime/backup_live.py create
+.venv-maas/bin/python -m scripts.maas.restore_offline \
+  ".maas/backups/${SNAPSHOT}.enc" ".maas/backups/${SNAPSHOT}.json" \
+  "${PRIVATE_DIR}/snapshot.tar" --key .maas/backup.key
 ```
 
-脚本暂停/排空，停止API/执行器/observer写入，保留DB，再做配套快照，启动应用并探针恢复。不是在线不停机备份。记录输出的snapshot-ID。失败先检查状态；保护只启动应用，不自动开放准入。
+[离线工具](../../scripts/maas/restore_offline.py)先用原密钥核对密文大小和回执中的 HMAC-SHA256，再用 AES-256-CBC 和 PBKDF2（200000 次迭代）解密。任务快照还须通过归档 SHA-256、清单、成员大小与摘要、内外层归档路径检查。只生成新的私有文件，不解包、不连接主机、不写数据库、不覆盖既有文件。验证失败时保留原件，先核对回执和密钥，禁止绕过认证。
 
-随后在本机仓库根目录执行：
-
-```sh
-.venv-maas/bin/python scripts/maas/backup_transfer.py fetch snapshot-<ID>
-```
-
-密文保存在本机 `.maas/backups/`，恢复密钥 `.maas/backup.key`；密钥不传001、不提交Git，应另行安全保管，丢失密钥无法恢复。归档含敏感配置。AES256-CBC/PBKDF2配合独立HMAC，先认证后恢复，不能自行改成未认证解密流程。
-
-独立恢复演练：本机执行 `backup_transfer.py restore-copy snapshot-<ID>`，确认001已准备带批准标签的可销毁测试PostgreSQL，再在001执行：
-
-```sh
-python3 /root/wtaobj/maas-framework/scripts/maas/runtime/restore_backup_test.py snapshot-<ID>
-```
-
-演练只恢复独立 `_test`库及私有目录，核对文件哈希、任务/成功事件、凭据读取权限，完成后删除临时副本。正式库不覆盖。明文staging在认证下载验证后清除、保留审计；按既有备份工具及 [P4发布手册](../framework/P4-RELEASE.md)核对，不手工批量删除备份根目录。
-
-**生产原位恢复没有一键工具。** 数据丢失时先隔离写入、保留故障卷和journal、验证密文及独立恢复结果，再制定经审核的原位恢复窗口；同时恢复匹配DB与artifact，不只恢复一个。当前手动快照，无承诺生产备份周期/RPO/整机RTO。
+恢复演练仅使用隔离库和私有文件目录。配套核对 `database.dump`、`artifacts.tar`、`config.tar` 和 `manifest.json`，验证任务、成功事件、结果摘要与凭据权限。E9 控制材料使用独立的 [`--control` 流程](../../tests/maas/fixtures/README.md#e9-仓库补充包)，需按包类型另验内容。完成或意外中断后核对并清除本次专用目录中的明文和临时副本。原位恢复须单独安排，先隔离写入并保留故障卷与日志。
 
 ## 9. 发布与回退
 

@@ -14,7 +14,7 @@
 |---|---|
 | 推理与配置 | ocr_connector、sync_ingress、Settings.catalog、Compose trusted挂载、目录旧字段与任务fingerprint |
 | 安装与初始化 | prepare_live、install_collector、旧P2命令；新安装须显式批准静态目录，不启动collector |
-| 维护与恢复 | maintenance_control、bind_maintenance、test_maintenance、backup_live中的collector等待；保留真实探针、generation与实际停止证据 |
+| 维护与恢复 | maintenance_control、bind_maintenance、test_maintenance、当时的快照脚本（现已退役）中的collector等待；保留真实探针、generation与实际停止证据 |
 | 监控与验收 | monitor_live、verify_live、fault_matrix、耐久测试相关脚本；保留任务/DB/磁盘/UNKNOWN检查 |
 | 独占资产 | maas-collector.service、consumer导出、inventory私钥/known_hosts/agent及002专用authorized_keys；逐项证明独占后私有备份/清理 |
 | 手册与自动化 | API、开发/运维/管理员/用户手册、P4运行说明、耐久跟进指令 |

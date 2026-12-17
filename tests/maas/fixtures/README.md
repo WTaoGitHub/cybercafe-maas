@@ -14,8 +14,13 @@ python3 tests/maas/fixtures/verify_ocr_result.py document.unlimited-ocr-2 result
 
 ## E9 仓库补充包
 
-在私有工作目录先用项目备份工具的 `mac()` 比对密文与受控回执中的 `hmac_sha256`。匹配后使用该工具相同的 OpenSSL 参数、既有备份密钥和 `umask 077` 解密为 `supplement.tar`。以下命令只读归档，检查所有随包对象的摘要、大小、清单引用和标签归属，并报告需另行核验的缓存对象数。核验后清理临时明文。[认证与解密参数](../../../scripts/maas/backup_transfer.py)
+使用[离线恢复工具](../../../scripts/maas/restore_offline.py)和原密钥。按[运维手册](../../../docs/handbooks/OPERATIONS.md#8-备份异机保管与恢复)准备私有目录 `PRIVATE_DIR`，将 `BUNDLE` 设为受控的仓库补充包目录。E9 回执只提供密文校验，须在解密后执行第二步，核对所有随包对象的摘要、大小、清单引用和标签归属。两步均在仓库根目录执行。
 
 ```sh
-python3 tests/maas/fixtures/verify_registry_supplement.py /path/to/private/supplement.tar
+.venv-maas/bin/python -m scripts.maas.restore_offline --control \
+  "$BUNDLE/supplement.tar.enc" "$BUNDLE/receipt.json" \
+  "$PRIVATE_DIR/supplement.tar" --key .maas/backup.key &&
+.venv-maas/bin/python tests/maas/fixtures/verify_registry_supplement.py "$PRIVATE_DIR/supplement.tar"
 ```
+
+按[仓库恢复记录](../../../results/maas-control-plane-baseline-20261203/CONTROL-STATE-RESTORE.md)另行核验包外缓存对象。完成后清除本次恢复的明文。
