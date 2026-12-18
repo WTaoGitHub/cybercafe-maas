@@ -1,5 +1,7 @@
 # E16：OCR成功图片与token用量交付
 
+> **2026-12-18**　跨模型计量、调用号与连续对账见[单项目用量设计提案](USAGE-METERING.md)。新增能力未发布。当前[用量列表](../api/README.md#用量列表分页与对账)按时间检索，并发写入时可能[漏读迟提交的记录](https://github.com/WTaoGitHub/cybercafe-maas/issues/105#issuecomment-7652113796)。过渡期按重叠时段复查并按收据 ID 去重，未匹配的调用单独核实。
+
 > **2026-12-08 用量接口收敛**。原 `GET /maas/v1/usage/{ident}` 重命名为 `GET /maas/v1/usages/{ident}`，新增时间范围与游标分页列表 `GET /maas/v1/usages`（支持 `start_time`、`end_time`、`source_type`、`model`、`limit`、`cursor`），补齐同步响应丢失 `X-Usage-ID` 后的对账能力；同时移除 `GET /maas/v1/usages/{ident}` 与 `GET /maas/v1/tasks/{ident}/usage` 上的 `usage_type` 筛选，保留在 `GET /maas/v1/tasks/{ident}`。[Issue #105](https://github.com/WTaoGitHub/cybercafe-maas/issues/105)
 
 > **2026-12-07 结果格式更新**。新生成的异步结果文件移除固定任务计数 `usage`，OCR 用量通过 `metering` 收据交付。历史结果文件按原始内容下载。任务详情的用量和独立收据接口沿用现有契约。下文记录首阶段行为。[Issue #101](https://github.com/WTaoGitHub/cybercafe-maas/issues/101)

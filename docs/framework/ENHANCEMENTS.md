@@ -404,6 +404,8 @@ GPUStack调度预算不是CUDA实际占用，也不是强制显存硬上限；�
 
 ## E4：同步接口持久幂等与原结果复用
 
+> **2026-12-18 商业对账触发重评**　[单项目用量设计](USAGE-METERING.md#4-发送前先关联调用)提出先支持指定调用号的持久去重和只读查账。同步正文和流式结果重放仍在 E4 完整范围内，尚未实施。[#5](https://github.com/WTaoGitHub/cybercafe-maas/issues/5)
+
 状态：已登记，暂缓实现；2026-10-21用户要求纳入后续开发计划。**当前优先级：中低，P4之后按业务触发条件重评**，不作为P4验收或首期OCR接口兼容的强制前置，也不因登记而改变现有同步行为。
 
 ### 背景与需求
@@ -1286,6 +1288,8 @@ capabilities绑定具体服务revision，该revision在内部关联权重、引�
 <a id="e16-success-metering"></a>
 
 ### E16 下一版计划：评审并收敛成功计量
+
+> **2026-12-18 计量设计提案**　[单项目下游计量和对账](USAGE-METERING.md)优先补齐调用号、同步重复提交保护与按提交顺序连续读取，覆盖 [#105 已复现的延迟提交漏读](https://github.com/WTaoGitHub/cybercafe-maas/issues/105#issuecomment-7652113796)。原生 GPUStack 统计用于运维，客户按 MaaS 最终收据核对。以下事件表精简仍独立评审，未实施或发布。
 
 2026-12-16 将 [#140](https://github.com/WTaoGitHub/cybercafe-maas/issues/140) 排入 [Next Release](https://github.com/WTaoGitHub/cybercafe-maas/milestone/1)。本版先评审定案，再完成获采纳范围的实施和验收。**优先评审同名只读视图方案，尚未定案或迁移。**
 
