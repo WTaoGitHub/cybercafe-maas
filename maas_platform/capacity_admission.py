@@ -4,9 +4,10 @@ import json
 import logging
 import time
 
-from .capacity import Policy, bind_capacity_catalog, global_pool_limits, limits, policy_hash
+from .capacity import bind_capacity_catalog, global_pool_limits, limits, policy_hash
 from .capacity_trace import LOG, attempt_ref
-from .config import private_text
+from .config import read_capacity_policy
+from .model_ids import load_catalog
 from .errors import ServiceError
 from .quarantine import blocks, unresolved
 
@@ -19,8 +20,8 @@ def configuration(settings):
     if not settings.capacity_policy_file:
         raise unavailable()
     try:
-        policy = Policy.model_validate_json(private_text(settings.capacity_policy_file))
-        catalog = json.loads(settings.catalog_file.read_text())
+        policy = read_capacity_policy(settings.capacity_policy_file)
+        catalog = load_catalog(settings.catalog_file, settings.model_names_file)
         policy, names = bind_capacity_catalog(policy, catalog)
         aliases = {alias: key for key, pool in policy.pools.items() for alias in pool.routes}
         explicit_limit = policy.global_limit

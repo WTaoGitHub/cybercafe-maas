@@ -9,23 +9,33 @@ from fastapi.responses import JSONResponse, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.encoders import jsonable_encoder
 from starlette.requests import ClientDisconnect
-from .limits import JsonBodyLimit
+from .limits import JsonBodyLimit, json_body_limits
 from .auth import AuthConnector
 from .config import Settings
 from .documents import MAX_PDF_BYTES
 from .errors import ServiceError
-from .schemas import ModelList, TaskCreate, TaskDetail, TaskResponse, TaskView
+from .schemas import TASK_DETAIL_PATH, ModelList, TaskCreate, TaskDetail, TaskResponse, TaskView
 from .service import TaskService
 from .sync_ingress import SyncIngress
-from .consumer_ocr import AsyncConsumerOCRRequest
+from .consumer_ocr import AsyncConsumerOCRRequest, supports_shortcut
 from .metering import UsageType, select_usage
-from .model_ids import CATALOG_MODEL_IDS, GENERATION_ALIASES, PUBLIC_MODEL_IDS, UNLISTED_MODELS, catalog_model_id
+from .model_ids import input_model_id
+from .model_detail import ModelDetail
+from .model_snapshot import load_snapshot
+from .model_discovery import list_visible_models, retrieve_model
 from .gpu_time_web import router as gpu_time_router
 from .gpu_daily import router as gpu_daily_router
 from .replica_control_web import router as replica_control_router
 from .dispatch_limits import router as dispatch_limits_router
 from .shutdown_events import router as shutdown_router, periodic_cleanup as shutdown_cleanup
 from .pp_ocr_execution import router as pp_ocr_execution_router
+
+
+def inference_model_id(name):
+    owner = input_model_id(name)
+    if owner is None:
+        raise ServiceError('MODEL_NOT_FOUND', 'Model capability not registered', 404)
+    return owner
 
 
 def task_response(row):
@@ -78,20 +88,25 @@ def create_app(settings=None, auth=None):
     app.include_router(replica_control_router(), include_in_schema=False)
     app.include_router(dispatch_limits_router(service), include_in_schema=False)
     app.include_router(shutdown_router(service.db, settings.shutdown_event_key_file))
-    if settings.uses_gpustack_ready():
-        settings.catalog()  # Reject a mismatched backend contract before serving traffic.
-    else:
+    catalog = settings.catalog()
+    # Settings.from_env always requires a release. An embedded app without one
+    # can exercise the other APIs, but must never synthesize model details.
+    snapshot = None
+    if settings.model_names_file or settings.model_capabilities_file:
+        path = settings.model_capabilities_file or settings.catalog_file.with_name('model-capabilities.json')
+        snapshot = load_snapshot(path, catalog, settings)
+    if not settings.uses_gpustack_ready():
         app.include_router(pp_ocr_execution_router(service.db, settings))
     app.state.service = service
     app.state.sync_ingress=SyncIngress(service)
-    app.add_middleware(JsonBodyLimit,sync_limit=settings.max_input_bytes*2,task_limit=max(65536,settings.max_input_bytes*2))
+    app.add_middleware(JsonBodyLimit, **json_body_limits(settings.max_input_bytes))
 
     @app.middleware('http')
     async def request_id(request, call_next):
         request.state.request_id = 'req_'+uuid.uuid4().hex
         response = await call_next(request)
         response.headers['X-Request-ID'] = request.state.request_id
-        if request.scope.get('endpoint') is get_task:
+        if request.scope.get('endpoint') in (get_task, list_models, get_model):
             response.headers['Cache-Control'] = 'no-store'
         return response
 
@@ -131,7 +146,7 @@ def create_app(settings=None, auth=None):
         try:body=await request.json()
         except (ValueError, RecursionError):raise ServiceError('SYNC_INPUT','Request must be JSON',422) from None
         if isinstance(body, dict) and isinstance(body.get('model'), str):
-            body['model'] = catalog_model_id(body['model'])
+            body['model'] = inference_model_id(body['model'])
         return await app.state.sync_ingress.infer(
             who, body, request_id=request.state.request_id,
             allow_generation_chat=request.url.path == '/maas/v1/chat/completions')
@@ -143,7 +158,7 @@ def create_app(settings=None, auth=None):
         except (ValueError, RecursionError):
             raise ServiceError('SYNC_INPUT', 'Invalid JSON request', 422) from None
         if isinstance(body, dict) and isinstance(body.get('model'), str):
-            body['model'] = GENERATION_ALIASES.get(body['model'], body['model'])
+            body['model'] = inference_model_id(body['model'])
         return await app.state.sync_ingress.infer(who, body, request_id=request.state.request_id, responses=True)
 
     @app.post('/maas/v1/artifacts', status_code=201)
@@ -181,7 +196,7 @@ def create_app(settings=None, auth=None):
         return Response(data,media_type=media,headers={'Cache-Control':'no-store','Content-Disposition':'attachment'})
 
     def submit_task(body, who, idempotency_key, *, legacy_response=False):
-        body = body.model_copy(update={'model': catalog_model_id(body.model)})
+        body = body.model_copy(update={'model': inference_model_id(body.model)})
         row,created=service.submit(who,body,idempotency_key)
         payload = row if legacy_response else task_response(row)
         return JSONResponse(jsonable_encoder(payload),status_code=202 if created else 200,headers={'Location':'/maas/v1/tasks/'+row['id']})
@@ -194,10 +209,10 @@ def create_app(settings=None, auth=None):
     def submit_ocr(body:AsyncConsumerOCRRequest, request:Request, who=Depends(identity), idempotency_key:str|None=Header(default=None)):
         if body.request_id is not None:
             logging.getLogger('uvicorn.error').info('ocr request=%s consumer_request=%r',request.state.request_id,body.request_id)
-        catalog_name = catalog_model_id(body.model)
+        catalog_name = inference_model_id(body.model)
         model = service.model(catalog_name)
         service.auth.authorize(who, catalog_name, model)
-        if model['driver'] != 'gpustack.ocr':
+        if not supports_shortcut(model['driver']):
             raise ServiceError('INPUT_INVALID', 'This shortcut endpoint only supports the standard OCR connector; use /maas/v1/tasks', 422)
         image = {'image_url': body.image_url} if body.image_url is not None else {'image_base64': body.image_base64}
         parameters = {} if body.return_boxes else {'return_boxes': False}
@@ -212,7 +227,7 @@ def create_app(settings=None, auth=None):
                 key = 'ocr-sha256-' + sha256(key.encode()).hexdigest()
         return submit_task(task, who, key, legacy_response=True)
 
-    @app.get('/maas/v1/tasks/{ident}', response_model=TaskDetail)
+    @app.get(TASK_DETAIL_PATH, response_model=TaskDetail)
     def get_task(ident: str, usage_type: UsageType | None = None, include_result: bool = True, who=Depends(identity)):
         task = task_response(service.get(who, ident))
         # Use the original receipt even if the model has left the catalog.
@@ -283,30 +298,14 @@ def create_app(settings=None, auth=None):
         return JSONResponse(service.usage(who, ident, task=True), headers={'Cache-Control': 'no-store'})
 
     @app.get('/maas/v1/models', response_model=ModelList)
-    def list_models(response: Response, key=Depends(bearer_key)):
-        who, upstream = service.auth.authenticate_with_model_response(key)
-        try:
-            listing = ModelList.model_validate_json(upstream.content, strict=True)
-        except ValueError:
-            raise ServiceError('MODELS_UNAVAILABLE', 'Upstream model list unavailable', 503, True) from None
-        routes = {model.id: model for model in listing.data}
-        catalog = settings.catalog()
-        visible = []
-        # Public aliases always resolve to their canonical catalog entry on invocation.
-        for name in (catalog.keys() & who.models) - CATALOG_MODEL_IDS.keys() - UNLISTED_MODELS:
-            model = catalog[name]
-            route = routes.get(model.get('upstream_model'))
-            if route is None:
-                continue
-            try:
-                service.auth.authorize(who, name, model)
-            except ServiceError as exc:
-                if exc.code == 'AUTH_DENIED':
-                    continue
-                raise
-            visible.append(route.model_copy(update={'id': PUBLIC_MODEL_IDS.get(name, name)}))
-        visible.sort(key=lambda model: model.id)
-        response.headers['Cache-Control'] = 'no-store'
-        return ModelList(object='list', data=visible)
+    def list_models(key=Depends(bearer_key)):
+        return list_visible_models(service, key)
+
+    @app.get('/maas/v1/models/{model_id}', operation_id='getModel', response_model=ModelDetail,
+             response_model_exclude_none=True)
+    def get_model(model_id: str, request: Request, key=Depends(bearer_key)):
+        extra = bool(request.scope['query_string'] or 'transfer-encoding' in request.headers
+                     or request.headers.get('content-length', '0') != '0')
+        return retrieve_model(service, key, model_id, snapshot, extra_input=extra)
 
     return app

@@ -2,6 +2,7 @@
 import hashlib
 import time
 from dataclasses import dataclass
+from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 from .errors import ServiceError
 
@@ -97,7 +98,7 @@ from .ocr_connector import OCRAdapter
 from .document_ocr import DocumentOCRAdapter
 from .ovis_ocr import OvisOCRAdapter
 from .chat_connector import CHAT_DRIVER, ChatAdapter
-from .responses_connector import RESPONSES_DRIVER
+from .responses_connector import RESPONSES_DRIVER, TEXT_MODEL, VISION_CHAT_MODEL, VISION_MODELS
 
 _REGISTRY = {'mock': EchoAdapter(), 'local.sha256': DigestAdapter(), 'gpustack.ocr': OCRAdapter(),
              'gpustack.document_ocr': DocumentOCRAdapter(), 'gpustack.ovisocr3': OvisOCRAdapter(),
@@ -110,6 +111,28 @@ def supports_sync(driver):
 
 def supports_async(driver):
     return driver not in (CHAT_DRIVER, RESPONSES_DRIVER)
+
+
+@dataclass(frozen=True)
+class SyncProtocol:
+    chat: Literal['text', 'vision', 'ocr'] | None
+    responses: bool
+
+    @property
+    def streaming_chat(self) -> bool:
+        return self.chat in ('text', 'vision')
+
+
+def sync_protocol(name: str, driver: str) -> SyncProtocol:
+    if driver == CHAT_DRIVER:
+        return SyncProtocol('text', name == TEXT_MODEL)
+    if driver == RESPONSES_DRIVER:
+        return SyncProtocol('vision' if name == VISION_CHAT_MODEL else None, name in VISION_MODELS)
+    return SyncProtocol('ocr' if driver == 'gpustack.ocr' else None, False)
+
+
+def sync_runtime(runtime):
+    return min(runtime, 120)
 
 
 def adapter_for(driver):

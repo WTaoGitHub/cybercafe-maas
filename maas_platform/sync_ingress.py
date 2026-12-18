@@ -10,13 +10,12 @@ from anyio import CancelScope
 import httpx
 from fastapi.responses import Response
 from starlette.concurrency import run_in_threadpool
-from .adapters import supports_sync
+from .adapters import sync_protocol, sync_runtime
 from .capacity_admission import Admission, follows_ready_capacity, unavailable
 from .capacity_trace import record_transport
-from .chat_connector import CHAT_DRIVER, VISION_CHAT_MODEL, chat_input, chat_output, vision_chat_input
+from .chat_connector import chat_input, chat_output, vision_chat_input
 from .chat_stream import ChatStreamResponse, SyncStreamResponse
-from .responses_connector import (RESPONSES_DRIVER, TEXT_MODEL, VISION_MODELS, response_metering_success,
-                                  response_output, responses_input)
+from .responses_connector import TEXT_MODEL, response_metering_success, response_output, responses_input
 from .responses_stream import ResponsesStreamResponse
 from .controller_capacity import local_slots
 from .errors import ServiceError
@@ -201,32 +200,29 @@ class SyncIngress:
             raise ServiceError('SYNC_INPUT', 'Use a registered logical model and a boolean stream value', 422)
         name = body['model']
         model = await run_in_threadpool(self.service.model, name)
-        text_chat = model['driver'] == CHAT_DRIVER
-        vision_chat = model['driver'] == RESPONSES_DRIVER and name == VISION_CHAT_MODEL
-        generation_chat = text_chat or vision_chat
+        protocol = sync_protocol(name, model['driver'])
+        generation_chat = protocol.streaming_chat
         if responses:
-            if not ((text_chat and name == TEXT_MODEL) or
-                    (model['driver'] == RESPONSES_DRIVER and name in VISION_MODELS)):
+            if not protocol.responses:
                 raise ServiceError('SYNC_UNSUPPORTED', 'Model does not support Responses', 422)
             if probe and body.get('stream'):
                 raise ServiceError('SYNC_INPUT', 'Recovery requires a non-streaming response', 422)
-        elif (not supports_sync(model['driver']) or (model['driver'] == RESPONSES_DRIVER and not vision_chat)
-              or (generation_chat and not allow_generation_chat)):
+        elif not protocol.chat or (generation_chat and not allow_generation_chat):
             raise ServiceError('SYNC_UNSUPPORTED', 'Model does not support Chat Completions', 422)
         elif body.get('stream') and (not generation_chat or probe):
             raise ServiceError('SYNC_INPUT', 'Streaming is unsupported for this request', 422)
         await run_in_threadpool(self.service.auth.authorize, who, name, model)
         if responses:
             body = await run_in_threadpool(responses_input, body, self.service.settings.max_input_bytes)
-        elif vision_chat:
+        elif protocol.chat == 'vision':
             body = await run_in_threadpool(vision_chat_input, body, self.service.settings.max_input_bytes)
-        elif text_chat:
+        elif protocol.chat == 'text':
             if 'min_tokens' in body and name != TEXT_MODEL:
                 raise ServiceError('SYNC_INPUT', 'min_tokens is supported only for qwen3.5-9b-fp8 text chat', 422)
             body = chat_input(body)
         endpoint = self.service.settings.gpustack_url + ('/v1/responses' if responses else '/v1/chat/completions')
         key = await run_in_threadpool(self.service.auth.key_for, who)
-        runtime=min(model['max_runtime_s'],120)
+        runtime=sync_runtime(model['max_runtime_s'])
         if prepare_input and getattr(self.service.settings, 'capacity_policy_file', None):
             input_slots = self.input_slots if self.request_slots is None else None
             if input_slots is not None and not input_slots.acquire(blocking=False):

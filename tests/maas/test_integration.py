@@ -343,11 +343,12 @@ def test_model_list_uses_public_ids_and_credential_visibility(env, monkeypatch):
     path = '/maas/v1/models'
     assert client.get(path).status_code == 401
     routes = {'document.unlimited-ocr-2': 'native-doc', 'ocr.default': 'native-pp',
-              'ocr.ovisocr3': 'native-ovis', 'PP-OCRv4': 'shadow-route', 'hidden': 'native-hidden',
+              'ocr.ovisocr3': 'native-ovis', 'hidden': 'native-hidden',
               'denied': 'native-denied', 'offline': 'native-offline'}
     model = {'driver': 'gpustack.ocr', 'revision': 'test', 'max_runtime_s': 5}
+    catalog = {name: {**model, 'upstream_model': route} for name, route in routes.items()}
     settings.catalog_file.write_text(json.dumps({
-        name: {**model, 'upstream_model': route} for name, route in routes.items()}))
+        **catalog, 'PP-OCRv4': {**model, 'upstream_model': 'shadow-route'}}))
     bindings = json.loads(settings.bindings_file.read_text())
     bindings['credentials'][0]['models'] = ['ocr.default', 'document.unlimited-ocr-2', 'ocr.ovisocr3', 'PP-OCRv4', 'denied', 'offline', 'unregistered']
     bindings['credentials'][1]['models'] = ['PP-OCRv4', 'offline']
@@ -364,6 +365,9 @@ def test_model_list_uses_public_ids_and_credential_visibility(env, monkeypatch):
         return httpx.Response(403 if denied else 200)
 
     monkeypatch.setattr(auth, 'client', httpx.Client(transport=httpx.MockTransport(upstream)))
+    invalid = client.get(path, headers=headers())
+    assert invalid.status_code == 503 and invalid.json()['error']['code'] == 'MODEL_CATALOG_INVALID'
+    settings.catalog_file.write_text(json.dumps(catalog))
     response = client.get(path, headers=headers())
     assert response.status_code == 200 and response.headers['cache-control'] == 'no-store'
     assert response.json() == {'object': 'list', 'data': [
@@ -936,3 +940,16 @@ def test_async_ocr_without_collector_preserves_result_and_unique_metering(env,mo
     assert len(calls)==1
     with s.db.transaction() as c:
         assert c.execute('SELECT count(*) n FROM task_usage_events').fetchone()['n']==1
+
+
+def test_invalid_catalog_does_not_consume_queued_attempt(env):
+    client, service, settings, *_ = env
+    task = submit(client).json()
+    previous = settings.catalog_file.read_text()
+    settings.catalog_file.write_text('{"mock.echo": {}, "MOCK.ECHO": {}}')
+    with pytest.raises(ServiceError) as error:
+        service.claim()
+    assert error.value.code == 'MODEL_CATALOG_INVALID'
+    settings.catalog_file.write_text(previous)
+    claimed = service.claim()
+    assert claimed['id'] == task['id'] and claimed['attempts'] == 1

@@ -44,6 +44,7 @@ services:
       MAAS_DATABASE_URL: ${E17_REPORTER_DSN:?set E17_REPORTER_DSN}
       PGPASSFILE: /run/e17/pgpass
       MAAS_CATALOG_FILE: /app/catalog.json
+      MAAS_MODEL_NAMES_FILE: /app/model-names.json
     volumes:
       - *reader-key
       - type: bind
@@ -52,8 +53,13 @@ services:
         read_only: true
         bind: {create_host_path: false}
       - type: bind
-        source: ${E17_CATALOG:?set E17_CATALOG}
+        source: ${MAAS_CATALOG_PATH:?set MAAS_CATALOG_PATH}
         target: /app/catalog.json
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ${MAAS_MODEL_NAMES_PATH:?set MAAS_MODEL_NAMES_PATH}
+        target: /app/model-names.json
         read_only: true
         bind: {create_host_path: false}
 

@@ -7,6 +7,8 @@ from pathlib import Path
 sys.path.insert(0,'/root/wtaobj')
 from gpustack_admin import api
 root=Path('/root/wtaobj/maas-framework');private=root/'.secrets'/'smoke';private.mkdir(mode=0o700,exist_ok=True)
+sys.path.insert(0, str(root))
+from scripts.maas.smoke_catalog import prepare_smoke_catalog
 user_id=None;key_id=None;report={'stage':'P1','real_gpustack_auth':True,'mock_inference_only':True,'checks':{}}
 containers=['wta-maas-p1-smoke-api','wta-maas-p1-smoke-worker']
 for name in containers:
@@ -51,8 +53,12 @@ try:
  private_write('pilot-key',credential)
  private_write('pepper',secrets.token_hex(32))
  private_write('bindings.json',json.dumps({'credentials':[{'id':'smoke','project':'smoke','secret_file':'/work/.secrets/smoke/pilot-key','models':['mock.echo']}]}))
+ private_write('catalog.json', (root/'deploy/maas/catalog.example.json').read_text())
  url=(root/'.secrets/test.env').read_text().strip().split('=',1)[1].replace('/maas_test','/maas_smoke_test')
- private_write('app.env','\n'.join(['MAAS_DATABASE_URL='+url,'MAAS_ARTIFACT_ROOT=/work/smoke-artifacts','MAAS_GPUSTACK_URL=http://127.0.0.1:18080','MAAS_BINDINGS_FILE=/work/.secrets/smoke/bindings.json','MAAS_CATALOG_FILE=/work/deploy/maas/catalog.example.json','MAAS_PEPPER_FILE=/work/.secrets/smoke/pepper'])+'\n')
+ private_write('app.env','\n'.join(['MAAS_DATABASE_URL='+url,'MAAS_ARTIFACT_ROOT=/work/smoke-artifacts','MAAS_GPUSTACK_URL=http://127.0.0.1:18080',
+    'MAAS_BINDINGS_FILE=/work/.secrets/smoke/bindings.json','MAAS_CATALOG_FILE=/work/.secrets/smoke/catalog.json',
+    'MAAS_PEPPER_FILE=/work/.secrets/smoke/pepper'])+'\n')
+ prepare_smoke_catalog(root, 'smoke')
  start(containers[0],['/work/.venv/bin/uvicorn','maas_platform.api:create_app','--factory','--host','127.0.0.1','--port','18830'])
  for _ in range(60):
   try:

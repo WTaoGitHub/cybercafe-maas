@@ -2,6 +2,14 @@
 import json, uuid
 
 
+# The customer gateway caps JSON requests at 20m (deploy/maas/edge.nginx.conf).
+EDGE_JSON_BYTES = 20 * 1024**2
+
+
+def json_body_limits(max_input_bytes: int) -> dict[str, int]:
+    return {'sync_limit': max_input_bytes * 2, 'task_limit': max(65536, max_input_bytes * 2)}
+
+
 class JsonBodyLimit:
     def __init__(self, app, limit=65536, sync_limit=65536, task_limit=None):
         self.app, self.limit, self.sync_limit = app, limit, sync_limit

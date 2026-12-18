@@ -125,6 +125,9 @@ def test_daily_only_never_opens_replica_policy_or_control_credentials(tmp_path, 
     key.write_text('synthetic')
     monkeypatch.setenv('E17_GPUSTACK_KEY_FILE', str(key))
     monkeypatch.setenv('MAAS_DATABASE_URL', 'postgresql://daily-test')
+    from maas_platform.model_ids import build_catalog
+    (tmp_path / 'catalog').write_text('{}')
+    (tmp_path / 'model-names.json').write_text(json.dumps(build_catalog({}).record()))
     monkeypatch.setenv('MAAS_CATALOG_FILE', str(tmp_path / 'catalog'))
     monkeypatch.setenv('MAAS_GPUSTACK_URL', 'http://gpustack.test')
     monkeypatch.setenv('MAAS_REPLICA_OBSERVE_POLICY_PATH', str(tmp_path / 'absent-policy'))
@@ -133,7 +136,8 @@ def test_daily_only_never_opens_replica_policy_or_control_credentials(tmp_path, 
     monkeypatch.setattr(gpu_daily_watch.httpx, 'AsyncClient', MagicMock())
     monkeypatch.setattr(gpu_daily_watch, 'seal_pending', lambda *args: None)
 
-    async def observe(db, client, catalog, signals):
+    async def observe(db, client, catalog, signals, *, names_file):
+        assert names_file == tmp_path / 'model-names.json'
         assert signals is None
 
     monkeypatch.setattr(gpu_daily_watch, 'observe', observe)

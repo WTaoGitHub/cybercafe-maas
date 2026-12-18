@@ -77,7 +77,9 @@ def test_usage_type_api(path, reported, monkeypatch, tmp_path):
     value = receipt('task', 'task_x', 'ocr.default', 'r1', tokens_from_response({'usage': reported}))
     auth = Mock()
     auth.authenticate.return_value = SimpleNamespace(project='project')
-    app = create_app(Settings("unused", tmp_path, "http://localhost", tmp_path, tmp_path, tmp_path), auth)
+    catalog = tmp_path / 'catalog.json'
+    catalog.write_text('{}')  # Historical receipts do not depend on an active model.
+    app = create_app(Settings("unused", tmp_path, "http://localhost", tmp_path, catalog, tmp_path), auth)
     connection = Mock()
     connection.execute.return_value.fetchone.return_value = {'id': 'task_x', 'receipt': value}
     monkeypatch.setattr(app.state.service.db, 'transaction', lambda: nullcontext(connection))
@@ -142,7 +144,9 @@ def test_document_task_detail_default_returns_full_receipt(monkeypatch, tmp_path
     value = receipt('task', 'task_doc', 'document.unlimited-ocr-2', 'r1', tokens, pages=2)
     auth = Mock()
     auth.authenticate.return_value = SimpleNamespace(project='project')
-    app = create_app(Settings("unused", tmp_path, "http://localhost", tmp_path, tmp_path, tmp_path), auth)
+    catalog = tmp_path / 'catalog.json'
+    catalog.write_text('{}')  # Historical receipts do not depend on an active model.
+    app = create_app(Settings("unused", tmp_path, "http://localhost", tmp_path, catalog, tmp_path), auth)
     connection = Mock()
     connection.execute.return_value.fetchone.return_value = {
         'id': 'task_doc', 'model': 'document.unlimited-ocr-2', 'revision': 'r1', 'attempts': 1,

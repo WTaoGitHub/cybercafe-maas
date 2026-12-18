@@ -6,6 +6,7 @@ sys.path.insert(0,str(ROOT));sys.path.insert(0,str(ROOT/'scripts/maas/p0'))
 from common import Resources,admin
 from maas_platform.versioning import VersionPin,register_pin,verify_pin
 from maas_platform.collector import atomic_json
+from scripts.maas.smoke_catalog import prepare_smoke_catalog
 DATABASE='maas_offline_test';API='wta-maas-offline-api';EXEC='wta-maas-offline-executor'
 
 
@@ -72,6 +73,7 @@ def init():
             'MAAS_GPUSTACK_URL=http://127.0.0.1:18080','MAAS_BINDINGS_FILE=/work/.secrets/offline002/bindings.json',
             'MAAS_CATALOG_FILE=/work/.secrets/offline002/catalog.json','MAAS_PEPPER_FILE=/work/.secrets/offline002/pepper',
             'MAAS_LEASE_SECONDS=8','MAAS_HEARTBEAT_SECONDS=1'])+'\n')
+        prepare_smoke_catalog(ROOT, 'offline002')
         args=docker_args();run(*args[:-1],'-d','--name',API,args[-1],'/work/.venv/bin/uvicorn','maas_platform.api:create_app',
             '--factory','--host','127.0.0.1','--port','18830')
         for _ in range(100):

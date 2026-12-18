@@ -15,6 +15,7 @@ import psycopg
 from psycopg.types.json import Jsonb
 
 from .db import Database
+from .model_ids import load_catalog
 from .gpu_daily import MAX_GAP, seal
 from .gpu_time import BEIJING, snapshot
 
@@ -90,7 +91,15 @@ def persist(db, at, session, cards):
                      (at, session, Jsonb(cards)))
 
 
-async def observe(db, client, catalog, signals=None):
+def _names_file(catalog):
+    return Path(os.getenv('MAAS_MODEL_NAMES_FILE') or catalog.with_name('model-names.json'))
+
+
+async def observe(db, client, catalog, signals=None, *, names_file=None):
+    # The standalone replica trials also call observe() without going through run().
+    if names_file is None:
+        names_file = _names_file(catalog)
+        load_catalog(catalog, names_file)
     while True:
         queue = asyncio.Queue(maxsize=4096)
         streams = [asyncio.create_task(watch(client, kind, queue, signals)) for kind in KINDS]
@@ -112,7 +121,7 @@ async def observe(db, client, catalog, signals=None):
             last_at, last_cards = 0, None
             reconcile_at = time.monotonic() + 300
             names = {}
-            for logical, model in json.loads(catalog.read_text()).items():
+            for logical, model in load_catalog(catalog, names_file).items():
                 if model.get('upstream_model'):
                     names.setdefault(model['upstream_model'], []).append(logical)
             while True:
@@ -173,6 +182,8 @@ async def run(*, daily_only=False):
     db = Database(os.environ['MAAS_DATABASE_URL'])
     key = Path(os.environ['E17_GPUSTACK_KEY_FILE']).read_text().strip()
     catalog = Path(os.environ['MAAS_CATALOG_FILE'])
+    names_file = _names_file(catalog)
+    load_catalog(catalog, names_file)
     # The session lock prevents multiple instances from interleaving observations.
     with psycopg.connect(db.url, autocommit=True, connect_timeout=5) as lock:
         if not lock.execute('SELECT pg_try_advisory_lock(842125218)').fetchone()[0]:
@@ -196,7 +207,7 @@ async def run(*, daily_only=False):
                     client, listing, signals, PolicyFile(Path(policy_path), allow_apply=enabled),
                     writer_factory=writer_for_policy if enabled else None
                 ))
-            task = asyncio.create_task(observe(db, client, catalog, signals))
+            task = asyncio.create_task(observe(db, client, catalog, signals, names_file=names_file))
             sealed_through = None
             try:
                 while not task.done():

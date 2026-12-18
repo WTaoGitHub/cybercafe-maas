@@ -208,6 +208,7 @@ class Worker:
 def main():
     logging.basicConfig(level=logging.INFO)
     settings = Settings.from_env()
+    settings.catalog()
     service = TaskService(settings, AuthConnector(settings))
     service.db.migrate()
     stop = threading.Event()

@@ -1,6 +1,7 @@
 import json
 import pytest
 from maas_platform.config import Settings
+from maas_platform.model_ids import load_catalog
 
 
 def env(monkeypatch,tmp_path):
@@ -45,6 +46,7 @@ def test_gc_budget_and_interval_from_env(monkeypatch,tmp_path):
 def test_invalid_model_runtime_rejected(monkeypatch,tmp_path):
  env(monkeypatch,tmp_path);c=Settings.from_env()
  c.catalog_file.write_text(json.dumps({'mock.echo':{'driver':'mock','revision':'1','max_runtime_s':-10}}))
+ c.model_names_file.write_text(json.dumps(load_catalog(c.catalog_file).record()))
  with pytest.raises(ValueError):c.catalog()
 
 
@@ -52,6 +54,9 @@ def test_network_catalog_needs_no_collector_files(monkeypatch,tmp_path):
  env(monkeypatch,tmp_path);c=Settings.from_env()
  model={'driver':'gpustack.ocr','revision':'ocr-r1','max_runtime_s':30,'upstream_model':'registered-ocr'}
  c.catalog_file.write_text(json.dumps({'ocr.default':model}))
+ with pytest.raises(ValueError, match='cannot read file'):c.catalog()
+ c.model_names_file.write_text(json.dumps(load_catalog(c.catalog_file).record()))
  assert c.catalog()['ocr.default']==model
  model.pop('upstream_model');c.catalog_file.write_text(json.dumps({'ocr.default':model}))
+ c.model_names_file.write_text(json.dumps(load_catalog(c.catalog_file).record()))
  with pytest.raises(ValueError):c.catalog()

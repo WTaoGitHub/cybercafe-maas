@@ -8,6 +8,13 @@ from .image_fetch import PublicImageFetcher,image_url
 from .schemas import DEFAULT_MAX_ATTEMPTS, MAX_ATTEMPTS
 
 MAX_PIXELS=20_000_000
+IMAGE_TYPES = ('image/jpeg', 'image/png')
+SHORTCUT_SOURCES = ('image_base64', 'image_url')
+
+
+def supports_shortcut(driver: str) -> bool:
+    return driver == 'gpustack.ocr'
+
 
 class ConsumerOCRRequest(BaseModel):
     model_config=ConfigDict(extra='forbid',strict=True)
@@ -20,7 +27,8 @@ class ConsumerOCRRequest(BaseModel):
 
     @model_validator(mode='after')
     def validate_options(self):
-        if (self.image_url is None)==(self.image_base64 is None):raise ValueError('Choose exactly one image source')
+        if sum(getattr(self, key) is not None for key in SHORTCUT_SOURCES) != 1:
+            raise ValueError('Choose exactly one image source')
         if self.request_id and any(ord(c)<32 or ord(c)==127 for c in self.request_id):raise ValueError('Invalid request id')
         return self
 
@@ -29,7 +37,7 @@ class AsyncConsumerOCRRequest(ConsumerOCRRequest):
     max_attempts: int = Field(default=DEFAULT_MAX_ATTEMPTS, ge=1, le=MAX_ATTEMPTS)
 
 
-def decode_base64(value, limit, media_types=('image/png', 'image/jpeg')):
+def decode_base64(value, limit, media_types=IMAGE_TYPES):
     media=None
     if value.startswith('data:'):
         try:prefix,value=value.split(',',1)

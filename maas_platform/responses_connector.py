@@ -11,6 +11,11 @@ RESPONSES_DRIVER = 'gpustack.responses'
 TEXT_MODEL = 'qwen3.5-9b-fp8'
 VISION_CHAT_MODEL = 'qwen4-35b-a3b-ud-q4-k-xl'
 VISION_MODELS = (VISION_CHAT_MODEL, 'qwen4-35b-a3b-ud-iq4-xs')
+TEXT_OUTPUT_TOKENS = 2048
+VISION_OUTPUT_TOKENS = 8192
+DEFAULT_OUTPUT_TOKENS = 512
+MAX_INLINE_IMAGES = 60
+RESPONSE_IMAGE_ROLES = ('user', 'assistant')
 Nonempty = Annotated[str, Field(min_length=1)]
 SamplingSeed = Annotated[int, Field(ge=0, le=2**31-1)]
 
@@ -72,7 +77,7 @@ class ResponsesRequest(StrictModel):
     model: str
     input: Nonempty | Annotated[list[ResponseMessage], Field(min_length=1, max_length=128)]
     instructions: Nonempty | None = None
-    max_output_tokens: int = Field(default=512, ge=1, le=8192)
+    max_output_tokens: int = Field(default=DEFAULT_OUTPUT_TOKENS, ge=1, le=VISION_OUTPUT_TOKENS)
     temperature: float | None = Field(default=None, ge=0, le=2)
     top_p: float | None = Field(default=None, gt=0, le=1)
     stream: bool = False
@@ -149,8 +154,8 @@ class SchemaNode(StrictModel):
 
 
 def validate_inline_images(urls, byte_limit, param):
-    if len(urls) > 60:
-        raise invalid(param, 'At most 60 images per request')
+    if len(urls) > MAX_INLINE_IMAGES:
+        raise invalid(param, f'At most {MAX_INLINE_IMAGES} images per request')
     for url in urls:
         if not url.startswith('data:'):
             raise invalid(param, 'Use inline JPEG or PNG data URLs')
@@ -174,8 +179,8 @@ def responses_input(body, byte_limit):
     if req.chat_template_kwargs and req.chat_template_kwargs.enable_thinking:
         raise invalid('chat_template_kwargs', 'Only enable_thinking=false is supported')
     vision = req.model in VISION_MODELS
-    if not vision and req.max_output_tokens > 2048:
-        raise invalid('max_output_tokens', 'This model supports at most 2048 output tokens')
+    if not vision and req.max_output_tokens > TEXT_OUTPUT_TOKENS:
+        raise invalid('max_output_tokens', f'This model supports at most {TEXT_OUTPUT_TOKENS} output tokens')
     if req.seed is not None and not vision:
         raise invalid('seed', 'Seed is supported only on Qwen4')
     if req.text and isinstance(req.text.format, JsonObjectFormat) and req.model != VISION_CHAT_MODEL:
@@ -195,7 +200,7 @@ def responses_input(body, byte_limit):
                         continue
                     if not vision:
                         raise invalid('input', 'This model accepts only text')
-                    if req.model == VISION_CHAT_MODEL and msg.role not in ('user', 'assistant'):
+                    if req.model == VISION_CHAT_MODEL and msg.role not in RESPONSE_IMAGE_ROLES:
                         raise invalid('input', 'Only user and assistant messages may contain images')
                     urls.append(part.image_url)
         validate_inline_images(urls, byte_limit, 'input')

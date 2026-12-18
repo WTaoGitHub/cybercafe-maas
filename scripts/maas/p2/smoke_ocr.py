@@ -6,6 +6,9 @@ from pathlib import Path
 sys.path.insert(0,'/root/wtaobj/maas-framework/scripts/maas/p0')
 from common import Resources,admin
 root=Path('/root/wtaobj/maas-framework');target_root=Path('/root/wtaobj/maas-p2')
+sys.path.insert(0, str(root))
+from maas_platform.model_ids import load_catalog
+from scripts.maas.smoke_catalog import prepare_smoke_catalog
 target=json.loads((target_root/'target.json').read_text());res=Resources()
 private=root/'.secrets'/'p2';private.mkdir(mode=0o700,exist_ok=True)
 report={'stage':'P2-first-real-OCR','checks':{},'production_models_mutated':False}
@@ -30,6 +33,13 @@ def request(path,body=None,key=None,headers=None):
 def start(name,command):
     run('docker','run','-d','--name',name,'--network','host','--env-file',str(private/'app.env'),
         '-v',str(root)+':/work','-v',str(target_root)+':/trusted:ro','-w','/work','python:3.11-slim',*command)
+def wait_for_api():
+    for _ in range(100):
+        try:
+            if request('/healthz')[0]==200:return
+        except Exception:pass
+        time.sleep(.2)
+    raise RuntimeError('Task API unavailable')
 def terminal(ident,key):
     for _ in range(200):
         code,row=request('/maas/v1/tasks/'+ident,key=key)
@@ -57,13 +67,9 @@ try:
         'MAAS_GPUSTACK_URL=http://127.0.0.1:18080','MAAS_BINDINGS_FILE=/work/.secrets/p2/bindings.json',
         'MAAS_CATALOG_FILE=/work/.secrets/p2/catalog.json','MAAS_PEPPER_FILE=/work/.secrets/p2/pepper',
         'MAAS_LEASE_SECONDS=6','MAAS_HEARTBEAT_SECONDS=1'])+'\n')
+    prepare_smoke_catalog(root, 'p2')
     start(containers[0],['/work/.venv/bin/uvicorn','maas_platform.api:create_app','--factory','--host','127.0.0.1','--port','18830'])
-    for _ in range(100):
-        try:
-            if request('/healthz')[0]==200:break
-        except Exception:pass
-        time.sleep(.2)
-    else:raise RuntimeError('Task API unavailable')
+    wait_for_api()
     image=Path('/root/wtaobj/service-validation/fixtures/upright.png').read_bytes()
     code,art=request('/maas/v1/artifacts',image,keys[0],{'Content-Type':'image/png'});assert code==201
     payload={'model':'ocr.default','input':{'image':{'artifact_id':art['id']}},'timeout_seconds':60,'max_attempts':3}
@@ -87,12 +93,19 @@ try:
     code,mock=request('/maas/v1/tasks',{'model':'mock.echo','input':{'text':'second model'}},keys[0],{'Idempotency-Key':'second-model'})
     assert code==202 and terminal(mock['id'],keys[0])['state']=='SUCCEEDED'
     report['checks']['second_model_same_api']=True
+    # The API caches the published timeout. Both consumers mount the entire
+    # directory and can reload this test-only release after a clean stop.
+    run('docker','stop',*containers)
+    catalog = load_catalog(private/'catalog.json', private/'model-names.json')
+    catalog['ocr.default']['preflight_file']='/trusted/outage-preflight.json'
+    catalog['ocr.default']['max_runtime_s']=3
+    write('catalog.json',json.dumps(catalog))
+    prepare_smoke_catalog(root, 'p2')
+    run('docker','start',*containers)
+    wait_for_api()
     # Freeze a verified observation within the 30-second freshness window.
     # The host coordinator pauses ONLY this dedicated model's containers.
     snapshot=target_root/'preflight.json';frozen=target_root/'outage-preflight.json';frozen.write_bytes(snapshot.read_bytes());frozen.chmod(0o600)
-    catalog=json.loads((private/'catalog.json').read_text());catalog['ocr.default']['preflight_file']='/trusted/outage-preflight.json'
-    catalog['ocr.default']['max_runtime_s']=3
-    write('catalog.json',json.dumps(catalog))
     (target_root/'fault-ready').touch()
     def wait_marker(name):
         for _ in range(200):

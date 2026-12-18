@@ -11,6 +11,7 @@ from .adapters import adapter_for, supports_async
 from .artifact_gc import ArtifactGC
 from .metering import decode_usage_cursor, encode_usage_cursor, usage_filter_fingerprint
 from .model_ids import catalog_model_id
+from .schemas import default_task_timeout
 from .capacity_admission import Admission, configuration, queue_counts, read_budget, unavailable
 from .quarantine import save_scope, blocks, unresolved
 from .task_submission import existing_submission
@@ -33,8 +34,14 @@ class TaskService:
         self.store = ArtifactStore(settings)
         self.gc = ArtifactGC(self)
 
+    def catalog(self):
+        try:
+            return self.settings.catalog()
+        except (OSError, ValueError, TypeError, KeyError, OverflowError, RecursionError):
+            raise ServiceError('MODEL_CATALOG_INVALID', 'Model catalog unavailable or ambiguous', 503) from None
+
     def model(self, name):
-        value = self.settings.catalog().get(name)
+        value = self.catalog().get(name)
         if value is None:
             raise ServiceError('MODEL_NOT_FOUND', 'Model capability not registered', 404)
         return value
@@ -46,7 +53,7 @@ class TaskService:
             raise ServiceError('STORAGE_QUOTA','Artifact storage quota reached; clean expired files or raise quota',429,True)
 
     def authorize_pdf_upload(self, identity):
-        catalog = self.settings.catalog()
+        catalog = self.catalog()
         allowed = [name for name, model in catalog.items()
                    if name in identity.models and model['driver'] == 'gpustack.document_ocr']
         if not allowed:
@@ -88,8 +95,8 @@ class TaskService:
         model = self.model(body.model); self.auth.authorize(identity, body.model, model)
         if not supports_async(model['driver']):
             raise ServiceError('ASYNC_UNSUPPORTED', 'Use a supported synchronous endpoint for this model', 422)
-        if model['driver'] == 'gpustack.document_ocr' and 'timeout_seconds' not in body.model_fields_set:
-            body = body.model_copy(update={'timeout_seconds': 900})
+        if 'timeout_seconds' not in body.model_fields_set:
+            body = body.model_copy(update={'timeout_seconds': default_task_timeout(model['driver'])})
         try:
             inp, params, art_id = adapter_for(model['driver']).validate(body.input, body.parameters)
         except ValidationError:
@@ -212,7 +219,8 @@ class TaskService:
         if model is not None:
             if not isinstance(model, str) or not model.strip() or len(model) > 128:
                 raise ServiceError('INPUT_INVALID', 'Invalid model filter', 422)
-            normalized_model = catalog_model_id(model)
+            catalog = self.catalog()
+            normalized_model = catalog.historical.get(model, catalog_model_id(model))
         if type(limit) is not int or not 1 <= limit <= 500:
             raise ServiceError('INPUT_INVALID', 'limit must be an integer between 1 and 500', 422)
 
@@ -391,6 +399,8 @@ class TaskService:
                     AND (SELECT count(*) FROM inference_slots s WHERE s.project=t.project) < %s
                     ORDER BY created_at FOR UPDATE OF t SKIP LOCKED LIMIT 1""", (list(blocked), self.settings.max_project_running,)).fetchone()
             if not row: return None
+            # A broken release must not consume an attempt or take an execution slot.
+            self.catalog()
             token = uuid.uuid4().hex
             row = c.execute("""UPDATE tasks SET state='RUNNING',attempts=attempts+1,token=%s,
                 lease_until=least(deadline,clock_timestamp()+%s*interval '1 second'),updated_at=now()

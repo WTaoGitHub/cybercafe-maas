@@ -11,9 +11,10 @@ import psycopg
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
-from .capacity import (Capacity, Policy, bind_capacity_catalog, catalog_routes, limits, policy_hash,
+from .capacity import (Capacity, bind_capacity_catalog, catalog_routes, limits, policy_hash,
                        ready_candidates, ready_replica_budget)
-from .config import private_text
+from .config import private_text, read_capacity_policy
+from .model_ids import load_catalog
 from .gpu_daily_watch import listing
 from .guard_topology import verify_processes
 
@@ -182,7 +183,8 @@ def gateway_candidates(policy, names, native, candidates):
 
 
 async def observe(settings, path, stop, report):
-    policy = Policy.model_validate_json(private_text(path))
+    load_catalog(settings.catalog_file, settings.model_names_file)
+    policy = read_capacity_policy(path)
     token = private_text(Path(os.environ['MAAS_CAPACITY_GPUSTACK_KEY_FILE']))
     base = settings.gpustack_url.rstrip('/') + '/v2/'
     changed = asyncio.Event()
@@ -203,7 +205,8 @@ async def observe(settings, path, stop, report):
                         if (await cursor.fetchone())['acquired']:
                             # Use this same session for publishing. Losing the writer lock invalidates the session.
                             await sample(client, conn, settings.catalog_file, base, policy, changed, stop, report,
-                                         settings.pp_ocr_worker_keys_file, quarantine, Path(intent_file) if intent_file else None)
+                                         settings.pp_ocr_worker_keys_file, quarantine, Path(intent_file) if intent_file else None,
+                                         names_file=settings.model_names_file)
                 except psycopg.Error:
                     LOG.warning('capacity_database_unavailable')
                 await asyncio.sleep(1)
@@ -213,7 +216,8 @@ async def observe(settings, path, stop, report):
             await asyncio.gather(*streams, return_exceptions=True)
 
 
-async def sample(client, conn, catalog_file, source, policy, changed, stop, report, guard_keys, quarantine, intent_path):
+async def sample(client, conn, catalog_file, source, policy, changed, stop, report, guard_keys, quarantine, intent_path,
+                 *, names_file=None):
     last_hash = None
     capacity = None
     reported = None
@@ -229,7 +233,7 @@ async def sample(client, conn, catalog_file, source, policy, changed, stop, repo
         changed.clear()
         last_topology = None
         try:
-            bound_policy, names = bind_capacity_catalog(policy, json.loads(catalog_file.read_text()))
+            bound_policy, names = bind_capacity_catalog(policy, load_catalog(catalog_file, names_file))
             revision = policy_hash(bound_policy, names, source)
             if revision != last_hash:
                 if not policy.uses_ready_replicas:
@@ -246,7 +250,7 @@ async def sample(client, conn, catalog_file, source, policy, changed, stop, repo
                 candidates, reasons = ready_candidates(policy, names, *native)
                 if intent_path:
                     route_candidates = gateway_candidates(policy, names, native, candidates)
-                    if not changed.is_set() and names == catalog_routes(policy, json.loads(catalog_file.read_text())):
+                    if not changed.is_set() and names == catalog_routes(policy, load_catalog(catalog_file, names_file)):
                         isolated = await write_gateway_intent(conn, intent_path, observed, route_candidates)
                         last_topology = observed, route_candidates, isolated
                 proofs = await verify_processes(policy, names, native, candidates, reasons, guard_keys,
@@ -254,7 +258,7 @@ async def sample(client, conn, catalog_file, source, policy, changed, stop, repo
                 budget = capacity.update(observed.timestamp(), candidates, reasons, proofs)
                 detected_at = time.time()
             # The native lists and catalog are not a transactional snapshot.
-            if changed.is_set() or (bound_policy, names) != bind_capacity_catalog(policy, json.loads(catalog_file.read_text())):
+            if changed.is_set() or (bound_policy, names) != bind_capacity_catalog(policy, load_catalog(catalog_file, names_file)):
                 raise ValueError('Bindings or topology changed during capacity observation')
         except (httpx.HTTPError, TimeoutError, OSError, ValueError, KeyError, TypeError, AttributeError):
             if capacity is not None:

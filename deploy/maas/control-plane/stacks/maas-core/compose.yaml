@@ -13,6 +13,7 @@ x-core-environment: &core-environment
   MAAS_BINDINGS_FILE: /run/maas-three-model-bindings.json
   MAAS_CAPACITY_POLICY_FILE: /run/maas-capacity/policy.json
   MAAS_CATALOG_FILE: /app/catalog.json
+  MAAS_MODEL_NAMES_FILE: /app/model-names.json
   MAAS_CLEANUP_BATCH_SIZE: '200'
   MAAS_CLEANUP_INTERVAL_SECONDS: '5'
   MAAS_CLEANUP_TIME_BUDGET_MS: '100'
@@ -50,6 +51,7 @@ services:
       start_period: 10s
     environment:
       <<: *core-environment
+      MAAS_MODEL_CAPABILITIES_FILE: /app/model-capabilities.json
       MAAS_BOOT_OBSERVE_CLUSTER: ''
       MAAS_DISPATCH_LIMIT_KEY_FILE: /run/maas-dispatch-limit/key
       MAAS_REPLICA_CONTROL_JOURNAL_PATH: /run/replica-journal/write.json
@@ -66,6 +68,17 @@ services:
       source: ${MAAS_CATALOG_PATH:?set MAAS_CATALOG_PATH}
       target: /app/catalog.json
       read_only: true
+      bind: {create_host_path: false}
+    - type: bind
+      source: ${MAAS_MODEL_NAMES_PATH:?set MAAS_MODEL_NAMES_PATH}
+      target: /app/model-names.json
+      read_only: true
+      bind: {create_host_path: false}
+    - type: bind
+      source: ${MAAS_MODEL_CAPABILITIES_PATH:?set MAAS_MODEL_CAPABILITIES_PATH}
+      target: /app/model-capabilities.json
+      read_only: true
+      bind: {create_host_path: false}
     - ${MAAS_PROBE_DIR:?set MAAS_PROBE_DIR}:/run/maas-probe:ro
     - artifacts:/var/lib/maas/artifacts
     - type: bind
@@ -106,6 +119,12 @@ services:
       source: ${MAAS_CATALOG_PATH:?set MAAS_CATALOG_PATH}
       target: /app/catalog.json
       read_only: true
+      bind: {create_host_path: false}
+    - type: bind
+      source: ${MAAS_MODEL_NAMES_PATH:?set MAAS_MODEL_NAMES_PATH}
+      target: /app/model-names.json
+      read_only: true
+      bind: {create_host_path: false}
     - ${MAAS_PROBE_DIR:?set MAAS_PROBE_DIR}:/run/maas-probe:ro
     - artifacts:/var/lib/maas/artifacts
     - ${MAAS_BINDINGS_PATH:?set MAAS_BINDINGS_PATH}:/run/maas-three-model-bindings.json:ro
@@ -128,6 +147,12 @@ services:
       source: ${MAAS_CATALOG_PATH:?set MAAS_CATALOG_PATH}
       target: /app/catalog.json
       read_only: true
+      bind: {create_host_path: false}
+    - type: bind
+      source: ${MAAS_MODEL_NAMES_PATH:?set MAAS_MODEL_NAMES_PATH}
+      target: /app/model-names.json
+      read_only: true
+      bind: {create_host_path: false}
     - ${MAAS_PROBE_DIR:?set MAAS_PROBE_DIR}:/run/maas-probe:ro
     - artifacts:/var/lib/maas/artifacts
     - ${MAAS_BINDINGS_PATH:?set MAAS_BINDINGS_PATH}:/run/maas-three-model-bindings.json:ro

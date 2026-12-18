@@ -1,8 +1,8 @@
 """Allowlisted GPUStack credentials; no client-supplied identity headers or auth cache."""
-from dataclasses import dataclass
-import hashlib, hmac, json
+from dataclasses import dataclass, field
+import hashlib, hmac
 import httpx
-from .config import private_text
+from .config import private_object, private_text
 from .errors import ServiceError
 
 
@@ -11,6 +11,7 @@ class Identity:
     credential_id: str
     project: str
     models: tuple
+    key_digest: bytes = field(repr=False)
 
 
 class AuthConnector:
@@ -23,8 +24,15 @@ class AuthConnector:
     def bindings(self):
         # Reload on every validation: local disable/revoke takes effect without API restart.
         try:
-            data = json.loads(private_text(self.bindings_file))
-            rows = [r for r in data['credentials'] if r.get('enabled', True)]
+            data = private_object(self.bindings_file)
+            if not isinstance(data['credentials'], list):
+                raise ValueError('Invalid credentials')
+            rows = []
+            for r in data['credentials']:
+                if not isinstance(r, dict) or type(r.get('enabled', True)) is not bool:
+                    raise ValueError('Invalid credential binding')
+                if r.get('enabled', True):
+                    rows.append(r)
             ids, fingerprints = set(), set()
             for row in rows:
                 if (not isinstance(row['id'], str) or not row['id']
@@ -32,14 +40,20 @@ class AuthConnector:
                         or not isinstance(row['models'], list) or not row['models']
                         or any(not isinstance(m, str) or not m for m in row['models'])):
                     raise ValueError('Invalid credential binding')
-                digest = self._fingerprint(private_text(row['secret_file']))
+                digest = self._fingerprint(self._read_key(row))
                 if row['id'] in ids or digest in fingerprints:
                     raise ValueError('Ambiguous credential binding')
                 ids.add(row['id']); fingerprints.add(digest)
             return rows
-        except (OSError, ValueError, KeyError, TypeError):
+        except (OSError, ValueError, KeyError, TypeError, RecursionError):
             raise ServiceError('BINDING_INVALID', 'Credential registry unavailable or ambiguous', 503)
 
+    @staticmethod
+    def _read_key(row):
+        try:
+            return private_text(row['secret_file'])
+        except (OSError, ValueError, KeyError, TypeError):
+            raise ServiceError('BINDING_INVALID', 'Credential registry unavailable or ambiguous', 503) from None
 
     def _fingerprint(self, value):
         return hmac.new(self.pepper, value.encode(), hashlib.sha256).digest()
@@ -68,23 +82,28 @@ class AuthConnector:
     def authenticate_with_model_response(self, key):
         if not key or len(key) > 1024:
             raise ServiceError('UNAUTHENTICATED', 'Supply a registered inference key', 401)
+        digest = self._fingerprint(key)
         for row in self.bindings():
-            expected = private_text(row['secret_file'])
-            if hmac.compare_digest(self._fingerprint(key), self._fingerprint(expected)):
+            if hmac.compare_digest(digest, self._fingerprint(self._read_key(row))):
                 response = self._request('/v1/models', key)
-                return Identity(row['id'], row['project'], tuple(row['models'])), response
+                return Identity(row['id'], row['project'], tuple(row['models']), digest), response
         raise ServiceError('UNAUTHENTICATED', 'Supply a registered inference key', 401)
 
-    def key_for(self, identity):
+    def key_for(self, identity, *, model_name=None):
         for row in self.bindings():
             if row['id'] == identity.credential_id and row['project'] == identity.project:
-                return private_text(row['secret_file'])
+                key = self._read_key(row)
+                if not hmac.compare_digest(identity.key_digest, self._fingerprint(key)):
+                    break
+                if model_name is not None and model_name not in row['models']:
+                    raise ServiceError('MODEL_FORBIDDEN', 'Model not allowed for this credential', 403)
+                return key
         raise ServiceError('AUTH_REVOKED', 'Credential binding revoked', 403)
 
     def authorize(self, identity, name, model):
         if name not in identity.models:
             raise ServiceError('MODEL_FORBIDDEN', 'Model not allowed for this credential', 403)
-        key = self.key_for(identity)
+        key = self.key_for(identity, model_name=name)
         # A local mock capability is explicitly granted by the binding, not a GPUStack model.
         if model.get('upstream_model'):
             self._request('/token-auth', key, model['upstream_model'])
@@ -92,7 +111,7 @@ class AuthConnector:
     def for_task(self, credential_id, project):
         for row in self.bindings():
             if row['id'] == credential_id and row['project'] == project:
-                identity = self.authenticate(private_text(row['secret_file']))
+                identity = self.authenticate(self._read_key(row))
                 if identity.project == project:
                     return identity
         raise ServiceError('AUTH_REVOKED', 'Credential binding revoked', 403)

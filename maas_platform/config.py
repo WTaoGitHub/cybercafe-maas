@@ -1,7 +1,9 @@
 from dataclasses import dataclass
 from pathlib import Path
-import json, math, os, stat
+import math, os, stat
 from .adapters import adapter_for
+from .model_ids import load_catalog, parse_object
+from .model_detail import validate_protocol
 
 
 def private_text(path):
@@ -9,6 +11,15 @@ def private_text(path):
     if not p.is_file() or stat.S_IMODE(p.stat().st_mode) & 0o077:
         raise ValueError('Secret file must be a regular private file (mode 600 or stricter)')
     return p.read_text().strip()
+
+
+def private_object(path):
+    return parse_object(private_text(path), path, private=True)
+
+
+def read_capacity_policy(path):
+    from .capacity import Policy
+    return Policy.model_validate(private_object(path))
 
 
 @dataclass
@@ -48,6 +59,8 @@ class Settings:
 
     boot_observe_cluster: int | None = None
     sync_slot_wait_seconds: float = 3.0
+    model_names_file: Path | None = None
+    model_capabilities_file: Path | None = None
 
     @classmethod
     def from_env(cls):
@@ -94,9 +107,14 @@ class Settings:
         database_url = os.environ['MAAS_DATABASE_URL']
         if not database_url.startswith(('postgresql://','postgres://')):
             raise ValueError('Task service requires a separate PostgreSQL database')
+        catalog_path = Path(os.environ['MAAS_CATALOG_FILE'])
+        # Deployed consumers must verify the release, including when a mount is missing.
+        values['model_names_file'] = Path(os.getenv('MAAS_MODEL_NAMES_FILE') or catalog_path.with_name('model-names.json'))
+        values['model_capabilities_file'] = Path(os.getenv('MAAS_MODEL_CAPABILITIES_FILE')
+                                                  or catalog_path.with_name('model-capabilities.json'))
         return cls(database_url, Path(os.environ['MAAS_ARTIFACT_ROOT']),
                    os.environ['MAAS_GPUSTACK_URL'].rstrip('/'), Path(os.environ['MAAS_BINDINGS_FILE']),
-                   Path(os.environ['MAAS_CATALOG_FILE']), Path(os.environ['MAAS_PEPPER_FILE']), **values)
+                   catalog_path, Path(os.environ['MAAS_PEPPER_FILE']), **values)
 
     def __post_init__(self):
         positive = ('max_input_bytes','max_output_bytes','max_queued','max_project_queued',
@@ -118,18 +136,25 @@ class Settings:
     def uses_gpustack_ready(self):
         if self.capacity_policy_file is None:
             return False
-        from .capacity import Policy
-        return Policy.model_validate_json(private_text(self.capacity_policy_file)).uses_ready_replicas
+        return read_capacity_policy(self.capacity_policy_file).uses_ready_replicas
 
     def catalog(self):
-        data = json.loads(self.catalog_file.read_text())
+        return self.validate_catalog(load_catalog(self.catalog_file, self.model_names_file))
+
+    def validate_catalog(self, data, *, native=None):
         guarded_routes = set()
         recovery_routes = set()
-        native = self.uses_gpustack_ready()
+        if native is None:
+            native = self.uses_gpustack_ready()
         if native and self.require_model_recovery:
             raise ValueError('GPUStack ready-replica admission requires callback-free model deployments')
         for name, model in data.items():
+            if not isinstance(model, dict) or not isinstance(model.get('driver'), str):
+                raise ValueError(f'{name}: invalid model definition')
             adapter = adapter_for(model['driver'])
+            validate_protocol(name, model)
+            if self.model_names_file and model.get('upstream_model') and not adapter.requires_upstream:
+                raise ValueError(f'{name}: local adapters cannot expose an upstream route')
             if native and (model.get('execution_guard') or model.get('runtime_recovery')):
                 raise ValueError(f'{name}: migrate the GPUStack backend and remove worker callback settings')
             if self.require_model_recovery and adapter.requires_upstream:
@@ -139,7 +164,7 @@ class Settings:
             if adapter.requires_upstream and any(not isinstance(model.get(key),str) or not model[key] for key in ('upstream_model',)):
                 raise ValueError('Network adapters require a registered upstream model')
             if (not isinstance(model.get('revision'), str) or not model['revision']
-                    or not isinstance(model.get('max_runtime_s'), (int,float))
+                    or type(model.get('max_runtime_s')) not in (int, float)
                     or not math.isfinite(model['max_runtime_s']) or not 0<model['max_runtime_s']<=3600):
                 raise ValueError('Each model requires a revision and runtime limit')
             if model['driver'] == 'gpustack.document_ocr':
@@ -166,8 +191,7 @@ class Settings:
                     if model.get('runtime_recovery')}
         routes = set(required.values())
         if required and self.capacity_policy_file:
-            from .capacity import Policy
-            policy = Policy.model_validate_json(private_text(self.capacity_policy_file))
+            policy = read_capacity_policy(self.capacity_policy_file)
             for pool in policy.pools.values():
                 if pool.routes.keys() <= required.keys():
                     routes.update(pool.replica_routes)

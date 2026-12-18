@@ -5,13 +5,16 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from .errors import ServiceError
-from .responses_connector import (TEXT_MODEL, VISION_CHAT_MODEL, JsonObjectFormat, SamplingSeed,
+from .responses_connector import (DEFAULT_OUTPUT_TOKENS, TEXT_OUTPUT_TOKENS, VISION_OUTPUT_TOKENS,
+                                  TEXT_MODEL, VISION_CHAT_MODEL, JsonObjectFormat, SamplingSeed,
                                   SchemaSpec, TextFormat, check_schema, validate_inline_images)
 
 
 CHAT_DRIVER = 'gpustack.chat'
-VisionOutputTokens = Annotated[int, Field(ge=1, le=8192)]
-OutputTokens = Annotated[int, Field(ge=1, le=2048)]
+CHAT_IMAGE_ROLES = ('user',)
+CHAT_TOKEN_LIMITS = ('max_completion_tokens', 'max_tokens')
+VisionOutputTokens = Annotated[int, Field(ge=1, le=VISION_OUTPUT_TOKENS)]
+OutputTokens = Annotated[int, Field(ge=1, le=TEXT_OUTPUT_TOKENS)]
 Text = Annotated[str, Field(min_length=1)]
 
 
@@ -55,11 +58,11 @@ class ChatOptions(ChatModel):
 
     @property
     def output_limit(self) -> int:
-        return self.max_completion_tokens or self.max_tokens or 512
+        return self.max_completion_tokens or self.max_tokens or DEFAULT_OUTPUT_TOKENS
 
     @model_validator(mode='after')
     def validate_generation(self):
-        if self.max_tokens is not None and self.max_completion_tokens is not None:
+        if sum(getattr(self, key) is not None for key in CHAT_TOKEN_LIMITS) > 1:
             raise ValueError('Specify one output token limit')
         if not any(message.role == 'user' for message in self.messages):
             raise ValueError('A user message is required')
@@ -69,7 +72,7 @@ class ChatOptions(ChatModel):
 
 
 class ChatRequest(ChatOptions):
-    min_tokens: Annotated[int, Field(ge=0, le=2048)] = 0
+    min_tokens: Annotated[int, Field(ge=0, le=TEXT_OUTPUT_TOKENS)] = 0
 
     @model_validator(mode='after')
     def check_minimum(self):
@@ -123,7 +126,7 @@ def vision_chat_input(body, byte_limit):
         if isinstance(msg.content, list):
             for part in msg.content:
                 if isinstance(part, ChatImage):
-                    if msg.role != 'user':
+                    if msg.role not in CHAT_IMAGE_ROLES:
                         raise ServiceError('SYNC_INPUT', 'Only user messages may contain images', 422)
                     urls.append(part.image_url.url)
     validate_inline_images(urls, byte_limit, 'messages')
