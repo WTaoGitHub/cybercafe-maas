@@ -19,7 +19,8 @@ from jsonschema import Draft202012Validator
 from annotation import check_annotation
 
 
-MODEL = "qwen4-35b-a3b-ud-q4-k-xl"
+MODEL = "Qwen4-35B-A3B-Lite-EDL"
+INTERNAL_MODEL = "qwen4-35b-a3b-ud-q4-k-xl"
 DURATION = 12 * 3600
 
 
@@ -32,7 +33,7 @@ def load_windows(folder):
         prompt, *images = message["content"]
         fmt = body["response_format"]
         schema = fmt["json_schema"]["schema"]
-        if not (body["model"] == MODEL and body["stream"] is True
+        if not (body["model"] in (MODEL, INTERNAL_MODEL) and body["stream"] is True
                 and body["stream_options"]["include_usage"] is True
                 and fmt["type"] == "json_schema" and message["role"] == "user"
                 and prompt["type"] == "text" and prompt["text"] and 2 <= len(images) <= 60

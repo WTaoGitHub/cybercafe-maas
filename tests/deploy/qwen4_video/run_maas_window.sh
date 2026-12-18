@@ -6,7 +6,8 @@
 set -euo pipefail
 body=${1:-"$(dirname "$0")/request.json"}
 : "${MAAS_BASE_URL:?请设置 MaaS 业务入口根地址}"
-jq -e '.model == "qwen4-35b-a3b-ud-q4-k-xl" and .stream == true and .store == false
+model=Qwen4-35B-A3B-Lite-EDL
+jq -e --arg model "$model" '(.model == "qwen4-35b-a3b-ud-q4-k-xl" or .model == $model) and .stream == true and .store == false
        and (.input[0].content[1].type == "input_image")' "$body" >/dev/null
 if [[ -z ${MAAS_API_KEY:-} ]]; then
     # 单行文件末尾没有换行时，read 已赋值但因读到 EOF 返回 1。
@@ -21,11 +22,13 @@ printf 'Authorization: Bearer %s\n' "$MAAS_API_KEY" |
     curl -q -sSN --fail-with-body --connect-timeout 10 --max-time 600 \
         -H @- -H 'Content-Type: application/json' --data-binary "@$body" \
         "${MAAS_BASE_URL%/}/maas/v1/responses" |
-    jq -Rne '
+    jq -Rne --arg model "$model" '
         [inputs | if startswith("{") then error(.) else . end
          | select(startswith("data:")) | .[5:] | fromjson
          | if .type == "error" or .type == "response.failed" or .type == "response.incomplete"
            then error(tostring) else . end] as $events |
+        if any($events[]; .response != null and .response.model != $model)
+        then error("Responses 事件模型 ID 与预期不符") else . end |
         [$events[] | select(.type == "response.completed") | .response] as $done |
         if ($done | length) != 1 or $done[0].status != "completed" then
             error("未收到唯一的完成事件，请核对收据后再决定是否重试")

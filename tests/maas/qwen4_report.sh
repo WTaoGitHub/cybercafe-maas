@@ -11,8 +11,9 @@ if [[ ! -f "$image" ]]; then
     image=../ovisocr3/fixtures/service-report.png
 fi
 
-request=$(base64 < "$image" | tr -d '\r\n' | jq -Rs '{
-    model: "qwen4-35b-a3b-ud-q4-k-xl",
+model=Qwen4-35B-A3B-Lite-EDL
+request=$(base64 < "$image" | tr -d '\r\n' | jq -Rs --arg model "$model" '{
+    model: $model,
     messages: [{role: "user", content: [
         {type: "text", text: "读取季度服务报告表格，返回 JSON。report_id 和 status 保留原文及大小写，ticket_count 为工单数，average_minutes 为平均处理时长（整数分钟）。"},
         {type: "image_url", image_url: {url: ("data:image/png;base64," + .)}}
@@ -49,7 +50,8 @@ printf '%s' "$request" |
         -H @<(printf 'Authorization: Bearer %s\n' "$MAAS_API_KEY") \
         -H 'Content-Type: application/json' --data-binary @- \
         "${MAAS_BASE_URL%/}/maas/v1/chat/completions" |
-    jq -e '
+    jq -e --arg model "$model" '
+        if .model != $model then error("模型 ID 与预期不符") else . end |
         if .choices[0].finish_reason != "stop" then error(tostring) else . end |
         (.choices[0].message.content | fromjson) as $actual |
         {report_id: "QSR-2026-0410", ticket_count: 128, average_minutes: 12, status: "Complete"} as $expected |

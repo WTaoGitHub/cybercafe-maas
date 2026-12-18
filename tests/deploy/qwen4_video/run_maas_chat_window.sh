@@ -4,13 +4,14 @@
 # 导出 MAAS_BASE_URL 和 MAAS_API_KEY 后运行 ./run.sh，或传入 Chat 请求文件路径。
 # 每次发送一个计量请求，检查流结束和正文 JSON，不评估标注质量。
 set -euo pipefail
+model=Qwen4-35B-A3B-Lite-EDL
 if [[ ${1:-} == --prepare ]]; then
     # prepare_150.py 使用的 seed 和 store 不属于 MaaS Chat 参数。
-    jq -ce '
-        if .model != "qwen4-35b-a3b-ud-q4-k-xl" or .text.format.type != "json_schema"
+    jq -ce --arg model "$model" '
+        if (.model != "qwen4-35b-a3b-ud-q4-k-xl" and .model != $model) or .text.format.type != "json_schema"
         then error("需要 Qwen4 视频标注 Responses 请求") else . end |
         {
-            model, temperature, top_p, chat_template_kwargs,
+            model: $model, temperature, top_p, chat_template_kwargs,
             max_tokens: .max_output_tokens, stream: true, stream_options: {include_usage: true},
             messages: [.input[] | {role, content: [.content[] |
                 if .type == "input_text" then {type: "text", text}
@@ -36,7 +37,7 @@ printf 'Authorization: Bearer %s\n' "$MAAS_API_KEY" |
     curl -q -sSN --fail-with-body --connect-timeout 10 --max-time 600 \
         -H @- -H 'Content-Type: application/json' --data-binary "@$body" \
         "${MAAS_BASE_URL%/}/maas/v1/chat/completions" |
-    jq -Rne '
+    jq -Rne --arg model "$model" '
         [inputs | if startswith("{") then error(.) else . end |
             select(startswith("data:")) | sub("^data: *"; "") | rtrimstr("\r") |
             if . == "[DONE]" then . else fromjson |
@@ -44,6 +45,7 @@ printf 'Authorization: Bearer %s\n' "$MAAS_API_KEY" |
             end] as $events |
         if $events[-1] != "[DONE]" then error("流未正常结束，请先核对收据") else . end |
         $events[:-1] as $chunks |
+        if any($chunks[]; .model != $model) then error("Chat 分片模型 ID 与预期不符") else . end |
         [$chunks[].choices[]] as $choices |
         if [$choices[].finish_reason | select(. != null)] != ["stop"]
         then error("生成被截断或缺少正常结束标记") else . end |

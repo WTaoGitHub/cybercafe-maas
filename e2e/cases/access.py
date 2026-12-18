@@ -6,7 +6,8 @@ PUBLIC_IDS = {
     'ocr.default': 'PP-OCRv4',
     'document.unlimited-ocr-2': 'Unlimited-OCR-2',
     'ocr.ovisocr3': 'OvisOCR3',
-    'Qwen4-35B-A3B-Lite': 'qwen4-35b-a3b-ud-q4-k-xl',
+    'qwen4-35b-a3b-ud-q4-k-xl': 'Qwen4-35B-A3B-Lite-EDL',
+    'qwen3.5-9b-fp8': 'Qwen3.5-9B-FP8-POA',
 }
 
 

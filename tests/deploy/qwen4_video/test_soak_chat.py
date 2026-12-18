@@ -70,6 +70,7 @@ def test_warmup_only():
     ("ok", None), ("length", "incomplete"), ("no_done", "missing_done"),
     ("no_usage", "invalid_usage"), ("bad_json", "invalid_annotation"),
     ("bad_order", "invalid_annotation"), ("error", "stream_error"), ("other", "wrong_model"),
+    ("internal_usage", "wrong_model"),
 ])
 def test_stream(case, error):
     schema = {"properties": {"segments": {"prefixItems": [
@@ -80,6 +81,8 @@ def test_stream(case, error):
 
     def frame(**data):
         model = "other" if case == "other" else soak.MODEL
+        if case == "internal_usage" and "usage" in data:
+            model = soak.INTERNAL_MODEL
         return b"data: " + json.dumps(dict(model=model, **data)).encode() + b"\n"
 
     lines = [
