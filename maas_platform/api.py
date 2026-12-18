@@ -127,7 +127,15 @@ def create_app(settings=None, auth=None):
     @app.exception_handler(Exception)
     async def internal_error(request, exc):
         logging.getLogger('maas.api').error('request_unavailable request=%s',request.state.request_id)
-        return JSONResponse({'error': {'code':'SERVICE_UNAVAILABLE','message':'Service temporarily unavailable','retryable':True,'request_id':request.state.request_id}},status_code=503)
+        # A failure here can follow successful inference. The separate daily report
+        # API shares the customer prefix but retains its own retry policy.
+        path = getattr(request.scope.get('route'), 'path', request.scope['path'])
+        customer_api = path == '/gpustack/v1/chat/completions' or (
+            path.startswith('/maas/v1/') and not path.startswith('/maas/v1/gpu-daily-reports/')
+        )
+        return JSONResponse({'error': {'code': 'SERVICE_UNAVAILABLE', 'message': 'Service temporarily unavailable',
+                                       'retryable': not customer_api, 'request_id': request.state.request_id}},
+                            status_code=503)
 
     async def bearer_key(authorization: str = Header(default='')):
         return authorization[7:] if authorization.startswith('Bearer ') else ''

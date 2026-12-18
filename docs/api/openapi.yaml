@@ -2595,7 +2595,8 @@ paths:
             Cache-Control:
               $ref: '#/components/headers/CacheControlNoStore'
         '503':
-          description: AUTH_UNAVAILABLE 或 MODELS_UNAVAILABLE 可退避重试。BINDING_INVALID 或 MODEL_CATALOG_INVALID 请联系管理员。
+          description: AUTH_UNAVAILABLE 或 MODELS_UNAVAILABLE 可退避重试。BINDING_INVALID 或 MODEL_CATALOG_INVALID 请联系管理员。SERVICE_UNAVAILABLE
+            返回 retryable=false，不要自动重发。
           content:
             application/json:
               schema:
@@ -3181,8 +3182,8 @@ components:
         X-Request-ID:
           $ref: '#/components/headers/XRequestId'
     ServiceUnavailable:
-      description: 鉴权或目录暂不可用（`AUTH_UNAVAILABLE`、`MODELS_UNAVAILABLE`）时可退避重试查询。配置异常（`BINDING_INVALID`、`MODEL_CATALOG_INVALID`）请联系管理员。暂停新任务（`MODEL_SUBMISSIONS_CLOSED`）或存储空间不足（`STORAGE_FULL`）时等待恢复。异步提交结果不明时，已有任务
-        ID 就查询原任务，否则仅用原幂等键和原请求体确认是否受理。
+      description: '`SERVICE_UNAVAILABLE` 表示内部异常，`retryable=false`，不要自动重发。鉴权或目录暂不可用（`AUTH_UNAVAILABLE`、`MODELS_UNAVAILABLE`）时可退避重试查询。配置异常（`BINDING_INVALID`、`MODEL_CATALOG_INVALID`）请联系管理员。暂停新任务（`MODEL_SUBMISSIONS_CLOSED`）或存储空间不足（`STORAGE_FULL`）时等待恢复。异步提交结果不明时，已有任务
+        ID 就查询原任务，否则仅用原幂等键和原请求体确认是否受理。'
       content:
         application/json:
           schema:
@@ -3487,8 +3488,8 @@ components:
         维护暂停（`MAINTENANCE_PAUSED`）或后端隔离（`BACKEND_QUARANTINED`）时等待恢复。配置异常（`BINDING_INVALID`、`MODEL_CATALOG_INVALID`）或请求在执行前关闭（`EXECUTION_NOT_STARTED`）时请联系管理员。
 
 
-        `UNKNOWN_BACKEND_ACTIVITY` 表示推理结果未知。`SERVICE_UNAVAILABLE` 即使 `retryable=true` 也无法确定执行阶段。这两种情况均禁止自动重发，请保留请求
-        ID、模型和时间，先核对收据。'
+        `UNKNOWN_BACKEND_ACTIVITY` 表示推理结果未知。`SERVICE_UNAVAILABLE` 表示内部异常，推理可能已经执行。两者均返回 `retryable=false`。请保留请求
+        ID、模型和时间，先核对收据。即使旧版服务提示可重试，也不要自动重发。'
       headers:
         X-Request-ID:
           $ref: '#/components/headers/XRequestId'
@@ -3527,7 +3528,7 @@ components:
                 error:
                   code: SERVICE_UNAVAILABLE
                   message: Service temporarily unavailable
-                  retryable: true
+                  retryable: false
                   request_id: req_example
     SyncGatewayTimeout:
       description: 入口等待上游超时。推理结果未知，禁止自动重发。
@@ -3857,8 +3858,8 @@ components:
         维护暂停（`MAINTENANCE_PAUSED`）或后端隔离（`BACKEND_QUARANTINED`）时等待恢复。配置异常（`BINDING_INVALID`、`MODEL_CATALOG_INVALID`）或请求在执行前关闭（`EXECUTION_NOT_STARTED`）时请联系管理员。
 
 
-        `UNKNOWN_BACKEND_ACTIVITY` 表示推理结果未知。`SERVICE_UNAVAILABLE` 即使 `retryable=true` 也无法确定执行阶段。这两种情况均禁止自动重发，请保留请求
-        ID、模型和时间，先核对收据。'
+        `UNKNOWN_BACKEND_ACTIVITY` 表示推理结果未知。`SERVICE_UNAVAILABLE` 表示内部异常，推理可能已经执行。两者均返回 `retryable=false`。请保留请求
+        ID、模型和时间，先核对收据。即使旧版服务提示可重试，也不要自动重发。'
       headers:
         X-Request-ID:
           $ref: '#/components/headers/XRequestId'
@@ -3903,7 +3904,7 @@ components:
                 error:
                   code: SERVICE_UNAVAILABLE
                   message: Service temporarily unavailable
-                  retryable: true
+                  retryable: false
                   request_id: req_example
   schemas:
     InputImage:
@@ -4857,7 +4858,7 @@ components:
         retryable:
           title: Retryable
           type: boolean
-          description: 临时错误提示。即使为 true，同步推理也只对接口列出的、确认尚未派发的错误自动重试。执行结果未知时禁止自动重发。
+          description: 服务端是否建议按当前接口的规则自动重试。false 表示不要自动重发。true 仍需核对 HTTP 状态、错误码、幂等要求和重试时限。
         request_id:
           title: Request Id
           type: string
@@ -4879,6 +4880,14 @@ components:
       title: ApiErrorDetail
       type: object
       description: ApiErrorDetail（与当前实现一致）
+      if:
+        properties:
+          code:
+            const: SERVICE_UNAVAILABLE
+      then:
+        properties:
+          retryable:
+            const: false
     ApiError:
       properties:
         error:

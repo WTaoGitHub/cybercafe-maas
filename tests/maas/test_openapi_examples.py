@@ -354,15 +354,74 @@ def test_sync_error_examples_and_retry_hints():
         for code in ('SYNC_CAPACITY', 'SYNC_CONTROLLER_CAPACITY', 'AUTH_UNAVAILABLE', 'CAPACITY_UNAVAILABLE'):
             assert code in op['description']
         assert 'UNKNOWN_BACKEND_ACTIVITY' in op['description']
-        for status, code in [('409', 'MODEL_REVISION_CHANGED'), ('415', 'IMAGE_FORMAT'), ('503', 'UNKNOWN_BACKEND_ACTIVITY')]:
+        for status, code in [('409', 'MODEL_REVISION_CHANGED'), ('415', 'IMAGE_FORMAT'),
+                             ('503', 'UNKNOWN_BACKEND_ACTIVITY'), ('503', 'SERVICE_UNAVAILABLE')]:
             media = resolve(spec, op['responses'][status])['content']['application/json']
             error = media['examples'][code]['value']['error']
             error['retryable'] = True
             with pytest.raises(AssertionError):
                 validate_sync_errors(spec, path)
+            if code == 'SERVICE_UNAVAILABLE':
+                schema = {'components': spec['components'], **media['schema']}
+                with pytest.raises(ValidationError):
+                    Draft202012Validator(schema).validate({'error': error})
             error['retryable'] = False
     conflict = resolve(spec, spec['paths']['/maas/v1/tasks']['post']['responses']['409'])
     assert 'IDEMPOTENCY_CONFLICT' in conflict['description']
+
+
+def test_unclassified_error_retry_scope(tmp_path, monkeypatch):
+    """Inject an unexpected failure before any real auth, DB or inference calls."""
+    def fail():
+        raise RuntimeError('simulated internal failure')
+
+    settings = Settings('unused', tmp_path, 'http://unused.invalid', tmp_path, tmp_path, tmp_path)
+    settings.catalog = Mock(return_value={})
+    auth = Mock()
+    auth.authenticate.side_effect = auth.authenticate_with_model_response.side_effect = RuntimeError
+    monkeypatch.setattr('maas_platform.dispatch_limits.operator_bearer', lambda *_: fail)
+    monkeypatch.setattr('maas_platform.shutdown_events.authenticate', Mock(side_effect=RuntimeError))
+    app = create_app(settings, auth=auth)
+    app.state.service.db.transaction = fail
+    client = TestClient(app, raise_server_exceptions=False)
+
+    def check(method, path, retryable):
+        response = client.request(method, path)
+        assert response.status_code == 503, path
+        error = response.json()['error']
+        assert error['code'] == 'SERVICE_UNAVAILABLE' and error['request_id'], path
+        assert error['retryable'] is retryable, path
+
+    check('GET', '/healthz', True)
+    check('GET', '/maas/ops/dispatch-limits', True)
+    check('POST', '/maas/internal/worker-shutdown-events', True)
+    check('GET', '/maas/v1/gpu-daily-reports/2026-12-18', True)
+    check('POST', '/gpustack/v1/chat/completions', False)
+    spec = json.loads((Path(__file__).resolve().parents[2] / 'docs/api/openapi.json').read_text())
+    for path, operations in spec['paths'].items():
+        for method in operations.keys() & {'get', 'post'}:
+            check(method, path.format(ident='test', model_id=TEXT_MODEL), False)
+    client.close()
+
+
+def test_sync_internal_error_after_success_never_retries(sync_client):
+    """A failed finish can replace the success response after the model ran."""
+    path, spec, client, ingress, upstream = sync_client
+    op = spec['paths'][path]['post']
+    request_key, result_key = ('textChat', 'textChat') if path == CHAT else ('text', 'textCompleted')
+    body = op['requestBody']['content']['application/json']['examples'][request_key]['value']
+    result = op['responses']['200']['content']['application/json']['examples'][result_key]['value']
+    ingress._admit = AsyncMock(return_value=('token', TEXT_MODEL))
+    upstream.return_value = httpx.Response(200, json=result)
+    ingress.finish.side_effect = RuntimeError('simulated failure saving a successful result')
+
+    response = client.post(path, json=body)
+    upstream.assert_called_once()
+    ingress.finish.assert_called_once()
+    assert ingress.finish.call_args.args == ('token', True, True)
+    assert response.status_code == 503
+    error = response.json()['error']
+    assert error['code'] == 'SERVICE_UNAVAILABLE' and error['retryable'] is False
 
 
 def test_sync_errors_before_dispatch(sync_http):
@@ -386,6 +445,12 @@ def test_sync_errors_before_dispatch(sync_http):
     check(body, 503, 'CAPACITY_UNAVAILABLE')
     ingress._admit.side_effect = RuntimeError('simulated internal failure')
     check(body, 503, 'SERVICE_UNAVAILABLE')
+    ingress.request_slots = Mock()
+    ingress.request_capacity_basis = 'available_memory'
+    ingress.request_slots.acquire.return_value = False
+    check(body, 429, 'SYNC_CONTROLLER_CAPACITY')
+    ingress.service.auth.authenticate.side_effect = ServiceError('AUTH_UNAVAILABLE', 'Authentication unavailable', 503, True)
+    check(body, 503, 'AUTH_UNAVAILABLE')
     upstream.assert_not_called()
 
 

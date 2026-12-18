@@ -315,8 +315,7 @@ def validate_sync_errors(doc, path):
     assert 'max_retries=0' in op['description'], path
     retry_hints = {
         '429': {'SYNC_CAPACITY', 'SYNC_CONTROLLER_CAPACITY'},
-        # The generic exception handler sets a hint without confirming dispatch.
-        '503': {'AUTH_UNAVAILABLE', 'CAPACITY_UNAVAILABLE', 'SERVICE_UNAVAILABLE'},
+        '503': {'AUTH_UNAVAILABLE', 'CAPACITY_UNAVAILABLE'},
     }
     for status in ('400', '401', '403', '404', '408', '409', '413', '415', '422', '429', '502', '503', '504', 'default'):
         response = resolve(doc, op['responses'][status])
@@ -329,6 +328,8 @@ def validate_sync_errors(doc, path):
         examples = content['application/json']['examples']
         hints = retry_hints.get(status, set())
         assert examples and hints <= examples.keys(), (path, status)
+        if status == '503':
+            assert {'SERVICE_UNAVAILABLE', 'UNKNOWN_BACKEND_ACTIVITY'} <= examples.keys(), path
         for code, example in examples.items():
             error = example['value']['error']
             assert error['code'] == code and 'IDEMPOTENCY' not in code, (path, status, code)

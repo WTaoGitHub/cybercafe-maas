@@ -156,7 +156,7 @@ notes = {
     'ApiErrorDetail': {
         'code': '机器可读错误码，可能扩展。按接口、HTTP 状态码和错误码处理。同步推理遇到未知错误码时保留请求信息，避免自动重发。',
         'message': '错误说明，不作为程序分支依据。',
-        'retryable': '临时错误提示。即使为 true，同步推理也只对接口列出的、确认尚未派发的错误自动重试。执行结果未知时禁止自动重发。',
+        'retryable': '服务端是否建议按当前接口的规则自动重试。false 表示不要自动重发。true 仍需核对 HTTP 状态、错误码、幂等要求和重试时限。',
         'request_id': '服务器生成的请求关联 ID，用于排查问题，不能用于去重。',
     },
 }
@@ -223,6 +223,8 @@ for name, schema in S.items():
         prop_schema['description'] = notes.get(name, {}).get(prop, prop + ' 字段，约束见 schema。')
 
 S['ApiErrorDetail']['properties']['code']['example'] = 'INPUT_INVALID'
+S['ApiErrorDetail']['if'] = {'properties': {'code': {'const': 'SERVICE_UNAVAILABLE'}}}
+S['ApiErrorDetail']['then'] = {'properties': {'retryable': {'const': False}}}
 S['ApiErrorDetail']['properties'].update({
     'type': string('Responses 服务错误类别。401 为 authentication_error，403 为 permission_error，429 为 rate_limit_error，'
                    '其余 4xx 为 invalid_request_error，5xx 为 server_error。Chat 和通用错误路径可能省略此字段。'),
@@ -1054,7 +1056,8 @@ ERROR_RESPONSES = {
     'TooManyRequests': ('429', '队列已满（`QUEUE_FULL`）或输入处理繁忙（`IMAGE_FETCH_CAPACITY`、`DOCUMENT_PREPROCESS_CAPACITY`）时降低并发，'
                         '用原幂等键和原请求体退避重试异步提交。`STORAGE_QUOTA` 需等待存储配额释放。'),
     'BadGateway': ('502', '输出无效/超限、图片获取失败或上游异常。'),
-    'ServiceUnavailable': ('503', '鉴权或目录暂不可用（`AUTH_UNAVAILABLE`、`MODELS_UNAVAILABLE`）时可退避重试查询。'
+    'ServiceUnavailable': ('503', '`SERVICE_UNAVAILABLE` 表示内部异常，`retryable=false`，不要自动重发。'
+                           '鉴权或目录暂不可用（`AUTH_UNAVAILABLE`、`MODELS_UNAVAILABLE`）时可退避重试查询。'
                            '配置异常（`BINDING_INVALID`、`MODEL_CATALOG_INVALID`）请联系管理员。'
                            '暂停新任务（`MODEL_SUBMISSIONS_CLOSED`）或存储空间不足（`STORAGE_FULL`）时等待恢复。'
                            '异步提交结果不明时，已有任务 ID 就查询原任务，否则仅用原幂等键和原请求体确认是否受理。'),
@@ -1159,8 +1162,8 @@ SYNC_ERRORS = {
             '前者表示鉴权暂不可用，后者表示没有有效执行额度。两者均未派发推理。模型刚启动时，详情可能已可查，执行额度仍在更新。\n\n'
             '维护暂停（`MAINTENANCE_PAUSED`）或后端隔离（`BACKEND_QUARANTINED`）时等待恢复。'
             '配置异常（`BINDING_INVALID`、`MODEL_CATALOG_INVALID`）或请求在执行前关闭（`EXECUTION_NOT_STARTED`）时请联系管理员。\n\n'
-            '`UNKNOWN_BACKEND_ACTIVITY` 表示推理结果未知。`SERVICE_UNAVAILABLE` 即使 `retryable=true` 也无法确定执行阶段。'
-            '这两种情况均禁止自动重发，请保留请求 ID、模型和时间，先核对收据。', [
+            '`UNKNOWN_BACKEND_ACTIVITY` 表示推理结果未知。`SERVICE_UNAVAILABLE` 表示内部异常，推理可能已经执行。'
+            '两者均返回 `retryable=false`。请保留请求 ID、模型和时间，先核对收据。即使旧版服务提示可重试，也不要自动重发。', [
         ('AUTH_UNAVAILABLE', '鉴权服务暂不可用', 'Upstream authentication unavailable'),
         ('CAPACITY_UNAVAILABLE', '执行容量暂不可用', 'Model execution capacity is unavailable'),
         ('UNKNOWN_BACKEND_ACTIVITY', '推理结果未知，禁止自动重发', 'Upstream completion is unconfirmed'),
@@ -1181,8 +1184,7 @@ def sync_errors(*, responses):
         if examples:
             media = content['application/json'] = {'schema': ref('ApiError'), 'examples': {}}
             for code, summary, message in examples:
-                retryable = code in ('SYNC_CAPACITY', 'SYNC_CONTROLLER_CAPACITY', 'AUTH_UNAVAILABLE',
-                                     'CAPACITY_UNAVAILABLE', 'SERVICE_UNAVAILABLE')
+                retryable = code in ('SYNC_CAPACITY', 'SYNC_CONTROLLER_CAPACITY', 'AUTH_UNAVAILABLE', 'CAPACITY_UNAVAILABLE')
                 error = {'code': code, 'message': message, 'retryable': retryable, 'request_id': 'req_example'}
                 if responses and code not in ('REQUEST_SIZE', 'SERVICE_UNAVAILABLE'):
                     kind = {'401': 'authentication_error', '403': 'permission_error', '429': 'rate_limit_error'}
@@ -2014,7 +2016,8 @@ for code, description in {
     '403': 'AUTH_DENIED 或 AUTH_REVOKED，凭据认证被拒绝或绑定已撤销。',
     '404': 'MODEL_NOT_FOUND，模型未登记、上游目录尚未列出该模型或当前凭据不可见。',
     '422': 'INPUT_INVALID，名称非法、包含查询参数或携带请求体。',
-    '503': 'AUTH_UNAVAILABLE 或 MODELS_UNAVAILABLE 可退避重试。BINDING_INVALID 或 MODEL_CATALOG_INVALID 请联系管理员。',
+    '503': 'AUTH_UNAVAILABLE 或 MODELS_UNAVAILABLE 可退避重试。BINDING_INVALID 或 MODEL_CATALOG_INVALID 请联系管理员。'
+           'SERVICE_UNAVAILABLE 返回 retryable=false，不要自动重发。',
 }.items():
     detail_responses[code] = json_response(description, ref('ApiError'), detail_headers.copy())
 detail_responses['404']['content']['application/json']['example'] = {

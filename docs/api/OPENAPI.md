@@ -69,7 +69,7 @@ Chat 的 `textChat`、`textChatStream`、`visionChat`、`visionChatStream` 和 `
 
 ### 生成客户端时注意可选字段
 
-- 同步推理遇到 [429 或 503](README.md#同步推理的-429-和-503) 时，同时检查 HTTP 状态、`error.code` 和 `error.retryable`。例如 `503 CAPACITY_UNAVAILABLE` 表示尚未派发，可有限退避重试。`503 UNKNOWN_BACKEND_ACTIVITY` 和 `503 SERVICE_UNAVAILABLE` 都无法确认执行结果，禁止自动重发。
+- 同步推理遇到 [429 或 503](README.md#同步推理的-429-和-503) 时，同时检查 HTTP 状态、`error.code` 和 `error.retryable`。`503 CAPACITY_UNAVAILABLE` 表示尚未派发，可有限退避重试。`503 UNKNOWN_BACKEND_ACTIVITY` 和 `503 SERVICE_UNAVAILABLE` 均返回 `retryable=false`，禁止自动重发。对接旧版服务时，即使后者提示可重试，也请先核对收据。
 - `qwen3.5-9b-fp8` 和 `qwen4-35b-a3b-ud-q4-k-xl` 的 Chat 响应中，`id`、`created` 和 `choices[0].index` 在非流式响应和流式分片中均可省略。非流式先检查 `message.content` 是否为字符串，再读取正文。
 - Chat 流中先检查 `error`。普通分片含 `object`、`model`、`choices`。仅当 `choices` 非空时读取 `choices[0].delta`，其中的 `content` 也可能缺失。用量分片的 `choices` 为空数组。
 - Responses 非流式响应和流式终态中的 `response` 对象都含 `id`、`object`、`model`、`status`、`output`。仅 `completed` 保证至少一条消息含字符串正文。其他输出项可能缺字段。

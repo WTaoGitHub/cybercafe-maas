@@ -343,7 +343,9 @@ UNKNOWN不是任务查询的 status，而是内部远端活动状态；任务可
 
 ## 错误格式与处理
 
-业务错误包含错误码、说明、重试提示和请求标识。Responses 的服务错误另有 `error.type` 和 `error.param`。后者标明出错参数，无法定位时为 `null`。
+业务错误包含错误码、说明、重试提示和请求标识。Responses 的服务错误通常另有 `error.type` 和 `error.param`。后者标明出错参数，无法定位时为 `null`。通用异常 `SERVICE_UNAVAILABLE` 可能省略这两个字段。
+
+**`error.retryable` 表示服务端是否建议自动重试当前请求。** 为 `false` 时不要自动重发，故障仍可能恢复。为 `true` 时还要核对 HTTP 状态码、`error.code`、幂等要求和重试时限。下例中的 429 可以降低并发后退避重试。
 
 ```json
 {
@@ -401,7 +403,9 @@ Chat 和 Responses 没有幂等去重，重发可能重复执行并产生多笔�
 | 503 | `BINDING_INVALID` / `MODEL_CATALOG_INVALID` | 凭据绑定或模型目录配置异常 | 联系管理员修复配置 |
 | 503 | `EXECUTION_NOT_STARTED` | 请求在推理开始前已关闭 | 保留请求 ID，联系管理员排查 |
 | 503 | `UNKNOWN_BACKEND_ACTIVITY` | 推理可能已经执行，结果无法确认 | 禁止自动重发，先核对收据 |
-| 503 | `SERVICE_UNAVAILABLE` | 内部服务异常，无法判断请求执行到哪一步 | 即使 `retryable=true` 也禁止自动重发，先核对收据 |
+| 503 | `SERVICE_UNAVAILABLE` | 内部异常可能发生在派发前，也可能发生在推理成功后保存结果时 | `retryable=false`，禁止自动重发，先核对收据 |
+
+**兼容旧版服务**　旧版可能对 `SERVICE_UNAVAILABLE` 返回 `retryable=true`。此时仍按错误码停止自动重试，以免重复执行和计量。
 
 **结果不明时**　请求发出后超时、断流、收到代理错误页或未识别的错误，都不要自动重发或切换协议重发。[已开流的错误](#生成模型同步超时)可能仍是 HTTP 200。保留请求 ID、模型名和时间，先[核对收据](#用量列表分页与对账)，必要时联系管理员。未查到收据也不能证明请求未执行。
 
@@ -409,6 +413,7 @@ Chat 和 Responses 没有幂等去重，重发可能重复执行并产生多笔�
 
 | 操作与错误 | 客户端处理 |
 |---|---|
+| 查询、异步提交或文件操作返回 503 `SERVICE_UNAVAILABLE` | `retryable=false`，停止自动重发，保留请求 ID。提交结果不明时按下方规则确认是否已受理 |
 | 模型列表或详情返回 503 `AUTH_UNAVAILABLE` / `MODELS_UNAVAILABLE` | 鉴权或上游目录暂不可用，可退避重试原 GET。遇到 `BINDING_INVALID` / `MODEL_CATALOG_INVALID` 请联系管理员 |
 | 异步提交返回 429 `QUEUE_FULL` / `IMAGE_FETCH_CAPACITY` / `DOCUMENT_PREPROCESS_CAPACITY` | 队列已满或输入处理繁忙，降低提交速度，退避后用原幂等键和原请求体重试 |
 | 异步提交返回 503 `AUTH_UNAVAILABLE` / `CAPACITY_UNAVAILABLE` | 鉴权或队列容量检查暂不可用，退避后用原幂等键和原请求体重试 |
