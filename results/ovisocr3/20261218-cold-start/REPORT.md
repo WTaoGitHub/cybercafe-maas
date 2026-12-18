@@ -53,7 +53,7 @@
 
 13:47:34，通过 GPUStack 管理接口更新现有的 `OvisOCR3-vLLM-engine-custom`。变更前确认它仅有 `native-entry-r1` 一个版本，仅供 `ovisocr3` 使用，没有健康路径覆盖项。更新后读回比对，除更新时间外，只有后端顶层的 [健康路径](../../../deploy/gpustack-models/backends/OvisOCR3-vLLM-engine-custom.yaml#L3)从 `null` 改为 `/health`。镜像、权重、启动参数、自动选卡、路由权限 `authed` 和推理协议保持不变。
 
-[清单工具](../../../deploy/gpustack-models/apply.py#L174-L180)不会改写已有后端。使用新清单在线预览，更新前只报告 `Backend mismatch: health_check_path`，更新后和两轮缩容后都返回 `matched`。本地测试依赖 PyYAML。在仓库根目录运行 `python3 -B tests/test_gpustack_deployment.py -v`，12 项通过。[回归断言](../../../tests/test_gpustack_deployment.py#L205-L215)在旧清单上失败，覆盖新建后端的健康路径和已有后端配置不一致时停止写入的行为。
+[清单工具](../../../deploy/gpustack-models/apply.py#L189-L195)不会改写已有后端。使用新清单在线预览，更新前只报告 `Backend mismatch: health_check_path`，更新后和两轮缩容后都返回 `matched`。本地测试依赖 PyYAML。在仓库根目录运行 `python3 -B tests/test_gpustack_deployment.py -v`，12 项通过。[回归断言](../../../tests/test_gpustack_deployment.py#L244-L254)在旧清单上失败，覆盖新建后端的健康路径和已有后端配置不一致时停止写入的行为。
 
 两轮均由 GPUStack 将现役模型从零启动到一个副本。使用专用测试身份，经 MaaS 客户入口向 `POST /maas/v1/tasks` 提交[双语图片](../../../e2e/data/ocr-bilingual.png)，指定 `model=OvisOCR3`、文本输出和 `max_attempts=1`。每轮只提交一次。以下时间均为北京时间。详情可见时间含轮询间隔，第一轮取 MaaS 监测端首次观测值，第二轮取提交任务的客户端首次观测值。
 
