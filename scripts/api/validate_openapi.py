@@ -15,6 +15,7 @@ sys.path.insert(0, str(ROOT))
 from maas_platform.chat_connector import VISION_CHAT_MODEL, chat_input, vision_chat_input
 from maas_platform.config import Settings
 from maas_platform.responses_connector import TEXT_MODEL, responses_input
+from maas_platform.schemas import TASK_DETAIL_PATH
 
 SINGLE_SCHEMA_KEYS = (
     'items',
@@ -339,6 +340,18 @@ def validate_sync_errors(doc, path):
             assert error['retryable'] is (code in hints), (path, code)
 
 
+def edge_allows(edge, path, method):
+    """Check the normalized customer path map, including quoted, GET-only patterns."""
+    path_map = edge.split('map $uri $maas_path {', 1)[1].split('\n    }', 1)[0]
+    for rule, target in re.findall(r'^\s*(\S+)\s+(1|\$maas_model_get);', path_map, re.M):
+        rule = rule.strip('"')
+        if target == '$maas_model_get' and method != 'get':
+            continue
+        if (re.search(rule[1:], path) if rule.startswith('~') else rule == path):
+            return True
+    return False
+
+
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
     doc = json.loads((ROOT / 'docs/api/openapi.json').read_text())
@@ -361,9 +374,12 @@ def main(argv=None):
                     and isinstance(d.func, ast.Attribute)
                     and d.func.attr in ('get', 'post')
                     and d.args
-                    and isinstance(d.args[0], ast.Constant)
                 ):
-                    path = d.args[0].value
+                    arg = d.args[0]
+                    if isinstance(arg, ast.Name) and arg.id == 'TASK_DETAIL_PATH':
+                        path = TASK_DETAIL_PATH
+                    else:
+                        path = ast.literal_eval(arg)
                     # The legacy Chat alias still serves existing callers outside the published contract.
                     if path not in ('/healthz', '/gpustack/v1/chat/completions'):
                         actual.add((path, d.func.attr))
@@ -377,10 +393,9 @@ def main(argv=None):
     assert documented == actual, (documented - actual, actual - documented)
 
     edge = (ROOT / 'deploy/maas/edge.nginx.conf').read_text()
-    rules = re.findall(r'^\s*(\S+) 1;', edge, re.M)
     for path, method in actual:
-        url = path.replace('{ident}', 'task_example').replace('{name}', 'ocr.default')
-        assert any((re.search(rule[1:], url) if rule.startswith('~') else rule == url) for rule in rules), url
+        url = path.format(ident='task_example', model_id='ocr.default')
+        assert edge_allows(edge, url, method), url
         op = doc['paths'][path][method]
         assert op['description'] and op['summary'] and op['responses']
         if method == 'post' and not path.endswith('/cancel'):

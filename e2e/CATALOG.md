@@ -1,6 +1,6 @@
 # E2E用例目录
 
-68项；由e2e/cases的元数据生成。完整筛选和运行方式见[手册](README.md)。
+70 项，按 e2e/cases 的元数据排列。完整筛选和运行方式见[手册](README.md)。
 
 | case_id | module | labels | effects | requires | 检查内容 |
 |---|---|---|---|---|---|
@@ -11,12 +11,14 @@
 | AUTH-005 | auth | negative, auth, optional | read | restricted_key_file | Restricted credential cannot access OCR |
 | CAP-001 | models | smoke, contract | read | — | OpenAI-compatible model list contract |
 | CAP-002 | models | negative, contract | read | — | Removed capabilities route returns 404 |
+| CAP-003 | models | positive, contract | read | — | Model detail matches each visible ID and public alias |
 | EDGE-001 | edge | smoke, boundary | read | — | API health and OpenAPI are not customer routes |
 | EDGE-002 | edge | boundary, negative | read | — | Unsupported generation and batch routes are closed |
 | EDGE-003 | edge | boundary, negative | read | — | Query parameters rejected at business ingress |
 | EDGE-004 | edge | smoke, contract | read | — | Generated request ID and safe JSON error envelope |
 | EDGE-005 | edge | contract, negative | read | — | Client request ID is not trusted as server ID |
 | EDGE-006 | edge | boundary, negative | write | — | Unsupported method denied by ingress |
+| EDGE-007 | edge | boundary, negative | read | — | Model paths reject normalization and extra segments |
 | OCR-001 | ocr | positive, gpu, smoke, async | write, inference | — | Bare base64 through real OCR |
 | OCR-002 | ocr | positive, gpu, contract, async | write, inference | — | Data URL with boxes omitted |
 | OCR-003 | ocr | positive, gpu, fixture, async | write, inference | — | Blank PNG yields successful empty lines |

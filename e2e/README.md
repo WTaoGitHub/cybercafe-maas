@@ -6,7 +6,7 @@
 
 ## 1. 能力与执行边界
 
-- 68个独立用例，按case_id、module、labels组织。详见[完整用例目录](CATALOG.md)。
+- 70 个独立用例，按 case_id、module、labels 组织。详见[完整用例目录](CATALOG.md)。
 - 支持指定ID集合、模块集合、标签集合、排除标签、全量选择；列举与筛选不需要密钥或连接服务器。
 - 同类筛选值之间为OR；不同筛选维度之间为AND。保持目录顺序；未知ID/模块/标签或空结果报错，不静默扩大范围。
 - 每个用例自行准备所需artifact/task，没有依赖另一个case先运行。独立选择任务用例也能执行。
@@ -55,6 +55,10 @@ python3 -m e2e run --config .maas/e2e-config.json \
 python3 -m e2e run --config .maas/e2e-config.json \
   --module auth models edge
 
+# 只读验证模型列表、详情、兼容名与路径规则。至少需要一个可见模型。
+python3 -m e2e run --config .maas/e2e-config.json \
+  --case-id CAP-001 CAP-002 CAP-003 EDGE-007 --require-all
+
 # 按label运行；GPU用例需启用推理
 python3 -m e2e run --config .maas/e2e-config.json \
   --label gpu --allow-inference --allow-writes
@@ -84,7 +88,7 @@ python3 -m e2e run --all --config .maas/e2e-config.json \
 | inference / --allow-inference | 允许真实GPU推理及成功用量；异步任务用例也声明此项 |
 | load / --allow-load | 大请求或已准备满额条件的检查；不会自动制造满额 |
 
-`SKIP`不算通过；报告列明是缺少effect还是缺少配置。`--require-all`让任一SKIP产生非零退出码，适合为某个已准备环境定义严格验收子集。正常服务、维护和满额条件互相矛盾，不应要求全部 68 个用例在同一状态下同时通过，应分别跑对应窗口的子集。
+`SKIP` 不算通过，报告会说明缺少哪项操作权限或配置。`--require-all` 让任一跳过的用例产生非零退出码，适合按环境选择严格验收子集。正常服务、维护和满额条件互相矛盾，请在各自的验证窗口运行对应的用例。
 
 OCR-001 至 OCR-006 通过 `POST /maas/v1/ocr` 提交异步任务，需同时指定 `--allow-writes --allow-inference`。每个任务只允许一次执行尝试，按返回的任务 ID 查询结果。OCR-V 系列验证提交时的输入拒绝。如果意外受理，运行器会记录任务 ID 并停止后续写入和推理。同步维护、容量和计量用例使用 `POST /maas/v1/chat/completions`，CHAT-001/002 保留兼容路径覆盖。计量检查要求控制面仅运行一个已知的 MaaS API 容器，支持现行 maas-core 和旧版 maas-tasks 部署。
 

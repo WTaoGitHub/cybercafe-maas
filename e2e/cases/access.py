@@ -1,4 +1,4 @@
-from ..core import case, check
+from ..core import SkipCase, case, check
 
 
 MODEL_LIST = '/maas/v1/models'
@@ -6,6 +6,7 @@ PUBLIC_IDS = {
     'ocr.default': 'PP-OCRv4',
     'document.unlimited-ocr-2': 'Unlimited-OCR-2',
     'ocr.ovisocr3': 'OvisOCR3',
+    'Qwen4-35B-A3B-Lite': 'qwen4-35b-a3b-ud-q4-k-xl',
 }
 
 
@@ -35,7 +36,9 @@ def spoof(c):
       requires=('restricted_key_file',))
 def restricted(c):
     listing = c.request('GET', MODEL_LIST, identity='restricted').expect(200).json()
-    check(PUBLIC_IDS.get(c.model, c.model) not in {row['id'] for row in listing['data']}, 'Restricted model is visible')
+    model = PUBLIC_IDS.get(c.model, c.model)
+    check(model not in {row['id'] for row in listing['data']}, 'Restricted model is visible')
+    c.request('GET', MODEL_LIST + '/' + model, identity='restricted').expect(404, 'MODEL_NOT_FOUND')
 
 
 @case('CAP-001', 'models', 'OpenAI-compatible model list contract', ('smoke', 'contract'))
@@ -55,6 +58,27 @@ def schema(c):
 @case('CAP-002', 'models', 'Removed capabilities route returns 404', ('negative', 'contract'))
 def removed(c):
     c.request('GET', MODEL_LIST + '/' + c.model + '/capabilities').expect(404)
+
+
+@case('CAP-003', 'models', 'Model detail matches each visible ID and public alias', ('positive', 'contract'))
+def details(c):
+    rows = c.request('GET', MODEL_LIST).expect(200).json()['data']
+    if not rows:
+        raise SkipCase('No visible models to retrieve')
+    for row in rows:
+        check(set(row) == {'id', 'object', 'created', 'owned_by'}, 'Unexpected list fields')
+        response = c.request('GET', MODEL_LIST + '/' + row['id']).expect(200)
+        detail = response.json()
+        check(all(detail.get(k) == v for k, v in row.items()), 'Model identity changed')
+        check(all(detail.get(k) for k in ('input', 'output_formats', 'limits', 'endpoints')),
+              'Missing model detail')
+        check(not {'meta', 'alias', 'aliases', 'upstream_model'} & detail.keys(), 'Unexpected model fields')
+        check(response.headers.get('cache-control') == 'no-store' and response.headers.get('x-request-id'),
+              'Missing detail response headers')
+        for alias, target in PUBLIC_IDS.items():
+            if target == row['id']:
+                alias_detail = c.request('GET', MODEL_LIST + '/' + alias).expect(200).json()
+                check(alias_detail == detail, 'Model alias changed the response')
 
 
 @case('EDGE-001', 'edge', 'API health and OpenAPI are not customer routes', ('smoke', 'boundary'))
@@ -94,3 +118,11 @@ def client_id(c):
 @case('EDGE-006', 'edge', 'Unsupported method denied by ingress', ('boundary', 'negative'), ('write',))
 def method(c):
     c.request('DELETE', '/maas/v1/tasks/task_e2e_absent').expect(403)
+
+
+@case('EDGE-007', 'edge', 'Model paths reject normalization and extra segments', ('boundary', 'negative'))
+def model_paths(c):
+    for suffix in ('/', '//a', '/./a', '/a/../b', '/../tasks', '/a/b', '/a%2Fb', '/a%252Fb',
+                   '/%2e%2e/tasks', '/a%5Cb', '/a/', '/' + 'x' * 129):
+        c.request('GET', MODEL_LIST + suffix).expect(404)
+    c.request('GET', MODEL_LIST + '/ocr.default?with_meta=true').expect(400)

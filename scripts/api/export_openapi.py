@@ -12,12 +12,17 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
 from maas_platform.consumer_ocr import AsyncConsumerOCRRequest
-from maas_platform.chat_connector import ChatRequest as TextChatRequest, VISION_CHAT_MODEL, VisionChatRequest
-from maas_platform.model_ids import UNLISTED_MODELS
-from maas_platform.responses_connector import ResponsesRequest, SchemaNode, TEXT_MODEL, VISION_MODELS
+from maas_platform.chat_connector import (CHAT_IMAGE_ROLES, CHAT_TOKEN_LIMITS, ChatRequest as TextChatRequest,
+                                           VISION_CHAT_MODEL, VisionChatRequest)
+from maas_platform.model_detail import ModelDetail
+from maas_platform.model_ids import MODEL_ID_PATTERN, UNLISTED_MODELS
+from maas_platform.responses_connector import (
+    DEFAULT_OUTPUT_TOKENS, MAX_INLINE_IMAGES, RESPONSE_IMAGE_ROLES, TEXT_MODEL, TEXT_OUTPUT_TOKENS,
+    VISION_MODELS, VISION_OUTPUT_TOKENS, ResponsesRequest, SchemaNode,
+)
 from maas_platform.ocr_connector import OCRInput, OCRParameters, OCRResult
 from maas_platform.schemas import (
-    DEFAULT_MAX_ATTEMPTS, MAX_ATTEMPTS, ApiError, ModelList, TaskArtifactSummary,
+    DEFAULT_MAX_ATTEMPTS, MAX_ATTEMPTS, TASK_DETAIL_PATH, ApiError, ModelList, TaskArtifactSummary,
     TaskCreate, TaskDetail, TaskResponse, TaskView,
 )
 
@@ -60,11 +65,17 @@ def json_response(description, schema, headers=None):
 
 
 S = {}
-for model in (ResponsesRequest, ModelList, TaskCreate, TaskView, TaskResponse, TaskDetail, TaskArtifactSummary, ApiError,
+for model in (ResponsesRequest, ModelList, ModelDetail, TaskCreate, TaskView, TaskResponse, TaskDetail, TaskArtifactSummary, ApiError,
               AsyncConsumerOCRRequest, OCRInput, OCRParameters, OCRResult):
     schema = model.model_json_schema(ref_template='#/components/schemas/{model}')
     S.update(schema.pop('$defs', {}))
     S[model.__name__] = schema
+
+# The static contract covers generation and standard OCR. Other authorized
+# protocols can add fields to limits without enumerating their parameters here.
+for key in ('pdf', 'max_prompt_chars'):
+    del S['ModelLimits']['properties'][key]
+del S['PdfLimits']
 
 canonical_model_note = '规范逻辑模型名。例如，提交 PP-OCRv4 时返回 ocr.default。'
 max_attempts_note = (
@@ -80,7 +91,7 @@ notes = {
     'ListedModel': {
         'id': 'MaaS 对外模型 ID，区分大小写。',
         'object': '类型固定为 model。',
-        'created': '上游报告的模型创建时间（Unix 秒）。',
+        'created': '上游路由创建时间（Unix 秒），不能用于判断调用能力是否变化。',
         'owned_by': '上游报告的模型所有者。',
     },
     'TaskArtifactSummary': {
@@ -150,6 +161,45 @@ notes = {
     },
 }
 
+notes['ModelDetail'] = {
+    **notes['ListedModel'],
+    'id': '标准对外模型 ID。即使使用兼容名查询，也请用此值填写推理请求的 model。',
+    'input': '支持的输入类型。',
+    'output_formats': '支持的输出格式。',
+    'limits': '已确认的限制和默认值。省略的值不代表无限制。',
+    'endpoints': '键为完整的 POST 路径。每个入口有独立的字段约束。',
+    'task_result': '仅异步模型提供，说明如何查询成功任务的结果。',
+}
+notes['ModelEndpoint'] = {
+    'mode': 'sync 表示同步调用，async 表示提交异步任务。',
+    'streaming': '是否支持 stream=true。默认不启用流式。',
+    'required': '必填字段名。点号分隔嵌套的 JSON 属性。',
+    'optional': '可调选项。缺省表示没有可调选项。',
+    'exactly_one_of': '组内必须恰好提供一个有效值。',
+    'at_most_one_of': '组内至多提供一个有效值。',
+    'image_source': 'data_url 表示内嵌图片。',
+    'image_roles': '允许包含图片的消息角色。',
+    'idempotency_key_required': '是否必须提供 Idempotency-Key 请求头。',
+    'fixed_task_timeout_seconds': '不可覆盖的总期限，单位为秒，含排队时间。',
+    'default_task_timeout_seconds': '可用 timeout_seconds 覆盖的默认总期限，单位为秒，含排队时间。',
+    'execution_timeout_seconds': '该入口单次推理的最长执行秒数。',
+    'json_string_at': '需要再次按 JSON 解析的字符串位置，使用 JSON Pointer。',
+}
+notes['ModelLimits'] = {
+    'context_window_tokens': '输入和输出合计可用的 token 数。无法确认时省略。',
+    'max_output_tokens': '可申请的最大输出 token 数。',
+    'default_output_tokens': '省略输出上限时的默认 token 数。',
+    'max_request_bytes': '完整 JSON 请求体的字节上限，含 Base64 开销。',
+    'image_types': '可接收的静态图片媒体类型。',
+    'max_images': '每次请求的图片张数上限。',
+    'max_total_image_bytes': '解码后所有图片的合计字节上限。',
+    'max_pixels_per_image': '单张图片的像素上限，按宽乘高计算。',
+    'execution_timeout_seconds': '同步推理或异步单次执行的最长秒数，流式分片不重置。',
+}
+notes['TaskResultLocation'] = {
+    'path': 'GET 路径，用提交时返回的任务 id 替换 {ident}。',
+    'result_pointer': '任务状态为 SUCCEEDED 时，按此 JSON Pointer 读取内联结果。',
+}
 notes['TaskResponse'] = {
     **notes['TaskView'],
     'status': '任务状态；HTTP 200 不代表任务成功。',
@@ -323,15 +373,16 @@ def role_is(*roles):
 
 
 # The connectors validate the combined count and decoded bytes across all messages.
-for name, image_type, text_type, text_roles in (
-    ('VisionMessage', 'image_url', 'TextPart', ('system', 'assistant')),
-    ('ResponseMessage', 'input_image', 'InputText', ('system', 'developer')),
+for name, image_type, text_type, image_roles in (
+    ('VisionMessage', 'image_url', 'TextPart', CHAT_IMAGE_ROLES),
+    ('ResponseMessage', 'input_image', 'InputText', RESPONSE_IMAGE_ROLES),
 ):
     msg = S[name]
+    text_roles = [role for role in msg['properties']['role']['enum'] if role not in image_roles]
     msg['if'] = role_is(*text_roles)
     msg['then'] = {'properties': {'content': {'items': ref(text_type)}}}
     parts = next(v for v in msg['properties']['content']['anyOf'] if v['type'] == 'array')
-    parts.update(contains={'properties': {'type': {'const': image_type}}}, minContains=0, maxContains=60)
+    parts.update(contains={'properties': {'type': {'const': image_type}}}, minContains=0, maxContains=MAX_INLINE_IMAGES)
 
 for name, field in [('ChatImageURL', 'url'), ('InputImage', 'image_url')]:
     image_field = S[name]['properties'][field]
@@ -390,7 +441,7 @@ for request in (text_chat, vision_chat, S['ResponsesRequest']):
                     temperature='采样温度，范围 0–2。越低越倾向选择高概率词。省略或传 null 时由上游决定。',
                     top_p='按累计概率筛选候选词，必须大于 0 且不超过 1。省略或传 null 时由上游决定。',
                     stream='默认 false，返回一个 JSON 对象。设为 true 时以 SSE 事件流返回。')
-for request, limit in ((text_chat, 2048), (vision_chat, 8192)):
+for request, limit in ((text_chat, TEXT_OUTPUT_TOKENS), (vision_chat, VISION_OUTPUT_TOKENS)):
     request['properties']['messages']['contains'] = role_is('user')
     request['properties']['max_tokens']['deprecated'] = True
     describe_fields(request,
@@ -400,8 +451,8 @@ for request, limit in ((text_chat, 2048), (vision_chat, 8192)):
         stream_options='仅 stream=true 时可传对象，只支持 include_usage。',
         chat_template_kwargs='MaaS 扩展。默认关闭思考，可省略或指定 enable_thinking=false。')
     request['allOf'] = [
-        {'not': {'required': ['max_tokens', 'max_completion_tokens'],
-                 'properties': {key: {'type': 'integer'} for key in ('max_tokens', 'max_completion_tokens')}}},
+        {'not': {'required': list(CHAT_TOKEN_LIMITS),
+                 'properties': {key: {'type': 'integer'} for key in CHAT_TOKEN_LIMITS}}},
         {'if': {'required': ['stream_options'], 'properties': {'stream_options': {'type': 'object'}}},
          'then': {'required': ['stream'], 'properties': {'stream': {'const': True}}}},
     ]
@@ -429,14 +480,14 @@ VISION_LIMITS = (
     '- 输出上限默认为 512，最多可设为 8,192。要留足 8,192 token，输入最多可占 25,600。'
     '例如，若 60 张图连同文字和模板共占 26,820 token，最多还剩 6,972。图片张数相同，输入量也可能不同。\n'
 )
-for field in ('max_completion_tokens', 'max_tokens'):
+for field in CHAT_TOKEN_LIMITS:
     text_chat['properties'][field]['description'] += TEXT_BUDGET
     vision_chat['properties'][field]['description'] += VISION_BUDGET
 describe_fields(text_chat, min_tokens=f'仅 {TEXT_MODEL} Chat 支持。最少生成的 token 数，默认 0。超过请求上限（默认 512）返回 422 SYNC_INPUT。'
                 '通过此校验后，若超过引擎根据剩余上下文调整的有效输出上限，则返回 400 UPSTREAM_REJECTED。')
 text_chat['allOf'].append({
-    'if': {'properties': {k: {'type': 'null'} for k in ('max_tokens', 'max_completion_tokens')}},
-    'then': {'properties': {'min_tokens': {'maximum': 512}}},
+    'if': {'properties': {k: {'type': 'null'} for k in CHAT_TOKEN_LIMITS}},
+    'then': {'properties': {'min_tokens': {'maximum': DEFAULT_OUTPUT_TOKENS}}},
 })
 SEED_DESCRIPTION = (
     '随机种子为 0–2147483647 的整数，省略或传 null 时不指定种子。固定种子可提高重复请求的输出一致性，但不保证逐字复现。'
@@ -472,7 +523,7 @@ responses_request['allOf'] = [
              'properties': {key: {'type': 'object'} for key in ('reasoning', 'chat_template_kwargs')}}},
     {'if': {'properties': {'model': {'const': TEXT_MODEL}}},
      'then': {'properties': {
-         'max_output_tokens': {'maximum': 2048}, 'seed': {'type': 'null'},
+         'max_output_tokens': {'maximum': TEXT_OUTPUT_TOKENS}, 'seed': {'type': 'null'},
          'text': {'properties': {'format': {'properties': {'type': {'const': 'text'}}}}},
          'input': {'contains': role_is('user'), 'items': {'properties': {'content': {'items': ref('InputText')}}}},
      }}},
@@ -1830,7 +1881,7 @@ P['/maas/v1/tasks']['post']['x-codeSamples'] = [
 
 # 6. /maas/v1/tasks/{ident} GET
 add(
-    '/maas/v1/tasks/{ident}',
+    TASK_DETAIL_PATH,
     'get',
     'getTask',
     '查询任务',
@@ -1882,12 +1933,24 @@ P['/maas/v1/tasks/{ident}/cancel']['post']['responses']['200']['content']['appli
 }
 
 # 8. /maas/v1/models GET
+detail_dir = ROOT / 'docs/framework/examples/model-detail'
+detail_examples = {
+    key: {'summary': summary, 'value': json.loads((detail_dir / filename).read_text())}
+    for key, summary, filename in (
+        ('qwen4', '多模态生成，支持流式输出', 'qwen4.json'),
+        ('ppOCRv4', '单图文字识别，支持同步及异步调用', 'pp-ocrv4.json'),
+    )
+}
+listed_examples = {
+    example['value']['id']: {key: example['value'][key] for key in S['ListedModel']['properties']}
+    for example in detail_examples.values()
+}
 add(
     '/maas/v1/models',
     'get',
     'listModels',
     '列出可用模型',
-    '返回当前凭据已获授权且上游可见的公开模型列表（按对外模型 ID 排序）；无匹配项时 `data` 为空数组。\n\n'
+    '返回当前凭据已获授权且上游可见的公开模型列表，按对外模型 ID 排序。无匹配项时 `data` 为空数组。\n\n'
     '列表仅展示对外模型 ID。例如，`PP-OCRv4` 和兼容名 `ocr.default` 共用授权，列表中只显示 `PP-OCRv4`。',
     '模型能力',
     {
@@ -1905,12 +1968,47 @@ P['/maas/v1/models']['get']['responses']['200']['content']['application/json']['
         'value': {
             'object': 'list',
             'data': [
-                {'id': 'PP-OCRv4', 'object': 'model', 'created': 1796356587, 'owned_by': 'gpustack'},
-                *[{'id': name, 'object': 'model', 'created': 1796356588, 'owned_by': 'gpustack'}
-                  for name in sorted((TEXT_MODEL, *LISTED_VISION_MODELS))],
+                listed_examples.get(name, {'id': name, 'object': 'model', 'created': 1796356588, 'owned_by': 'gpustack'})
+                for name in sorted(('PP-OCRv4', TEXT_MODEL, *LISTED_VISION_MODELS))
             ],
         },
     },
+}
+
+detail_path = '/maas/v1/models/{model_id}'
+detail_headers = {**std_headers, 'Cache-Control': href('CacheControlNoStore')}
+detail_success = json_response('单个模型及其调用方式。', ref('ModelDetail'), detail_headers.copy())
+detail_success['content']['application/json']['examples'] = detail_examples
+add(
+    detail_path, 'get', 'getModel', '查询单个模型的调用方式、参数与限制',
+    '使用列表中的 ID 或已公开的兼容名查询。响应的 id 是推理请求应填写的标准模型名。'
+    '不接受请求体和查询参数。查询不执行推理，也不预留容量。\n\n'
+    '每次查询核验当前凭据的权限和模型可见性。id、object、created 和 owned_by 与同一状态下的列表项一致。'
+    '调用参数和限制来自当前发布版本的能力快照。平台升级时可在原 ID 下更新快照。\n\n'
+    'endpoints 的每个键都是完整 POST 路径。字段名中的点号表示嵌套属性。'
+    '例如 text.format 表示 text 对象中的 format 属性。限制和选项按模型及入口返回，请忽略未知扩展。'
+    '非法路径或查询参数可能被入口提前拒绝并返回非 JSON 的 404 或 400。',
+    '模型能力', {200: detail_success},
+    params=[{
+        'in': 'path', 'name': 'model_id', 'required': True,
+        'description': '区分大小写，使用一个完整的对外模型 ID 或兼容名。',
+        'schema': {'type': 'string', 'pattern': f'^{MODEL_ID_PATTERN}$', 'minLength': 1, 'maxLength': 128},
+        'example': VISION_CHAT_MODEL,
+    }],
+)
+detail_responses = P[detail_path]['get']['responses']
+# Timeouts while checking the upstream directory or authorization are reported as 503.
+del detail_responses['504']
+for code, description in {
+    '401': 'UNAUTHENTICATED，凭据缺失、无效或未登记。',
+    '403': 'AUTH_DENIED 或 AUTH_REVOKED，凭据认证被拒绝或绑定已撤销。',
+    '404': 'MODEL_NOT_FOUND，未知、未就绪或对本凭据不可见的模型。',
+    '422': 'INPUT_INVALID，名称非法、包含查询参数或携带请求体。',
+    '503': 'AUTH_UNAVAILABLE 或 MODELS_UNAVAILABLE 可退避重试。BINDING_INVALID 或 MODEL_CATALOG_INVALID 请联系管理员。',
+}.items():
+    detail_responses[code] = json_response(description, ref('ApiError'), detail_headers.copy())
+detail_responses['404']['content']['application/json']['example'] = {
+    'error': {'code': 'MODEL_NOT_FOUND', 'message': 'Model not found', 'retryable': False, 'request_id': 'req_example'}
 }
 
 # 9. /maas/v1/usages GET
@@ -2117,10 +2215,10 @@ doc = {
     'openapi': '3.1.0',
     'info': {
         'title': 'Cybercafe MaaS 推理 API',
-        'version': '2026-12-17',
+        'version': '2026-12-18',
         'description': (
             '## 按任务选择模型和示例\n\n'
-            '先调用 `GET /maas/v1/models` 查看已授权的模型，再展开对应接口，选择下方的请求示例。\n\n'
+            '先调用 `GET /maas/v1/models` 查看已授权的模型，再用 `GET /maas/v1/models/{model_id}` 查询可用入口、参数和限制。\n\n'
             '以下路径省略了 `/maas/v1` 前缀。模型名和兼容名共用同一授权。'
             f'下文的生成模型为 {GENERATION_MODELS}。请求时将对应的完整 ID 填入 `model`。\n\n'
             '文本和多模态生成的响应示例用于说明字段和读取方式，标识、时间、用量、性能数据和分片仅作示意。\n\n'
@@ -2187,7 +2285,7 @@ doc = {
         {'name': 'Chat Completions', 'description': '文本生成、多图理解或 PP-OCRv4 单图识别。'},
         {'name': '文件', 'description': '上传和下载 project 隔离的输入与结果文件。'},
         {'name': '异步任务', 'description': '受理、查询和取消持久任务。'},
-        {'name': '模型能力', 'description': '查询已授权的公开模型名称，实际并发取决于可用容量。'},
+        {'name': '模型能力', 'description': '查询已授权的公开模型及其调用方式。推理并发取决于可用容量。'},
         {'name': '计量', 'description': '成功处理的图片数与上游报告的 token 用量，价格与计费归下游。'},
     ],
     'paths': P,

@@ -1,11 +1,11 @@
 openapi: 3.1.0
 info:
   title: Cybercafe MaaS 推理 API
-  version: '2026-12-17'
+  version: '2026-12-18'
   description: '## 按任务选择模型和示例
 
 
-    先调用 `GET /maas/v1/models` 查看已授权的模型，再展开对应接口，选择下方的请求示例。
+    先调用 `GET /maas/v1/models` 查看已授权的模型，再用 `GET /maas/v1/models/{model_id}` 查询可用入口、参数和限制。
 
 
     以下路径省略了 `/maas/v1` 前缀。模型名和兼容名共用同一授权。下文的生成模型为 `qwen3.5-9b-fp8` 和 `qwen4-35b-a3b-ud-q4-k-xl`。请求时将对应的完整 ID 填入 `model`。
@@ -146,7 +146,7 @@ tags:
 - name: 异步任务
   description: 受理、查询和取消持久任务。
 - name: 模型能力
-  description: 查询已授权的公开模型名称，实际并发取决于可用容量。
+  description: 查询已授权的公开模型及其调用方式。推理并发取决于可用容量。
 - name: 计量
   description: 成功处理的图片数与上游报告的 token 用量，价格与计费归下游。
 paths:
@@ -2343,7 +2343,7 @@ paths:
     get:
       operationId: listModels
       summary: 列出可用模型
-      description: '返回当前凭据已获授权且上游可见的公开模型列表（按对外模型 ID 排序）；无匹配项时 `data` 为空数组。
+      description: '返回当前凭据已获授权且上游可见的公开模型列表，按对外模型 ID 排序。无匹配项时 `data` 为空数组。
 
 
         列表仅展示对外模型 ID。例如，`PP-OCRv4` 和兼容名 `ocr.default` 共用授权，列表中只显示 `PP-OCRv4`。'
@@ -2374,7 +2374,7 @@ paths:
                       owned_by: gpustack
                     - id: qwen4-35b-a3b-ud-q4-k-xl
                       object: model
-                      created: 1796356588
+                      created: 1797223764
                       owned_by: gpustack
           headers:
             X-Request-ID:
@@ -2391,6 +2391,234 @@ paths:
           $ref: '#/components/responses/ServiceUnavailable'
         '504':
           $ref: '#/components/responses/GatewayTimeout'
+  /maas/v1/models/{model_id}:
+    get:
+      operationId: getModel
+      summary: 查询单个模型的调用方式、参数与限制
+      description: '使用列表中的 ID 或已公开的兼容名查询。响应的 id 是推理请求应填写的标准模型名。不接受请求体和查询参数。查询不执行推理，也不预留容量。
+
+
+        每次查询核验当前凭据的权限和模型可见性。id、object、created 和 owned_by 与同一状态下的列表项一致。调用参数和限制来自当前发布版本的能力快照。平台升级时可在原 ID 下更新快照。
+
+
+        endpoints 的每个键都是完整 POST 路径。字段名中的点号表示嵌套属性。例如 text.format 表示 text 对象中的 format 属性。限制和选项按模型及入口返回，请忽略未知扩展。非法路径或查询参数可能被入口提前拒绝并返回非
+        JSON 的 404 或 400。'
+      tags:
+      - 模型能力
+      parameters:
+      - in: path
+        name: model_id
+        required: true
+        description: 区分大小写，使用一个完整的对外模型 ID 或兼容名。
+        schema:
+          type: string
+          pattern: ^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$
+          minLength: 1
+          maxLength: 128
+        example: qwen4-35b-a3b-ud-q4-k-xl
+      responses:
+        '200':
+          description: 单个模型及其调用方式。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ModelDetail'
+              examples:
+                qwen4:
+                  summary: 多模态生成，支持流式输出
+                  value:
+                    id: qwen4-35b-a3b-ud-q4-k-xl
+                    object: model
+                    created: 1797223764
+                    owned_by: gpustack
+                    input:
+                    - text
+                    - image
+                    output_formats:
+                    - text
+                    - json_object
+                    - json_schema
+                    limits:
+                      context_window_tokens: 33792
+                      max_output_tokens: 8192
+                      default_output_tokens: 512
+                      max_request_bytes: 20971520
+                      image_types:
+                      - image/jpeg
+                      - image/png
+                      max_images: 60
+                      max_total_image_bytes: 10485760
+                      max_pixels_per_image: 20000000
+                      execution_timeout_seconds: 120
+                    endpoints:
+                      /maas/v1/chat/completions:
+                        mode: sync
+                        streaming: true
+                        required:
+                        - model
+                        - messages
+                        optional:
+                        - stream
+                        - stream_options
+                        - max_completion_tokens
+                        - max_tokens
+                        - temperature
+                        - top_p
+                        - seed
+                        - response_format
+                        image_source: data_url
+                        image_roles:
+                        - user
+                        at_most_one_of:
+                        - max_completion_tokens
+                        - max_tokens
+                      /maas/v1/responses:
+                        mode: sync
+                        streaming: true
+                        required:
+                        - model
+                        - input
+                        optional:
+                        - instructions
+                        - stream
+                        - max_output_tokens
+                        - temperature
+                        - top_p
+                        - seed
+                        - text.format
+                        image_source: data_url
+                        image_roles:
+                        - user
+                        - assistant
+                ppOCRv4:
+                  summary: 单图文字识别，支持同步及异步调用
+                  value:
+                    id: PP-OCRv4
+                    object: model
+                    created: 1796356587
+                    owned_by: gpustack
+                    input:
+                    - image
+                    output_formats:
+                    - ocr_json
+                    limits:
+                      max_request_bytes: 20971520
+                      image_types:
+                      - image/jpeg
+                      - image/png
+                      max_images: 1
+                      max_total_image_bytes: 10485760
+                      max_pixels_per_image: 20000000
+                      execution_timeout_seconds: 25
+                    endpoints:
+                      /maas/v1/chat/completions:
+                        mode: sync
+                        streaming: false
+                        required:
+                        - model
+                        - messages
+                        image_source: data_url
+                        json_string_at: /choices/0/message/content
+                      /maas/v1/ocr:
+                        mode: async
+                        streaming: false
+                        required:
+                        - model
+                        exactly_one_of:
+                        - image_base64
+                        - image_url
+                        optional:
+                        - language
+                        - return_boxes
+                        - request_id
+                        - max_attempts
+                        idempotency_key_required: false
+                        fixed_task_timeout_seconds: 120
+                      /maas/v1/tasks:
+                        mode: async
+                        streaming: false
+                        required:
+                        - model
+                        - input
+                        exactly_one_of:
+                        - input.image.artifact_id
+                        - input.image.image_base64
+                        - input.image.image_url
+                        optional:
+                        - parameters.return_boxes
+                        - timeout_seconds
+                        - max_attempts
+                        idempotency_key_required: true
+                        default_task_timeout_seconds: 120
+                    task_result:
+                      path: /maas/v1/tasks/{ident}
+                      result_pointer: /result
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+        '401':
+          description: UNAUTHENTICATED，凭据缺失、无效或未登记。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+        '403':
+          description: AUTH_DENIED 或 AUTH_REVOKED，凭据认证被拒绝或绑定已撤销。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+        '422':
+          description: INPUT_INVALID，名称非法、包含查询参数或携带请求体。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+        '503':
+          description: AUTH_UNAVAILABLE 或 MODELS_UNAVAILABLE 可退避重试。BINDING_INVALID 或 MODEL_CATALOG_INVALID 请联系管理员。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+        '404':
+          description: MODEL_NOT_FOUND，未知、未就绪或对本凭据不可见的模型。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+              example:
+                error:
+                  code: MODEL_NOT_FOUND
+                  message: Model not found
+                  retryable: false
+                  request_id: req_example
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
   /maas/v1/usages:
     get:
       operationId: listUsages
@@ -4031,7 +4259,7 @@ components:
         created:
           title: Created
           type: integer
-          description: 上游报告的模型创建时间（Unix 秒）。
+          description: 上游路由创建时间（Unix 秒），不能用于判断调用能力是否变化。
         owned_by:
           title: Owned By
           type: string
@@ -4063,6 +4291,269 @@ components:
       title: ModelList
       type: object
       description: ModelList（与当前实现一致）
+    ModelEndpoint:
+      properties:
+        mode:
+          enum:
+          - sync
+          - async
+          title: Mode
+          type: string
+          description: sync 表示同步调用，async 表示提交异步任务。
+        streaming:
+          title: Streaming
+          type: boolean
+          description: 是否支持 stream=true。默认不启用流式。
+        required:
+          items:
+            type: string
+          minItems: 1
+          title: Required
+          type: array
+          description: 必填字段名。点号分隔嵌套的 JSON 属性。
+        exactly_one_of:
+          anyOf:
+          - items:
+              type: string
+            type: array
+          - type: 'null'
+          default: null
+          title: Exactly One Of
+          description: 组内必须恰好提供一个有效值。
+        optional:
+          anyOf:
+          - items:
+              type: string
+            type: array
+          - type: 'null'
+          default: null
+          title: Optional
+          description: 可调选项。缺省表示没有可调选项。
+        image_source:
+          anyOf:
+          - const: data_url
+            type: string
+          - type: 'null'
+          default: null
+          title: Image Source
+          description: data_url 表示内嵌图片。
+        image_roles:
+          anyOf:
+          - items:
+              type: string
+            type: array
+          - type: 'null'
+          default: null
+          title: Image Roles
+          description: 允许包含图片的消息角色。
+        at_most_one_of:
+          anyOf:
+          - items:
+              type: string
+            type: array
+          - type: 'null'
+          default: null
+          title: At Most One Of
+          description: 组内至多提供一个有效值。
+        idempotency_key_required:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          default: null
+          title: Idempotency Key Required
+          description: 是否必须提供 Idempotency-Key 请求头。
+        fixed_task_timeout_seconds:
+          anyOf:
+          - exclusiveMinimum: 0
+            type: integer
+          - type: 'null'
+          default: null
+          title: Fixed Task Timeout Seconds
+          description: 不可覆盖的总期限，单位为秒，含排队时间。
+        default_task_timeout_seconds:
+          anyOf:
+          - exclusiveMinimum: 0
+            type: integer
+          - type: 'null'
+          default: null
+          title: Default Task Timeout Seconds
+          description: 可用 timeout_seconds 覆盖的默认总期限，单位为秒，含排队时间。
+        execution_timeout_seconds:
+          anyOf:
+          - exclusiveMinimum: 0
+            type: integer
+          - type: 'null'
+          default: null
+          title: Execution Timeout Seconds
+          description: 该入口单次推理的最长执行秒数。
+        json_string_at:
+          anyOf:
+          - type: string
+          - type: 'null'
+          default: null
+          title: Json String At
+          description: 需要再次按 JSON 解析的字符串位置，使用 JSON Pointer。
+      required:
+      - mode
+      - streaming
+      - required
+      title: ModelEndpoint
+      type: object
+      description: ModelEndpoint（与当前实现一致）
+    ModelLimits:
+      properties:
+        context_window_tokens:
+          anyOf:
+          - exclusiveMinimum: 0
+            type: integer
+          - type: 'null'
+          default: null
+          title: Context Window Tokens
+          description: 输入和输出合计可用的 token 数。无法确认时省略。
+        max_output_tokens:
+          anyOf:
+          - exclusiveMinimum: 0
+            type: integer
+          - type: 'null'
+          default: null
+          title: Max Output Tokens
+          description: 可申请的最大输出 token 数。
+        default_output_tokens:
+          anyOf:
+          - exclusiveMinimum: 0
+            type: integer
+          - type: 'null'
+          default: null
+          title: Default Output Tokens
+          description: 省略输出上限时的默认 token 数。
+        max_request_bytes:
+          exclusiveMinimum: 0
+          title: Max Request Bytes
+          type: integer
+          description: 完整 JSON 请求体的字节上限，含 Base64 开销。
+        image_types:
+          anyOf:
+          - items:
+              type: string
+            type: array
+          - type: 'null'
+          default: null
+          title: Image Types
+          description: 可接收的静态图片媒体类型。
+        max_images:
+          anyOf:
+          - exclusiveMinimum: 0
+            type: integer
+          - type: 'null'
+          default: null
+          title: Max Images
+          description: 每次请求的图片张数上限。
+        max_total_image_bytes:
+          anyOf:
+          - exclusiveMinimum: 0
+            type: integer
+          - type: 'null'
+          default: null
+          title: Max Total Image Bytes
+          description: 解码后所有图片的合计字节上限。
+        max_pixels_per_image:
+          anyOf:
+          - exclusiveMinimum: 0
+            type: integer
+          - type: 'null'
+          default: null
+          title: Max Pixels Per Image
+          description: 单张图片的像素上限，按宽乘高计算。
+        execution_timeout_seconds:
+          anyOf:
+          - exclusiveMinimum: 0
+            type: integer
+          - type: 'null'
+          default: null
+          title: Execution Timeout Seconds
+          description: 同步推理或异步单次执行的最长秒数，流式分片不重置。
+      required:
+      - max_request_bytes
+      title: ModelLimits
+      type: object
+      description: ModelLimits（与当前实现一致）
+    TaskResultLocation:
+      properties:
+        path:
+          title: Path
+          type: string
+          description: GET 路径，用提交时返回的任务 id 替换 {ident}。
+        result_pointer:
+          title: Result Pointer
+          type: string
+          description: 任务状态为 SUCCEEDED 时，按此 JSON Pointer 读取内联结果。
+      required:
+      - path
+      - result_pointer
+      title: TaskResultLocation
+      type: object
+      description: TaskResultLocation（与当前实现一致）
+    ModelDetail:
+      description: The current authorized list entry and its published capabilities.
+      properties:
+        input:
+          items:
+            type: string
+          minItems: 1
+          title: Input
+          type: array
+          description: 支持的输入类型。
+        output_formats:
+          items:
+            type: string
+          minItems: 1
+          title: Output Formats
+          type: array
+          description: 支持的输出格式。
+        limits:
+          $ref: '#/components/schemas/ModelLimits'
+          description: 已确认的限制和默认值。省略的值不代表无限制。
+        endpoints:
+          additionalProperties:
+            $ref: '#/components/schemas/ModelEndpoint'
+          minProperties: 1
+          title: Endpoints
+          type: object
+          description: 键为完整的 POST 路径。每个入口有独立的字段约束。
+        task_result:
+          anyOf:
+          - $ref: '#/components/schemas/TaskResultLocation'
+          - type: 'null'
+          default: null
+          description: 仅异步模型提供，说明如何查询成功任务的结果。
+        id:
+          title: Id
+          type: string
+          description: 标准对外模型 ID。即使使用兼容名查询，也请用此值填写推理请求的 model。
+        object:
+          const: model
+          title: Object
+          type: string
+          description: 类型固定为 model。
+        created:
+          title: Created
+          type: integer
+          description: 上游路由创建时间（Unix 秒），不能用于判断调用能力是否变化。
+        owned_by:
+          title: Owned By
+          type: string
+          description: 上游报告的模型所有者。
+      required:
+      - input
+      - output_formats
+      - limits
+      - endpoints
+      - id
+      - object
+      - created
+      - owned_by
+      title: ModelDetail
+      type: object
     TaskCreate:
       additionalProperties: false
       properties:
@@ -5093,12 +5584,12 @@ components:
       allOf:
       - not:
           required:
-          - max_tokens
           - max_completion_tokens
+          - max_tokens
           properties:
-            max_tokens:
-              type: integer
             max_completion_tokens:
+              type: integer
+            max_tokens:
               type: integer
       - if:
           required:
@@ -5114,9 +5605,9 @@ components:
               const: true
       - if:
           properties:
-            max_tokens:
-              type: 'null'
             max_completion_tokens:
+              type: 'null'
+            max_tokens:
               type: 'null'
         then:
           properties:
@@ -5366,12 +5857,12 @@ components:
       allOf:
       - not:
           required:
-          - max_tokens
           - max_completion_tokens
+          - max_tokens
           properties:
-            max_tokens:
-              type: integer
             max_completion_tokens:
+              type: integer
+            max_tokens:
               type: integer
       - if:
           required:

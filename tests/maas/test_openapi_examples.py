@@ -16,7 +16,7 @@ from maas_platform.metering import UsageType, tokens_from_response
 from maas_platform.responses_connector import RESPONSES_DRIVER, TEXT_MODEL, response_metering_success, response_output
 from maas_platform.schemas import TaskDetail
 from scripts.api.validate_openapi import (
-    check_schema_keywords, resolve, validate_chat_stream, validate_qwen_request, validate_response_example,
+    check_schema_keywords, edge_allows, resolve, validate_chat_stream, validate_qwen_request, validate_response_example,
     validate_response_stream, validate_sync_errors,
 )
 
@@ -35,6 +35,7 @@ def test_task_detail_schema_matches_runtime_envelope():
 def test_removed_capabilities_route_is_absent_from_specs_and_returns_404(tmp_path):
     spec_path = Path(__file__).resolve().parents[2] / 'docs/api/openapi.json'
     settings = Settings('unused', tmp_path, 'http://localhost', tmp_path, tmp_path, tmp_path)
+    settings.catalog = Mock(return_value={})
     client = TestClient(create_app(settings, auth=Mock()))
     removed = '/maas/v1/models/{name}/capabilities'
     removed_usage = '/maas/v1/usage/{ident}'
@@ -42,8 +43,55 @@ def test_removed_capabilities_route_is_absent_from_specs_and_returns_404(tmp_pat
         assert removed not in spec['paths']
         assert removed_usage not in spec['paths']
         assert '/maas/v1/models' in spec['paths']
+        assert set(spec['paths']['/maas/v1/models']) == {'get'}
+        path = spec['paths']['/maas/v1/models/{model_id}']
+        assert set(path) == {'get'} and path['get']['operationId'] == 'getModel'
     assert client.get(removed.format(name='PP-OCRv4')).status_code == 404
     assert client.get('/maas/v1/usage/usage_example').status_code == 404
+
+
+@pytest.mark.parametrize('path,allowed', [
+    ('/maas/v1/models', True),
+    ('/maas/v1/models/ocr.default', True),
+    ('/maas/v1/models/Qwen4-35B-A3B-Lite', True),
+    ('/maas/v1/models/' + 'x' * 128, True),
+    ('/maas/v1/models/' + 'x' * 129, False),
+    ('/maas/v1/models/.x', False),
+    ('/maas/v1/models/', False),
+    ('/maas/v1/models/PP-OCRv4/capabilities', False),
+    ('/v1/models/PP-OCRv4', False),
+])
+def test_customer_path_allowlist(path, allowed):
+    template = (Path(__file__).resolve().parents[2] / 'deploy/maas/edge.nginx.conf').read_text()
+    assert edge_allows(template, path, 'get') is allowed
+    if path.startswith('/maas/v1/models'):
+        assert not edge_allows(template, path, 'post')
+
+
+def test_model_detail_contract_and_examples():
+    docs = Path(__file__).resolve().parents[2] / 'docs'
+    spec = json.loads((docs / 'api/openapi.json').read_text())
+    op = spec['paths']['/maas/v1/models/{model_id}']['get']
+    parameter, = op['parameters']
+    assert (parameter['name'], parameter['in'], parameter['required']) == ('model_id', 'path', True)
+    assert 'requestBody' not in op
+    responses = op['responses']
+    assert set(responses) == {'200', '401', '403', '404', '422', '503'}
+    for response in responses.values():
+        assert {'X-Request-ID', 'Cache-Control'} <= response['headers'].keys()
+        assert response['headers']['Cache-Control'] == {'$ref': '#/components/headers/CacheControlNoStore'}
+    assert responses['404']['content']['application/json']['example']['error']['code'] == 'MODEL_NOT_FOUND'
+    media = responses['200']['content']['application/json']
+    assert media['schema'] == {'$ref': '#/components/schemas/ModelDetail'}
+    assert set(media['examples']) == {'ppOCRv4', 'qwen4'}
+    listing = spec['paths']['/maas/v1/models']['get']['responses']['200']['content']['application/json']
+    listed = {item['id']: item for item in listing['examples']['authorizedModels']['value']['data']}
+    for key, filename in (('ppOCRv4', 'pp-ocrv4.json'), ('qwen4', 'qwen4.json')):
+        body = media['examples'][key]['value']
+        assert listed[body['id']] == {field: body[field] for field in ('id', 'object', 'created', 'owned_by')}
+        assert body == json.loads((docs / 'framework/examples/model-detail' / filename).read_text())
+        Draft202012Validator(parameter['schema']).validate(body['id'])
+        Draft202012Validator({'components': spec['components'], **media['schema']}).validate(body)
 
 
 def test_schema_keyword_check_allows_property_names_and_examples_named_ge():

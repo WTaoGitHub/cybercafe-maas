@@ -115,6 +115,8 @@ def test_private_consumer_edge_streams_artifact_uploads_with_exact_byte_limit():
     ('tasks/task_example/usage?include_result=false', False),
     ('tasks/task_example/cancel?include_result=false', False),
     ('artifacts/art_example?include_result=false', False),
+    ('models/PP-OCRv4?', True),
+    ('models/PP-OCRv4?with_meta=true', False),
 ])
 def test_task_query_allowlist(suffix, allowed):
     template = (Path(__file__).resolve().parents[2] / 'deploy/maas/edge.nginx.conf').read_text()
@@ -131,7 +133,7 @@ def test_task_query_allowlist(suffix, allowed):
 ])
 def test_usage_path_allowlist(path, allowed):
     template = (Path(__file__).resolve().parents[2] / 'deploy/maas/edge.nginx.conf').read_text()
-    path_map = template.split('map $uri $maas_path {', 1)[1].split('}', 1)[0]
+    path_map = template.split('map $uri $maas_path {', 1)[1].split('\n    }', 1)[0]
     rules = re.findall(r'^\s*(\S+) 1;', path_map, re.M)
     assert any((re.search(rule[1:], path) if rule.startswith('~') else rule == path) for rule in rules) is allowed
 

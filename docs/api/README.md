@@ -7,7 +7,7 @@
 
 ## 按模型组接入
 
-先用 [`GET /maas/v1/models`](#base-url) 查当前凭据可见的公开模型，再按下表选一份指南。组内使用相同的请求格式和结果解析方法。
+先用 [`GET /maas/v1/models`](#base-url) 查当前凭据可见的公开模型，再用[模型详情](#模型详情)获取调用入口、参数和限制。请求体和结果示例见下表中的指南。
 
 | 模型组与调用示例 | `model` 完整名称 | 推理接口 | 输入与结果 |
 |---|---|---|---|
@@ -127,13 +127,45 @@ Authorization: Bearer <MAAS_API_KEY>
 | GET | `/maas/v1/tasks/{ident}` | 200 | 查询已知任务 |
 | POST | `/maas/v1/tasks/{ident}/cancel` | 200 | 取消或请求取消 |
 | GET | `/maas/v1/models` | 200 | 列出凭据可见的公开模型（OpenAI 兼容） |
+| GET | `/maas/v1/models/{model_id}` | 200 | [查询模型详情](#模型详情)，兼容 OpenAI SDK 的 `models.retrieve()` |
 | GET | `/maas/v1/usages` | 200 | 按时间范围与游标分页查询最终用量收据 |
 | GET | `/maas/v1/usages/{ident}` | 200 | 按计量 ID 查询单条最终用量收据 |
 | GET | `/maas/v1/tasks/{ident}/usage` | 200 | 按任务 ID 查询单条最终用量收据 |
 
 OpenAI 客户端可将 `base_url` 设为 `<MaaS 入口>/maas/v1`，使用现有 Bearer 凭据调用 `client.models.list()`。返回的 `data[].id` 是对外模型名，可直接用于该模型支持的推理接口。列表按 ID 排序，无匹配模型时返回 `{"object":"list","data":[]}`。每项的 `object` 为 `model`，`created` 为 GPUStack 提供的 Unix 秒时间戳，`owned_by` 为上游报告的所有者。
 
-各模型的接口、输入格式和兼容名称见[模型组指南](#按模型组接入)。
+### 模型详情
+
+用列表中的模型 ID 或[已公开的兼容名](#按模型组接入)请求 `GET /maas/v1/models/{model_id}`。名称区分大小写，使用一个完整路径段，不传查询参数或请求体。查询不执行推理，不预留并发名额，也不产生用量。
+
+```bash
+curl -sS -H "Authorization: Bearer ${MAAS_API_KEY}" \
+  "${MAAS_BASE_URL}/maas/v1/models/qwen4-35b-a3b-ud-q4-k-xl"
+```
+
+```python
+import os
+from openai import OpenAI
+
+base = os.environ["MAAS_BASE_URL"].rstrip("/")
+client = OpenAI(base_url=f"{base}/maas/v1", api_key=os.environ["MAAS_API_KEY"])
+detail = client.models.retrieve("qwen4-35b-a3b-ud-q4-k-xl")
+print(detail.id, detail.model_extra["endpoints"], detail.model_extra["limits"])
+```
+
+响应直接返回一个模型对象。例如查询 `Qwen4-35B-A3B-Lite` 时，`id` 仍为 `qwen4-35b-a3b-ud-q4-k-xl`。请将返回的 `id` 填入 MaaS 推理请求的 `model`。外部网关的模型名和限制可能不同，见[多模态接入说明](MULTIMODAL.md)。完整示例见 [Qwen4](../framework/examples/model-detail/qwen4.json) 和 [PP-OCRv4](../framework/examples/model-detail/pp-ocrv4.json)。
+
+每次查询都会检查当前凭据的权限和模型可见性。`id`、`object`、`created`、`owned_by` 与同一状态下的列表项一致。下表中的调用能力来自当前发布版本的快照。单次请求调整采样参数不影响快照。模型部署更改上下文长度等固定参数时会使用新 ID。平台新增选项或调整限制时，原 ID 的快照随版本更新。`created` 表示路由创建时间，不能用它判断调用能力是否变化。
+
+| 字段 | 读取方式 |
+|---|---|
+| `input`、`output_formats` | 支持的输入类型和输出格式。 |
+| `limits` | 已确认的限制和默认值。`max_request_bytes` 限制完整 JSON 请求体，`max_total_image_bytes` 限制解码后图片的合计字节数。时间单位为秒。上下文长度 `context_window_tokens` 是输入与输出合计可用的 token 数。字段缺失时不能假设无限制。 |
+| `endpoints` | 每个键是可调用的完整 POST 路径。`mode` 表示同步或异步，`streaming` 表示是否允许 `stream=true`。各入口的 `required` 与 `optional` 分别列出必填字段和可调选项。点号表示嵌套字段，例如 `text.format` 写成 `{"text":{"format":{"type":"json_object"}}}`。 |
+| `exactly_one_of`、`at_most_one_of` | 在对应入口的必填条件之外，前者要求组内恰好传一个有效值，后者允许至多一个。 |
+| `task_result` | 仅异步模型提供。用提交返回的任务 ID 替换 `path` 中的 `{ident}`，通过 GET 查询。成功时按 `result_pointer` 读取内联结果，未内联时按[文件下载流程](#文件上传与下载)处理。 |
+
+模型不存在、未就绪或当前凭据不可见时统一返回 `404 MODEL_NOT_FOUND`。非法路径或查询参数可能由入口直接返回 404 或 400。授权通过后若能力快照异常，返回 `503 MODEL_CATALOG_INVALID`，请联系管理员。应用返回错误时，用 `X-Request-ID` 排查，参见[错误处理](#错误格式与处理)。
 
 <a name="4-文件上传与下载"></a>
 
@@ -342,6 +374,7 @@ UNKNOWN不是任务查询的 status，而是内部远端活动状态；任务可
 | 503 MAINTENANCE_PAUSED / BACKEND_QUARANTINED | 同步准入暂停或未知执行隔离 |
 | 503 UNKNOWN_BACKEND_ACTIVITY | 同步远端完成未确认，不能盲目重发 |
 | 503 AUTH_UNAVAILABLE / BINDING_INVALID / STORAGE_FULL / SERVICE_UNAVAILABLE | 鉴权、配置、磁盘或内部服务不可用 |
+| 503 MODELS_UNAVAILABLE / MODEL_CATALOG_INVALID | 上游模型列表不可用时可退避重试。本地模型目录异常时请联系管理员。 |
 | 502 OUTPUT_INVALID / OUTPUT_SIZE / OUTPUT_ENCODING | 同步上游响应格式/大小/编码异常 |
 
 此表为常见错误，不是穷举。同步UPSTREAM_REJECTED可能保留被认可的上游4xx；某些版本/网关校验还有专用代码。异步执行失败通常体现在查询所得 error.code，而不是查询HTTP直接返回上述错误状态。

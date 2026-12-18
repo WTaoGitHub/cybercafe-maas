@@ -2,9 +2,9 @@
 
 [客户手册](README.md) · [Responses 公共协议](RESPONSES.md) · [模型与并发](RESPONSES.md#模型与额度) · [用量对账](README.md#用量列表分页与对账)
 
-本文于 2026-12-17 更新，对应 `info.version` 为 `2026-12-17` 的客户规范。两种格式均为 OpenAPI **3.1.0**，可导入支持 3.1 的 Swagger Editor 或 Swagger UI。 [openapi.yaml](openapi.yaml) · [openapi.json](openapi.json)
+本文于 2026-12-18 更新，对应 `info.version` 为 `2026-12-18` 的客户规范。两种格式均为 OpenAPI **3.1.0**，可导入支持 3.1 的 Swagger Editor 或 Swagger UI。 [openapi.yaml](openapi.yaml) · [openapi.json](openapi.json)
 
-规范覆盖 12 个客户操作，均使用 Bearer 推理 Key 鉴权。管理员在服务端将 Key 绑定到 `project`，任务、文件、幂等键空间和用量收据均按项目隔离。
+规范覆盖 13 个客户操作，均使用 Bearer 推理 Key 鉴权。管理员在服务端将 Key 绑定到 `project`，任务、文件、幂等键空间和用量收据均按项目隔离。
 
 **生成客户端时请注意**　`POST /maas/v1/chat/completions` 的 `operationId` 从 `maasChatOCR` 改为 `createChatCompletion`。HTTP 路径和请求格式不变。若生成工具按 `operationId` 命名方法，重新生成后请同步更新调用处。
 
@@ -49,6 +49,7 @@ Chat 的 `textChat`、`textChatStream`、`visionChat`、`visionChatStream` 和 `
 | GET | `/maas/v1/tasks/{ident}` | 查询任务状态、结果和用量。 |
 | POST | `/maas/v1/tasks/{ident}/cancel` | 取消任务或请求取消。 |
 | GET | `/maas/v1/models` | 查询当前凭据可见的模型。 |
+| GET | `/maas/v1/models/{model_id}` | [模型详情](README.md#模型详情)，`operationId=getModel`。示例 `qwen4` 和 `ppOCRv4` 展示同步与异步入口、选项和限制。 |
 | GET | `/maas/v1/usages` | 按入账时间分页查询最终用量收据。 |
 | GET | `/maas/v1/usages/{ident}` | 按收据 ID 查询最终用量，支持同步响应头中的 `X-Usage-ID`。 |
 | GET | `/maas/v1/tasks/{ident}/usage` | 按任务 ID 查询最终用量收据。 |
@@ -56,7 +57,7 @@ Chat 的 `textChat`、`textChatStream`、`visionChat`、`visionChatStream` 和 `
 ## 阅读与使用
 
 1. 用 Swagger UI 或支持 OpenAPI 3.1 的客户端导入 YAML 或 JSON。把服务器地址替换成管理员提供的业务根地址。规范路径已含 `/maas/v1`。
-2. 在 Authorize 中输入推理凭据，不要把真实密钥写入文件。先调用 `GET /maas/v1/models`，选择授权的模型。模型可见时仍可能因没有空闲名额返回 429。
+2. 在 Authorize 中输入推理凭据，不要把真实密钥写入文件。先调用 `GET /maas/v1/models`，再将选中的 ID 填入 `GET /maas/v1/models/{model_id}`。按 `endpoints` 选择推理入口。模型可见时仍可能因没有空闲名额返回 429。
 3. 展开 `POST /maas/v1/responses`，选择 `text` 试用 `qwen3.5-9b-fp8` 的文本生成。使用 `qwen4-35b-a3b-ud-q4-k-xl` 时，选择 `stream` 查看流式文本，选择 `visionSchema` 按指定格式生成 JSON。`visionSchema` 内嵌两张纯色 PNG。每次执行都会发起真实推理。
 4. “Try it out” 要求浏览器能访问目标地址并信任证书。若受跨域策略限制，用 [curl 或 Python](RESPONSES.md#快速开始)。遇到代理错误先检查 HTTP 状态和 `Content-Type`，部分错误页可能为 HTML。
 
@@ -103,6 +104,12 @@ Responses 因 `max_output_tokens` 截断时，在发送 `response.incomplete` �
 ```
 
 校验器需要 `openapi-spec-validator` 和 `pyyaml`，会核对标准格式、JSON 与 YAML 一致性、业务路由、代理白名单、响应头、引用与示例。此过程不连接推理服务。
+
+还可用 [SDK 校验脚本](../../scripts/api/check_model_sdk.py)离线检查两份模型详情示例、兼容名和 404。Python 环境需安装 `openai` 和 `httpx`，Node.js 需能从仓库根目录加载 `openai` 包。已验证的 SDK 版本分别为 Python 2.54.0 和 Node.js 7.77.0。脚本使用模拟传输，无需凭据。
+
+```bash
+python -B scripts/api/check_model_sdk.py
+```
 
 <a name="openapi-preview空白问题修复2026-11-02"></a>
 
