@@ -19,7 +19,7 @@ from pydantic import ValidationError
 
 from maas_platform.capacity import Policy, bind_capacity_catalog, policy_hash, ready_replica_budget
 from maas_platform.capacity_admission import Admission, configuration, read_budget_snapshot
-from maas_platform.capacity_observe import publish, sample, status
+from maas_platform.capacity_observe import event_identity, publish, sample, status
 from maas_platform.errors import ServiceError
 from maas_platform.maintenance import Maintenance
 from maas_platform.sync_ingress import SyncIngress
@@ -175,6 +175,50 @@ def test_single_slot_waiter_blocks_only_matching_single_slot_pool(env, tmp_path)
         service.expire_sync(c)
         remaining = c.execute('SELECT id::text FROM sync_waiters').fetchall()
         assert remaining == [{'id': '00000000-0000-0000-0000-000000000002'}]
+
+
+def test_ready_observer_refreshes_on_model_event_without_quarantine_delay(env):
+    _, service, settings, _, _ = env
+    pool = dict(cluster_id=1, owner_principal_id=7, model_id=9, routes={'pp': 8}, queue_limit=10)
+    policy = Policy(sync_percent=25, pools={'pp': pool})
+    settings.catalog_file.write_text(json.dumps({
+        'pp': dict(driver='gpustack.ocr', revision='1', upstream_model='maas-ocr', max_runtime_s=25)
+    }))
+    model = dict(id=9, cluster_id=1, owner_principal_id=7, replicas=1, ready_replicas=0)
+    observed = []
+
+    def listing(request):
+        assert request.url.path == '/v2/models'
+        return httpx.Response(200, json={'items': [model], 'pagination': {'totalPage': 1, 'total': 1}})
+
+    async def observe():
+        stop, changed, quarantine = Event(), asyncio.Event(), asyncio.Event()
+        # Ready mode has no quarantine listener. Neither polling nor event
+        # coalescing should wait on a signal that cannot arrive.
+        quarantine.wait = Mock(side_effect=AssertionError('unexpected quarantine wait'))
+        loop = asyncio.get_running_loop()
+
+        def report():
+            observed.append(status(service.db)['pools']['pp']['total'])
+            if len(observed) == 1:
+                model['ready_replicas'] = 1
+                loop.call_soon_threadsafe(changed.set)
+            else:
+                stop.set()
+
+        async with httpx.AsyncClient(base_url='http://gpustack.test/v2/', transport=httpx.MockTransport(listing)) as api:
+            async with await psycopg.AsyncConnection.connect(settings.database_url, autocommit=True, row_factory=dict_row) as db:
+                await sample(api, db, settings.catalog_file, str(api.base_url), policy, changed,
+                             stop, report, None, quarantine, None)
+
+    asyncio.run(asyncio.wait_for(observe(), timeout=5))
+    assert observed == [0, 1]
+
+
+def test_model_events_distinguish_starting_from_explicitly_stopped():
+    stopped = dict(ready_replicas=0, replicas=0)
+    assert event_identity('models', stopped) != event_identity('models', dict(stopped, replicas=1))
+    assert event_identity('models', stopped) == event_identity('models', dict(stopped, updated_at='later'))
 
 
 def test_historical_unknown_seven_upstream_calls_then_zero(env, tmp_path, monkeypatch):

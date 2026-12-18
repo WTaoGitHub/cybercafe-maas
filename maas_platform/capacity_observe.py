@@ -81,7 +81,7 @@ def status(db):
 
 def event_identity(kind, row):
     if kind == 'models':
-        return (row.get('ready_replicas'), row.get('owner_principal_id'), row.get('cluster_id'))
+        return (row.get('ready_replicas'), row.get('replicas'), row.get('owner_principal_id'), row.get('cluster_id'))
     if kind == 'workers':
         devices = (row.get('status') or {}).get('gpu_devices') or []
         return (row.get('state'), row.get('unreachable'), row.get('maintenance'), row.get('cluster_id'),
@@ -281,15 +281,16 @@ async def sample(client, conn, catalog_file, source, policy, changed, stop, repo
             LOG.warning(code)
         reported = code
         await asyncio.to_thread(report)
-        # Coalesce concurrent events and keep the stop check responsive.
-        # Quickly consume gateway readback and the normal stabilization window after a withdrawal.
+        # Ready mode watches models only. Wake on a change and re-read the
+        # complete list before publishing, without the legacy topology delay.
+        wake = changed if policy.uses_ready_replicas else quarantine
         until = time.monotonic() + (min(INTERVAL, 1) if time.monotonic() < fast_until else INTERVAL)
         while not stop.is_set() and not changed.is_set() and not quarantine.is_set() and time.monotonic() < until:
             try:
-                await asyncio.wait_for(quarantine.wait(), min(0.5, max(0, until - time.monotonic())))
+                await asyncio.wait_for(wake.wait(), min(0.5, max(0, until - time.monotonic())))
             except TimeoutError:
                 pass
-        if changed.is_set() and not quarantine.is_set():
+        if not policy.uses_ready_replicas and changed.is_set() and not quarantine.is_set():
             try:
                 await asyncio.wait_for(quarantine.wait(), 1)
             except TimeoutError:
