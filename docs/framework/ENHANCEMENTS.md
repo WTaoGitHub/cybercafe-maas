@@ -1146,7 +1146,7 @@ PP-OCRv5 server调整为第二轮备选：真实拍照样本出现明确需求�
 <a id="e14-multimodel-api"></a>
 ## E14：多模型同步/异步API契约与能力适配
 
-> **2026-12-18 模型详情与名称唯一性**　[设计与验收](MODEL-DETAIL.md) · [#146](https://github.com/WTaoGitHub/cybercafe-maas/issues/146)。`GET /maas/v1/models/{model_id}` 每次核验可见性和授权，将列表四字段与[发布时生成并长期保存的能力快照](MODEL-DETAIL.md#snapshot)合并。影响调用的模型部署参数变化须使用新 ID，平台兼容扩展或限制变化按原 ID 重建快照。统一检查逻辑名、对外 ID、兼容名及退役保留名。[开发及隔离验证完成](MODEL-DETAIL.md#verification)，两款 Qwen 经真实 GPUStack 验证。未部署，待 OCR 恢复后补测。
+> **2026-12-18 模型详情与名称唯一性**　[设计与验收](MODEL-DETAIL.md) · [#146](https://github.com/WTaoGitHub/cybercafe-maas/issues/146)。`GET /maas/v1/models/{model_id}` 每次核验可见性和授权，将列表四字段与[发布时生成并长期保存的能力快照](MODEL-DETAIL.md#snapshot)合并。影响调用的模型部署参数变化须使用新 ID，平台兼容扩展或限制变化按原 ID 重建快照。统一检查逻辑名、对外 ID、兼容名及退役保留名。[测试环境已发布并验收](MODEL-DETAIL.md#live-acceptance)，五款模型及独立受限凭据均已实测。三款 OCR 已恢复原零副本状态。
 
 > **2026-11-02多图task判定**：用户明确仅全部图片成功才SUCCEEDED，部分图片成功也按FAILED；沿用仅成功task产生成功收据的口径，不生成部分成功图片计量。不得将逻辑失败等同于GPU执行回滚或停止。多图实现尚未开展。[细则](OCR-METERING.md#多图任务成功判定2026-11-02用户明确)。
 

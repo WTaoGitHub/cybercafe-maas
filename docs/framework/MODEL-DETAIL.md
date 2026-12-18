@@ -1,6 +1,6 @@
 # MaaS 模型详情与模型 ID 唯一性
 
-2026-12-18 · [E14 多模型 API](ENHANCEMENTS.md#e14-multimodel-api) · [Issue #146](https://github.com/WTaoGitHub/cybercafe-maas/issues/146) · **开发与隔离验证完成，尚未部署**。[客户手册](../api/README.md#模型详情) · [发布步骤](../../deploy/maas/MODEL-ONBOARDING.md#publish-models) · [验收记录](#verification)
+2026-12-18 · [E14 多模型 API](ENHANCEMENTS.md#e14-multimodel-api) · [Issue #146](https://github.com/WTaoGitHub/cybercafe-maas/issues/146) · **已部署到测试环境，实机验收通过**。[客户手册](../api/README.md#模型详情) · [发布步骤](../../deploy/maas/MODEL-ONBOARDING.md#publish-models) · [隔离验证](#verification) · [实机验收](#live-acceptance)
 
 **一个可调用名称只能归属一个 MaaS 逻辑模型。每个逻辑模型只有一个对外 ID。** 客户从列表选 ID，按 ID 获取模型的调用方式、参数名称和主要限制，再把详情返回的 `id` 填入推理请求的 `model`。旧客户端可继续提交公开兼容名。
 
@@ -263,9 +263,9 @@ for owner in active_catalog:
 **回滚**。出现越权、错误目标、快照与实际校验不符或既有接入回归，先关闭详情路径。以目标版本的镜像、配置、目录和配套快照重新预检，保留期间新增的名称归属、部署验收历史和已受理任务。核对当前授权与容量策略，不恢复已撤销权限。若目标版本没有快照，保持详情关闭。成套切换后复核各角色摘要、列表、推理、收据及旧路径状态。无数据库迁移，不改变 GPUStack 路由。
 
 <a id="verification"></a>
-### 5.3 验收记录（2026-12-18）
+### 5.3 切换前的隔离验证（2026-12-18）
 
-**结论**　[模型详情接口](../../maas_platform/api.py)与[发布工具](../../scripts/maas/publish_models.py)已完成开发。已在独立进程验证候选接口与真实 GPUStack 的交互。未切换在运行的 MaaS API、执行器或入口配置，原服务仍只提供模型列表。
+**结论**　[模型详情接口](../../maas_platform/api.py)与[发布工具](../../scripts/maas/publish_models.py)已完成开发。已在独立进程验证候选接口与真实 GPUStack 的交互。这一轮未切换在运行的服务。后续发布和实机结果见[第 5.4 节](#live-acceptance)。
 
 | 范围 | 方法和结果 |
 |---|---|
@@ -287,4 +287,29 @@ for owner in active_catalog:
 
 两次成功查询各发出一次普通 `GET /v1/models` 和一次 `GET /token-auth`。Qwen4 的上下文长度为 33,792 个 token，完整响应与示例一致，Lite 查询得到相同结果。9B 的上下文长度为 2,048 个 token。表中五次不可见查询均只读取了一次普通目录。将隔离副本中的凭据授权缩小到 9B 后，列表只剩 9B，Lite 返回 404。未更改现役授权。
 
-**上线前后仍需验证**　按[接入手册](../../deploy/maas/MODEL-ONBOARDING.md#publish-models)核对生产权重、路由目标、历史名称和有效配置，再成套发布。测试环境只有一套绑定，真实独立受限凭据仍待验证。三款 OCR 当时均未被上游列出，恢复就绪后须补测各自的 200、兼容名和结果读取路径。模拟测试不能替代这部分实机结果。
+<a id="live-acceptance"></a>
+### 5.4 测试环境发布与实机验收（2026-12-18，北京时间）
+
+**发布版本**　源代码 [15fddbe9](https://github.com/WTaoGitHub/cybercafe-maas/commit/15fddbe9e281f5ea45997893b90001360705302b)，GPUStack 2.2.3。按[发布手册](../../deploy/maas/MODEL-ONBOARDING.md#publish-models)生成首版，发布摘要 `a3b7fe80f2709051e8b2657804a0a07ca723691351569d5afeb377140bb12d94`。28 个数据库迁移文件与已执行摘要完全一致。
+
+- 逐项比对六个 GPUStack 部署、引擎版本、镜像摘要、启动参数、环境配置与路由目标。每条路由均为 `authed`，仅一个目标，权重为 100。三款 OCR 逐一通过 GPUStack 自动调度临时恢复。六个模型都用本次实际目录、目标授权及元数据生成验收记录，未复用隔离测试的占位值。
+- 核对 [Q4_K_XL 文件摘要](https://github.com/WTaoGitHub/cybercafe-maas/issues/130#issuecomment-7688159277)、[IQ4_XS 及其余部署清单](../../deploy/gpustack-models/README.md)。PP 使用包含权重的镜像摘要，Ovis 和 Unlimited 使用已验收的模型提交。9B 使用动态 FP8，原部署未固定权重提交。GPUStack 模型文件记录创建于 12 月 8 日，大小 14,026,883,299 字节，与当时 [ModelScope 来源版本](https://modelscope.cn/api/v1/models/RedHatAI/Qwen3.5-9B-FP8-dynamic/repo/files?Revision=f6152a52c9db1bf564a704ae2b2c1091b9cddb0b&Recursive=true) 的完整清单吻合。记录该提交作为来源依据。未读取 worker 本地文件重算摘要，重新下载前须核对版本。
+- 比对历史目录、任务、同步调用、用量收据和冻结记录。登记 10 个在用名称和 1 个[已退役的试点名称](../../deploy/maas/INFERENCE-QUARANTINE.md) `ocr.pp-witness-canary`，无冲突。API、执行器、容量观察器及日报共用同一版目录和名称记录，API 另挂载能力快照。
+
+**客户入口**　从测试客户端网络访问现役 Nginx，按模型轮流就绪的时段核验。表中均为单次成功查询。标准名与兼容名返回相同内容，列表四字段逐项相等。接口返回 `Cache-Control: no-store`，不含上游元数据。
+
+| 模型 | HTTP | 响应字节数 | 请求 ID |
+|---|---:|---:|---|
+| PP-OCRv4 | 200 | 1,138 | `req_5de754cb9b3e48339c4ea31300704da8` |
+| OvisOCR3 | 200 | 896 | `req_ec051c78ad9c4db08482d13821dec09f` |
+| Unlimited-OCR-2 | 200 | 961 | `req_a762f4fdd3bc48fbbfc9f6dcbb515dc9` |
+| Qwen3.5-9B | 200 | 715 | `req_217dfde376624dac84d7dfedfa3d10e3` |
+| Qwen4 Q4_K_XL | 200 | 1,028 | `req_888c830a0dac469f85f1ae42a13fc4e0` |
+
+**调用与授权**
+
+- 用[固定图片和双页 PDF](../../tests/maas/fixtures/README.md)提交任务，按详情的 `task_result.path` 查询，PP 和 Unlimited 取 `/result`，Ovis 取 `/result/text`。三款成功任务均执行一次。使用原键与兼容名提交相同内容，均返回 200 和原任务 ID。核验文字顺序、两页计数、内联结果、下载文件、任务收据与按用量 ID 读取的收据。9B 和 Lite 的 Chat、Lite 的 Responses 均成功并可读取收据。
+- 两个独立非管理员推理密钥分别绑定不同测试项目，MaaS 本地授权范围相同。受限密钥在 GPUStack 普通列表中仍看到多个模型，但目标鉴权只对 9B 返回 200。MaaS 列表只列 9B，详情四字段一致。无权访问的标准名、兼容名、另一项目的任务、结果文件和收据均返回 404。保留绑定并在 GPUStack 撤销该密钥，目标鉴权返回 401，MaaS 的列表与 9B 详情均由 200 变为 403。旧路径、错误方法、非规范路径和多余查询参数均被入口拦截。
+- **冷启动观察**　OvisOCR3 已被 GPUStack 列出并通过鉴权，详情可查，但 12:08:22 提交的首个图片任务遇到上游 503。任务失败，执行情况记为 `UNKNOWN`，未自动重放，未生成成功收据。GPUStack 日志显示服务于 12:09:39 完成启动。随后用新幂等键、内联图片及显式文本格式提交独立任务并验证通过。详情只描述调用能力与当前可见性，无法保证下一次推理成功。该问题由 [#1](https://github.com/WTaoGitHub/cybercafe-maas/issues/1) 继续跟踪。
+
+**恢复和清理**　切入验证配置与恢复原绑定的两次派发暂停分别为 8.35 秒和 7.32 秒。最终维护代次为 447，已恢复接单。原有三款 Qwen 实例未重建，三款 OCR 恢复为零副本，公开列表为 9B 和 Q4_K_XL，隐藏款及离线 OCR 详情均返回 404。保留既有副本调节暂停状态和历史记录。检查四个角色的挂载与摘要、API 健康、单一执行器和日报更新。已移除专用测试身份、测试数据及临时副本。

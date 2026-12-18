@@ -6,7 +6,7 @@ Issue正文包含当前状态、既有优先级/排期、待办、验收条件�
 
 | 计划/问题编号 | GitHub Issue | 跟踪状态 |
 |---|---|---|
-| GW-20261028-001 | [#1 [GW-20261028-001] 副本重建后GPUStack原生网关首次OCR请求503](https://github.com/WTaoGitHub/cybercafe-maas/issues/1) | OPEN |
+| GW-20261028-001 | [#1 [GW-20261028-001] 副本重建后GPUStack原生网关首次OCR请求503](https://github.com/WTaoGitHub/cybercafe-maas/issues/1) | OPEN（[OvisOCR3 启动期 503 补充观察](../framework/MODEL-DETAIL.md#live-acceptance)，与原故障是否同源尚未确定） |
 | E1 | [#2 [E1] 逐 worker 排空与突发故障隔离](https://github.com/WTaoGitHub/cybercafe-maas/issues/2) | OPEN |
 | E2 | [#3 [E2] 批次处理与结果打包服务](https://github.com/WTaoGitHub/cybercafe-maas/issues/3) | OPEN |
 | E3 | [#4 [E3] 完成多执行器并发、显存预算与容量验收](https://github.com/WTaoGitHub/cybercafe-maas/issues/4) | OPEN（基础试点通过，TUNE停于T4选型） |
@@ -49,7 +49,7 @@ Issue正文包含当前状态、既有优先级/排期、待办、验收条件�
 | Qwen4 公网 Chat | [#141 Lite 输入别名](https://github.com/WTaoGitHub/cybercafe-maas/issues/141) | 2026-12-17 已部署，[使用别名](../api/MULTIMODAL.md#支持的模型)的流式和非流式文本请求均通过，收据核对为 Q4_K_XL |
 | E16 成功计量 | [#140 评审并收敛 MaaS 成功计量，复用 GPUStack 原生推理消耗统计](https://github.com/WTaoGitHub/cybercafe-maas/issues/140) | OPEN（[Next Release](https://github.com/WTaoGitHub/cybercafe-maas/milestone/1)，[单项目计量和对账提案](../framework/USAGE-METERING.md)未实施，[事件表方案](../framework/ENHANCEMENTS.md#e16-success-metering)待评审） |
 | Qwen4 局域网长稳 | [#142 Q4_K_XL 双路多图视频标注 12 小时压测](https://github.com/WTaoGitHub/cybercafe-maas/issues/142) | OPEN（[首轮报告](../../results/qwen4-lan-20261216/README.md)，Q4LAN-INC-001 标注顺序校验失败，2 小时 49 分后提前结束） |
-| E14 模型详情与名称唯一性 | [#146 精简模型详情与 ID 校验](https://github.com/WTaoGitHub/cybercafe-maas/issues/146) | OPEN（[接口与验收](../framework/MODEL-DETAIL.md)，[发布快照与逐次鉴权已实现](../framework/MODEL-DETAIL.md#verification)，未部署，待 OCR 恢复及独立受限凭据复测） |
+| E14 模型详情与名称唯一性 | [#146 精简模型详情与 ID 校验](https://github.com/WTaoGitHub/cybercafe-maas/issues/146) | CLOSED（[测试环境部署与验收](../framework/MODEL-DETAIL.md#live-acceptance)，五款详情、兼容名、实际任务结果及独立密钥撤权通过） |
 
 ## 状态和职责
 
