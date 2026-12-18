@@ -1289,7 +1289,7 @@ capabilities绑定具体服务revision，该revision在内部关联权重、引�
 
 ### E16 下一版计划：评审并收敛成功计量
 
-> **2026-12-18 计量设计提案**　[单项目下游计量和对账](USAGE-METERING.md)优先补齐调用号、同步重复提交保护与按提交顺序连续读取，覆盖 [#105 已复现的延迟提交漏读](https://github.com/WTaoGitHub/cybercafe-maas/issues/105#issuecomment-7652113796)。原生 GPUStack 统计用于运维，客户按 MaaS 最终收据核对。以下事件表精简仍独立评审，未实施或发布。
+> **2026-12-18 计量设计提案**　[单项目下游计量和对账](USAGE-METERING.md)优先补齐调用号和同步重复提交保护。[用量列表与连续对账](USAGE-METERING.md#5-连续对账)统一使用 `GET /maas/v1/usages`，默认按时间检索，传入 `after_seq` 后按入账序号读取，覆盖 [#105 已复现的延迟提交漏读](https://github.com/WTaoGitHub/cybercafe-maas/issues/105#issuecomment-7652113796)。原生 GPUStack 统计用于运维，客户按 MaaS 最终收据核对。以下事件表精简仍独立评审，未实施或发布。
 
 2026-12-16 将 [#140](https://github.com/WTaoGitHub/cybercafe-maas/issues/140) 排入 [Next Release](https://github.com/WTaoGitHub/cybercafe-maas/milestone/1)。本版先评审定案，再完成获采纳范围的实施和验收。**优先评审同名只读视图方案，尚未定案或迁移。**
 

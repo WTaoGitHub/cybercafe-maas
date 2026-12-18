@@ -50,7 +50,7 @@ Issue正文包含当前状态、既有优先级/排期、待办、验收条件�
 | 客户 API 文档 | [#138 按调用方式分组整理 MaaS 客户 API 文档](https://github.com/WTaoGitHub/cybercafe-maas/issues/138) | [六款模型共用五组指南](../api/README.md)，保留[统一 OpenAPI 规范](../api/OPENAPI.md) |
 | Qwen4 原生 Chat | [#139 为 Q4_K_XL 开放 MaaS Chat Completions](https://github.com/WTaoGitHub/cybercafe-maas/issues/139) | [多图、流式和结构化输出](../api/MULTIMODAL.md#chat-completions)，与 Responses 共享容量 |
 | Qwen4 公网 Chat | [#141 Lite 输入别名](https://github.com/WTaoGitHub/cybercafe-maas/issues/141) | 2026-12-17 已部署，[使用别名](../api/MULTIMODAL.md#支持的模型)的流式和非流式文本请求均通过，收据核对为 Q4_K_XL |
-| E16 成功计量 | [#140 评审并收敛 MaaS 成功计量，复用 GPUStack 原生推理消耗统计](https://github.com/WTaoGitHub/cybercafe-maas/issues/140) | OPEN（[Next Release](https://github.com/WTaoGitHub/cybercafe-maas/milestone/1)，[单项目计量和对账提案](../framework/USAGE-METERING.md)未实施，[事件表方案](../framework/ENHANCEMENTS.md#e16-success-metering)待评审） |
+| E16 成功计量 | [#140 评审并收敛 MaaS 成功计量，复用 GPUStack 原生推理消耗统计](https://github.com/WTaoGitHub/cybercafe-maas/issues/140) | OPEN（[Next Release](https://github.com/WTaoGitHub/cybercafe-maas/milestone/1)，[单项目计量提案](../framework/USAGE-METERING.md)将[增量对账并入用量列表](../framework/USAGE-METERING.md#5-连续对账)，未实施，[事件表方案](../framework/ENHANCEMENTS.md#e16-success-metering)待评审） |
 | Qwen4 局域网长稳 | [#142 Q4_K_XL 双路多图视频标注 12 小时压测](https://github.com/WTaoGitHub/cybercafe-maas/issues/142) | OPEN（[首轮报告](../../results/qwen4-lan-20261216/README.md)，Q4LAN-INC-001 标注顺序校验失败，2 小时 49 分后提前结束） |
 | E14 模型详情与名称唯一性 | [#146 精简模型详情与 ID 校验](https://github.com/WTaoGitHub/cybercafe-maas/issues/146) | CLOSED（[测试环境部署与验收](../framework/MODEL-DETAIL.md#live-acceptance)，五款详情、兼容名、实际任务结果及独立密钥撤权通过） |
 
