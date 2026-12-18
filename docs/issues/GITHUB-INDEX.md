@@ -7,7 +7,7 @@ Issue正文包含当前状态、既有优先级/排期、待办、验收条件�
 | 计划/问题编号 | GitHub Issue | 跟踪状态 |
 |---|---|---|
 | GW-20261028-001 | [#1 [GW-20261028-001] 副本重建后GPUStack原生网关首次OCR请求503](https://github.com/WTaoGitHub/cybercafe-maas/issues/1) | OPEN（原始代理连接失败继续观察，[与 OvisOCR3 冷启动故障分开跟踪](../../results/ovisocr3/20261218-cold-start/REPORT.md)） |
-| OVIS-INC-004 | [#147 OvisOCR3 过早就绪导致首请求 503](https://github.com/WTaoGitHub/cybercafe-maas/issues/147) | OPEN（[原生健康检查两轮验证通过](../../results/ovisocr3/20261218-cold-start/REPORT.md)，现役配置未改） |
+| OVIS-INC-004 | [#147 OvisOCR3 过早就绪导致首请求 503](https://github.com/WTaoGitHub/cybercafe-maas/issues/147) | CLOSED（清单和测试环境均启用 `/health`，[现役模型冷启动和重建首调用均通过](../../results/ovisocr3/20261218-cold-start/REPORT.md#live-fix)） |
 | E1 | [#2 [E1] 逐 worker 排空与突发故障隔离](https://github.com/WTaoGitHub/cybercafe-maas/issues/2) | OPEN |
 | E2 | [#3 [E2] 批次处理与结果打包服务](https://github.com/WTaoGitHub/cybercafe-maas/issues/3) | OPEN |
 | E3 | [#4 [E3] 完成多执行器并发、显存预算与容量验收](https://github.com/WTaoGitHub/cybercafe-maas/issues/4) | OPEN（基础试点通过，TUNE停于T4选型） |

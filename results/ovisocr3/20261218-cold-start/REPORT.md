@@ -2,7 +2,7 @@
 
 2026-12-18，北京时间 · [#147](https://github.com/WTaoGitHub/cybercafe-maas/issues/147) · [发现问题的 #146 验收](../../../docs/framework/MODEL-DETAIL.md#live-acceptance)
 
-**结论**　GPUStack 2.2.3 的 OvisOCR3 自定义后端没有配置启动健康检查。新实例在引擎监听前就进入了可用列表，网关将首次推理请求发到了尚未监听的端口。隔离部署配置 `health_check_path: /health` 后，两轮首调用均成功。现役后端和部署清单保持原值，正式修复待执行。
+**结论**　GPUStack 2.2.3 曾在 OvisOCR3 的推理端口监听前就把实例标为就绪，导致首次推理连接被拒绝。测试环境现役后端和仓库清单已启用 `health_check_path: /health`。[现役模型两轮验收](#live-fix)均通过，启动期间没有提前派发，首次推理各执行一次并成功计量。
 
 ## 原请求和历史问题的区别
 
@@ -28,7 +28,7 @@
 
 ## 详情和派发为什么都会提前放行
 
-- [OvisOCR3 后端](../../../deploy/gpustack-models/backends/OvisOCR3-vLLM-engine-custom.yaml#L3)使用自定义入口，健康路径为空。[模型](../../../deploy/gpustack-models/models/ovisocr3.yaml)没有设置覆盖项 `GPUSTACK_MODEL_HEALTH_CHECK_PATH`。虽然实际运行 vLLM，GPUStack 仍按自定义后端处理。
+- 故障发生时，[旧后端清单](https://github.com/WTaoGitHub/cybercafe-maas/blob/c187c98bf8ee255264e74bbc14d090003780546c/deploy/gpustack-models/backends/OvisOCR3-vLLM-engine-custom.yaml#L3)的健康路径为空。[模型](../../../deploy/gpustack-models/models/ovisocr3.yaml)没有设置覆盖项 `GPUSTACK_MODEL_HEALTH_CHECK_PATH`。虽然实际运行 vLLM，GPUStack 仍按自定义后端处理。
 - GPUStack 2.2.3 的 [is_ready](https://github.com/gpustack/gpustack/blob/v2.2.3/gpustack/worker/serve_manager.py#L1741-L1789) 在自定义后端路径为空时直接通过。配了路径才执行 GET，单次超时为 1 秒，只在 HTTP 200 时通过。[启动流程](https://github.com/gpustack/gpustack/blob/v2.2.3/gpustack/worker/serve_manager.py#L440-L477)随后将实例标为运行中。vLLM 0.22.1 的 [GET /health](https://github.com/vllm-project/vllm/blob/v0.22.1/vllm/entrypoints/serve/instrumentator/health.py#L20-L33) 会检查引擎健康状态。
 - GPUStack 统计[就绪副本](https://github.com/gpustack/gpustack/blob/v2.2.3/gpustack/server/controllers.py#L823-L834)，据此[启用路由目标](https://github.com/gpustack/gpustack/blob/v2.2.3/gpustack/server/controllers.py#L3014-L3025)，[普通目录](https://github.com/gpustack/gpustack/blob/v2.2.3/gpustack/routes/openai.py#L95-L112)列出有就绪目标的模型。
 - MaaS 的[模型详情](../../../maas_platform/model_discovery.py#L51-L65)查询当前目录并鉴权，通过后才拼入能力快照。[推理准入](../../../maas_platform/capacity.py#L181-L201)另用 GPUStack 的就绪副本数计算可派发额度。两处都受过早就绪影响。刷新能力快照不会改变任何一个就绪判断。
@@ -48,8 +48,29 @@
 - 第一轮首请求由网关转给 GPUStack 服务。第二轮首请求由网关直接选中模型实例，与原故障的目标类型一致。随后额外一次独立请求也直达该实例并返回 200。
 - 验证范围为 GPUStack 原生就绪与推理链路。未把临时路由加入 MaaS 客户目录，未修改现役模型、后端、调节器或网关。测试副本、路由、后端、用户、密钥和用量记录已移除，原 OvisOCR3 保持零副本。
 
-## 处置建议
+<a id="live-fix"></a>
+## 测试环境现役模型修复与验收
 
-1. 通过 GPUStack 管理接口将现有后端的 `health_check_path` 改为 `/health`，同步更新仓库清单。变更前再次检查该后端的所有引用，本次只发现 OvisOCR3。保留原版本配置。[清单工具](../../../deploy/gpustack-models/apply.py#L174-L180)对已存在的后端仅比对，发现差异会停止。
-2. 在现役模型下一次启动或重建时验证。就绪前检查目录、详情和派发额度，就绪后核验首次真实任务、结果和收据。已处于运行中的实例会跳过该启动检查。
-3. 这个检查解决启动过早放行，无法保证后续每次推理成功，也不能解决 #1 的网络链路问题。无需增加 MaaS 轮询、直连引擎、固定延时或自动重试。
+13:47:34，通过 GPUStack 管理接口更新现有的 `OvisOCR3-vLLM-engine-custom`。变更前确认它仅有 `native-entry-r1` 一个版本，仅供 `ovisocr3` 使用，没有健康路径覆盖项。更新后读回比对，除更新时间外，只有后端顶层的 [健康路径](../../../deploy/gpustack-models/backends/OvisOCR3-vLLM-engine-custom.yaml#L3)从 `null` 改为 `/health`。镜像、权重、启动参数、自动选卡、路由权限 `authed` 和推理协议保持不变。
+
+[清单工具](../../../deploy/gpustack-models/apply.py#L174-L180)不会改写已有后端。使用新清单在线预览，更新前只报告 `Backend mismatch: health_check_path`，更新后和两轮缩容后都返回 `matched`。本地测试依赖 PyYAML。在仓库根目录运行 `python3 -B tests/test_gpustack_deployment.py -v`，12 项通过。[回归断言](../../../tests/test_gpustack_deployment.py#L205-L215)在旧清单上失败，覆盖新建后端的健康路径和已有后端配置不一致时停止写入的行为。
+
+两轮均由 GPUStack 将现役模型从零启动到一个副本。使用专用测试身份，经 MaaS 客户入口向 `POST /maas/v1/tasks` 提交[双语图片](../../../e2e/data/ocr-bilingual.png)，指定 `model=OvisOCR3`、文本输出和 `max_attempts=1`。每轮只提交一次。以下时间均为北京时间。详情可见时间含轮询间隔，第一轮取 MaaS 监测端首次观测值，第二轮取提交任务的客户端首次观测值。
+
+| 场景 | 开始扩容 | vLLM 开始监听 | 详情首次返回 200 | MaaS 受理任务 | 网关收到首次推理 | 网关结果 |
+|---|---|---|---|---|---|---|
+| 启动期间提交 | 13:50:13.115 | 13:51:33 | 13:51:36.431 | 13:50:14.716 | 13:51:37.948 | 200，2,325 毫秒 |
+| 缩至零重建，客户查到详情立即提交 | 13:52:18.252 | 13:53:37 | 13:53:38.832 | 13:53:38.851 | 13:53:40.127 | 200，2,310 毫秒 |
+
+- 两轮启动期间均观察到就绪副本和可用路由目标为 0，GPUStack 和 MaaS 的模型列表中没有 OvisOCR3，详情返回 404。实例日志依次记录服务启动完成、`GET /health` 返回 200、首次推理 POST 返回 200。两次网关均直连新实例，覆盖原故障路径。
+- 第一轮任务已受理，状态为 `QUEUED`，尝试次数为 0。此时没有执行记录，也没有后端请求。13:51:36.865，详情已可查，MaaS 的可派发额度仍为 0。额度变为 1 后，执行器于 13:51:37.842 领取任务，13:51:37.926 记录派发。网关请求 ID 为 `dabd72f2-23b5-48c6-a742-add39da5f4f8`。
+- 第二轮从 GPUStack 实例日志首次读到健康检查 200 的时间为 13:53:38.536，随后于 13:53:38.585 采到就绪副本和目标均为 1。客户于 13:53:38.832 查到详情并立即提交。MaaS 等待额度更新，于 13:53:40.055 领取任务。网关请求 ID 为 `1c7d522e-244f-4273-b5b6-0182c520181f`。
+- 两个任务均为 `SUCCEEDED`，后端活动均为 `COMPLETED`。任务详情和下载产物内容一致，均识别出中英文测试文字。产物中的计量 ID、按任务查询和按收据 ID 查询的结果一致，每张图片各计量一次。共两次尝试、两份成功收据，无自动重放。
+
+### 恢复与回退
+
+验收后恢复零副本，详情返回 404。副本调节器保持暂停，代次仍为 20。原有三个 Qwen 实例保持运行。临时凭据绑定已撤下，MaaS 使用原发布配置恢复，三项探测通过。测试任务、产物、收据、账号、密钥和测试用量已清理。GPUStack 启动后自动补录的 `meta.max_model_len=16384` 保留，未改变部署参数或 MaaS 能力快照。
+
+控制平面的私有发布记录 `ovis-health-147-1218-0542` 保存了修改前的后端配置、回退说明和验收结果。若必须回退，先在零副本下确认共享范围及其他配置没有变化，再通过 GPUStack 管理接口恢复原后端配置，同步回退清单和相关断言并重新比对。恢复空路径会重新引入冷启动风险。
+
+此次验收只覆盖启动就绪与首次推理。运行中仍可能遇到其他故障，原始 [#1](https://github.com/WTaoGitHub/cybercafe-maas/issues/1) 的代理连接问题继续单独跟踪。
