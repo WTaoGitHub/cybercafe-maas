@@ -49,12 +49,74 @@ PP、Ovis、Unlimited 以及后续 GPU 模型共用执行守卫和宿主机见�
 维护恢复使用当前生效的容量快照。模型的期望副本和就绪副本均为 0 时跳过该模型的恢复探针。期望副本大于 0 的部署仍需通过探针，包括正在启动的部署。 [恢复跟踪 #110](https://github.com/WTaoGitHub/cybercafe-maas/issues/110)
 
 1. 在 GPUStack 验证固定部署版本、健康副本、有效路由名称及调用凭据的上游权限。用最小真实样本验证输入、返回格式和结果边界。MaaS 通过同一个配置的 GPUStack 网关访问这些路由。
-2. 在 `MAAS_CATALOG_FILE` 的 JSON 对象中，以唯一逻辑模型名为键，登记 `driver`、`upstream_model`、`revision`、`max_runtime_s`。图片和文档可分别复用 [图片目录示例](catalog.ocr.example.json) 与 [文档目录示例](catalog.document.example.json)。共库时合并两份对象的条目并核对逻辑名称没有重复。文档条目还需要模型、运行镜像摘要、后处理器和渲染 profile 四项固定值，API 与执行器均需安装对应 PDFium 依赖。若使用已验收的 NFS 副本，先核对它仍运行这些固定版本，再将候选条目的 `upstream_model` 指向 `unlimited-ocr-2-nfs`。
+2. 在候选目录的 JSON 对象中，以唯一逻辑模型名为键，登记 `driver`、`upstream_model`、`revision`、`max_runtime_s`。图片和文档可分别复用 [图片目录示例](catalog.ocr.example.json) 与 [文档目录示例](catalog.document.example.json)。多份目录由[发布工具统一合并](#publish-models)，禁止用后写覆盖先写的方式拼接。文档条目还需要模型、运行镜像摘要、后处理器和渲染 profile 四项固定值，预检环境、API 与执行器均需安装对应 PDFium 依赖。若使用已验收的 NFS 副本，先核对它仍运行这些固定版本，再将候选条目的 `upstream_model` 指向 `unlimited-ocr-2-nfs`。
 3. 在 `MAAS_BINDINGS_FILE` 的对应 credential `models` 清单中显式授权逻辑名，保留 `credential_id` 对应的项目归属。核对 MaaS 本地授权与 GPUStack 路由权限。API 与执行器读取相同版本的目录及绑定，发布前用候选进程检查文件权限、JSON、版本和依赖。目录条目全量校验，文档依赖缺失也会影响读取其他模型配置。同一逻辑名的配置变更先排空依赖旧定义的任务，再发布新 `revision`。需要并行过渡时使用不同逻辑名。执行器会核对提交时保存的模型指纹，不能通过覆盖条目将排队任务改发给新路由。OvisOCR3 使用[目录示例](catalog.ovisocr3.example.json)，统一通过 `/maas/v1/tasks` 提交（支持 `artifact_id`、`image_base64`、`image_url` 及可选 `prompt` / `max_tokens` / `temperature` / `response_format`），原 `POST /maas/v1/ocr` 快捷入口和 `gpustack.ocr` 保持 PP-OCRv4 专属契约。
 4. 按已验证吞吐设置容量。静态模式使用库级和项目级上限。旧 M2 通过独立库的静态上限将文档并发限制为 1，共库提高全局上限后须另行保证文档模型仍受该限制。动态模式在同一份 `MAAS_CAPACITY_POLICY_FILE` 中覆盖所有有上游的条目，填写真正的 cluster/model/route/owner ID、许可的 GPU 型号、每副本并发、池硬上限和队列上限。共享同一部署的名称归同一池。策略变化先观测，再按暂停、排空、发出匹配的新鲜预算、应用策略、探针和恢复的流程生效。细节见 [容量配置与启停](README.md#隔离环境启用动态准入)及 [Issue #60](https://github.com/WTaoGitHub/cybercafe-maas/issues/60)。
 5. 通过 `GET /maas/v1/models` 核对凭据可见的对外模型名，再做一次真实推理。异步任务受理后核对 `revision`。图片检查 `/gpustack/v1/chat/completions`、异步 `/maas/v1/ocr` 或 `/maas/v1/tasks` 和图片收据；文档检查上传、异步任务、结果 artifact 与页收据。确认只生成预期的一份收据。恢复探针使用独立受控凭据，须取得目录内全部网络模型的本地和上游权限。
 
 沿用已验证的适配器和 GPU 执行保护时，新增模型只需登记和验证实际路由、凭据、结果、计量与单副本安全并发。启用逐 GPU 隔离时，还需核对每条固定路由的网关落点。引入新的推理后端或改变终态语义时，先验证引擎级启动和结束回执，再验收该后端的双 GPU 重试、断连和额度归还。 [逐 GPU 隔离要求](INFERENCE-QUARANTINE.md#逐-gpu-隔离候选)
+
+<a id="publish-models"></a>
+## 目录发布和名称保留
+
+同一 MaaS 服务的所有项目、集群和凭据使用同一个私有发布目录 `$ROOT`。该目录由管理员预先创建，权限 0700，文件系统需支持目录上的 `flock` 和同一文件系统内原子替换。所有发布者使用同一把锁。按 [#146 名称规则](../../docs/framework/MODEL-DETAIL.md#names) 检查全量候选，覆盖隐藏及暂未启用的名称。标准 ID 默认为逻辑键。需保留公开旧名时在 [model_ids.py](../../maas_platform/model_ids.py) 登记明确归属。绑定与容量策略始终填写逻辑键。
+
+### 验收部署并生成记录
+
+**先核对权重、量化、引擎参数和所有路由目标，再记录验收结果。** 按接入步骤用受控凭据验收真实部署。普通模型目录无法证明权重内容或检测绕过发布流程的参数变化。管理员须确认 [GPUStack 清单](../gpustack-models/README.md) 与实际运行参数相符，共享路由要核对所有引用。更换权重、量化格式或上下文长度时，先分配新逻辑键和标准 ID。不要让旧 ID 继续指向已变更的部署。
+
+使用与候选镜像同一份代码及依赖，在仓库根目录运行[验收工具](../../scripts/maas/accept_model.py)。工具另需 PyYAML。下面以一个 Qwen4 目录项为例。`$CATALOG` 是实际候选 JSON，`$WEIGHTS` 是经核实的权重提交号或内容摘要（40 或 64 位小写十六进制）。`$VERIFIED` 指向私有目录中尚不存在的文件。`$INFERENCE_KEY_FILE` 存放有该路由权限的推理凭据，权限 0600。使用 HTTPS 源地址或回环 HTTP 隧道。
+
+```sh
+python -m scripts.maas.accept_model --name qwen4-35b-a3b-ud-q4-k-xl \
+  --catalog "$CATALOG" \
+  --deployment deploy/gpustack-models/models/qwen4-35b-a3b-ud-q4-k-xl.yaml \
+  --weights "$WEIGHTS" --quantization q4-k-xl \
+  --url "$GPUSTACK_URL" --key-file "$INFERENCE_KEY_FILE" --output "$VERIFIED"
+```
+
+- 工具用 `GET /v1/models?with_meta=true` 精确匹配路由并检查 `GET /token-auth`。生成记录只含目录项对应的摘要、已核实的可选上下文和时间。不会保存密钥、原始元数据、完整响应或实时权限，也不代替业务验收。
+- 同一部署只改 MaaS 执行时限、请求大小限制或协议代码时，可沿用上一版验收结果，离线模型不必启动。首次迁移需要可对应同一部署的已核实记录。首次无验收依据的模型须先保留名称，等通过验收再进入有效目录。隐藏的已接入推理模型仍要验收。
+- 改路由或 `revision` 后需要提供对应的新验收记录。工具比较权重、量化、启动参数和引擎环境的摘要及已验证的上下文，忽略副本数、放置位置和资源申报值。固定参数不符时，退役、恢复和改版本号都不能绕过原 ID 的校验。验收记录及其来源由发布管理员保管，不接受客户上传的文件。
+
+### 首次预检
+
+清点实际目录、凭据绑定、容量策略、历次发布清单、历史任务与收据。先处理旧冲突，核实历史名称归属。校验只能覆盖已提供的历史记录和此后的发布。以下示例假设首次发布只有一款 Qwen4。实际操作须带齐全部现役目录和对应材料。发布目录 `$ROOT` 与候选文件分开保存。
+
+```sh
+python -m scripts.maas.publish_models preflight --root "$ROOT" \
+  --catalog "$CATALOG" --acceptance "$VERIFIED" \
+  --bindings "$BINDINGS" --capacity-policy "$POLICY" \
+  --max-input-bytes "$MAAS_MAX_INPUT_BYTES"
+```
+
+- [发布工具](../../scripts/maas/publish_models.py)的 `--catalog`、`--acceptance`、`--bindings` 均可重复使用。验收文件只需传新增或需要重新验收的条目。动态容量传 `--capacity-policy`，静态容量省略。绑定和策略文件权限 0600 或更严格。使用旧版恢复守卫时加 `--require-recovery`。`--max-input-bytes` 默认读同名环境配置 `MAAS_MAX_INPUT_BYTES`，未设置时与 API 同为 10485760。应用和客户入口须保持已验证的请求大小配置。
+- 用 `--history "$ROOT/<旧摘要>/release.json"` 导入历史版本，保持原摘要目录名。只有早期 v1 名称记录可单独传 `model-names.json`。早于注册表的退役名可经审计后用 `--retired 文件` 导入，例如 `{"old.key":{"id":"Old-ID","accept_key":true,"aliases":["Old-Lite"]}}`。首次发布后由工具自动结转。
+- `preflight` 只读且不联网。核对名称归属、`changes`、目录和快照摘要，记录当前基线 `base` 和候选 `candidate`。首次基线为 `initial`。候选包括部署记录、平台代码和配置、绑定与容量策略摘要。不能在审核后省略输入或替换文件。
+
+### 发布、切换与回退
+
+[暂停并排空受影响模型](TASK-CUTOVER.md)后，由 root 或 UID 10001 原样传入已预检的材料及摘要，根据 `changes` 逐个指定 `--add`、`--upgrade`、`--retire`、`--restore`。恢复模型时重新审核授权和容量。平台自身变化可以没有目录变更。持锁重验失败时保留现役版本，重新预检。
+
+```sh
+python -m scripts.maas.publish_models publish --root "$ROOT" \
+  --catalog "$CATALOG" --acceptance "$VERIFIED" \
+  --bindings "$BINDINGS" --capacity-policy "$POLICY" \
+  --max-input-bytes "$MAAS_MAX_INPUT_BYTES" \
+  --base "$BASE" --candidate "$CANDIDATE" --add qwen4-35b-a3b-ud-q4-k-xl
+```
+
+发布工具按候选摘要保存版本，验证后原子切换 `$ROOT/current`。`release.json` 仅留在运维侧。root 发布时三个运行文件使用组 10001 和权限 0440，UID 10001 发布时使用 0400。对照 [核心栈](control-plane/stacks/maas-core/compose.yaml)更新受控部署环境文件。
+
+| 部署变量 | 只读挂载来源 | 容器配置 |
+|---|---|---|
+| `MAAS_CATALOG_PATH` | `$ROOT/current/catalog.json` | `MAAS_CATALOG_FILE` |
+| `MAAS_MODEL_NAMES_PATH` | `$ROOT/current/model-names.json` | `MAAS_MODEL_NAMES_FILE` |
+| `MAAS_MODEL_CAPABILITIES_PATH` | `$ROOT/current/model-capabilities.json` | API 的 `MAAS_MODEL_CAPABILITIES_FILE` |
+
+API 校验快照摘要、名称、目录、协议文件和生效配置后一次性加载，后续查询只读内存中的扩展信息。所有目录消费者都要挂载同一版本的目录和名称记录，包括日报。按[单文件挂载要求](control-plane/stacks/maas-core/README.md)同批重建受影响角色，检查各自读取的摘要。工具不替换容器、授权文件或容量策略。用发布后实际凭据对照列表和详情，验证撤权、推理、用量及恢复流程。详情请求不应出现 `with_meta=true`。
+
+回退时使用目标版本的代码、有效配置和容量策略，核对当前绑定，不恢复已撤销权限。用 `--rollback "$OLD_CANDIDATE"` 替代所有 `--catalog`、`--acceptance` 和单项变更参数，按本次回退预检的 `--base` 与 `--candidate` 发布。按原摘要恢复目标版本的快照，核对平台代码和生效配置。旧快照可能缺少后续才确认的上下文长度，回退不会抹掉已验收的参数。新发布版本保留期间签发的名称和部署历史。禁止手工切换指针或单独覆盖快照。回到不支持快照的旧版服务时，先关闭详情入口，保留完整发布历史供下次迁移。
 
 ## 隔离验证
 

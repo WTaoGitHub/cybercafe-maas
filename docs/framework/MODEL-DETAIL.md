@@ -1,6 +1,6 @@
 # MaaS 模型详情与模型 ID 唯一性
 
-2026-12-18 · [E14 多模型 API](ENHANCEMENTS.md#e14-multimodel-api) · [Issue #146](https://github.com/WTaoGitHub/cybercafe-maas/issues/146) · **能力快照方案已采纳，待实现与上线验收**。当前接口以[客户手册](../api/README.md)为准。
+2026-12-18 · [E14 多模型 API](ENHANCEMENTS.md#e14-multimodel-api) · [Issue #146](https://github.com/WTaoGitHub/cybercafe-maas/issues/146) · **开发与隔离验证完成，尚未部署**。[客户手册](../api/README.md#模型详情) · [发布步骤](../../deploy/maas/MODEL-ONBOARDING.md#publish-models) · [验收记录](#verification)
 
 **一个可调用名称只能归属一个 MaaS 逻辑模型。每个逻辑模型只有一个对外 ID。** 客户从列表选 ID，按 ID 获取模型的调用方式、参数名称和主要限制，再把详情返回的 `id` 填入推理请求的 `model`。旧客户端可继续提交公开兼容名。
 
@@ -241,8 +241,8 @@ for owner in active_catalog:
 
 1. **只读预检**。枚举全部实际目录、静态映射、绑定、容量配置和历史发布清单。输出冲突类别、名称、归属和文件位置，不输出密钥或私有路由。初建保留记录时核对历史任务、收据和已退役别名。若历史缺失，只能保证已核实范围和此后发布的唯一性，缺口由维护者核对后再签发基线。发现旧冲突先定归属、给新模型分配新名并通知受影响方，禁止静默重命名。
 2. **先接入校验**。在目录生成、合并、发布检查、加载和服务启动时复用同一函数。核查 API、执行器、[准入](../../maas_platform/capacity_admission.py)、[观察器](../../maas_platform/capacity_observe.py)和[日报](../../maas_platform/gpu_daily_watch.py)等直接读目录的路径。启动发现冲突即失败。运行中读到损坏配置，依赖它的新请求停止受理，详情返回 503，执行器不得向歧义目标派发。不得借用旧授权继续服务。
-3. **生成首版快照**。提取共享协议规则，核对存量模型的部署验收依据。按第 3 节离线生成并逐项核对扩展字段，将部署摘要和能力快照纳入发布预检。已有详情实现若按请求读取 `meta`，切换时移除这条路径。
-4. **接入详情**。复用列表可见性规则，配置应用路由和精确边缘规则。同步 [OpenAPI 生成](../../scripts/api/export_openapi.py)、[校验脚本](../../scripts/api/validate_openapi.py)的 `{model_id}` 代换、操作总数和手册。建议 `operationId=getModel`，使用通用响应类型和两份示例。[现有公开范围测试](../../tests/maas/test_openapi_examples.py)继续生效，静态规范不重新枚举被移除的模型和参数。仅在目标授权通过后返回详情。
+3. **生成首版快照**。提取共享协议规则，核对存量模型的部署验收依据。按第 3 节离线生成并逐项核对扩展字段，将部署摘要和能力快照纳入发布预检。查询只读本次目录和已发布的快照。
+4. **接入详情**。复用列表可见性规则，配置应用路由和精确边缘规则。同步 [OpenAPI 生成](../../scripts/api/export_openapi.py)、[校验脚本](../../scripts/api/validate_openapi.py)的 `{model_id}` 代换、操作总数和手册。采用 `operationId=getModel`，使用通用响应类型和两份示例。[现有公开范围测试](../../tests/maas/test_openapi_examples.py)继续生效，静态规范不重新枚举被移除的模型和参数。仅在目标授权通过后返回详情。
 5. **受控切换**。先验证候选版本，暂停受影响的接入并按既有流程排空涉及模型指纹变更的任务。同批切换镜像、配置、名称记录和能力快照，按[单文件挂载约定](../../deploy/maas/control-plane/stacks/maas-core/README.md)重建受影响角色并核对一致性。应用就绪后开放边缘路由。单纯增加详情不需要重建推理副本。
 
 ### 5.2 验收清单
@@ -262,4 +262,29 @@ for owner in active_catalog:
 
 **回滚**。出现越权、错误目标、快照与实际校验不符或既有接入回归，先关闭详情路径。以目标版本的镜像、配置、目录和配套快照重新预检，保留期间新增的名称归属、部署验收历史和已受理任务。核对当前授权与容量策略，不恢复已撤销权限。若目标版本没有快照，保持详情关闭。成套切换后复核各角色摘要、列表、推理、收据及旧路径状态。无数据库迁移，不改变 GPUStack 路由。
 
-**已验证范围**。前期用 Python SDK 2.54.0 和 Node.js SDK 7.77.0 对模拟 HTTP 响应做过标准字段、扩展、别名和 404 测试。只保留 `id` 的旧版在 Python 严格解析下失败，补回另三个字段后两份样例通过。本次只调整能力来源与更新时机，两份响应示例保持不变。快照的发布、加载、逐请求鉴权及环境验收仍待实施。
+<a id="verification"></a>
+### 5.3 验收记录（2026-12-18）
+
+**结论**　[模型详情接口](../../maas_platform/api.py)与[发布工具](../../scripts/maas/publish_models.py)已完成开发。已在独立进程验证候选接口与真实 GPUStack 的交互。未切换在运行的 MaaS API、执行器或入口配置，原服务仍只提供模型列表。
+
+| 范围 | 方法和结果 |
+|---|---|
+| 名称、快照、协议、查询 | [目录校验](../../tests/maas/test_model_registry.py)、[目录消费者](../../tests/maas/test_model_name_records.py)、[验收和发布](../../tests/maas/test_model_publication.py)、[五款协议](../../tests/maas/test_model_detail_protocols.py)、[逐次鉴权](../../tests/maas/test_model_discovery.py)共 122 项通过。覆盖并发发布、错版拒绝、离线重建、禁止本地驱动接管原 GPU 模型 ID、回滚旧快照时保留后来核实的上下文。 |
+| 服务与历史数据 | 在专用 PostgreSQL 16.16 测试库执行 `tests/maas` 与 `tests/e2e`，1,717 项通过，1 项跳过。包含数据库中断恢复、备份还原、历史收据和幂等性。全量运行后补入的两项边界回归计在上一行，各组结果有重叠。跳过项依赖 GPUStack，已在 2.2.3 环境用原测试方法及序列化函数单独核对 `ModelUpdate`，通过。 |
+| 客户入口与 SDK | [边缘配置](../../deploy/maas/edge.nginx.conf)和[配置示例](../../deploy/maas/edge.nginx.conf.example)分别用 Nginx 1.28.2 和 Uvicorn 0.34.2 运行。模拟 GPUStack，各通过 38 个路径与方法检查、9 个 [E2E 用例](../../e2e/CATALOG.md)。Python SDK 2.54.0 默认与严格解析、Node.js 7.77.0 均能读取 Qwen4 和 PP-OCRv4 的标准名、兼容名及 404。[OpenAPI 校验](../api/OPENAPI.md#生成和校验)通过 13 个操作、174 个示例，JSON 和 YAML 可重复生成。 |
+
+**真实上游验证**　北京时间 2026-12-18 11:42，GPUStack 2.2.3。独立进程加载候选代码，使用测试环境的模型目录和一套推理凭据。旧目录预检得到 6 个逻辑模型、10 个名称，没有冲突。隔离发布使用测试权重标识和离线 OCR 测试记录，仅验证流程，不作为正式部署凭据。三款 Qwen 的上下文来自真实验收查询，客户列表、目标鉴权均经真实 GPUStack。验证过程未发起推理，也未访问现役业务数据库。候选列表与原服务列表的两项内容逐字段一致。
+
+| 详情目标 | HTTP | 响应字节 | 请求 ID |
+|---|---:|---:|---|
+| Qwen4 Q4_K_XL | 200 | 1,028 | `req_1fcde9d163d64eba95d59beb70ddd9d1` |
+| Qwen3.5-9B | 200 | 715 | `req_1dd0137c3e5541c4a6da859522a7e925` |
+| PP-OCRv4 | 404 | 134 | `req_1b788b34254849ea9ca77307432808fa` |
+| OvisOCR3 | 404 | 134 | `req_ddafd28b909745b1b02f86ac8a537307` |
+| Unlimited-OCR-2 | 404 | 134 | `req_bedc05c2cade4ee7bde06128e5e0779f` |
+| 隐藏测试款 | 404 | 134 | `req_f39a997bdf3c43f391b1c0880ccfb6a6` |
+| 未知名称 | 404 | 134 | `req_9ac395dde55e450ebf99e94b878e1bd3` |
+
+两次成功查询各发出一次普通 `GET /v1/models` 和一次 `GET /token-auth`。Qwen4 的上下文长度为 33,792 个 token，完整响应与示例一致，Lite 查询得到相同结果。9B 的上下文长度为 2,048 个 token。表中五次不可见查询均只读取了一次普通目录。将隔离副本中的凭据授权缩小到 9B 后，列表只剩 9B，Lite 返回 404。未更改现役授权。
+
+**上线前后仍需验证**　按[接入手册](../../deploy/maas/MODEL-ONBOARDING.md#publish-models)核对生产权重、路由目标、历史名称和有效配置，再成套发布。测试环境只有一套绑定，真实独立受限凭据仍待验证。三款 OCR 当时均未被上游列出，恢复就绪后须补测各自的 200、兼容名和结果读取路径。模拟测试不能替代这部分实机结果。
