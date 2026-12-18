@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import runpy
 import unittest
+from unittest.mock import patch
 from urllib.parse import urlsplit
 
 if find_spec("yaml") is None:
@@ -151,6 +152,44 @@ class DeploymentTest(unittest.TestCase):
         for r in self.rows["model-routes"]:
             policy = "allowed_principals" if r["name"].startswith("phai-") else "authed"
             self.assertEqual(r["access_policy"], policy)
+
+    def test_pp_ocr_health_check_and_existing_backend(self):
+        args = render(ROOT / "models/maas-ocr.yaml", "registry.example", 47)
+        deploy(self.api, *args, apply=True)
+        backend = self.rows["inference-backends"][0]
+        self.assertEqual(backend["health_check_path"], "/health")
+        backend["health_check_path"] = None
+        with self.assertRaisesRegex(ValueError, "Backend mismatch: health_check_path"):
+            deploy(self.api, *args, apply=True)
+        self.assertEqual(len(self.posts), 2)
+
+    def test_custom_backend_requires_health_path_before_preview_or_write(self):
+        override = "GPUSTACK_MODEL_HEALTH_CHECK_PATH"
+        bundle = package["yaml"].safe_load(QWEN.read_text())
+        path = ROOT / "backends" / (bundle["model"]["backend"] + ".yaml")
+        manifest = package["yaml"].safe_load(path.read_text())
+        for field in ("health_check_path", override):
+            for invalid in (None, "", "  ", False, "health", "/bad path"):
+                with self.subTest(field=field, value=invalid):
+                    backend, model = deepcopy(manifest), deepcopy(bundle["model"])
+                    model["env"] = {override: "/readyz"}
+                    if field == override:
+                        model["env"][override] = invalid
+                    else:
+                        backend[field] = invalid
+                    with patch.object(package["yaml"], "safe_load", side_effect=[{"model": model}, backend]):
+                        with self.assertRaisesRegex(ValueError, field):
+                            render(QWEN, "registry.example", 47)
+                    with self.assertRaisesRegex(ValueError, field):
+                        deploy(self.api, backend, model, self.maas, apply=True)
+        self.assertFalse(self.posts)
+        del self.backend["health_check_path"]
+        with self.assertRaisesRegex(ValueError, "health_check_path"):
+            self.apply()
+        self.backend["health_check_path"] = "/v1/models"
+        self.model["env"] = {override: "/readyz"}
+        self.assertEqual(self.apply()["action"], "created")
+        self.assertEqual(self.rows["models"][0]["env"][override], "/readyz")
 
     def test_iq4_uses_independent_backend_and_two_slots_on_one_replica(self):
         iq = ROOT / "models/qwen4-35b-a3b-ud-iq4-xs.yaml"

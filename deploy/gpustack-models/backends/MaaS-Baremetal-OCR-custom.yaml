@@ -1,6 +1,6 @@
 backend_name: MaaS-Baremetal-OCR-custom
 default_version: '1.0'
-health_check_path: null
+health_check_path: /health
 version_configs:
   '1.0':
     image_name: <REGISTRY>/maas/ocr@sha256:9ec6c93fd35ecf2bfd1a9d842cf7afab4276cff6475e5afe8d56f43acbdca9d9

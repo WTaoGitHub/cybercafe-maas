@@ -49,6 +49,19 @@ def configure_placement(config, model, gpu_id):
         model["gpu_selector"] = {"gpu_ids": [], "gpus_per_replica": count}
 
 
+def check_health_paths(backend, model):
+    # GPUStack 2.2.3 skips startup probes for an empty custom backend path.
+    # An explicit model override takes precedence even when it is empty.
+    paths = {"health_check_path": backend.get("health_check_path")}
+    override = "GPUSTACK_MODEL_HEALTH_CHECK_PATH"
+    env = model.get("env") or {}
+    if override in env:
+        paths[override] = env[override]
+    for field, value in paths.items():
+        if not isinstance(value, str) or not re.fullmatch(r"/\S*", value):
+            raise ValueError(f"Expected {field} to start with / and contain no whitespace")
+
+
 def render(config, registry, cluster_id, *, replicas=None, gpu_id=None):
     if registry is not None and (
             not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.-]*(?::[0-9]{1,5})?", registry)
@@ -63,6 +76,7 @@ def render(config, registry, cluster_id, *, replicas=None, gpu_id=None):
         raise ValueError("Expected a custom backend name")
     path = config.parent.parent / "backends" / (model["backend"] + ".yaml")
     backend = yaml.safe_load(path.read_text(encoding="utf-8"))
+    check_health_paths(backend, model)
     version = model["backend_version"]
     versions = backend["version_configs"]
     if (backend["backend_name"] != model["backend"] or version not in versions
@@ -161,6 +175,7 @@ def check(label, actual, expected):
 
 
 def deploy(api, backend, model, maas, *, apply=False):
+    check_health_paths(backend, model)
     if api("/version")["version"] not in ("2.2.3", "v2.2.3"):
         raise ValueError("Only GPUStack 2.2.3 is supported")
     cluster = api(f"/v2/clusters/{model['cluster_id']}")

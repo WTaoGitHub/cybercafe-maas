@@ -15,7 +15,7 @@
 | [qwen3.5-9b-fp8](models/qwen3.5-9b-fp8.yaml) | 1/1 | ModelScope，vLLM 0.34.0-r2，MaaS Chat 与 Responses 文本 |
 | [qwen3.5-4b](models/qwen3.5-4b.yaml) | 0/0 | 共享权重目录，vLLM 0.22.1-r1 |
 | [minicpm5-15b-a2.5b-q4-k-m](models/minicpm5-15b-a2.5b-q4-k-m.yaml) | 0/0 | ModelScope 指定 GGUF 文件、GHCR 的 llama.cpp 镜像，[源验收](https://github.com/WTaoGitHub/cybercafe-maas/issues/106) |
-| [maas-ocr](models/maas-ocr.yaml) | 0/0 | 权重随镜像，须提供清单中 image-contained/model 标记，MaaS 别名 ocr.default |
+| [maas-ocr](models/maas-ocr.yaml) | 0/0 | PP-OCRv4 权重随镜像，须提供清单中 image-contained/model 标记，MaaS 别名 ocr.default。[后端](backends/MaaS-Baremetal-OCR-custom.yaml)使用 `/health` |
 | [ovisocr3](models/ovisocr3.yaml) | 0/0 | [OvisOCR3 权重](../ovisocr3/README.md)，MaaS 别名 ocr.ovisocr3。旧后端需先在 GPUStack 设置 [启动健康检查 `/health`](../../results/ovisocr3/20261218-cold-start/REPORT.md#live-fix) 再比对清单 |
 | [unlimited-ocr-2-nfs](models/unlimited-ocr-2-nfs.yaml) | 0/0 | [Unlimited 权重](../unlimited-ocr-2/README.md)，MaaS 别名 document.unlimited-ocr-2 |
 | [phai-m1-pilot](models/phai-m1-pilot.yaml) | 0/0 | [Phai 权重和工作流](../phai-m1/README.md)，distilled INT8 |
@@ -29,6 +29,8 @@
 ## 预览、创建、验收
 
 操作机需要 Python 3.9+ 和 PyYAML（本地验证 6.0.3）。只执行已审查的配置。以下命令在仓库根目录用 Bash 或 Zsh 运行。旧 Qwen 专属入口已迁入此目录。
+
+每个自定义后端都要声明 `health_check_path`。GPUStack 2.2.3 对空路径会跳过启动探测。模型环境变量 `GPUSTACK_MODEL_HEALTH_CHECK_PATH` 会覆盖后端设置，显式设置时也必须是以 `/` 开头且不含空白的路径。按引擎选择能反映启动就绪的接口，保留已有的 `/readyz`、`/system_stats` 或 `/v1/models`。旧后端路径为空时，先通过 GPUStack 管理接口更新再预览。上线验收需验证首次真实推理。
 
 ```sh
 # 离线查看 GPUStack 请求体。更换 config 即可选择另一模型。
