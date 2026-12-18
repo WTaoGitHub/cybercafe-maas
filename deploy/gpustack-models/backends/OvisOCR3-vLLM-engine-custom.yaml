@@ -1,6 +1,6 @@
 backend_name: OvisOCR3-vLLM-engine-custom
 default_version: native-entry-r1
-health_check_path: null
+health_check_path: /health
 version_configs:
   native-entry-r1:
     image_name: <REGISTRY>/maas/ovisocr3-vllm@sha256:34ab50787af81b270477f49457ea8f8162eec231f7266ce9d6552c19a39e6b20

@@ -205,8 +205,13 @@ class DeploymentTest(unittest.TestCase):
         self.assertEqual(render(config, "registry.example", 47)[1]["replicas"], 0)
         args = render(config, "registry.example", 47, replicas=1)
         self.assertEqual(deploy(self.api, *args, apply=True)["replicas"], 1)
+        backend = self.rows["inference-backends"][0]
+        self.assertEqual(backend["health_check_path"], "/health")
         with self.assertRaises(ValueError):
             deploy(self.api, *render(config, "registry.example", 47), apply=True)
+        backend["health_check_path"] = None
+        with self.assertRaisesRegex(ValueError, "Backend mismatch: health_check_path"):
+            deploy(self.api, *args, apply=True)
         self.assertEqual(len(self.posts), 2)
 
     def test_group_labels_and_gpu_counts_leave_device_choice_to_gpustack(self):
