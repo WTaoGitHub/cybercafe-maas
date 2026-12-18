@@ -14,6 +14,7 @@ sys.path.insert(0, str(ROOT))
 
 from maas_platform.chat_connector import VISION_CHAT_MODEL, chat_input, vision_chat_input
 from maas_platform.config import Settings
+from maas_platform.model_ids import input_model_id
 from maas_platform.responses_connector import TEXT_MODEL, responses_input
 from maas_platform.schemas import TASK_DETAIL_PATH
 
@@ -300,13 +301,15 @@ def validate_response_stream(value, validator):
 
 def validate_qwen_request(path, body):
     """Use the production input adapters offline, without auth, dispatch or metering."""
+    if path not in ('/maas/v1/chat/completions', '/maas/v1/responses'):
+        return
+    body = {**body, 'model': input_model_id(body['model'])}
     if path == '/maas/v1/responses':
         return responses_input(body, Settings.max_input_bytes)
-    if path == '/maas/v1/chat/completions':
-        if body['model'] == TEXT_MODEL:
-            return chat_input(body)
-        if body['model'] == VISION_CHAT_MODEL:
-            return vision_chat_input(body, Settings.max_input_bytes)
+    if body['model'] == TEXT_MODEL:
+        return chat_input(body)
+    if body['model'] == VISION_CHAT_MODEL:
+        return vision_chat_input(body, Settings.max_input_bytes)
 
 
 def validate_sync_errors(doc, path):

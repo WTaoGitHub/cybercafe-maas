@@ -13,12 +13,17 @@ from maas_platform.config import Settings
 from maas_platform.consumer_ocr import AsyncConsumerOCRRequest
 from maas_platform.errors import ServiceError
 from maas_platform.metering import UsageType, tokens_from_response
+from maas_platform.model_ids import external_model_id, external_record, input_model_id
 from maas_platform.responses_connector import RESPONSES_DRIVER, TEXT_MODEL, response_metering_success, response_output
 from maas_platform.schemas import TaskDetail
 from scripts.api.validate_openapi import (
     check_schema_keywords, edge_allows, resolve, validate_chat_stream, validate_qwen_request, validate_response_example,
     validate_response_stream, validate_sync_errors,
 )
+
+
+TEXT_ID = external_model_id(TEXT_MODEL)
+VISION_ID = external_model_id(VISION_CHAT_MODEL)
 
 
 def test_task_detail_schema_matches_runtime_envelope():
@@ -53,7 +58,8 @@ def test_removed_capabilities_route_is_absent_from_specs_and_returns_404(tmp_pat
 @pytest.mark.parametrize('path,allowed', [
     ('/maas/v1/models', True),
     ('/maas/v1/models/ocr.default', True),
-    ('/maas/v1/models/Qwen4-35B-A3B-Lite', True),
+    ('/maas/v1/models/' + VISION_ID, True),
+    ('/maas/v1/models/' + TEXT_ID, True),
     ('/maas/v1/models/' + 'x' * 128, True),
     ('/maas/v1/models/' + 'x' * 129, False),
     ('/maas/v1/models/.x', False),
@@ -230,10 +236,20 @@ def test_customer_docs_only_advertise_listed_qwen_models():
     for name in ('openapi.json', 'openapi.yaml', 'README.md', 'RESPONSES.md', 'MULTIMODAL.md', 'OPENAPI.md', 'TEXT.md'):
         assert 'qwen4-35b-a3b-ud-iq4-xs' not in (docs / name).read_text(), name
     spec = json.loads((docs / 'openapi.json').read_text())
-    expected = {'qwen3.5-9b-fp8', 'qwen4-35b-a3b-ud-q4-k-xl'}
-    assert set(spec['components']['schemas']['ResponsesRequest']['properties']['model']['enum']) == expected
+    expected = {TEXT_ID, VISION_ID}
+    schemas = spec['components']['schemas']
+    for schema in ('ChatResponse', 'ChatCompletionChunk', 'ModelResponse', 'ResponseInProgressSnapshot'):
+        assert set(schemas[schema]['properties']['model']['enum']) == expected
+    assert set(schemas['ResponsesRequest']['properties']['model']['enum']) == expected | {TEXT_MODEL, VISION_CHAT_MODEL}
+    for schema, internal in (('TextChatRequest', TEXT_MODEL), ('VisionChatRequest', VISION_CHAT_MODEL)):
+        assert set(schemas[schema]['properties']['model']['enum']) == {internal, external_model_id(internal)}
     examples = spec['paths']['/maas/v1/responses']['post']['requestBody']['content']['application/json']['examples']
     assert {e['value']['model'] for e in examples.values()} == expected
+    receipt_model = Draft202012Validator(schemas['TextChatUsage']['properties']['model'])
+    for name in (TEXT_ID, VISION_ID, 'historical-model'):
+        receipt_model.validate(name)
+    for name in (TEXT_MODEL, VISION_CHAT_MODEL):
+        assert not receipt_model.is_valid(name)
 
 
 CHAT = '/maas/v1/chat/completions'
@@ -326,10 +342,12 @@ def test_partial_usage_is_forwarded_but_not_metered_as_counts(sync_client, strea
     else:
         returned = response.json()
     assert returned['usage'] == usage
+    assert returned['model'] == TEXT_ID
     ingress.finish.assert_called_once()
     args, kwargs = ingress.finish.call_args
     assert args[:3] == ('token', True, True)
     receipt = args[3] if stream else kwargs['metering']
+    assert receipt['model'] == TEXT_MODEL
     assert receipt['tokens'] == {
         'status': 'unavailable', 'input_tokens': None, 'output_tokens': None, 'source': None,
         'reason': 'UPSTREAM_USAGE_ABSENT' if usage is None else 'UPSTREAM_USAGE_INVALID',
@@ -481,7 +499,7 @@ def qwen_requests():
         media = spec['paths'][path]['post']['requestBody']['content']['application/json']
         validator = Draft202012Validator({'components': spec['components'], **media['schema']})
         examples = {name: ex['value'] for name, ex in media['examples'].items()
-                    if ex['value']['model'] in (TEXT_MODEL, VISION_CHAT_MODEL)}
+                    if ex['value']['model'] in (TEXT_ID, VISION_ID)}
         contracts[path] = validator, examples
     return contracts
 
@@ -490,10 +508,14 @@ def test_qwen_request_examples(qwen_requests):
     for path, (validator, examples) in qwen_requests.items():
         assert len(examples) == (10 if path == CHAT else 11)
         assert examples['visionSeed']['seed'] == 42
+        assert not validator.is_valid({**examples['visionText'], 'model': 'Qwen4-35B-A3B-Lite'})
         for name, body in examples.items():
             validator.validate(body)
             forwarded = validate_qwen_request(path, body)
-            assert forwarded['model'] == body['model'], name
+            assert forwarded['model'] == input_model_id(body['model']), name
+            internal = {**body, 'model': forwarded['model']}
+            validator.validate(internal)
+            assert validate_qwen_request(path, internal) == forwarded, name
             assert forwarded['stream'] == body.get('stream', False)
 
 
@@ -552,14 +574,17 @@ def test_9b_context_budget_documentation():
 
 @pytest.mark.parametrize('model,limit', [(TEXT_MODEL, 2048), (VISION_CHAT_MODEL, 8192)])
 @pytest.mark.parametrize('path', [CHAT, RESPONSES])
-def test_qwen_request_options(qwen_requests, path, model, limit):
+@pytest.mark.parametrize('external', [False, True])
+def test_qwen_request_options(qwen_requests, path, model, limit, external):
     validator, _ = qwen_requests[path]
     chat = path == CHAT
-    base = {'model': model, **({'messages': [{'role': 'user', 'content': 'Hi'}]} if chat else {'input': 'Hi'})}
+    base = {'model': external_model_id(model) if external else model,
+            **({'messages': [{'role': 'user', 'content': 'Hi'}]} if chat else {'input': 'Hi'})}
     length = 'max_completion_tokens' if chat else 'max_output_tokens'
     forwarded_length = 'max_tokens' if chat else length
     off = {'enable_thinking': False}
     defaults = check_request(validator, path, base)
+    assert defaults['model'] == model
     assert defaults[forwarded_length] == 512 and defaults['stream'] is False
     assert 'temperature' not in defaults and 'top_p' not in defaults
     if chat or model == VISION_CHAT_MODEL:
@@ -702,16 +727,16 @@ def test_non_streaming_response_examples(responses_json):
         validator.validate(body)
         validate_response_example(body)
         assert body['status'] == (name if name in ('incomplete', 'failed') else 'completed')
-        assert response_metering_success(body) is (name != 'failed')
+        assert response_metering_success({**body, 'model': input_model_id(body['model'])}) is (name != 'failed')
     text, vision = examples['textCompleted'], examples['visionCompleted']
-    assert text['model'] == 'qwen3.5-9b-fp8' and 'error' not in text
-    assert vision['model'] == 'qwen4-35b-a3b-ud-q4-k-xl' and vision['error'] is None
+    assert text['model'] == TEXT_ID and 'error' not in text
+    assert vision['model'] == VISION_ID and vision['error'] is None
     assert text['output'][0]['content'][0]['logprobs'] is None
     assert vision['output'][0]['content'][0]['logprobs'] == []
     assert 'cache_write_tokens' in text['usage']['input_tokens_details']
     assert 'cache_write_tokens' not in vision['usage']['input_tokens_details']
     assert examples['failed']['error'] == {'code': 'server_error', 'message': 'Inference failed'}
-    short = examples['incomplete']
+    short = {**examples['incomplete'], 'model': VISION_CHAT_MODEL}
     assert short['incomplete_details']['reason'] == 'max_output_tokens'
     assert not response_metering_success(short, probe=True)
     assert not response_metering_success({**short, 'incomplete_details': None})
@@ -727,10 +752,11 @@ def test_response_output_constraints(responses_json):
     part, = msg['content']
     minimal = {k: body[k] for k in ('id', 'object', 'model', 'status')}
     minimal['output'] = [{'type': 'message', 'content': [{'type': 'output_text', 'text': '42'}]}]
-    validator.validate(response_output(minimal, TEXT_MODEL))
+    validator.validate(external_record(response_output(minimal, TEXT_MODEL)))
     for field in ('id', 'object', 'model', 'status', 'output'):
         assert not validator.is_valid({k: v for k, v in body.items() if k != field}), field
-    assert not validator.is_valid({**body, 'model': 'unknown'})
+    for name in ('unknown', TEXT_MODEL, VISION_CHAT_MODEL, 'Qwen4-35B-A3B-Lite'):
+        assert not validator.is_valid({**body, 'model': name})
     assert not validator.is_valid({**body, 'status': 'queued'})
     assert not validator.is_valid({**body, 'status': 'failed', 'output': []})
     assert not validator.is_valid({**examples['failed'], 'error': None})
@@ -743,15 +769,16 @@ def test_response_output_constraints(responses_json):
     for field in ('type', 'content'):
         partial = {k: v for k, v in msg.items() if k != field}
         assert not validator.is_valid({**body, 'output': [partial]}), field
-        validator.validate(response_output({**body, 'output': [partial, msg]}, TEXT_MODEL))
+        validator.validate(external_record(response_output({**body, 'output': [partial, msg]}, TEXT_MODEL)))
     for field in ('type', 'text'):
         partial = {k: v for k, v in part.items() if k != field}
         assert not validator.is_valid({**body, 'output': [{**msg, 'content': [partial]}]}), field
-        validator.validate(response_output({**body, 'output': [{**msg, 'content': [partial, part]}]}, TEXT_MODEL))
-    validator.validate(response_output({**body, 'text': {'format': {}}, 'error': {}}, TEXT_MODEL))
+        sparse = {**body, 'output': [{**msg, 'content': [partial, part]}]}
+        validator.validate(external_record(response_output(sparse, TEXT_MODEL)))
+    validator.validate(external_record(response_output({**body, 'text': {'format': {}}, 'error': {}}, TEXT_MODEL)))
     for status in ('incomplete', 'failed'):
         sparse = response_output({**body, 'status': status, 'output': [{}]}, TEXT_MODEL)
-        validator.validate(sparse)
+        validator.validate(external_record(sparse))
     for field in ('code', 'message'):
         assert not validator.is_valid({**examples['failed'], 'error': {field: examples['failed']['error'][field]}})
 
@@ -802,7 +829,7 @@ def test_response_json_schema_text_is_assembled_before_validation(responses_json
     assert json.loads(part['text']) == {'first': 'blue', 'second': 'red'}
     sparse = {**body, 'text': {'format': {'type': 'json_schema'}},
               'output': [{}, {'type': 'message'}, {**msg, 'content': [{}, {'type': 'output_text'}, part]}]}
-    validator.validate(response_output(sparse, body['model']))
+    validator.validate(external_record(response_output(sparse, VISION_CHAT_MODEL)))
     validate_response_example(sparse)
     left, right = part['text'][:5], part['text'][5:]
     msg['content'] = [{**part, 'text': left}, {**part, 'text': right}]
@@ -827,7 +854,8 @@ def test_responses_example_pairs(qwen_requests, responses_json, responses_sse):
         forwarded = validate_qwen_request(RESPONSES, request)
         frames = response_frames(responses_sse[1][stream_result])
         for body in [responses_json[1][result], *(f['response'] for f in frames if 'response' in f)]:
-            for field in ('model', 'max_output_tokens', 'temperature'):
+            assert body['model'] == external_model_id(forwarded['model'])
+            for field in ('max_output_tokens', 'temperature'):
                 assert body[field] == forwarded[field], (key, field)
             if 'text' in request:
                 assert body['text'] == request['text']
@@ -868,6 +896,7 @@ def test_non_streaming_chat_response_contract(qwen_requests):
         body = examples[key]['value']
         request = requests[key]
         assert body['model'] == request['model']
+        assert not validator.is_valid({**body, 'model': input_model_id(request['model'])})
         assert not request.get('stream')
         validator.validate(body)
         choice, = body['choices']
@@ -952,11 +981,12 @@ def test_response_stream_examples(responses_sse):
             assert frames[-1]['request_id'] and 'sequence_number' not in frames[-1]
             continue
         response = frames[-1]['response']
-        assert response_metering_success(response) is (terminal != 'response.failed')
+        internal = {**response, 'model': input_model_id(response['model'])}
+        assert response_metering_success(internal) is (terminal != 'response.failed')
         if terminal == 'response.failed':
             assert response['error']['code'] == 'server_error'
             continue
-        assert response['model'] == ('qwen3.5-9b-fp8' if name == 'textCompletedStream' else 'qwen4-35b-a3b-ud-q4-k-xl')
+        assert response['model'] == (TEXT_ID if name == 'textCompletedStream' else VISION_ID)
         assert {'time_to_first_token_ms', 'time_per_output_token_ms', 'tokens_per_second'} <= response['usage'].keys()
         if terminal == 'response.incomplete':
             assert frames[-4]['type'] == 'response.output_text.done'
@@ -1019,7 +1049,7 @@ def test_sparse_responses_stream_matches_forwarded_events(sync_client, responses
     assert response.status_code == 200
     for frame in frames:
         if 'response' in frame:
-            frame['response']['model'] = TEXT_MODEL
+            frame['response']['model'] = TEXT_ID
     assert response_frames(response.text) == frames
     validate_response_stream(response.text, responses_sse[0])
 
@@ -1126,11 +1156,11 @@ def test_chat_stream_examples(chat_sse, qwen_requests):
         assert frames[-1]['choices'] == []
         assert {'time_to_first_token_ms', 'time_per_output_token_ms', 'tokens_per_second'} <= frames[-1]['usage'].keys()
         if key == 'visionChatStream':
-            assert frames[0]['model'] == 'qwen4-35b-a3b-ud-q4-k-xl'
+            assert frames[0]['model'] == VISION_ID
             assert json.loads(text) == {'first': 'blue', 'second': 'red'}
             assert frames[-2]['usage'] is None and 'timings' in frames[-2]
         else:
-            assert frames[0]['model'] == 'qwen3.5-9b-fp8' and text == '42'
+            assert frames[0]['model'] == TEXT_ID and text == '42'
 
 
 @pytest.mark.parametrize('sync_client', [CHAT], indirect=True)
@@ -1148,7 +1178,7 @@ def test_chat_stream_without_upstream_metadata(sync_client, chat_sse):
                                        'stream': True, 'stream_options': {'include_usage': True}})
     assert response.status_code == 200
     assert [json.loads(r[6:]) for r in response.text.rstrip().split('\n\n')[:-1]] == [
-        {**frame, 'model': TEXT_MODEL} for frame in frames]
+        {**frame, 'model': TEXT_ID} for frame in frames]
     validate_chat_stream(response.text, chat_sse[0])
 
 

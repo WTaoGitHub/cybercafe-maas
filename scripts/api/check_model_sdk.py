@@ -20,9 +20,9 @@ def fixtures():
     responses = spec['paths']['/maas/v1/models/{model_id}']['get']['responses']
     success = responses['200']['content']['application/json']['examples']
     models = {}
-    for key, alias in (('qwen4', 'Qwen4-35B-A3B-Lite'), ('ppOCRv4', 'ocr.default')):
+    for key, internal in (('qwen4', 'qwen4-35b-a3b-ud-q4-k-xl'), ('ppOCRv4', 'ocr.default')):
         body = success[key]['value']
-        models[alias] = models[body['id']] = body
+        models[internal] = models[body['id']] = body
     return models, responses['404']['content']['application/json']['example']
 
 
@@ -79,4 +79,4 @@ if __name__ == '__main__':
     examples, missing = fixtures()
     check_python(examples, missing)
     check_node(examples, missing)
-    print('models.retrieve() passed for Python (default and strict) and Node.js, including aliases and 404.')
+    print('models.retrieve() passed for Python (default and strict) and Node.js, including internal IDs and 404.')

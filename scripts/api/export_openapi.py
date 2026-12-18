@@ -13,11 +13,11 @@ sys.path.insert(0, str(ROOT))
 
 from maas_platform.consumer_ocr import AsyncConsumerOCRRequest
 from maas_platform.chat_connector import (CHAT_IMAGE_ROLES, CHAT_TOKEN_LIMITS, ChatRequest as TextChatRequest,
-                                           VISION_CHAT_MODEL, VisionChatRequest)
+                                           VISION_CHAT_MODEL as VISION_CHAT_KEY, VisionChatRequest)
 from maas_platform.model_detail import ModelDetail
-from maas_platform.model_ids import MODEL_ID_PATTERN, UNLISTED_MODELS
+from maas_platform.model_ids import MODEL_ID_PATTERN, UNLISTED_MODELS, external_model_id
 from maas_platform.responses_connector import (
-    DEFAULT_OUTPUT_TOKENS, MAX_INLINE_IMAGES, RESPONSE_IMAGE_ROLES, TEXT_MODEL, TEXT_OUTPUT_TOKENS,
+    DEFAULT_OUTPUT_TOKENS, MAX_INLINE_IMAGES, RESPONSE_IMAGE_ROLES, TEXT_MODEL as TEXT_KEY, TEXT_OUTPUT_TOKENS,
     VISION_MODELS, VISION_OUTPUT_TOKENS, ResponsesRequest, SchemaNode,
 )
 from maas_platform.ocr_connector import OCRInput, OCRParameters, OCRResult
@@ -26,9 +26,18 @@ from maas_platform.schemas import (
     TaskCreate, TaskDetail, TaskResponse, TaskView,
 )
 
+
+def request_ids(*keys):
+    """An unmapped model has just one accepted spelling."""
+    return list(dict.fromkeys(name for key in keys for name in (external_model_id(key), key)))
+
+
 # Publish only the usage dimensions covered by the customer examples.
 USAGE_TYPES = ['images', 'tokens']
-LISTED_VISION_MODELS = [name for name in VISION_MODELS if name not in UNLISTED_MODELS]
+TEXT_MODEL = external_model_id(TEXT_KEY)
+VISION_CHAT_MODEL = external_model_id(VISION_CHAT_KEY)
+LISTED_VISION_KEYS = [key for key in VISION_MODELS if key not in UNLISTED_MODELS]
+LISTED_VISION_MODELS = [external_model_id(key) for key in LISTED_VISION_KEYS]
 GENERATION_MODELS = f'`{TEXT_MODEL}` 和 `{VISION_CHAT_MODEL}`'
 HTTP_SERVER_URL = 'http://maas-service:18831'
 
@@ -311,6 +320,11 @@ S['TextChatUsage'] = copy.deepcopy(S['OCRUsage'])
 S['TextChatUsage']['properties'].pop('successful_images')
 S['TextChatUsage']['required'].remove('successful_images')
 S['TextChatUsage']['properties']['source_type'] = {'const': 'sync'}
+S['TextChatUsage']['properties']['model'] = string('当前对外模型 ID。历史收据也按当前映射返回，执行版本见 revision。')
+# Historical receipts can cover models outside the current public listing.
+internal_keys = [key for key in (TEXT_KEY, *LISTED_VISION_KEYS) if external_model_id(key) != key]
+if internal_keys:
+    S['TextChatUsage']['properties']['model']['not'] = {'enum': internal_keys}
 S['TextChatUsage']['description'] = f'{GENERATION_MODELS} 的 Chat 与 Responses 共用此同步收据。只计输入和输出 token，多图不另计张数。'
 S['TextChatUsage']['additionalProperties'] = False
 
@@ -356,9 +370,11 @@ S.update(text_chat.pop('$defs', {}))
 S['TextChatRequest'] = text_chat
 # Use disjoint model IDs so a plain text message or a single image selects exactly one variant.
 S['ChatRequest']['properties']['model']['enum'] = ['PP-OCRv4', 'ocr.default']
-text_chat['properties']['model'].update(const=TEXT_MODEL, examples=[TEXT_MODEL])
+text_chat['properties']['model'].update(enum=request_ids(TEXT_KEY), examples=[TEXT_MODEL])
 vision_chat = VisionChatRequest.model_json_schema(ref_template='#/components/schemas/{model}')
 S.update(vision_chat.pop('$defs'))
+vision_chat['properties']['model'].pop('const')
+vision_chat['properties']['model'].update(enum=request_ids(VISION_CHAT_KEY), examples=[VISION_CHAT_MODEL])
 S['VisionChatRequest'] = vision_chat
 text_chat['title'] = 'TextChatRequest'
 text_chat['description'] = f'{TEXT_MODEL} 纯文本 Chat。至少包含一条 user 消息。默认输出普通文本，不接受 response_format。'
@@ -439,7 +455,7 @@ for name in ('TemplateOptions', 'ResponseTemplate'):
     S[name]['description'] = 'MaaS 扩展的聊天模板参数，默认关闭思考。'
     S[name]['properties']['enable_thinking'].update(const=False, description='仅支持 false，传 true 返回 422。')
 for request in (text_chat, vision_chat, S['ResponsesRequest']):
-    describe_fields(request, model='已授权的 MaaS 逻辑模型名称。',
+    describe_fields(request, model='填写已授权的对外模型 ID，也可传内部 ID。响应统一返回当前对外 ID。',
                     temperature='采样温度，范围 0–2。越低越倾向选择高概率词。省略或传 null 时由上游决定。',
                     top_p='按累计概率筛选候选词，必须大于 0 且不超过 1。省略或传 null 时由上游决定。',
                     stream='默认 false，返回一个 JSON 对象。设为 true 时以 SSE 事件流返回。')
@@ -500,7 +516,7 @@ describe_fields(vision_chat, seed=VISION_SEED, response_format='默认普通文�
 
 responses_request = S['ResponsesRequest']
 responses_request['description'] = '无状态 Responses 请求。必须提供 model 和 input。'
-responses_request['properties']['model']['enum'] = [TEXT_MODEL, *LISTED_VISION_MODELS]
+responses_request['properties']['model']['enum'] = request_ids(TEXT_KEY, *LISTED_VISION_KEYS)
 responses_request['properties']['store']['const'] = False
 describe_fields(responses_request,
     input=f'非空字符串或 1–128 条消息。{TEXT_MODEL} 的消息数组必须包含 user 消息且仅接受文本。'
@@ -523,7 +539,7 @@ S['ResponseReasoning']['properties']['effort'].update(enum=['none'], description
 responses_request['allOf'] = [
     {'not': {'required': ['reasoning', 'chat_template_kwargs'],
              'properties': {key: {'type': 'object'} for key in ('reasoning', 'chat_template_kwargs')}}},
-    {'if': {'properties': {'model': {'const': TEXT_MODEL}}},
+    {'if': {'properties': {'model': {'enum': request_ids(TEXT_KEY)}}},
      'then': {'properties': {
          'max_output_tokens': {'maximum': TEXT_OUTPUT_TOKENS}, 'seed': {'type': 'null'},
          'text': {'properties': {'format': {'properties': {'type': {'const': 'text'}}}}},
@@ -616,7 +632,7 @@ S['ModelResponse'] = obj({
     'object': {'const': 'response'},
     'created_at': {'type': 'number', 'description': '创建时间（Unix 秒）。'},
     'completed_at': {'type': ['number', 'null'], 'description': f'完成时间（Unix 秒）。{VISION_CHAT_MODEL} 完成时可返回。'},
-    'model': string('MaaS 逻辑模型名。', enum=[TEXT_MODEL, *LISTED_VISION_MODELS]),
+    'model': string('当前对外模型 ID。', enum=[TEXT_MODEL, *LISTED_VISION_MODELS]),
     'status': {'enum': ['completed', 'incomplete', 'failed'],
                'description': 'completed 和因 max_output_tokens 截断的 incomplete 均产生成功收据。只有 completed 表示生成完整结束。'},
     'incomplete_details': {'anyOf': [ref('ResponseIncompleteDetails'), {'type': 'null'}]},
@@ -729,7 +745,7 @@ S['ChatResponse'] = obj({
     'id': string('本次生成的唯一标识。'),
     'object': {'const': 'chat.completion'},
     'created': {'type': 'integer', 'description': '生成响应的创建时间（Unix 秒）。'},
-    'model': string('MaaS 逻辑模型名。', enum=chat_models),
+    'model': string('当前对外模型 ID。', enum=chat_models),
     'choices': {'type': 'array', 'minItems': 1, 'maxItems': 1, 'items': ref('ChatChoice')},
     'usage': {'anyOf': [ref('ChatCompletionUsage'), {'type': 'null'}]},
     'service_tier': {'type': ['string', 'null'], 'description': '上游报告的服务等级。'},
@@ -850,7 +866,7 @@ S['ChatCompletionChunk'] = obj({
     'id': string('上游生成标识，可省略。MaaS 不校验各分片的标识是否一致。'),
     'object': {'const': 'chat.completion.chunk'},
     'created': {'type': 'integer', 'description': '上游报告的创建时间（Unix 秒），可省略。'},
-    'model': string('MaaS 逻辑模型名。', enum=chat_models),
+    'model': string('当前对外模型 ID。', enum=chat_models),
     'choices': {'type': 'array', 'maxItems': 1, 'items': ref('ChatChunkChoice'),
                 'description': '生成分片只有一项，用量分片为空数组。先检查数组长度再读取第一项。'},
     'usage': {'anyOf': [ref('ChatStreamUsage'), {'type': 'null'}],
@@ -859,7 +875,7 @@ S['ChatCompletionChunk'] = obj({
     'service_tier': {'type': ['string', 'null'], 'description': '上游报告的服务等级。'},
     'system_fingerprint': string('上游推理后端配置的指纹。', deprecated=True),
 }, ['object', 'model', 'choices'], additionalProperties=True,
-    description='MaaS 校验 object 和 choices，并写入逻辑模型名。id、created 和 choices[0].index 均可能缺失。')
+    description='MaaS 校验 object 和 choices，并写入对外模型 ID。id、created 和 choices[0].index 均可能缺失。')
 S['ChatCompletionChunk'].update({
     'if': {'properties': {'choices': {'maxItems': 0}}},
     'then': {'required': ['usage']},
@@ -871,7 +887,7 @@ S['ChatStreamError'] = obj({
 # Keep the historical OCR shape without letting it accept malformed Qwen responses.
 S['OCRChatResponse'] = obj(
     {
-        'model': {'not': {'enum': chat_models}},
+        'model': {'not': {'enum': request_ids(TEXT_KEY, VISION_CHAT_KEY)}},
         'choices': {
             'type': 'array',
             'description': '上游 Chat 响应；通常读取首个 choice。',
