@@ -74,8 +74,8 @@ Token 是模型处理输入和生成输出时使用的计数单位。不同模�
 
 | 入口 | 下游保存的关联 | 丢失响应后如何查 |
 |---|---|---|
-| 同步 Chat、Responses，含流式和支持的同步单图请求 | 通过 `Idempotency-Key` 传调用号 | 用 `GET /maas/v1/usage-requests/sync/{client_request_id}` 查询同步状态，拿到 `usage_id` 后查原收据 |
-| 异步 `/maas/v1/tasks` 和 `/maas/v1/ocr` | 显式传原有 `Idempotency-Key`，收到任务 ID 后持久化调用号与任务 ID 的映射 | 受理响应丢失时用 `GET /maas/v1/usage-requests/async/{client_request_id}` 只读找回任务 ID。已知任务 ID 时直接查任务和 `GET /maas/v1/tasks/{ident}/usage` |
+| 同步 Chat、Responses，含流式和支持的同步单图请求 | 通过 `Idempotency-Key` 传调用号 | `GET /maas/v1/usage-requests/sync/{client_request_id}` 返回计量状态，已入账时同时返回完整收据 |
+| 异步 `/maas/v1/tasks` 和 `/maas/v1/ocr` | 显式传原有 `Idempotency-Key`，收到任务 ID 后持久化调用号与任务 ID 的映射 | `GET /maas/v1/usage-requests/async/{client_request_id}` 返回计量状态和已受理的任务 ID，已入账时同时返回完整收据 |
 
 异步沿用已有项目内唯一键，原始键不进入对外收据。同步和异步各自去重，下游不得把一次未决调用换协议、换键重做。服务密钥轮换后，只要新凭据仍获授权且属于原项目，就能继续核对。探针走现有独立身份。请求头 `X-Request-ID` 继续用于诊断，非流式的 `X-Usage-ID` 继续指向已提交收据。流式开头不预告成功，不插入自定义流事件。
 
@@ -93,19 +93,74 @@ stream = client.with_options(max_retries=0).chat.completions.create(
 )
 ```
 
-新增 `GET /maas/v1/usage-requests/{source_type}/{client_request_id}`。`source_type` 只取 `sync` 或 `async`。每次校验 Bearer 凭据和项目，返回 `Cache-Control: no-store`。响应含 `status`，已受理的异步请求另含 `task_id`。仅支持新约定的 UUID 调用号，不暴露任意历史幂等键或请求正文。
+### 按调用号一次查回计量状态和完整收据
+
+`GET /maas/v1/usage-requests/{source_type}/{client_request_id}` 支持 `sync` 和 `async`。下游只需提供调用方式和发起时保存的 UUID 调用号。每次校验 Bearer 凭据和项目，返回 `Cache-Control: no-store`，不暴露任意历史幂等键或请求正文。
+
+每个 HTTP 200 响应都含 `status` 和 `usage`。MaaS 在同一数据库快照中读取调用状态和收据。已入账时直接在 `usage` 中返回完整收据，按 `usage.id` 去重，无需再次请求。已受理的异步调用另含顶层 `task_id`，同步调用省略该字段。
+
+| `status` | `usage` | 下游处理 |
+|---|---|---|
+| `final` | 完整收据 | 检查计价所需单位。即使 `usage.tokens.status=unavailable`，仍返回收据，按 token 计价时挂起核查 |
+| `pending` | `null` | 已登记，尚未确认终态。稍后按原调用号再查 |
+| `no_usage` | `null` | 已确认结束，按契约无成功收据。此调用不扣款 |
+| `unknown` | `null` | 执行结果无法确认，挂起核查。仅有资源释放或迟到的上报不能转成成功 |
+
+没有可见记录时返回 HTTP 404，沿用现有错误格式。请求可能尚未进入准入流程，不能据此判定失败、免费或安全换键。鉴权和服务故障仍返回对应错误。
+
+已知收据 ID 或任务 ID 时，仍可直接使用 `GET /maas/v1/usages/{ident}` 或 `GET /maas/v1/tasks/{ident}/usage`。两者返回的收据与同一调用的 `usage` 逐字段一致。
 
 异步直接利用 [tasks 的项目和幂等键唯一索引](../../maas_platform/migrations/001_initial.sql) 读取原任务，保留任务 ID 与键的关系。查询无需重传输入、重新校验当前模型可用性或创建任务。原 POST 可能因模型下架被拒绝，也可能在从未受理时创建新任务，只在确实仍需提交时按[原契约](../../maas_platform/task_submission.py)使用。
 
-例如，受理响应丢失后，使用 `GET /maas/v1/usage-requests/async/8c1576e5-95bc-4a90-a18a-73c8b36650fc` 查询。若返回 `{"status":"final","task_id":"task_example","usage_id":"usage_async_task_example"}`，即可按任一标识读取同一张收据。
+**同步示例。** 流式末包丢失后，调用 `GET /maas/v1/usage-requests/sync/8c1576e5-95bc-4a90-a18a-73c8b36650fb`。若已入账，响应如下。
 
-| 查询结果 | 含义与下游动作 |
-|---|---|
-| `200 pending` | 已登记，尚未确认终态。稍后再查 |
-| `200 final`，含 `usage_id` | 收据已提交。用 `GET /maas/v1/usages/{ident}` 取得完整数量，仍要检查所需单位是否可用 |
-| `200 no_usage` | 已确认结束，按契约无成功收据。此调用不扣款 |
-| `200 unknown` | 执行结果无法确认，挂起核查。仅有资源释放或迟到的上报不能转成成功 |
-| `404` | 暂无可见记录，可能请求尚在准入前。不能判定失败、免费或安全换键。鉴权或服务故障单独返回对应错误 |
+```json
+{
+  "status": "final",
+  "usage": {
+    "id": "usage_sync_example",
+    "source_type": "sync",
+    "source_id": "example",
+    "status": "final",
+    "model": "qwen3.5-9b-fp8",
+    "revision": "example-revision",
+    "recorded_at": "2026-12-18T03:00:00Z",
+    "tokens": {
+      "status": "available",
+      "input_tokens": 45,
+      "output_tokens": 1,
+      "source": "upstream_reported",
+      "reason": null
+    }
+  }
+}
+```
+
+**异步示例。** 受理响应丢失后，调用 `GET /maas/v1/usage-requests/async/8c1576e5-95bc-4a90-a18a-73c8b36650fc`。若任务仍在执行，返回 `{"status":"pending","task_id":"task_example","usage":null}`。若已入账，同一接口直接返回任务 ID 和完整收据。
+
+```json
+{
+  "status": "final",
+  "task_id": "task_example",
+  "usage": {
+    "id": "usage_async_task_example",
+    "source_type": "async",
+    "source_id": "task_example",
+    "status": "final",
+    "model": "ocr.default",
+    "revision": "example-revision",
+    "recorded_at": "2026-12-18T03:01:00Z",
+    "successful_images": 1,
+    "tokens": {
+      "status": "unavailable",
+      "input_tokens": null,
+      "output_tokens": null,
+      "source": null,
+      "reason": "UPSTREAM_USAGE_ABSENT"
+    }
+  }
+}
+```
 
 ### 防止同一次调用被重复派发
 
@@ -131,7 +186,7 @@ stream = client.with_options(max_retries=0).chat.completions.create(
 
 - `after` 是已持久化的最后序号，首次为 `0`，严格大于它开始。首个请求用一条查询或只读可重复读事务从同一数据库快照获取当前已提交上界 `through` 和首批数据。后续页传相同 `through`，只读 `(after, through]`，按序号升序。新提交的收据留给下一轮。每页默认 100，可取 1–500。`next_after` 为本页最后一项序号，空页沿用 `after`。`has_more` 表示 `next_after` 小于 `through`。
 - 序号以十进制字符串返回，按整数比较。非数字、负数、重复参数及反向区间拒绝。进度超出当前数据库上界或区间内缺号时停止推进并告警，不能静默跳过。查询按项目鉴权，禁止缓存。
-- 每项将对账元数据放在 `receipt` 外面。这样异步结果文件、详情和列表的收据内容保持一致。同步传回调用号，兼容期无键时为 `null`。异步该字段为 `null`，按 `receipt.source_id` 找任务。若下游丢失映射，从发起清单按调用号只读查回任务 ID 再关联。
+- 每项将对账元数据放在 `receipt` 外面。这样异步结果文件、详情和列表的收据内容保持一致。同步传回调用号，兼容期无键时为 `null`。异步该字段为 `null`，按 `receipt.source_id` 找任务。若下游丢失映射，按发起清单中的调用号查询，用同一响应中的 `task_id` 和 `usage.id` 核对已入账记录。
 
 示例中，MaaS 已提交第 42 笔收据，下游丢失流式末包后从第 41 笔继续读取。
 
@@ -165,11 +220,11 @@ stream = client.with_options(max_retries=0).chat.completions.create(
 
 ### 下游如何只记一次
 
-1. 非流式响应、流式结束事件可用于即时展示。单笔查询和批量拉取统一走同一个收据导入逻辑，按 `receipt.id` 唯一登记。命中已有 ID 时核对内容一致，内容冲突或同一调用出现第二张收据时挂起并告警。
+1. 非流式响应、流式结束事件可用于即时展示。按调用号查到的 `usage` 和增量拉取的 `items[].receipt` 共用同一导入逻辑，按收据的 `id` 唯一登记。命中已有 ID 时核对内容一致，内容冲突或同一调用出现第二张收据时挂起并告警。
 2. 在下游同一数据库事务中保存本页收据、待核查项和 `next_after`。写入失败不推进进度，重读时利用唯一约束去重。即使已经实时取得第 42 笔，也不能跳过尚未批量读取的第 41 笔。若并行导入，进度更新须校验原位置，避免覆盖进度。
 3. 可关联且单位有效才交给下游计价。订单尚未关联、用量缺失和冲突都持久化为待核查项，不能丢弃或阻塞后续页面。扣费也要以收据 ID 防重，外部扣款结果不明时先查原扣款记录，确认支持幂等后才按原键重试。MaaS 无法替下游保证扣款事务成功。
 4. `has_more=true` 时用 `next_after` 和原 `through` 继续。到达上界后保留进度，下一轮省略 `through`。每批核对序号范围、唯一收据数和待核查数，按模型、版本分别核对输入、输出、页和张。账期按双方约定的时区和下游订单规则处理，迟到收据按原调用归属补核，不能只按自然日截止时间截断。
-5. 从下游发起记录反查未匹配调用。无收据的调用不会出现在增量列表里，须通过同步状态或任务详情区分等待、明确失败和未知。没有订单归属的收据严禁按临近时间分配给某个用户。
+5. 从下游发起记录反查未匹配调用。无收据的调用不会出现在增量列表里，按调用号查询即可区分等待、明确无用量和未知。若已入账，直接导入返回的 `usage`。没有订单归属的收据严禁按临近时间分配给某个用户。
 
 ## 6. 切换、回退和验收
 
@@ -187,10 +242,11 @@ stream = client.with_options(max_retries=0).chat.completions.create(
 | 场景 | 可检查的结果 |
 |---|---|
 | 调用方式 | 流式与非流式同步调用均为 `sync`。异步任务均为 `async`，按调用号、任务 ID 和收据 ID 查询得到同一张收据。按 `source_type=async` 筛选能查到历史异步收据，原 ID 不变且无重复 |
+| 单次查询 | 同步和异步已入账时，只发一次按调用号查询就能取得 `status=final` 和完整 `usage`，与详情及增量收据逐字段一致。重复导入只记一次。其余三种计量状态均显式返回 `usage: null`，无可见记录返回 404 |
 | 同模型、同内容、同数量并发 | 100 个不同调用号全部成功应有 100 张不同收据。单个同步调用号并发重发 100 次，成功时只有一次 MaaS 派发和一张收据。同键改内容返回 409，不触发推理 |
 | 断连与崩溃 | 覆盖响应头前、流式终态前、收据提交后末包前、数据库提交结果不明。只读查号与最终收据一致。未知先提交时迟到结果不入账，成功先提交时不被超时覆盖 |
 | 精确数量 | 通过实际响应、已知输入和独立任务结果核对。覆盖 Chat 和 Responses 正常与截断，token 真实为零、缺失或非法，单张空白图、十页跨窗口文档、结果过期。每个样本的张、页、输入和输出逐项相符 |
-| 异步与权限 | 丢失受理响应且模型已下架时只读找回任务。重复提交、重试、重复下载不增收据。同项目轮换可继续核对，撤销凭据和跨项目查询不可见，探针无收据 |
+| 异步与权限 | 丢失受理响应且模型已下架时，按调用号仍能查回任务 ID、计量状态和已提交的收据。重复提交、重试、重复下载不增收据。同项目轮换可继续核对，撤销凭据和跨项目查询不可见，探针无收据 |
 | 增量与故障 | 重跑 [#105 并发案例](https://github.com/WTaoGitHub/cybercafe-maas/issues/105#issuecomment-7652113796)，再覆盖回滚、分页时新增、重复读整页、下游提交前后崩溃、进度超界和备份回退。独立预期集合与下游唯一收据集合一致，已登记的待核查项可追踪，重复扣费为零 |
 | 性能和运维 | 同负载对比切换前后的吞吐、提交延迟、锁等待和存储增长。用 GPUStack 汇总排查流量差异，用独立调用清单验证收据，避免用同一张表的两种投影互证 |
 
