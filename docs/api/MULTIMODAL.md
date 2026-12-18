@@ -8,11 +8,11 @@
 
 | `model` | 输入 | 输出 |
 |---|---|---|
-| `qwen4-35b-a3b-ud-q4-k-xl` | 文本、JPEG、PNG | 文本或 JSON，可流式 |
+| `Qwen4-35B-A3B-Lite-EDL` | 文本、JPEG、PNG | 文本或 JSON，可流式 |
 
-`Qwen4-35B-A3B-Lite` 是 `qwen4-35b-a3b-ud-q4-k-xl` 的输入别名。MaaS 的 Chat 和 Responses 均接受这两个名称，共用同一份授权和并发额度。MaaS 模型列表、响应和用量收据使用 `qwen4-35b-a3b-ud-q4-k-xl`，查询用量时可以传任一名称。
+MaaS 也接受内部 ID `qwen4-35b-a3b-ud-q4-k-xl`。模型列表、详情、推理响应和用量收据均使用 `Qwen4-35B-A3B-Lite-EDL`。原输入名 `Qwen4-35B-A3B-Lite` 已停用。详见 [Qwen 模型 ID](README.md#qwen-模型-id)。
 
-通过公网网关调用时，请使用该网关模型列表中的名称。若列表显示 `Qwen4-35B-A3B-Lite`，在 Chat 请求中原样填写该名称。公网响应可以保留别名。网关会先检查自己的计价目录，MaaS 的别名不会把原名添加到该目录。
+通过公网网关调用时，请使用该网关模型列表中的名称。网关维护独立的计价目录，若仍将已停用的名称转发至 MaaS，请联系网关维护方更新映射。
 
 ## 单次请求的输出预算
 
@@ -65,7 +65,7 @@ def chat_image(path):
     return {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + data}}
 
 args = {
-    "model": "qwen4-35b-a3b-ud-q4-k-xl",
+    "model": "Qwen4-35B-A3B-Lite-EDL",
     "messages": [{"role": "user", "content": [
         {"type": "text", "text": "按顺序描述两张图片。返回 JSON，字段为 first 和 second。"},
         chat_image("first.jpg"),
@@ -121,8 +121,8 @@ else:
 ### Chat 参数
 
 - `messages` 为 1–128 条消息，角色为 `system`、`user` 或 `assistant`，至少一条 `user`。纯文本可直接使用 `"content":"你好"`。数组中的内容项为 `text` 或 `image_url`，每条消息最多 128 项。
-- 为兼容 OpenAI Chat Completions 的消息格式，`qwen4-35b-a3b-ud-q4-k-xl` 的 Chat 只允许在 `user` 消息中放图片。如果 `assistant` 历史消息需要带图，请改用 [Responses](#responses)，将图片作为 `input_image` 传入。
-- `max_tokens` 或 `max_completion_tokens` 二选一，1–8,192，默认 512。实际可用空间见[单次请求的输出预算](#单次请求的输出预算)。`temperature` 为 0–2，`top_p` 大于 0 且不超过 1。思考固定关闭。`min_tokens` 仅适用于 [`qwen3.5-9b-fp8` 的 Chat](TEXT.md#请求参数)。
+- 为兼容 OpenAI Chat Completions 的消息格式，`Qwen4-35B-A3B-Lite-EDL` 的 Chat 只允许在 `user` 消息中放图片。如果 `assistant` 历史消息需要带图，请改用 [Responses](#responses)，将图片作为 `input_image` 传入。
+- `max_tokens` 或 `max_completion_tokens` 二选一，1–8,192，默认 512。实际可用空间见[单次请求的输出预算](#单次请求的输出预算)。`temperature` 为 0–2，`top_p` 大于 0 且不超过 1。思考固定关闭。`min_tokens` 仅适用于 [`Qwen3.5-9B-FP8-POA` 的 Chat](TEXT.md#请求参数)。
 - `seed` 是可选的随机种子，取值为 0–2,147,483,647 的整数。流式和非流式均可在请求顶层传 `"seed": 42`。`0` 是有效种子，省略或传 `null` 时不指定种子。固定种子可提高输出一致性，但不保证逐字复现。
 - `response_format` 可省略或使用 `{"type":"text"}`。只要求 JSON 对象时传 `{"type":"json_object"}` 并在提示词中要求 JSON。需要指定字段时使用上例的 `json_schema`。两种结构化输出的正文都是字符串，解析后仍应检查业务字段。
 - `stream` 默认为 `false`。仅流式请求可传 `stream_options.include_usage`。非流式成功后用响应头 `X-Usage-ID` 查收据。两种协议均按输入和输出 token 计量，图片计入输入量。
@@ -171,7 +171,7 @@ fmt = {
     },
 }
 args = {
-    "model": "qwen4-35b-a3b-ud-q4-k-xl",
+    "model": "Qwen4-35B-A3B-Lite-EDL",
     "input": [{"role": "user", "content": parts}],
     "text": {"format": fmt},
     "max_output_tokens": 512,

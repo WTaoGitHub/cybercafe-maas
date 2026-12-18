@@ -50,7 +50,7 @@ Issue正文包含当前状态、既有优先级/排期、待办、验收条件�
 | E14 URL 文件异步下载 | [#137 先返回任务 ID 再独立准备推理输入](https://github.com/WTaoGitHub/cybercafe-maas/issues/137) | OPEN（[详细设计与验收](../framework/ASYNC-URL-DOWNLOAD.md)，后续版本，未排期、未实施） |
 | 客户 API 文档 | [#138 按调用方式分组整理 MaaS 客户 API 文档](https://github.com/WTaoGitHub/cybercafe-maas/issues/138) | [六款模型共用五组指南](../api/README.md)，保留[统一 OpenAPI 规范](../api/OPENAPI.md) |
 | Qwen4 原生 Chat | [#139 为 Q4_K_XL 开放 MaaS Chat Completions](https://github.com/WTaoGitHub/cybercafe-maas/issues/139) | [多图、流式和结构化输出](../api/MULTIMODAL.md#chat-completions)，与 Responses 共享容量 |
-| Qwen4 公网 Chat | [#141 Lite 输入别名](https://github.com/WTaoGitHub/cybercafe-maas/issues/141) | 2026-12-17 已部署，[使用别名](../api/MULTIMODAL.md#支持的模型)的流式和非流式文本请求均通过，收据核对为 Q4_K_XL |
+| Qwen 对外模型 ID | [#141 内外 ID 一一映射](https://github.com/WTaoGitHub/cybercafe-maas/issues/141) | [Qwen4 与 Qwen3.5 的对外 ID](../api/README.md#qwen-模型-id)统一用于请求和响应，兼容内部 ID 输入。2026-12-18 [隔离及现役验收通过](../framework/MODEL-DETAIL.md#external-id-acceptance)，旧 Lite 已停用，仅保留历史占位 |
 | E16 成功计量 | [#140 评审并收敛 MaaS 成功计量，复用 GPUStack 原生推理消耗统计](https://github.com/WTaoGitHub/cybercafe-maas/issues/140) | OPEN（[Next Release](https://github.com/WTaoGitHub/cybercafe-maas/milestone/1)，[单项目计量提案](../framework/USAGE-METERING.md)将[增量对账并入用量列表](../framework/USAGE-METERING.md#5-连续对账)，未实施，[事件表方案](../framework/ENHANCEMENTS.md#e16-success-metering)待评审） |
 | Qwen4 局域网长稳 | [#142 Q4_K_XL 双路多图视频标注 12 小时压测](https://github.com/WTaoGitHub/cybercafe-maas/issues/142) | OPEN（[首轮报告](../../results/qwen4-lan-20261216/README.md)，Q4LAN-INC-001 标注顺序校验失败，2 小时 49 分后提前结束） |
 | E14 模型详情与名称唯一性 | [#146 精简模型详情与 ID 校验](https://github.com/WTaoGitHub/cybercafe-maas/issues/146) | CLOSED（[测试环境部署与验收](../framework/MODEL-DETAIL.md#live-acceptance)，五款详情、兼容名、实际任务结果及独立密钥撤权通过） |

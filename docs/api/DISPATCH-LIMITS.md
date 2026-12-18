@@ -21,6 +21,8 @@ dispatch_limits --json '{"limit":6}'
 
 先用 GET 核对 `ready_policy_active`、`fresh_budget` 和 `pools` 中的池名。POST 返回更新后的全量状态。按业务规模可以多次下调；若额度从 80 降到 10，已有 80 笔仍可收尾，占用降至 10 以下才有空位补入。动态快照继续更新，就绪数降低仍会收紧额度，人工上限由 PostgreSQL 保存直到运维修改或解除。
 
+GET 和 POST 响应的 `in_flight_by_model` 按模型统计在途请求，两款 [Qwen 模型](README.md#qwen-模型-id)使用对外 ID 作为键。派发池名保持不变，设置 `pool` 时请使用 `pools` 中的键。
+
 | 运维意图 | POST 请求体 | 回读检查 |
 | --- | --- | --- |
 | 全站继续承接少量流量 | `{"limit":6}` | 全站 `effective_limit` 最大为 6 |

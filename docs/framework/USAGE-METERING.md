@@ -48,7 +48,9 @@
 
 ## 3. 一张收据说明什么
 
-沿用[收据结构](../../maas_platform/metering.py)。`id` 是永久去重依据，`source_type + source_id` 标识唯一执行来源，`model + revision` 固定执行时的模型及版本。按当时的规范模型记账，别名解析、模型下架和价格变动都不重写历史。结果文件过期不删除收据。
+沿用[收据结构](../../maas_platform/metering.py)。`id` 是永久去重依据，`source_type + source_id` 标识唯一执行来源，库内的 `model + revision` 固定执行时的内部模型 ID 及版本。模型改名、下架和价格变动都不重写历史。结果文件过期不删除收据。
+
+按 [#141](https://github.com/WTaoGitHub/cybercafe-maas/issues/141)，[两款 Qwen](../api/README.md#qwen-模型-id) 的用量筛选接受内部 ID 或当前对外 ID。API 返回的收据（包括历史收据）统一用当前对外 ID 展示 `model`，`revision`、收据 ID 和用量不变。
 
 `source_type` 表示调用方式。按调用号查询的响应、收据、用量列表筛选和增量对账统一使用以下两个值。按调用号查询时无需传入该字段。
 
@@ -93,7 +95,7 @@ Token 是模型处理输入和生成输出时使用的计数单位。不同模�
 ```python
 # client 的 base_url 指向 MaaS 的 /maas/v1。call_id 已由下游持久化。
 stream = client.with_options(max_retries=0).chat.completions.create(
-    model="qwen3.5-9b-fp8",
+    model="Qwen3.5-9B-FP8-POA",
     messages=[{"role": "user", "content": "请用一句话介绍黄山。"}],
     stream=True,
     extra_headers={"Idempotency-Key": call_id},
@@ -128,7 +130,7 @@ stream = client.with_options(max_retries=0).chat.completions.create(
     "source_type": "sync",
     "source_id": "example",
     "status": "final",
-    "model": "qwen3.5-9b-fp8",
+    "model": "Qwen3.5-9B-FP8-POA",
     "revision": "example-revision",
     "recorded_at": "2026-12-18T03:00:00Z",
     "tokens": {
@@ -213,7 +215,7 @@ stream = client.with_options(max_retries=0).chat.completions.create(
 | 范围和顺序 | 沿用带时区的 `[start_time, end_time)`，按 `(created_at, id)` 升序，包含匹配的历史未编号收据 | 当前项目全部已编号收据，按 `usage_seq` 升序读取 `(after_seq, through_seq]` |
 | 响应字段 | `items`、`has_more`、`next_cursor`。末页游标为 `null` | `items`、`has_more`、`next_after_seq`、`through_seq`。末页仍返回进度 |
 
-两种模式的 `limit` 均默认 100，范围 1–500。普通查询可按 `source_type=sync` 或 `source_type=async` 筛选，翻页须保持原筛选条件，历史拼写见[切换顺序](#切换顺序)。例如 `GET /maas/v1/usages?model=qwen3.5-9b-fp8&source_type=sync&limit=100`。
+两种模式的 `limit` 均默认 100，范围 1–500。普通查询可按 `source_type=sync` 或 `source_type=async` 筛选，翻页须保持原筛选条件，历史拼写见[切换顺序](#切换顺序)。例如 `GET /maas/v1/usages?model=Qwen3.5-9B-FP8-POA&source_type=sync&limit=100`。
 
 **增量进度覆盖整个项目。** 假设第 41、43 笔属于模型 A，第 42 笔属于模型 B。若只读取模型 A 并把进度推进到 43，下一轮就会跳过第 42 笔。因此下游先完整导入，再按模型或调用方式汇总。混用两组参数（例如 `?after_seq=41&model=ocr.default`）、传入 `through_seq` 却省略 `after_seq` 或重复传参均返回 `422 INPUT_INVALID`，不得静默忽略筛选条件。
 
@@ -249,7 +251,7 @@ stream = client.with_options(max_retries=0).chat.completions.create(
     "source_type": "sync",
     "source_id": "example",
     "status": "final",
-    "model": "qwen3.5-9b-fp8",
+    "model": "Qwen3.5-9B-FP8-POA",
     "revision": "example-revision",
     "recorded_at": "2026-12-18T03:00:00Z",
     "tokens": {
