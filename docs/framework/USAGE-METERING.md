@@ -17,6 +17,7 @@
 | [异步任务唯一约束](../../maas_platform/migrations/001_initial.sql)只覆盖任务表。[同步准入](../../maas_platform/sync_ingress.py)和[异步受理](../../maas_platform/service.py)共用同一业务库和准入锁。 | 两张表各自去重仍可能让同一调用号对应两次执行，按号查账会有歧义。采纳项目内统一登记，同步和异步共享一个唯一约束。 |
 | [#105 的 PostgreSQL 复现](https://github.com/WTaoGitHub/cybercafe-maas/issues/105#issuecomment-7652113796)中，A 先开事务，B、C 先提交。读过 B 再让 A 提交，下一页只有 C。全查仍能看到 A。 | 时间分页适合检索。将最后读到的时间当成永久进度会漏掉迟提交收据。重叠重扫能缓解，无法证明覆盖任意延迟。没有线上漏账率或金额损失统计。 |
 | [现有用量列表](../../maas_platform/service.py)已按凭据所属项目读取最终收据，[客户入口](../../deploy/maas/edge.nginx.conf)已放行该路径。 | **采纳统一列表方案。** 两种读取共用鉴权、收据格式和入口。两种方案都要实现入账序号和并发保障，扩展列表只需额外校验两组参数互斥，省去维护独立路由及其入口规则。 |
+| [OCR 快捷入口](../api/CONSUMER-OCR.md#当前异步接口)缺少显式调用号时可使用备用键。[任务表](../../maas_platform/migrations/001_initial.sql)只保存最终键，无法据此确认来源。 | **采纳同步和异步统一返回调用号。** 在共享登记表记录调用号来源，下游可直接关联订单，也能避免将备用键误作业务调用号。 |
 | [网关实测](P0-GATEWAY.md)中一次 503 对应三次后端调用和一次网关请求。[十页文档样本](../../results/unlimited-ocr-2/20261207-real-maas-document-token-receipt/measurement.json)中一次请求的标准输入为 12,198 个 token，文档去重后为 9,045 个。 | 网关计数无法推导业务成功，普通输入计数也无法替代文档计数。保留模型适配器的校验和计量职责。 |
 | [E16 测试库快照](ENHANCEMENTS.md#e16-success-metering)中两张事件表合计约 42 MB。改查业务表的一次分组查询由 6.53 ms 增至 9.43 ms。 | 删表解决不了前两项对账问题。先保持监控和清理工具可用，另按 #140 的同负载标准判断是否改成视图。 |
 
@@ -81,7 +82,7 @@ Token 是模型处理输入和生成输出时使用的计数单位。不同模�
 | 入口 | 调用号关联的执行来源 |
 |---|---|
 | 同步 Chat、Responses，含流式和支持的同步单图请求 | 该次同步执行 |
-| 异步 `/maas/v1/tasks` 和 `/maas/v1/ocr` | 该次提交创建的任务。下游收到 `task_id` 后保存映射，受理响应丢失时可凭调用号查回 |
+| 异步 `/maas/v1/tasks` 和 `/maas/v1/ocr` | 该次提交创建的任务。`task_id` 用于查询任务和获取结果，受理响应丢失时可凭调用号查回。对账可直接用调用号关联订单 |
 
 服务密钥轮换后，只要新凭据仍获授权且属于原项目，就能继续核对。探针走现有独立身份。新接入使用 `X-Request-ID` 诊断，非流式的 `X-Usage-ID` 继续指向已提交收据。流式开头不预告成功，不插入自定义流事件。
 
@@ -184,6 +185,8 @@ stream = client.with_options(max_retries=0).chat.completions.create(
 
 幂等指同一次调用重复提交也只受理一次。新增共享登记表 `usage_requests`，主键为 `(project, client_request_id)`。每行记录 `source_type` 和 `source_id`，同步指向 `sync_activity.token`，异步指向 `tasks.id`。对 `(project, source_type, source_id)` 加唯一约束，防止同一执行绑定多个调用号。执行状态和用量仍从原表读取。
 
+登记表用 `is_explicit` 记录调用号来源。首次受理时，只有下游通过 `Idempotency-Key` 显式传入合规调用号才记为 `true`。在[快捷入口选取备用键](../../maas_platform/api.py)前判断，重试不改变首次登记的来源。备用键也可能是 UUID，不能仅凭格式判断能否在列表中返回。
+
 1. **校验调用号。** 启用强制传号后，所有同步、异步入口都要求显式传入一个 `Idempotency-Key`，缺失、重复或不符合小写标准 UUIDv4 格式时返回 422。[OCR 快捷入口](../api/CONSUMER-OCR.md#当前异步接口)也不能回退到诊断 ID、正文或随机键。兼容期的旧键处理见[切换顺序](#切换顺序)。
 2. **同一事务登记。** 每次提交都重新鉴权。排队、容量检查和[远程输入下载](../../maas_platform/task_image_url.py)前先查登记，最终在[同步准入](../../maas_platform/sync_ingress.py)或[异步受理](../../maas_platform/service.py)的准入锁内复查。首次受理时，登记行与同步活动或异步任务在同一事务提交，提交后才能派发。仅等待容量、受理前拒绝或事务回滚均不占号。并发插入由主键裁决，冲突方重读已提交记录并按下表处理。
 3. **核对请求内容。** 同步活动保存协议、摘要版本和请求摘要，覆盖操作、规范模型、原请求参数、输入及流式选项，排除凭据和诊断 ID。只保存摘要，不保存提示词或图片。异步沿用[任务请求摘要和兼容规则](../../maas_platform/task_submission.py)。默认值或模型版本变化不能触发原调用重新执行。
@@ -225,13 +228,14 @@ stream = client.with_options(max_retries=0).chat.completions.create(
 两个模式都直接在 `items[]` 返回收据字段，按 `items[].id` 去重。列表读取时平铺两个对账字段，保留原收据 JSON、单笔查询和结果文件的结构。
 
 - `usage_seq` 是十进制字符串。历史未编号行在普通查询中为 `null`，不参与增量读取。
-- `client_request_id` 由同步执行按项目和来源关联登记表取得。无键同步和异步均返回 `null`，避免批量披露异步幂等键。异步用 `items[].source_id` 关联任务，映射丢失时按原调用号查回 `task_id` 和 `usage.id`。
+- **同步和异步都返回 `items[].client_request_id`。** 普通查询和增量对账按 `(project, source_type, source_id)` 左连接 `usage_requests`，关联前将历史 `task` 归为 `async`。`is_explicit=true` 时返回下游首次提交的调用号。异步的 `source_id` 仍为任务 ID。
+- 无登记或 `is_explicit=false` 时保留收据，`client_request_id` 为 `null`。这包括无键调用、备用键和来源不明的历史键。不得用任务 ID、诊断 ID 或 `tasks.idempotency_key` 补值。启用强制传号后受理的新调用若缺号，须告警并挂起该笔计价。
 
-首次同步使用 `GET /maas/v1/usages?after_seq=0`。此后从已持久化的最后序号继续。每轮首页省略 `through_seq`，服务端用一条查询或只读可重复读事务，从同一数据库快照取得已提交上界和首批收据。后续页携带该上界，期间新增的收据留给下一轮。
+首次增量对账使用 `GET /maas/v1/usages?after_seq=0`。此后从已持久化的最后序号继续。每轮首页省略 `through_seq`，服务端用一条查询或只读可重复读事务，从同一数据库快照取得已提交上界和首批收据。后续页携带该上界，期间新增的收据留给下一轮。
 
 序号按整数比较，取值为非负 `bigint`。空值、非十进制整数、负数、溢出或 `after_seq > through_seq` 返回 `422 INPUT_INVALID`。若进度或指定上界超过数据库已提交上界，或应读区间出现缺号，停止读取并告警，不能返回成功空页或跳号推进。
 
-**示例。** 下游已保存进度 41。请求 `GET /maas/v1/usages?after_seq=41&limit=1`，本轮上界为 43。第一页返回第 42 笔。
+**示例。** 下游已保存进度 41。请求 `GET /maas/v1/usages?after_seq=41&limit=1`，本轮上界为 43。第一页返回第 42 笔同步调用的收据。
 
 ```json
 {
@@ -259,13 +263,44 @@ stream = client.with_options(max_retries=0).chat.completions.create(
 }
 ```
 
-保存第 42 笔后，请求 `GET /maas/v1/usages?after_seq=42&through_seq=43&limit=1`。即使第 44 笔已提交，本页也只返回第 43 笔，`next_after_seq="43"`，`has_more=false`。下一轮请求 `GET /maas/v1/usages?after_seq=43` 才能取到第 44 笔。
+保存第 42 笔后，请求 `GET /maas/v1/usages?after_seq=42&through_seq=43&limit=1`。第二页返回第 43 笔异步任务的收据，`client_request_id` 与创建任务时传入的调用号一致。
+
+```json
+{
+  "through_seq": "43",
+  "next_after_seq": "43",
+  "has_more": false,
+  "items": [{
+    "usage_seq": "43",
+    "client_request_id": "8c1576e5-95bc-4a90-a18a-73c8b36650fc",
+    "id": "usage_async_task_example",
+    "source_type": "async",
+    "source_id": "task_example",
+    "status": "final",
+    "model": "ocr.default",
+    "revision": "example-revision",
+    "recorded_at": "2026-12-18T03:01:00Z",
+    "successful_images": 1,
+    "tokens": {
+      "status": "unavailable",
+      "input_tokens": null,
+      "output_tokens": null,
+      "source": null,
+      "reason": "UPSTREAM_USAGE_ABSENT"
+    }
+  }]
+}
+```
+
+即使第 44 笔已提交，本轮也只读到第 43 笔。下一轮请求 `GET /maas/v1/usages?after_seq=43` 才能取到第 44 笔。
 
 `next_after_seq` 取本页最后一笔的 `usage_seq`，空页沿用 `after_seq`。`has_more` 等于 `next_after_seq < through_seq`。例如进度已到本轮上界时，返回 `{"items":[],"has_more":false,"next_after_seq":"43","through_seq":"43"}`。
 
 ### 下游如何只记一次
 
-1. 非流式响应、流式结束事件可用于即时展示。按调用号查到的 `usage` 和列表中的 `items[]` 共用同一导入逻辑，按收据的 `id` 唯一登记。比对收据内容时排除列表附加的 `usage_seq` 和 `client_request_id`，单独核验序号和调用关联。内容冲突或同一调用出现第二张收据时挂起并告警。
+非流式响应、流式结束事件可用于即时展示。按调用号查到的 `usage` 和列表中的 `items[]` 共用同一导入逻辑。
+
+1. 同步和异步都按 `client_request_id` 关联订单，按收据的 `id` 去重。单笔查询使用请求路径中的调用号，列表使用 `items[].client_request_id`。比对收据内容时排除列表附加的 `usage_seq` 和 `client_request_id`，单独核验序号和调用关联。内容冲突、调用号不一致或同一调用出现第二张收据时挂起并告警。
 2. 在下游同一数据库事务中保存本页收据、待核查项、`next_after_seq` 和未完成批次的 `through_seq`。写入失败不推进进度，重读时利用唯一约束去重。单笔查询和普通列表均不能推进增量进度。若并行导入，进度更新须校验原位置，避免覆盖进度。
 3. 可关联且单位有效才交给下游计价。订单尚未关联、用量缺失和冲突都持久化为待核查项，不能丢弃或阻塞后续页面。扣费也要以收据 ID 防重，外部扣款结果不明时先查原扣款记录，确认支持幂等后才按原键重试。MaaS 无法替下游保证扣款事务成功。
 4. `has_more=true` 时将 `next_after_seq` 作为下一页的 `after_seq`，保留原 `through_seq`。到达上界后保留进度，下一轮省略 `through_seq`。每批核对序号范围、唯一收据数和待核查数，按模型、版本分别核对输入、输出、页和张。账期按双方约定的时区和下游订单规则处理，迟到收据按原调用归属补核，不能只按自然日截止时间截断。
@@ -275,7 +310,7 @@ stream = client.with_options(max_retries=0).chat.completions.create(
 
 ### 切换顺序
 
-**历史调用号兼容。** 停止旧写入者后，按项目将 [`tasks.idempotency_key`](../../maas_platform/migrations/001_initial.sql) 中严格符合小写标准 UUIDv4 的键登记到 `usage_requests`，指向原任务。这样新同步请求不能复用旧任务的调用号。只迁移关联，不补收据或入账序号。历史任务无收据且无法确认计量结果时返回 `unknown`，不能据此扣费。
+**历史调用号兼容。** 停止旧写入者后，按项目将 [`tasks.idempotency_key`](../../maas_platform/migrations/001_initial.sql) 中严格符合小写标准 UUIDv4 的键登记到 `usage_requests`，指向原任务。来源无法确认的历史键和兼容期备用键标记为 `is_explicit=false`，仍占号防重，列表不披露键值。只迁移关联，不补收据或入账序号。历史任务无收据且无法确认计量结果时返回 `unknown`，不能据此扣费。
 
 兼容期保留原异步幂等规则，包括快捷入口的备用键。最终采用的键符合调用号格式时，必须走共享登记。其余旧键仍由任务表按原字符串去重，不转换为 UUID，不通过新查询接口暴露。无键同步调用沿用原行为，无法按号查账或防重。启用计费的凭据必须遵守[显式传号规则](#防止同一次调用被重复派发)。
 
@@ -297,6 +332,8 @@ stream = client.with_options(max_retries=0).chat.completions.create(
 | 调用方式 | 流式与非流式同步调用均为 `sync`，异步任务均为 `async`。按 `source_type=async` 筛选能查到历史异步收据，原 ID 不变且无重复 |
 | 单次查询 | 同步和异步都只传调用号。四种状态都返回正确的 `source_type`，只有异步返回 `task_id`。已入账时一次取得 `status=final` 和完整 `usage`，与按收据 ID 核验的结果、去掉两个列表附加字段后的收据逐字段一致。重复导入只记一次。其余三种状态返回 `usage: null`，无可见登记返回 404 |
 | 列表兼容 | 经客户入口省略 `after_seq` 时可筛选并用 `next_cursor` 翻页，能查到历史未编号收据。传 `after_seq=0` 时从第 1 笔起读取全部已编号收据。两种模式对同一收据返回相同的 `items[]` 字段 |
+| 列表调用号 | 覆盖流式、非流式、标准异步任务和 OCR 快捷入口。显式传号时，普通查询和增量对账均原样返回调用号。丢失异步受理响应后，仅凭列表调用号即可关联订单。按号查回的 `task_id` 与异步列表项的 `source_id` 相同 |
+| 兼容键 | 使用符合 UUID 格式的备用键、来源不明的历史键或无键调用时，适用的列表仍返回收据，调用号为 `null`。同号重试不改变披露规则，不影响分页或去重 |
 | 参数校验 | 从客户入口和应用分别验证。增量参数混用时间、模型、调用方式或 `cursor`，缺少 `after_seq` 却指定上界，序号为负、重复或区间反向，均返回 `422 INPUT_INVALID`。两种模式都验证 `limit` 的 1、500 和越界值 |
 | 对账翻页 | 按[分页示例](#列表项与增量进度)从 41 拉到 43，翻页期间提交的 44 在下一轮可见。进度等于上界时空页保留进度。区间缺号时告警且不推进 |
 | 项目内全局唯一 | 同项目不同凭据以同号分别提交同步和异步请求，覆盖两种先后顺序和并发。只有一方受理，另一方返回 `409 IDEMPOTENCY_CONFLICT`。查号始终指向已受理的一方，最多一张收据。首次受理事务回滚后不残留登记 |
