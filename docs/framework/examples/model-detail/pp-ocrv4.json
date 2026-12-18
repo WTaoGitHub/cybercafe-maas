@@ -1,0 +1,78 @@
+{
+  "id": "PP-OCRv4",
+  "object": "model",
+  "created": 1796356587,
+  "owned_by": "gpustack",
+  "input": [
+    "image"
+  ],
+  "output_formats": [
+    "ocr_json"
+  ],
+  "limits": {
+    "max_request_bytes": 20971520,
+    "image_types": [
+      "image/jpeg",
+      "image/png"
+    ],
+    "max_images": 1,
+    "max_total_image_bytes": 10485760,
+    "max_pixels_per_image": 20000000,
+    "execution_timeout_seconds": 25
+  },
+  "endpoints": {
+    "/maas/v1/chat/completions": {
+      "mode": "sync",
+      "streaming": false,
+      "required": [
+        "model",
+        "messages"
+      ],
+      "image_source": "data_url",
+      "json_string_at": "/choices/0/message/content"
+    },
+    "/maas/v1/ocr": {
+      "mode": "async",
+      "streaming": false,
+      "required": [
+        "model"
+      ],
+      "exactly_one_of": [
+        "image_base64",
+        "image_url"
+      ],
+      "optional": [
+        "language",
+        "return_boxes",
+        "request_id",
+        "max_attempts"
+      ],
+      "idempotency_key_required": false,
+      "fixed_task_timeout_seconds": 120
+    },
+    "/maas/v1/tasks": {
+      "mode": "async",
+      "streaming": false,
+      "required": [
+        "model",
+        "input"
+      ],
+      "exactly_one_of": [
+        "input.image.artifact_id",
+        "input.image.image_base64",
+        "input.image.image_url"
+      ],
+      "optional": [
+        "parameters.return_boxes",
+        "timeout_seconds",
+        "max_attempts"
+      ],
+      "idempotency_key_required": true,
+      "default_task_timeout_seconds": 120
+    }
+  },
+  "task_result": {
+    "path": "/maas/v1/tasks/{ident}",
+    "result_pointer": "/result"
+  }
+}

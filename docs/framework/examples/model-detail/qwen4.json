@@ -1,0 +1,79 @@
+{
+  "id": "qwen4-35b-a3b-ud-q4-k-xl",
+  "object": "model",
+  "created": 1797223764,
+  "owned_by": "gpustack",
+  "input": [
+    "text",
+    "image"
+  ],
+  "output_formats": [
+    "text",
+    "json_object",
+    "json_schema"
+  ],
+  "limits": {
+    "context_window_tokens": 33792,
+    "max_output_tokens": 8192,
+    "default_output_tokens": 512,
+    "max_request_bytes": 20971520,
+    "image_types": [
+      "image/jpeg",
+      "image/png"
+    ],
+    "max_images": 60,
+    "max_total_image_bytes": 10485760,
+    "max_pixels_per_image": 20000000,
+    "execution_timeout_seconds": 120
+  },
+  "endpoints": {
+    "/maas/v1/chat/completions": {
+      "mode": "sync",
+      "streaming": true,
+      "required": [
+        "model",
+        "messages"
+      ],
+      "optional": [
+        "stream",
+        "stream_options",
+        "max_completion_tokens",
+        "max_tokens",
+        "temperature",
+        "top_p",
+        "seed",
+        "response_format"
+      ],
+      "image_source": "data_url",
+      "image_roles": [
+        "user"
+      ],
+      "at_most_one_of": [
+        "max_completion_tokens",
+        "max_tokens"
+      ]
+    },
+    "/maas/v1/responses": {
+      "mode": "sync",
+      "streaming": true,
+      "required": [
+        "model",
+        "input"
+      ],
+      "optional": [
+        "instructions",
+        "stream",
+        "max_output_tokens",
+        "temperature",
+        "top_p",
+        "seed",
+        "text.format"
+      ],
+      "image_source": "data_url",
+      "image_roles": [
+        "user",
+        "assistant"
+      ]
+    }
+  }
+}
