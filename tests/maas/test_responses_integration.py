@@ -8,6 +8,8 @@ import httpx
 from PIL import Image
 import pytest
 
+from maas_platform.metering import persist, receipt
+from maas_platform.model_ids import PUBLIC_MODEL_IDS
 from maas_platform.recovery import probe_registered_models
 from maas_platform.responses_connector import VISION_CHAT_MODEL, VISION_MODELS, responses_input
 from test_chat_integration import MODEL, ROUTE, CHAT, BODY, chat_env, apply_ready_capacity, completion, mock_upstream
@@ -122,7 +124,7 @@ def test_unlisted_model_remains_callable_only_when_authorized(models, monkeypatc
     monkeypatch.setattr(service.auth, 'client', httpx.Client(transport=httpx.MockTransport(auth)))
     listing = client.get('/maas/v1/models', headers=headers())
     assert listing.status_code == 200
-    assert [item['id'] for item in listing.json()['data']] == [MODEL, listed]
+    assert [item['id'] for item in listing.json()['data']] == [PUBLIC_MODEL_IDS[MODEL], PUBLIC_MODEL_IDS[listed]]
 
     sent = []
 
@@ -140,9 +142,10 @@ def test_unlisted_model_remains_callable_only_when_authorized(models, monkeypatc
 
 @pytest.mark.parametrize('stream', [False, True])
 @pytest.mark.parametrize('requested,name', [(m, m) for m in (MODEL, *VISION_MODELS)] +
-                         [('Qwen4-35B-A3B-Lite', VISION_CHAT_MODEL)])
+                         [(PUBLIC_MODEL_IDS[m], m) for m in (MODEL, VISION_CHAT_MODEL)])
 def test_authorized_default_thinking_and_receipt(models, stream, requested, name):
     client, service = models
+    public = PUBLIC_MODEL_IDS.get(name, name)
     sent = []
     payload = {**REQUEST, 'model': requested, 'stream': stream}
     if name != MODEL:
@@ -171,14 +174,14 @@ def test_authorized_default_thinking_and_receipt(models, stream, requested, name
         assert 'x-usage-id' not in r.headers and r.headers['x-accel-buffering'] == 'no'
         assert '[DONE]' not in r.text and 'event: response.completed' in r.text
         created, delta, terminal = records(r)
-        assert created['response']['model'] == name and delta['type'] == 'response.output_text.delta'
+        assert created['response']['model'] == public and delta['type'] == 'response.output_text.delta'
         value = terminal['response']
     else:
         value = r.json()
-    assert value['model'] == name and value['usage'] == USAGE
+    assert value['model'] == public and value['usage'] == USAGE
     url = '/maas/v1/usages'
     usage, = client.get(url, headers=headers(), params={'source_type': 'sync', 'model': name}).json()['items']
-    assert usage['model'] == name and usage['revision'] == service.model(name)['revision']
+    assert usage['model'] == public and usage['revision'] == service.model(name)['revision']
     assert not {'successful_images','successful_pages'} & usage.keys()
     assert usage['tokens'] == dict(status='available', source='upstream_reported', input_tokens=27,
                                    output_tokens=3, reason=None)
@@ -186,6 +189,36 @@ def test_authorized_default_thinking_and_receipt(models, stream, requested, name
         assert r.headers['x-usage-id'] == usage['id']
     assert client.get(url + '/' + usage['id'], headers=headers()).json() == usage
     assert client.get(url + '/' + usage['id'], headers=headers('b')).status_code == 404
+    with service.db.transaction() as db:
+        row = db.execute('SELECT receipt FROM ocr_usage_records WHERE id=%s', (usage['id'],)).fetchone()
+        assert row['receipt'] == {**usage, 'model': name}
+
+
+@pytest.mark.parametrize('name', [MODEL, VISION_CHAT_MODEL])
+def test_external_ids_on_existing_receipts_and_cross_name_pagination(models, name):
+    client, service = models
+    public = PUBLIC_MODEL_IDS[name]
+    url = '/maas/v1/usages'
+    # The revision and generated text can contain the logical key. Only the model field changes.
+    old = receipt('sync', 'previous', name, name + '-v1', tokens_only=True)
+    with service.db.transaction() as db:
+        persist(db, 'a', old)
+    mock_upstream(client, lambda req: reply(json.loads(req.content), result(text=name)))
+    r = client.post(PATH, headers=headers(), json={**REQUEST, 'model': public})
+    assert r.json()['output'][0]['content'][0]['text'] == name
+    first = client.get(url, headers=headers(), params={'model': name, 'limit': 1}).json()
+    expected = {**old, 'model': public}
+    assert first['items'] == [expected] and first['has_more']
+    assert client.get(url + '/' + old['id'], headers=headers()).json() == expected
+    second = client.get(url, headers=headers(), params={'model': public, 'cursor': first['next_cursor']}).json()
+    current, = second['items']
+    assert not second['has_more'] and current['id'] == r.headers['x-usage-id'] and current['model'] == public
+    for spelling in (name, public):
+        assert client.get(url, headers=headers(), params={'model': spelling}).json()['items'] == [expected, current]
+    if name == VISION_CHAT_MODEL:
+        assert client.get(url, headers=headers(), params={'model': 'Qwen4-35B-A3B-Lite'}).json()['items'] == []
+    with service.db.transaction() as db:
+        assert db.execute('SELECT receipt FROM ocr_usage_records WHERE id=%s', (old['id'],)).fetchone()['receipt'] == old
 
 
 def test_rejections_before_admission(models):
@@ -193,6 +226,10 @@ def test_rejections_before_admission(models):
     mock_upstream(client, lambda _: pytest.fail('Rejected input reached GPUStack'))
     assert client.post(PATH, json=REQUEST).status_code == 401
     assert client.post(PATH, json=REQUEST, headers=headers('b')).status_code == 403
+    assert client.post(PATH, json={**REQUEST, 'model': 'Qwen4-35B-A3B-Lite'}, headers=headers()).status_code == 404
+    for name in (MODEL, VISION_CHAT_MODEL):
+        denied = client.post(PATH, json={**REQUEST, 'model': PUBLIC_MODEL_IDS[name]}, headers=headers('b'))
+        assert denied.status_code == 403
     assert client.post('/gpustack/v1/responses', json=REQUEST, headers=headers()).status_code == 404
     vision = VISION_MODELS[0]
     assert client.post(CHAT, json={**BODY, 'model': VISION_MODELS[1]}, headers=headers()).status_code == 422
@@ -235,7 +272,7 @@ def test_json_object_vision_responses(models, stream, truncated):
     r = client.post(PATH, json=payload, headers=headers())
     assert r.status_code == 200
     end = records(r)[-1]['response'] if stream else r.json()
-    assert end == {**obj, 'model': VISION_CHAT_MODEL}
+    assert end == {**obj, 'model': PUBLIC_MODEL_IDS[VISION_CHAT_MODEL]}
     item, = client.get('/maas/v1/usages', headers=headers()).json()['items']
     assert item['tokens']['output_tokens'] == USAGE['output_tokens']
     assert r.headers.get('x-usage-id') == (None if stream else item['id'])
@@ -249,6 +286,7 @@ def test_json_object_restricted_to_public_vision_model(models, stream):
         payload = {**REQUEST, 'model': model, 'stream': stream, 'text': {'format': {'type': 'json_object'}}}
         r = client.post(PATH, json=payload, headers=headers())
         assert r.status_code == 422 and r.json()['error']['param'] == 'text.format'
+        assert VISION_CHAT_MODEL not in r.json()['error']['message']
     with service.db.transaction() as db:
         assert not db.execute('SELECT 1 FROM sync_activity').fetchone()
 
@@ -298,25 +336,27 @@ def test_output_limit_records_one_success(models, stream, name, usage, reason):
         end = terminal['response']
     else:
         end = r.json()
-    assert end == {**obj, 'model': name}
+    assert end == {**obj, 'model': PUBLIC_MODEL_IDS[name]}
     item, = client.get('/maas/v1/usages', headers=headers()).json()['items']
     if not stream:
         assert r.headers['x-usage-id'] == item['id']
-    assert item['model'] == name and item['status'] == 'final'
+    assert item['model'] == PUBLIC_MODEL_IDS[name] and item['status'] == 'final'
     if reason is None:
         assert item['tokens'] == dict(status='available', source='upstream_reported', input_tokens=2047,
                                       output_tokens=1, reason=None)
     else:
         assert item['tokens'] == dict(status='unavailable', source=None, input_tokens=None, output_tokens=None, reason=reason)
     with service.db.transaction() as db:
-        activity, = db.execute('SELECT token,state,outcome FROM sync_activity').fetchall()
-        assert activity == dict(token=item['source_id'], state='COMPLETED', outcome='SUCCEEDED')
-        assert db.execute('SELECT token FROM sync_usage_events').fetchall() == [{'token': item['source_id']}]
+        activity, = db.execute('SELECT token,model,state,outcome FROM sync_activity').fetchall()
+        assert activity == dict(token=item['source_id'], model=name, state='COMPLETED', outcome='SUCCEEDED')
+        assert db.execute('SELECT token,model FROM sync_usage_events').fetchall() == [
+            {'token': item['source_id'], 'model': name}]
 
 
 @pytest.mark.parametrize('stream', [False, True])
 @pytest.mark.parametrize('name,status,details', [
     (MODEL, 'failed', {'reason': 'max_output_tokens'}),
+    (VISION_CHAT_MODEL, 'failed', None),
     (MODEL, 'incomplete', None),
     (MODEL, 'incomplete', 'max_output_tokens'),
     (VISION_CHAT_MODEL, 'incomplete', {'reason': 'content_filter'}),
@@ -331,6 +371,7 @@ def test_terminal_non_success(models, stream, name, status, details):
     r = client.post(PATH, json={**REQUEST, 'model': name, 'stream': stream}, headers=headers())
     assert r.status_code == 200 and 'private failure' not in r.text
     end = records(r)[-1]['response'] if stream else r.json()
+    assert end['model'] == PUBLIC_MODEL_IDS.get(name, name)
     assert end['status'] == status and end['usage'] == USAGE and 'x-usage-id' not in r.headers
     assert not client.get('/maas/v1/usages', headers=headers()).json()['items']
     with service.db.transaction() as db:
@@ -401,7 +442,7 @@ def test_openai_sdk(models, stream, status, name):
     sdk = pytest.importorskip('openai')
     transport = pytest.importorskip('httpx2') if int(sdk.__version__.split('.')[0]) >= 3 else httpx
     client, _ = models
-    payload = {**REQUEST, 'model': name}
+    payload = {**REQUEST, 'model': PUBLIC_MODEL_IDS[name]}
     text = 'OK'
     if name == VISION_CHAT_MODEL:
         payload.update(input='Reply with JSON.', text={'format': {'type': 'json_object'}})
@@ -423,7 +464,9 @@ def test_openai_sdk(models, stream, status, name):
         if stream:
             created, delta, terminal = list(obj)
             assert created.type == 'response.created' and delta.delta == text and terminal.type == 'response.' + status
+            assert created.response.model == PUBLIC_MODEL_IDS[name]
             obj = terminal.response
+        assert obj.model == PUBLIC_MODEL_IDS[name]
         assert obj.status == status and obj.output_text == text and obj.usage.total_tokens == 30
         if name == VISION_CHAT_MODEL:
             assert obj.text.format.type == 'json_object'

@@ -4,6 +4,30 @@ from uuid import uuid4
 from test_integration import env
 from maas_platform import gpu_daily
 from maas_platform.gpu_daily_watch import cards_for, persist, seal_pending
+from maas_platform.model_ids import PUBLIC_MODEL_IDS
+from maas_platform.responses_connector import TEXT_MODEL, VISION_CHAT_MODEL
+
+
+def test_daily_report_displays_external_ids_without_changing_sealed_or_deployment_names(env):
+    client, service, *_ = env
+    day = date(2026, 11, 5)
+    start, _ = gpu_daily.bounds(day)
+    session = uuid4()
+    rows = [{'logical_model_name': name, 'gpustack_deployment_id': str(i),
+             'gpustack_deployment_name': name or 'no-mapping'}
+            for i, name in enumerate((TEXT_MODEL, VISION_CHAT_MODEL, None), 1)]
+    persist(service.db, start, session, {'GPU-a': rows})
+    persist(service.db, start + 30, session, {})
+    gpu_daily.seal(service.db, day)
+    path = f'/maas/v1/gpu-daily-reports/{day}'
+    response = client.get(path).json()
+    assert response['records'][0]['models'] == [
+        {**row, 'logical_model_name': PUBLIC_MODEL_IDS[row['logical_model_name']]} for row in rows[:2]
+    ] + [rows[2]]
+    assert client.get(path).json() == response
+    with service.db.transaction() as conn:
+        original = conn.execute('SELECT payload FROM e17.daily_reports WHERE day=%s', (day,)).fetchone()
+        assert original['payload']['records'][0]['models'] == rows
 
 
 def test_sealed_daily_report_is_queryable_without_credentials(env):

@@ -7,8 +7,8 @@ from pathlib import Path
 import pytest
 
 from maas_platform.model_ids import (
-    GENERATION_ALIASES, PUBLIC_MODEL_IDS, UNLISTED_MODELS,
-    build_catalog, digest, load_catalog, merge_catalogs, valid_model_id,
+    EXTERNAL_MODEL_IDS, PUBLIC_MODEL_IDS, UNLISTED_MODELS, build_catalog, digest,
+    external_model_id, external_record, input_model_id, load_catalog, merge_catalogs, valid_model_id,
 )
 from scripts.maas.accept_model import source_digest
 from scripts.maas.publish_models import parse_args, run
@@ -53,12 +53,17 @@ def load(root):
 
 
 def test_complete_static_declarations_and_precise_inputs(tmp_path):
-    lite, qwen = next(iter(GENERATION_ALIASES.items()))
-    keys = [*PUBLIC_MODEL_IDS, *UNLISTED_MODELS, qwen, 'qwen3.5-9b-fp8']
+    keys = [*PUBLIC_MODEL_IDS, *UNLISTED_MODELS]
     data = dict.fromkeys(keys, MODEL)
     catalog = load_catalog(write(tmp_path / 'catalog', data))
-    assert len(catalog) == 6 and len(catalog.exact) == len(catalog.names) == 10
-    assert catalog.exact[lite] == catalog.public[qwen] == qwen
+    assert len(catalog) == 6 and len(catalog.exact) == len(catalog.names) == 11
+    for key, external in EXTERNAL_MODEL_IDS.items():
+        assert catalog.exact[external] == catalog.exact[key] == input_model_id(external) == key
+        assert catalog.public[key] == external_model_id(key) == external
+        row = {'model': key, 'revision': key, 'message': {'model': key}}
+        assert external_record(row) == {**row, 'model': external}
+        assert row['model'] == key
+    assert external_model_id('ocr.default') == 'ocr.default'
     assert catalog.exact['PP-OCRv4'] == catalog.exact['ocr.default'] == 'ocr.default'
     assert 'pp-ocrv4' not in catalog.exact and 'private/route' not in catalog.exact
     assert all(catalog.exact[catalog.public[key]] == key for key in keys)
@@ -76,11 +81,43 @@ def test_names_are_ascii_path_segments(bad):
     assert valid_model_id('0' + '-._' + 'a' * 124)
 
 
-@pytest.mark.parametrize('bad', ['PP-OCRv4', 'pp-ocrv4', 'OCR.default', *GENERATION_ALIASES,
+@pytest.mark.parametrize('bad', ['PP-OCRv4', 'pp-ocrv4', 'OCR.default', *EXTERNAL_MODEL_IDS.values(),
                                  next(iter(UNLISTED_MODELS)).upper()])
 def test_unavailable_static_models_still_reserve_their_names(bad):
     with pytest.raises(ValueError, match='conflict'):
         build_catalog({bad: MODEL})
+
+
+@pytest.mark.parametrize('mapping', [
+    {'a': 'Same', 'b': 'Same'}, {'a': 'Same', 'b': 'SAME'}, {'a': 'B'},
+    {'a': 'PP-OCRv4'}, {'unknown': 'Typo'}, {'a': ''}, {'a': ['many']},
+])
+def test_external_ids_are_unambiguous(mapping):
+    with pytest.raises(ValueError):
+        build_catalog({'a': MODEL, 'b': MODEL}, mappings=mapping)
+
+
+def test_rename_and_rollback_do_not_reassign_or_accept_old_names(tmp_path):
+    key = 'qwen4-35b-a3b-ud-q4-k-xl'
+    lite = 'Qwen4-35B-A3B-Lite'
+    data = {key: MODEL}
+    old = build_catalog(data, mappings={}, aliases=[(lite, key)])
+    current = build_catalog(data, history=[('before', old.names)])
+    loaded = load_catalog(write(tmp_path / 'catalog', data), write(tmp_path / 'names', current.record()))
+    assert loaded.public[key] == EXTERNAL_MODEL_IDS[key]
+    assert lite not in loaded.exact and lite not in loaded.historical
+    assert loaded.names[lite]['status'] == 'retired'
+    retired = build_catalog({}, history=[('removed', loaded.names)])
+    assert lite not in retired.historical
+    assert lite not in build_catalog(data, history=[('restored', retired.names)]).exact
+    assert loaded.digest == old.digest
+    new = build_catalog(data, mappings={key: 'Next'}, history=[('current', loaded.names)])
+    assert new.exact == {key: key, 'Next': key}
+    restored = build_catalog(data, history=[('new', new.names), ('current', loaded.names)])
+    assert restored.public == loaded.public and restored.exact == loaded.exact
+    assert restored.names['Next']['status'] == 'retired'
+    with pytest.raises(ValueError, match='conflict'):
+        build_catalog(data, mappings={'qwen3.5-9b-fp8': 'Next'}, history=[('rollback', restored.names)])
 
 
 @pytest.mark.parametrize('raw', ['{"m":{},"m":{}}', '{"m":{"driver":"x","driver":"y"}}',

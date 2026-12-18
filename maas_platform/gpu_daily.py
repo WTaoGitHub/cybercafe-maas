@@ -6,6 +6,7 @@ from fastapi.responses import JSONResponse
 from psycopg.types.json import Jsonb
 
 from .gpu_time import BEIJING
+from .model_ids import external_model_id
 
 
 MAX_GAP = 120
@@ -74,6 +75,12 @@ def router(db):
             row = conn.execute('SELECT payload FROM e17.daily_reports WHERE day=%s', (day,)).fetchone()
         if not row:
             raise HTTPException(404, {'code': 'GPU_DAILY_REPORT_UNAVAILABLE'})
-        return JSONResponse(row['payload'], headers={'Cache-Control': 'no-store'})
+        # Project the decoded payload only. Never reseal a report or rename a deployment.
+        payload = row['payload']
+        for record in payload['records']:
+            for model in record['models']:
+                if model.get('logical_model_name'):
+                    model['logical_model_name'] = external_model_id(model['logical_model_name'])
+        return JSONResponse(payload, headers={'Cache-Control': 'no-store'})
 
     return routes

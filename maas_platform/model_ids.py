@@ -16,7 +16,6 @@ _DECLARATIONS = (
     ('qwen4-35b-a3b-ud-q4-k-xl', 'qwen4-35b-a3b-ud-q4-k-xl', False),
     ('qwen4-35b-a3b-ud-iq4-xs', 'qwen4-35b-a3b-ud-iq4-xs', False),
 )
-_ALIASES = (('Qwen4-35B-A3B-Lite', 'qwen4-35b-a3b-ud-q4-k-xl'),)
 # Discovery only. Explicit calls still require normal authorization.
 UNLISTED_MODELS = frozenset({'qwen4-35b-a3b-ud-iq4-xs'})
 
@@ -62,6 +61,22 @@ def read_object(path: Path, *, private=False):
         raise ValueError(f'{path}: cannot read file') from None
 
 
+# Load once per process, together with the release. Never change an ID mid-stream.
+EXTERNAL_MODEL_IDS = read_object(Path(__file__).with_name('model_id_mappings.json'))
+
+
+def external_model_id(name: str) -> str:
+    """Only explicitly mapped models change their response and receipt spelling."""
+    return EXTERNAL_MODEL_IDS.get(name, name)
+
+
+def external_record(row):
+    """Project a task or receipt for the wire without editing the stored object."""
+    if row is None or 'model' not in row:
+        return row
+    return {**row, 'model': external_model_id(row['model'])}
+
+
 def merge_catalogs(paths):
     data, sources = {}, {}
     for path in paths:
@@ -89,7 +104,10 @@ class Catalog(dict):
                     self.exact[name] = owner
                 if role in ('key+id', 'id'):
                     self.public[owner] = name
-            elif claim['status'] == 'retired' and role != 'key':
+            elif claim['status'] == 'retired' and role != 'key' and not (
+                    role == 'alias' and (owner in data or owner in EXTERNAL_MODEL_IDS)):
+                # A replaced public spelling stays reserved, but can no longer
+                # select receipts, even while the mapped model is offline.
                 self.historical[name] = owner
 
     def record(self):
@@ -164,7 +182,7 @@ def verify_record(record, source, data=None):
     return names
 
 
-def build_catalog(data, *, sources=None, history=(), declarations=_DECLARATIONS, aliases=_ALIASES):
+def build_catalog(data, *, sources=None, history=(), declarations=_DECLARATIONS, aliases=(), mappings=None):
     """Build occupied, callable and historical indexes from the entire candidate."""
     occupied, declared = {}, {}
     for i, (key, public, allow_key) in enumerate(declarations):
@@ -185,6 +203,17 @@ def build_catalog(data, *, sources=None, history=(), declarations=_DECLARATIONS,
         else:
             _register(occupied, key, key, 'key+alias' if allow_key else 'key', status, source)
             _register(occupied, public, key, 'id', status, source)
+    # Keep the original key+id claim for compatibility with v1/v2 history.
+    # The additional spelling uses the existing reservation format, but only
+    # one external ID per key can be configured. A removed spelling is retired.
+    if mappings is None:
+        mappings = EXTERNAL_MODEL_IDS if declarations is _DECLARATIONS else {}
+    for key, name in mappings.items():
+        if key not in declared or not valid_model_id(name):
+            raise ValueError(f'invalid external model ID mapping for {key!r}')
+        if name.lower() in occupied:
+            raise ValueError(f'model name conflict: external ID {name!r} for {key!r} already reserved')
+        _register(occupied, name, key, 'alias', 'active' if key in data else 'reserved', 'model_id_mappings.json')
     for i, (name, key) in enumerate(aliases):
         source = f'model_ids.py alias {i}'
         if not valid_model_id(key) or key not in declared:
@@ -208,7 +237,11 @@ def build_catalog(data, *, sources=None, history=(), declarations=_DECLARATIONS,
             if owner in ids:
                 raise ValueError(f'duplicate public IDs for {owner}: {ids[owner]} and {name} ({source})')
             ids[owner] = (name, str(source))
-    return Catalog(data, {name: claim for name, claim, _ in occupied.values()})
+    catalog = Catalog(data, {name: claim for name, claim, _ in occupied.values()})
+    for key, name in mappings.items():
+        if key in data:
+            catalog.public[key] = name
+    return catalog
 
 
 def load_catalog(path: Path, names_file: Path | None = None) -> Catalog:
@@ -228,7 +261,6 @@ def load_catalog(path: Path, names_file: Path | None = None) -> Catalog:
 # Derive compatibility maps only after checking the raw declarations for collisions.
 _static = build_catalog({key: {} for key, _, _ in _DECLARATIONS})
 PUBLIC_MODEL_IDS = {key: public for key, public in _static.public.items() if key != public}
-GENERATION_ALIASES = dict(_ALIASES)
 CATALOG_MODEL_IDS = {name: key for name, key in _static.exact.items() if name != key}
 
 

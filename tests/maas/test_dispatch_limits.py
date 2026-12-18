@@ -13,19 +13,51 @@ from maas_platform.capacity_admission import Admission, configuration
 from maas_platform.capacity_observe import publish
 from maas_platform.errors import ServiceError
 from maas_platform.maintenance import Maintenance
+from maas_platform.model_ids import PUBLIC_MODEL_IDS
+from maas_platform.responses_connector import TEXT_MODEL, VISION_CHAT_MODEL
 from maas_platform.sync_ingress import SyncIngress
+from test_chat_integration import chat_env
 from test_integration import env, headers, submit
+from test_responses_integration import models
+
+
+def operator_credentials(tmp_path, monkeypatch):
+    key = tmp_path / 'test_agent_operator'
+    key.write_text('test_agent_operator_' + 'x' * 32)
+    key.chmod(0o600)
+    monkeypatch.setenv('MAAS_DISPATCH_LIMIT_KEY_FILE', str(key))
+    return {'Authorization': 'Bearer ' + key.read_text()}
+
+
+def test_model_totals_use_external_ids_but_pool_controls_use_pool_keys(models, tmp_path, monkeypatch):
+    client, service = models
+    url = '/maas/ops/dispatch-limits'
+    operator = operator_credentials(tmp_path, monkeypatch)
+    who = service.auth.authenticate('gpustack_registered_a')
+    ingress = client.app.state.sync_ingress
+    names = (TEXT_MODEL, VISION_CHAT_MODEL)
+    tokens = [ingress.begin(who, name, 30) for name in names]
+    try:
+        with TestClient(create_app(service.settings, service.auth)) as ops:
+            state = ops.get(url, headers=operator).json()
+            update = ops.post(url, headers=operator, json={'pool': TEXT_MODEL, 'limit': 1}).json()
+            for data in (state, update):
+                assert data['in_flight'] == 2
+                assert data['in_flight_by_model'] == {PUBLIC_MODEL_IDS[name]: 1 for name in names}
+                for name in names:
+                    assert data['pools'][name]['in_flight'] == 1
+                    assert PUBLIC_MODEL_IDS[name] not in data['pools']
+            assert update['pools'][TEXT_MODEL]['operator_limit'] == 1
+    finally:
+        for token in tokens:
+            ingress.finish(token, True)
 
 
 def test_operator_drains_native_dispatch_and_retry(env, tmp_path, monkeypatch):
     client, service, settings, auth, _ = env
     url = '/maas/ops/dispatch-limits'
     assert client.get(url).status_code == 404
-    key = tmp_path / 'test_agent_operator'
-    key.write_text('test_agent_operator_' + 'x' * 32)
-    key.chmod(0o600)
-    monkeypatch.setenv('MAAS_DISPATCH_LIMIT_KEY_FILE', str(key))
-    operator = {'Authorization': 'Bearer ' + key.read_text()}
+    operator = operator_credentials(tmp_path, monkeypatch)
     routes = {'mock.echo': 1, 'mock.alias': 1}
     catalog = {name: dict(driver='mock', revision='1', max_runtime_s=30,
                           upstream_model='test_agent_model') for name in routes}

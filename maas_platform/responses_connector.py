@@ -6,6 +6,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_valida
 
 from .consumer_ocr import decode_base64, validate_image
 from .errors import ServiceError
+from .model_ids import external_model_id
 
 RESPONSES_DRIVER = 'gpustack.responses'
 TEXT_MODEL = 'qwen3.5-9b-fp8'
@@ -184,7 +185,7 @@ def responses_input(body, byte_limit):
     if req.seed is not None and not vision:
         raise invalid('seed', 'Seed is supported only on Qwen4')
     if req.text and isinstance(req.text.format, JsonObjectFormat) and req.model != VISION_CHAT_MODEL:
-        raise invalid('text.format', f'JSON object mode requires {VISION_CHAT_MODEL}')
+        raise invalid('text.format', f'JSON object mode requires {external_model_id(VISION_CHAT_MODEL)}')
     if req.text and isinstance(req.text.format, SchemaFormat):
         if not vision:
             raise invalid('text.format', 'JSON Schema requires a Qwen4 model')

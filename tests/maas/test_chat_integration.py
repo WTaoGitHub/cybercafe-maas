@@ -13,11 +13,13 @@ from maas_platform.capacity_admission import configuration
 from maas_platform.capacity_observe import publish
 from maas_platform.chat_connector import chat_input
 from maas_platform.maintenance import Maintenance
+from maas_platform.model_ids import PUBLIC_MODEL_IDS
 from maas_platform.recovery import probe_registered_models
 from test_integration import env, headers
 
 
 MODEL = 'qwen3.5-9b-fp8'
+PUBLIC_MODEL = PUBLIC_MODEL_IDS[MODEL]
 ROUTE = 'test_agent_chat_upstream'
 CHAT = '/maas/v1/chat/completions'
 BODY = {'model': MODEL, 'messages': [{'role': 'user', 'content': 'Reply with OK.'}]}
@@ -77,7 +79,8 @@ def mock_upstream(client, upstream):
         transport=httpx.MockTransport(upstream), **options)
 
 
-def test_text_chat_contract_and_token_receipt(chat_env):
+@pytest.mark.parametrize('requested', [MODEL, PUBLIC_MODEL])
+def test_text_chat_contract_and_token_receipt(chat_env, requested):
     client, _ = chat_env
     forwarded = []
 
@@ -87,14 +90,15 @@ def test_text_chat_contract_and_token_receipt(chat_env):
         return completion()
 
     mock_upstream(client, upstream)
-    reply = client.post(CHAT, headers=headers(), json={**BODY, 'min_tokens': 1, 'max_completion_tokens': 12})
+    reply = client.post(CHAT, headers=headers(),
+                        json={**BODY, 'model': requested, 'min_tokens': 1, 'max_completion_tokens': 12})
     assert reply.status_code == 200, reply.text
-    assert reply.json()['model'] == MODEL
+    assert reply.json()['model'] == PUBLIC_MODEL
     assert forwarded == [{**BODY, 'model': ROUTE, 'stream': False, 'max_tokens': 12, 'min_tokens': 1,
                           'chat_template_kwargs': {'enable_thinking': False}}]
     usage_id = reply.headers['X-Usage-ID']
     receipt = client.get('/maas/v1/usages/' + usage_id, headers=headers()).json()
-    assert receipt['source_type'] == 'sync' and receipt['model'] == MODEL
+    assert receipt['source_type'] == 'sync' and receipt['model'] == PUBLIC_MODEL
     assert receipt['tokens'] == {'status': 'available', 'input_tokens': 9, 'output_tokens': 1,
                                  'source': 'upstream_reported', 'reason': None}
     assert {'successful_images', 'successful_pages'}.isdisjoint(receipt)
@@ -110,6 +114,7 @@ def test_text_chat_rejects_unsupported_calls_before_forwarding(chat_env):
 
     mock_upstream(client, upstream)
     assert client.post(CHAT, headers=headers('b'), json=BODY).status_code == 403
+    assert client.post(CHAT, headers=headers('b'), json={**BODY, 'model': PUBLIC_MODEL}).status_code == 403
     assert client.post(CHAT, headers=headers(), json={**BODY, 'model': ROUTE}).status_code == 404
     for extra in [{'chat_template_kwargs': {'enable_thinking': True}},
                   {'stream': True, 'chat_template_kwargs': {'enable_thinking': True}},

@@ -11,6 +11,7 @@ import httpx
 import pytest
 
 from maas_platform.chat_connector import VISION_CHAT_MODEL as MODEL, vision_chat_input
+from maas_platform.model_ids import PUBLIC_MODEL_IDS, input_model_id
 from test_chat_integration import CHAT, chat_env, completion, mock_upstream
 from test_chat_stream_integration import DONE, TERMINAL, USAGE, WORD, Upstream, frame, records, response
 from test_integration import env, headers
@@ -26,7 +27,7 @@ def photo():
 
 
 BODY = {'model': MODEL, 'messages': [message('Reply with OK.')]}
-LITE = 'Qwen4-35B-A3B-Lite'
+LITE = PUBLIC_MODEL_IDS[MODEL]
 FORMAT = {'type': 'json_schema', 'json_schema': {k: v for k, v in SCHEMA.items() if k != 'type'}}
 
 
@@ -68,17 +69,18 @@ def test_native_multimodal_and_metering(models, stream, include_usage, name, fmt
     if stream:
         frames = records(r)
         assert r.text.endswith('data: [DONE]\n\n')
-        assert all(item['model'] == MODEL for item in frames)
+        assert all(item['model'] == LITE for item in frames)
         assert ('usage' in frames[-1]) == include_usage
         text = ''.join(c['delta'].get('content', '') for item in frames for c in item['choices'])
     else:
-        assert r.json()['model'] == MODEL
+        assert r.json()['model'] == LITE
         text = r.json()['choices'][0]['message']['content']
     assert json.loads(text) == {'ok': True}
     receipt, = client.get('/maas/v1/usages', headers=headers()).json()['items']
     if name == LITE:
         assert client.get('/maas/v1/usages', headers=headers(), params={'model': LITE}).json()['items'] == [receipt]
-    assert receipt['model'] == MODEL and 'successful_images' not in receipt
+    assert receipt['model'] == LITE and 'successful_images' not in receipt
+    assert client.get('/maas/v1/usages/' + receipt['id'], headers=headers()).json() == receipt
     assert receipt['tokens']['input_tokens'] == 9 and receipt['tokens']['output_tokens'] == 1
     if not stream:
         assert receipt['id'] == r.headers['x-usage-id']
@@ -113,6 +115,7 @@ def test_reject_before_dispatch(models):
     mock_upstream(client, lambda _: pytest.fail('Invalid request reached the engine'))
     assert client.post(CHAT, headers=headers('b'), json=BODY).status_code == 403
     assert client.post(CHAT, headers=headers('b'), json={**BODY, 'model': LITE}).status_code == 403
+    assert client.post(CHAT, headers=headers(), json={**BODY, 'model': 'Qwen4-35B-A3B-Lite'}).status_code == 404
     assert client.post('/gpustack/v1/chat/completions', headers=headers(), json=BODY).status_code == 422
     img = photo()
     for extra in [
@@ -160,7 +163,9 @@ def test_published_chat_examples_match_runtime():
     spec = json.loads((Path(__file__).resolve().parents[2] / 'docs/api/openapi.json').read_text())
     examples = spec['paths'][CHAT]['post']['requestBody']['content']['application/json']['examples']
     for key, stream in [('visionChat', False), ('visionChatStream', True)]:
-        args = vision_chat_input(examples[key]['value'], 10 * 1024**2)
+        body = examples[key]['value']
+        assert body['model'] == LITE
+        args = vision_chat_input({**body, 'model': input_model_id(body['model'])}, 10 * 1024**2)
         assert args['model'] == MODEL and args['stream'] is stream
         assert args['response_format']['type'] == 'json_schema'
         assert sum(p['type'] == 'image_url' for p in args['messages'][0]['content']) == 2

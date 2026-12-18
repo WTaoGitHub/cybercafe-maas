@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from .capacity import Name
 from .capacity_admission import configuration, read_budget
 from .errors import ServiceError
+from .model_ids import external_model_id
 from .operator_auth import operator_bearer
 
 
@@ -71,7 +72,8 @@ def dispatch_limits(service, change=None):
         return {'paused': state['paused'], 'ready_policy_active': policy is not None,
                 'fresh_budget': budget is not None, 'operator_limit': caps.get(''),
                 'effective_limit': effective_limit,
-                'in_flight': sum(by_model.values()), 'in_flight_by_model': by_model, 'pools': pools}
+                'in_flight': sum(by_model.values()),
+                'in_flight_by_model': {external_model_id(k): n for k, n in by_model.items()}, 'pools': pools}
 
 
 def router(service):

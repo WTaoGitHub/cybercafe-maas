@@ -17,7 +17,8 @@ from maas_platform.responses_connector import TEXT_MODEL, VISION_CHAT_MODEL
 PATH = '/maas/v1/models'
 PP = 'ocr.default'
 HIDDEN = 'qwen4-35b-a3b-ud-iq4-xs'
-LITE = 'Qwen4-35B-A3B-Lite'
+LITE = 'Qwen4-35B-A3B-Lite-EDL'
+POA = 'Qwen3.5-9B-FP8-POA'
 AUTH = {'Authorization': 'Bearer key-a'}
 
 
@@ -96,7 +97,8 @@ def test_list_detail_and_alias_contract(discovery):
     d = discovery
     listed = _get(d).json()['data']
     assert d.calls[0] == (b'/v1/models', None)
-    assert [item['id'] for item in listed] == sorted(['PP-OCRv4', 'OvisOCR3', TEXT_MODEL, VISION_CHAT_MODEL])
+    owners = {'PP-OCRv4': PP, 'OvisOCR3': 'ocr.ovisocr3', POA: TEXT_MODEL, LITE: VISION_CHAT_MODEL}
+    assert [item['id'] for item in listed] == sorted(owners)
     for item in listed:
         assert set(item) == {'id', 'object', 'created', 'owned_by'}
         d.calls.clear()
@@ -104,13 +106,11 @@ def test_list_detail_and_alias_contract(discovery):
         assert item.items() <= detail.items()
         assert 'private' not in str(detail) and 'do-not-disclose' not in str(detail)
         assert not {'alias', 'aliases', 'name'} & detail.keys()
-        owner = {'PP-OCRv4': PP, 'OvisOCR3': 'ocr.ovisocr3'}.get(item['id'], item['id'])
+        owner = owners[item['id']]
         assert d.calls == [(b'/v1/models', None), (b'/token-auth', 'private/' + owner)]
+        assert _get(d, '/' + owner).json() == detail
         if owner == TEXT_MODEL:
             assert detail['limits']['context_window_tokens'] == 2048
-        else:
-            alias = LITE if owner == VISION_CHAT_MODEL else owner
-            assert _get(d, '/' + alias).json() == detail
     assert d.client.get(PATH + '/PP-OCRv4/capabilities', headers=AUTH).status_code == 404
     assert d.client.post(PATH, headers=AUTH).status_code == 405
 
@@ -134,7 +134,9 @@ def test_non_disclosure_for_all_hidden_cases(discovery):
     d = discovery
     limited = {'Authorization': 'Bearer key-b'}
     assert [m['id'] for m in _get(d, headers=limited).json()['data']] == ['PP-OCRv4']
-    for name, headers in [('unknown', AUTH), (HIDDEN, AUTH), ('pp-ocrv4', AUTH), (LITE, limited)]:
+    for name, headers in [('unknown', AUTH), (HIDDEN, AUTH), ('pp-ocrv4', AUTH),
+                          ('Qwen4-35B-A3B-Lite', AUTH), (LITE.lower(), AUTH), (POA.lower(), AUTH),
+                          (LITE, limited), (POA, limited)]:
         d.calls.clear()
         r = _get(d, '/' + name, headers)
         assert r.status_code == 404 and len(d.calls) == 1
@@ -142,7 +144,7 @@ def test_non_disclosure_for_all_hidden_cases(discovery):
                                          retryable=False, request_id=r.headers['x-request-id'])
     d.denied.add('private/' + VISION_CHAT_MODEL)
     assert _get(d, '/' + LITE).status_code == 404
-    assert VISION_CHAT_MODEL not in {m['id'] for m in _get(d).json()['data']}
+    assert LITE not in {m['id'] for m in _get(d).json()['data']}
     d.listing['data'] = []
     assert _get(d, '/PP-OCRv4').status_code == 404
     assert _get(d).json()['data'] == []

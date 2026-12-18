@@ -6,7 +6,8 @@ from threading import BoundedSemaphore, Event
 import httpx
 import pytest
 
-from test_chat_integration import BODY, CHAT, MODEL, ROUTE, apply_ready_capacity, chat_env, completion, mock_upstream
+from test_chat_integration import (BODY, CHAT, MODEL, PUBLIC_MODEL, ROUTE, apply_ready_capacity, chat_env,
+                                   completion, mock_upstream)
 from test_integration import env, headers
 
 
@@ -48,7 +49,8 @@ def records(reply):
 
 
 @pytest.mark.parametrize('include_usage', [False, True])
-def test_stream_rewrites_model_and_meters_only_once(chat_env, include_usage):
+@pytest.mark.parametrize('requested', [MODEL, PUBLIC_MODEL])
+def test_stream_rewrites_model_and_meters_only_once(chat_env, include_usage, requested):
     client, _ = chat_env
     split = WORD.index('北'.encode()) + 1
     stream = Upstream(WORD[:split], WORD[split:] + TERMINAL[:7], TERMINAL[7:] + USAGE + DONE[:8], DONE[8:])
@@ -60,7 +62,7 @@ def test_stream_rewrites_model_and_meters_only_once(chat_env, include_usage):
         return response(stream)
 
     mock_upstream(client, upstream)
-    body = {**BODY, 'stream': True, 'min_tokens': 1}
+    body = {**BODY, 'model': requested, 'stream': True, 'min_tokens': 1}
     if include_usage:
         body['stream_options'] = {'include_usage': True}
     reply = client.post(CHAT, headers=headers(), json=body)
@@ -69,12 +71,13 @@ def test_stream_rewrites_model_and_meters_only_once(chat_env, include_usage):
     assert reply.text.endswith('data: [DONE]\n\n') and stream.closed
     chunks = records(reply)
     assert chunks[0]['choices'][0]['delta']['content'] == '北京'
-    assert {x['model'] for x in chunks} == {MODEL}
+    assert {x['model'] for x in chunks} == {PUBLIC_MODEL}
     assert len(chunks) == (3 if include_usage else 2)
     if include_usage:
         assert chunks[-1]['choices'] == [] and chunks[-1]['usage']['total_tokens'] == 10
     received = client.get('/maas/v1/usages', headers=headers()).json()['items']
     item, = received
+    assert item['model'] == PUBLIC_MODEL
     assert item['source_type'] == 'sync' and item['tokens']['input_tokens'] == 9
 
 

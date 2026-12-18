@@ -19,7 +19,7 @@ from .service import TaskService
 from .sync_ingress import SyncIngress
 from .consumer_ocr import AsyncConsumerOCRRequest, supports_shortcut
 from .metering import UsageType, select_usage
-from .model_ids import input_model_id
+from .model_ids import external_record, input_model_id
 from .model_detail import ModelDetail
 from .model_snapshot import load_snapshot
 from .model_discovery import list_visible_models, retrieve_model
@@ -39,7 +39,7 @@ def inference_model_id(name):
 
 
 def task_response(row):
-    task = row.copy()
+    task = external_record(row)
     status = task.pop('state')
     code = task.pop('error_code')
     error = None
@@ -206,7 +206,7 @@ def create_app(settings=None, auth=None):
     def submit_task(body, who, idempotency_key, *, legacy_response=False):
         body = body.model_copy(update={'model': inference_model_id(body.model)})
         row,created=service.submit(who,body,idempotency_key)
-        payload = row if legacy_response else task_response(row)
+        payload = external_record(row) if legacy_response else task_response(row)
         return JSONResponse(jsonable_encoder(payload),status_code=202 if created else 200,headers={'Location':'/maas/v1/tasks/'+row['id']})
 
     @app.post('/maas/v1/tasks', status_code=202, response_model=TaskResponse, responses={200: {'model': TaskResponse}})
@@ -237,15 +237,16 @@ def create_app(settings=None, auth=None):
 
     @app.get(TASK_DETAIL_PATH, response_model=TaskDetail)
     def get_task(ident: str, usage_type: UsageType | None = None, include_result: bool = True, who=Depends(identity)):
-        task = task_response(service.get(who, ident))
+        row = service.get(who, ident)
+        task = task_response(row)
         # Use the original receipt even if the model has left the catalog.
         usage = task['usage']
         if usage is not None:
             is_ocr = 'successful_images' in usage or 'successful_pages' in usage
-            task['usage'] = select_usage(usage, usage_type)
+            task['usage'] = external_record(select_usage(usage, usage_type))
         else:
             # Historical tasks predate OCR receipts.
-            is_ocr = task['model'].startswith(('ocr.', 'document.'))
+            is_ocr = row['model'].startswith(('ocr.', 'document.'))
         error = task['error']
         result = None
         if include_result and is_ocr and task['status'] == 'SUCCEEDED' and task['result_artifact_id']:
@@ -280,30 +281,22 @@ def create_app(settings=None, auth=None):
             if key not in ALLOWED_USAGE_LIST_PARAMS or key in seen:
                 raise ServiceError('INPUT_INVALID', 'Unsupported or duplicate query parameter', 422)
             seen.add(key)
-        return JSONResponse(
-            service.list_usages(
-                who,
-                start_time=start_time,
-                end_time=end_time,
-                source_type=source_type,
-                model=model,
-                limit=limit,
-                cursor=cursor,
-            ),
-            headers={'Cache-Control': 'no-store'},
-        )
+        page = service.list_usages(who, start_time=start_time, end_time=end_time,
+                                   source_type=source_type, model=model, limit=limit, cursor=cursor)
+        page['items'] = [external_record(row) for row in page['items']]
+        return JSONResponse(page, headers={'Cache-Control': 'no-store'})
 
     @app.get('/maas/v1/usages/{ident}')
     def usage(ident: str, request: Request, who=Depends(identity)):
         if request.query_params:
             raise ServiceError('INPUT_INVALID', 'Query parameters are not supported on this endpoint', 422)
-        return JSONResponse(service.usage(who, ident), headers={'Cache-Control': 'no-store'})
+        return JSONResponse(external_record(service.usage(who, ident)), headers={'Cache-Control': 'no-store'})
 
     @app.get('/maas/v1/tasks/{ident}/usage')
     def task_usage(ident: str, request: Request, who=Depends(identity)):
         if request.query_params:
             raise ServiceError('INPUT_INVALID', 'Query parameters are not supported on this endpoint', 422)
-        return JSONResponse(service.usage(who, ident, task=True), headers={'Cache-Control': 'no-store'})
+        return JSONResponse(external_record(service.usage(who, ident, task=True)), headers={'Cache-Control': 'no-store'})
 
     @app.get('/maas/v1/models', response_model=ModelList)
     def list_models(key=Depends(bearer_key)):

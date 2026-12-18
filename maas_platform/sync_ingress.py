@@ -19,6 +19,7 @@ from .responses_connector import TEXT_MODEL, response_metering_success, response
 from .responses_stream import ResponsesStreamResponse
 from .controller_capacity import local_slots
 from .errors import ServiceError
+from .model_ids import external_model_id, external_record
 from .pp_ocr_execution import ATTEMPT_HEADER, check_success_headers, finished
 from .quarantine import save_scope, blocks, unresolved
 
@@ -218,7 +219,7 @@ class SyncIngress:
             body = await run_in_threadpool(vision_chat_input, body, self.service.settings.max_input_bytes)
         elif protocol.chat == 'text':
             if 'min_tokens' in body and name != TEXT_MODEL:
-                raise ServiceError('SYNC_INPUT', 'min_tokens is supported only for qwen3.5-9b-fp8 text chat', 422)
+                raise ServiceError('SYNC_INPUT', f'min_tokens is supported only for {external_model_id(TEXT_MODEL)} text chat', 422)
             body = chat_input(body)
         endpoint = self.service.settings.gpustack_url + ('/v1/responses' if responses else '/v1/chat/completions')
         key = await run_in_threadpool(self.service.auth.key_for, who)
@@ -283,12 +284,13 @@ class SyncIngress:
                         if responses:
                             envelope = response_output(envelope, name)
                             confirmed = True
-                            raw = json.dumps(envelope, ensure_ascii=False, allow_nan=False).encode()
+                            # Keep the logical name on the envelope used for metering.
+                            raw = json.dumps(external_record(envelope), ensure_ascii=False, allow_nan=False).encode()
                         else:
                             if generation_chat:
                                 envelope = chat_output(envelope)
-                                if envelope.get('model') != name:
-                                    envelope['model'] = name
+                                if envelope.get('model') != external_model_id(name):
+                                    envelope['model'] = external_model_id(name)
                                     raw = json.dumps(envelope, ensure_ascii=False).encode()
                         output=map_output(bytes(raw)) if map_output else bytes(raw)
                         if len(output)>self.service.settings.max_output_bytes:

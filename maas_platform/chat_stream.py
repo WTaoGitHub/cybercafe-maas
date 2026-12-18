@@ -12,6 +12,7 @@ from starlette.responses import StreamingResponse
 
 from .errors import ServiceError
 from .metering import receipt, tokens_from_response
+from .model_ids import external_model_id
 
 
 LOG = logging.getLogger(__name__)
@@ -49,6 +50,7 @@ class SyncStreamResponse(StreamingResponse):
                  max_bytes, include_usage, request_id):
         self.upstream, self.stack, self.finish = upstream, stack, finish
         self.token, self.name, self.revision = token, name, revision
+        self.external_name = external_model_id(name)
         self.deadline, self.max_bytes = deadline, max_bytes
         self.include_usage, self.request_id = include_usage, request_id
         self.settled = False
@@ -113,7 +115,7 @@ class ChatStreamResponse(SyncStreamResponse):
                 frame = json.loads(data)
                 if not isinstance(frame, dict) or frame.get('object') != 'chat.completion.chunk':
                     break
-                frame['model'] = self.name
+                frame['model'] = self.external_name
                 choices = frame.get('choices')
                 if choices == []:
                     if 'usage' in frame:

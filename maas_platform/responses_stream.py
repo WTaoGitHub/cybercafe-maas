@@ -39,7 +39,7 @@ class ResponsesStreamResponse(SyncStreamResponse):
                     if response_id is not None and obj['id'] != response_id:
                         break
                     response_id = obj['id']
-                    obj['model'] = self.name
+                    obj['model'] = self.external_name
                 if kind in ('response.completed', 'response.incomplete', 'response.failed'):
                     response_output(obj, self.name, kind.split('.')[1])
                     success = response_metering_success(obj)
@@ -47,6 +47,8 @@ class ResponsesStreamResponse(SyncStreamResponse):
                     if success:
                         usage = receipt('sync', self.token, self.name, self.revision,
                                         tokens_from_response(obj, responses=True), tokens_only=True)
+                    # response_output restored the logical ID for the terminal checks.
+                    obj['model'] = self.external_name
                     encoded = encode_event(frame)
                     with CancelScope(shield=True):
                         fenced = await run_in_threadpool(self.finish, self.token, True, success, usage)
