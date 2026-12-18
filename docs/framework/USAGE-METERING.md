@@ -45,6 +45,13 @@
 
 沿用[收据结构](../../maas_platform/metering.py)。`id` 是永久去重依据，`source_type + source_id` 标识唯一执行来源，`model + revision` 固定执行时的模型及版本。按当时的规范模型记账，别名解析、模型下架和价格变动都不重写历史。结果文件过期不删除收据。
 
+`source_type` 表示调用方式。收据、用量列表筛选、按调用号查询和增量对账统一使用以下两个值。
+
+| `source_type` | 调用方式 | `source_id` |
+|---|---|---|
+| `sync` | 同步调用，包括流式和非流式请求 | 同步执行 ID |
+| `async` | 异步提交，受理后通过任务 ID 查询结果 | 任务 ID，与 `task_id` 相同 |
+
 Token 是模型处理输入和生成输出时使用的计数单位。不同模型的计量依据如下。
 
 | 调用 | 何时出一张收据 | 可用数量与限制 |
@@ -68,7 +75,7 @@ Token 是模型处理输入和生成输出时使用的计数单位。不同模�
 | 入口 | 下游保存的关联 | 丢失响应后如何查 |
 |---|---|---|
 | 同步 Chat、Responses，含流式和支持的同步单图请求 | 通过 `Idempotency-Key` 传调用号 | 用 `GET /maas/v1/usage-requests/sync/{client_request_id}` 查询同步状态，拿到 `usage_id` 后查原收据 |
-| 异步 `/maas/v1/tasks` 和 `/maas/v1/ocr` | 显式传原有 `Idempotency-Key`，收到任务 ID 后持久化调用号与任务 ID 的映射 | 受理响应丢失时用 `GET /maas/v1/usage-requests/task/{client_request_id}` 只读找回任务 ID。已知任务 ID 时直接查任务和 `GET /maas/v1/tasks/{ident}/usage` |
+| 异步 `/maas/v1/tasks` 和 `/maas/v1/ocr` | 显式传原有 `Idempotency-Key`，收到任务 ID 后持久化调用号与任务 ID 的映射 | 受理响应丢失时用 `GET /maas/v1/usage-requests/async/{client_request_id}` 只读找回任务 ID。已知任务 ID 时直接查任务和 `GET /maas/v1/tasks/{ident}/usage` |
 
 异步沿用已有项目内唯一键，原始键不进入对外收据。同步和异步各自去重，下游不得把一次未决调用换协议、换键重做。服务密钥轮换后，只要新凭据仍获授权且属于原项目，就能继续核对。探针走现有独立身份。请求头 `X-Request-ID` 继续用于诊断，非流式的 `X-Usage-ID` 继续指向已提交收据。流式开头不预告成功，不插入自定义流事件。
 
@@ -86,11 +93,11 @@ stream = client.with_options(max_retries=0).chat.completions.create(
 )
 ```
 
-新增 `GET /maas/v1/usage-requests/{source_type}/{client_request_id}`。`source_type` 只取 `sync` 或 `task`。每次校验 Bearer 凭据和项目，返回 `Cache-Control: no-store`。响应含 `status`，已受理的异步请求另含 `task_id`。仅支持新约定的 UUID 调用号，不暴露任意历史幂等键或请求正文。
+新增 `GET /maas/v1/usage-requests/{source_type}/{client_request_id}`。`source_type` 只取 `sync` 或 `async`。每次校验 Bearer 凭据和项目，返回 `Cache-Control: no-store`。响应含 `status`，已受理的异步请求另含 `task_id`。仅支持新约定的 UUID 调用号，不暴露任意历史幂等键或请求正文。
 
 异步直接利用 [tasks 的项目和幂等键唯一索引](../../maas_platform/migrations/001_initial.sql) 读取原任务，保留任务 ID 与键的关系。查询无需重传输入、重新校验当前模型可用性或创建任务。原 POST 可能因模型下架被拒绝，也可能在从未受理时创建新任务，只在确实仍需提交时按[原契约](../../maas_platform/task_submission.py)使用。
 
-例如，受理响应丢失后，使用 `GET /maas/v1/usage-requests/task/8c1576e5-95bc-4a90-a18a-73c8b36650fc` 查询。若返回 `{"status":"final","task_id":"task_example","usage_id":"usage_task_task_example"}`，即可按任一标识读取同一张收据。
+例如，受理响应丢失后，使用 `GET /maas/v1/usage-requests/async/8c1576e5-95bc-4a90-a18a-73c8b36650fc` 查询。若返回 `{"status":"final","task_id":"task_example","usage_id":"usage_async_task_example"}`，即可按任一标识读取同一张收据。
 
 | 查询结果 | 含义与下游动作 |
 |---|---|
@@ -112,7 +119,7 @@ stream = client.with_options(max_retries=0).chat.completions.create(
 
 ## 5. 连续对账
 
-保留 `GET /maas/v1/usages` 的时间、模型、来源和游标语义供人工检索。新增 **`GET /maas/v1/usage-feed?after=41&limit=100`** 专供下游增量导入。两种读取共享同一张收据表，无双写、无定时复制。新接口只按当前项目取全部单位和模型，避免用筛选后的进度跳过其他模型。
+保留 `GET /maas/v1/usages` 供人工检索，按时间、模型和调用方式筛选，沿用游标分页。同步调用按 `source_type=sync` 筛选，异步任务按 `source_type=async` 筛选。新增 **`GET /maas/v1/usage-feed?after=41&limit=100`** 专供下游增量导入。两种读取共享同一张收据表，无双写、无定时复制。新接口只按当前项目取全部单位和模型，避免用筛选后的进度跳过其他模型。
 
 ### 为什么要有入账序号
 
@@ -168,7 +175,9 @@ stream = client.with_options(max_retries=0).chat.completions.create(
 
 ### 切换顺序
 
-1. **先兼容。** 在同一业务库增加可空列、唯一约束和项目计数器。同步与异步走同一个收据写入函数。更新 [FastAPI](../../maas_platform/api.py)、[边缘白名单](../../deploy/maas/edge.nginx.conf)及其模板、OpenAPI 和 SDK 示例。验证两种入口都能转发调用号，且不会透传给引擎。旧收据 JSON、旧三个查询接口和原有时间游标保持不变。
+**调用方式兼容。** [现行接口](../api/README.md#用量列表分页与对账)用 `task` 表示异步任务。切换前下游先兼容两种拼写。切换后新异步收据统一写 `async`，历史异步收据在查询时也统一返回 `async`。历史收据原文、已归档的结果文件和收据 ID 保持不变。数据库唯一约束和下游收据比对都要将两种拼写归为同一调用方式，防止重复入账或误报内容冲突。下游按 `source_type` 判断调用方式，不解析 ID 前缀。
+
+1. **先兼容。** 在同一业务库增加可空列、唯一约束和项目计数器。同步与异步走同一个收据写入函数。更新 [FastAPI](../../maas_platform/api.py)、[边缘白名单](../../deploy/maas/edge.nginx.conf)及其模板、OpenAPI 和 SDK 示例。验证两种入口都能转发调用号，且不会透传给引擎。保留原有三个查询路径。列表游标绑定筛选条件，切换异步筛选值时从原时间窗口首页重查，按收据 ID 去重。
 2. **划定起点。** 切换时暂停新受理，排空旧队列和在途请求，停止旧写入者，核查未知调用。封存未决清单，未确认归属的旧请求不得混入自动扣费。冻结并导出已有收据 ID 清单与汇总，交叉核对后作为历史基线。历史行序号保持空值，仍可查旧接口，不回填、不重新收费。所有新写入者就位后，用数据库约束拒绝新增无序号收据，计数从 1 开始。
 3. **先对账，再启用扣费。** 新旧读取方式并行比对，验证调用号到达率、去重、缺量和未匹配项。下游按已核对的序号保存正式起点，启用强制带键后才开始自动计价。轮换密钥时新旧凭据须采用同一模式。探针由服务端身份识别，禁止调用方自行声明免计量。压测和清理脚本只使用隔离测试资源，不能沿用[验收后删除合成记录](../../results/qwen4-lan-20261216/README.md)的方式清理正式序号。
 4. **回退。** 优先暂停增量消费并保留新写入和去重约束，旧查询仍可核验。旧程序不能识别占位或写入序号时，先停止相关接单，禁止静默退回无键派发。备份恢复前暂停计费和写入，比较恢复点、已发布序号与下游已保存的收据 ID。连续性无法证明时封存差异，核清丢失区间前不重新发号，禁止用新收据覆盖旧序号。
@@ -177,6 +186,7 @@ stream = client.with_options(max_retries=0).chat.completions.create(
 
 | 场景 | 可检查的结果 |
 |---|---|
+| 调用方式 | 流式与非流式同步调用均为 `sync`。异步任务均为 `async`，按调用号、任务 ID 和收据 ID 查询得到同一张收据。按 `source_type=async` 筛选能查到历史异步收据，原 ID 不变且无重复 |
 | 同模型、同内容、同数量并发 | 100 个不同调用号全部成功应有 100 张不同收据。单个同步调用号并发重发 100 次，成功时只有一次 MaaS 派发和一张收据。同键改内容返回 409，不触发推理 |
 | 断连与崩溃 | 覆盖响应头前、流式终态前、收据提交后末包前、数据库提交结果不明。只读查号与最终收据一致。未知先提交时迟到结果不入账，成功先提交时不被超时覆盖 |
 | 精确数量 | 通过实际响应、已知输入和独立任务结果核对。覆盖 Chat 和 Responses 正常与截断，token 真实为零、缺失或非法，单张空白图、十页跨窗口文档、结果过期。每个样本的张、页、输入和输出逐项相符 |
