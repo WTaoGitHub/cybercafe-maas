@@ -57,7 +57,7 @@ Chat 的 `textChat`、`textChatStream`、`visionChat`、`visionChatStream` 和 `
 ## 阅读与使用
 
 1. 用 Swagger UI 或支持 OpenAPI 3.1 的客户端导入 YAML 或 JSON。把服务器地址替换成管理员提供的业务根地址。规范路径已含 `/maas/v1`。
-2. 在 Authorize 中输入推理凭据，不要把真实密钥写入文件。先调用 `GET /maas/v1/models`，再将选中的 ID 填入 `GET /maas/v1/models/{model_id}`。按 `endpoints` 选择推理入口。模型可见时仍可能因没有空闲名额返回 429。
+2. 在 Authorize 中输入推理凭据，不要把真实密钥写入文件。先调用 `GET /maas/v1/models`，再将选中的 ID 填入 `GET /maas/v1/models/{model_id}`。按 `endpoints` 选择推理入口。详情返回 200 不预留并发名额，也不保证推理可用。
 3. 展开 `POST /maas/v1/responses`，选择 `text` 试用 `qwen3.5-9b-fp8` 的文本生成。使用 `qwen4-35b-a3b-ud-q4-k-xl` 时，选择 `stream` 查看流式文本，选择 `visionSchema` 按指定格式生成 JSON。`visionSchema` 内嵌两张纯色 PNG。每次执行都会发起真实推理。
 4. “Try it out” 要求浏览器能访问目标地址并信任证书。若受跨域策略限制，用 [curl 或 Python](RESPONSES.md#快速开始)。遇到代理错误先检查 HTTP 状态和 `Content-Type`，部分错误页可能为 HTML。
 
@@ -69,6 +69,7 @@ Chat 的 `textChat`、`textChatStream`、`visionChat`、`visionChatStream` 和 `
 
 ### 生成客户端时注意可选字段
 
+- 同步推理遇到 [429 或 503](README.md#同步推理的-429-和-503) 时，同时检查 HTTP 状态、`error.code` 和 `error.retryable`。例如 `503 CAPACITY_UNAVAILABLE` 表示尚未派发，可有限退避重试。`503 UNKNOWN_BACKEND_ACTIVITY` 和 `503 SERVICE_UNAVAILABLE` 都无法确认执行结果，禁止自动重发。
 - `qwen3.5-9b-fp8` 和 `qwen4-35b-a3b-ud-q4-k-xl` 的 Chat 响应中，`id`、`created` 和 `choices[0].index` 在非流式响应和流式分片中均可省略。非流式先检查 `message.content` 是否为字符串，再读取正文。
 - Chat 流中先检查 `error`。普通分片含 `object`、`model`、`choices`。仅当 `choices` 非空时读取 `choices[0].delta`，其中的 `content` 也可能缺失。用量分片的 `choices` 为空数组。
 - Responses 非流式响应和流式终态中的 `response` 对象都含 `id`、`object`、`model`、`status`、`output`。仅 `completed` 保证至少一条消息含字符串正文。其他输出项可能缺字段。

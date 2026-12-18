@@ -52,7 +52,7 @@ EOF
 ### 响应与计量
 
 - 从 `choices[0].message.content` 读取回复。`usage` 保留上游用量，可能缺失、为 `null` 或只含部分字段。缺少 `prompt_tokens` 或 `completion_tokens` 时，MaaS 仍返回回复，收据中 `tokens.status=unavailable`，输入、输出计数均为 `null`。可用响应头 `X-Usage-ID` 查询 `/maas/v1/usages/{ident}` 核对收据。
-- 按当前部署配置，`qwen3.5-9b-fp8` 每个就绪副本最多同时处理 20 笔同步请求，额度满时返回 `429 SYNC_CAPACITY`。超时且结果未确认时，非流式或开流前返回 `503 UNKNOWN_BACKEND_ACTIVITY`，开流后连接仍可写时发送 `error` 事件。
+- 按当前部署配置，`qwen3.5-9b-fp8` 每个就绪副本最多同时处理 20 笔同步请求，额度满时返回 `429 SYNC_CAPACITY`。超时且结果未确认时，非流式或开流前返回 `503 UNKNOWN_BACKEND_ACTIVITY`，开流后连接仍可写时发送 `error` 事件。请按[同步重试规则](README.md#同步推理的-429-和-503)区分未派发和结果未知的请求。
 
 ### 流式响应
 

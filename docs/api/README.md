@@ -17,7 +17,7 @@
 | [单图信息提取](EXTRACTION.md) | `OvisOCR3` | `/maas/v1/tasks` | 单张图片和可选提示词，返回文本或 JSON 字符串 |
 | [文档解析](DOCUMENT.md) | `Unlimited-OCR-2` | `/maas/v1/tasks` | PDF、PNG 或 JPEG，返回分页版面与 Markdown |
 
-Chat 指 `/maas/v1/chat/completions`，Responses 指 `/maas/v1/responses`。模型可见时仍可能因并发已满返回 429。
+Chat 指 `/maas/v1/chat/completions`，Responses 指 `/maas/v1/responses`。**模型详情可查不保证推理可用。** 调用失败时按[同步推理的 429 和 503](#同步推理的-429-和-503)判断能否重试。
 
 <a name="31-异步-ocr-快捷入口"></a>
 <a name="32-同步-chat-入口"></a>
@@ -75,7 +75,7 @@ MaaS 调用 GPUStack 时开始计时，时限为 `min(max_runtime_s, 120)` 秒�
 
 首次调用前，从管理员取得业务入口根地址和已授权的推理凭据。下文统一用 `MAAS_BASE_URL` 和 `MAAS_API_KEY` 表示这两个环境变量。根地址不含路径，末尾不带斜线。受控同机容器的业务入口见[部署说明](../../deploy/maas/NEW-PC-ROLLOUT.md#方案-c-固定-http-消费者入口)。其他网络使用管理员交付的地址，HTTPS 需验证证书。
 
-先查询可用的模型名。该请求不发起推理。
+先查询当前凭据可见的模型名。该请求不发起推理。
 
 ```bash
 curl -sS -H "Authorization: Bearer ${MAAS_API_KEY}" "${MAAS_BASE_URL}/maas/v1/models"
@@ -136,7 +136,9 @@ OpenAI 客户端可将 `base_url` 设为 `<MaaS 入口>/maas/v1`，使用现有 
 
 ### 模型详情
 
-用列表中的模型 ID 或[已公开的兼容名](#按模型组接入)请求 `GET /maas/v1/models/{model_id}`。名称区分大小写，使用一个完整路径段，不传查询参数或请求体。查询不执行推理，不预留并发名额，也不产生用量。
+用列表中的模型 ID 或[已公开的兼容名](#按模型组接入)请求 `GET /maas/v1/models/{model_id}`。名称区分大小写，使用一个完整路径段，不传查询参数或请求体。
+
+**详情返回 200 表示当前凭据可查看模型的调用方式，不保证下一次推理可用。** 查询不执行推理、不预留并发名额，也不产生用量。模型刚启动时，目录和执行额度分别更新，可能先查到详情，随后的同步请求却收到 `503 CAPACITY_UNAVAILABLE`。已有额度但名额被占满时，可能收到 `429 SYNC_CAPACITY`。无需在每次推理前轮询详情，请按[推理响应中的错误码](#同步推理的-429-和-503)处理。
 
 ```bash
 curl -sS -H "Authorization: Bearer ${MAAS_API_KEY}" \
@@ -165,7 +167,7 @@ print(detail.id, detail.model_extra["endpoints"], detail.model_extra["limits"])
 | `exactly_one_of`、`at_most_one_of` | 在对应入口的必填条件之外，前者要求组内恰好传一个有效值，后者允许至多一个。 |
 | `task_result` | 仅异步模型提供。用提交返回的任务 ID 替换 `path` 中的 `{ident}`，通过 GET 查询。成功时按 `result_pointer` 读取内联结果，未内联时按[文件下载流程](#文件上传与下载)处理。 |
 
-模型不存在、未就绪或当前凭据不可见时统一返回 `404 MODEL_NOT_FOUND`。非法路径或查询参数可能由入口直接返回 404 或 400。授权通过后若能力快照异常，返回 `503 MODEL_CATALOG_INVALID`，请联系管理员。应用返回错误时，用 `X-Request-ID` 排查，参见[错误处理](#错误格式与处理)。
+模型未登记、上游目录尚未列出该模型或当前凭据不可见时，统一返回 `404 MODEL_NOT_FOUND`。非法路径或查询参数可能由入口直接返回 404 或 400。授权通过后若能力快照异常，返回 `503 MODEL_CATALOG_INVALID`，请联系管理员。应用返回错误时，用 `X-Request-ID` 排查，参见[查询错误处理](#查询异步任务与文件的-429-和-503)。
 
 <a name="4-文件上传与下载"></a>
 
@@ -370,16 +372,51 @@ UNKNOWN不是任务查询的 status，而是内部远端活动状态；任务可
 | 422 IMAGE_BASE64 / IMAGE_INVALID | 兼容OCR的base64或PNG/JPEG内容无效 |
 | 422 IMAGE_URL_NOT_ALLOWED / IMAGE_URL_REDIRECT / IMAGE_FETCH_FAILED / IMAGE_ENCODING | 图片URL受限、重定向、下载失败或HTTP压缩不支持 |
 | 408 IMAGE_FETCH_TIMEOUT | 兼容OCR输入准备超时，未发送推理 |
-| 429 SYNC_CAPACITY / QUEUE_FULL / STORAGE_QUOTA | 并发（单槽模式可能在等待默认3秒后返回）、等待队列或存储额度不足 |
-| 503 MAINTENANCE_PAUSED / BACKEND_QUARANTINED | 同步准入暂停或未知执行隔离 |
-| 503 UNKNOWN_BACKEND_ACTIVITY | 同步远端完成未确认，不能盲目重发 |
-| 503 AUTH_UNAVAILABLE / BINDING_INVALID / STORAGE_FULL / SERVICE_UNAVAILABLE | 鉴权、配置、磁盘或内部服务不可用 |
-| 503 MODELS_UNAVAILABLE / MODEL_CATALOG_INVALID | 上游模型列表不可用时可退避重试。本地模型目录异常时请联系管理员。 |
+| 429 / 503 | 见[同步推理](#同步推理的-429-和-503)和[查询、异步任务与文件](#查询异步任务与文件的-429-和-503)的处理规则 |
 | 502 OUTPUT_INVALID / OUTPUT_SIZE / OUTPUT_ENCODING | 同步上游响应格式/大小/编码异常 |
 
-此表为常见错误，不是穷举。同步UPSTREAM_REJECTED可能保留被认可的上游4xx；某些版本/网关校验还有专用代码。异步执行失败通常体现在查询所得 error.code，而不是查询HTTP直接返回上述错误状态。
+表中列出常见错误。同步 `UPSTREAM_REJECTED` 可能保留部分上游 4xx 状态码。异步任务查询即使返回 HTTP 200，也要按任务的 [`status`](#任务查询与取消) 判断执行结果。
 
-retryable表示错误类型的建议，不是无限重试许可。同步发送结果不明请保留关联信息并联系运维；异步仅用原Idempotency-Key+原body确认接纳，已知任务优先GET。没有通用Retry-After承诺或自动跨渠道切换。
+### 同步推理的 429 和 503
+
+Chat 和 Responses 没有幂等去重，重发可能重复执行并产生多笔用量。建议关闭 SDK 按状态码自动重试的功能（OpenAI Python SDK 设置 `max_retries=0`）。
+
+**可自动重试的情况**　非流式或开流前收到 MaaS 的 JSON 错误时，先检查 `error.retryable`。只有它为 `true`，且 HTTP 状态和 `error.code` 匹配下表中的同一行，才可自动重试。这四种情况均未向推理后端发送请求。
+
+| HTTP | `error.code` | 发生了什么 | 客户端处理 |
+|---|---|---|---|
+| 429 | `SYNC_CAPACITY` | 同步请求的并发名额已满 | 降低并发，退避重试 |
+| 429 | `SYNC_CONTROLLER_CAPACITY` | MaaS 同步入口已满 | 降低并发，退避重试 |
+| 503 | `CAPACITY_UNAVAILABLE` | 当前没有有效执行额度，例如模型刚启动，额度尚未更新 | 退避重试，持续失败时联系管理员 |
+| 503 | `AUTH_UNAVAILABLE` | 鉴权服务暂不可用 | 退避重试 |
+
+**退避示例**　首次失败后，在业务总时限内最多重试 3 次，依次等待 1、2、4 秒，每次再加少量随机延迟，避免多个客户端同时重试。若收到 `Retry-After`，至少等到指定时间。服务不保证返回该响应头。每次失败都重新判断，超过时限或不再满足条件就停止。
+
+**其他情况不要自动重发**　常见的 503 按下表处理。
+
+| HTTP | `error.code` | 发生了什么 | 客户端处理 |
+|---|---|---|---|
+| 503 | `MAINTENANCE_PAUSED` | 维护期间暂停派发 | 停止自动重试，等待维护结束 |
+| 503 | `BACKEND_QUARANTINED` | 先前的推理是否结束尚未确认，相关请求暂停派发 | 等待恢复，持续异常时联系管理员 |
+| 503 | `BINDING_INVALID` / `MODEL_CATALOG_INVALID` | 凭据绑定或模型目录配置异常 | 联系管理员修复配置 |
+| 503 | `EXECUTION_NOT_STARTED` | 请求在推理开始前已关闭 | 保留请求 ID，联系管理员排查 |
+| 503 | `UNKNOWN_BACKEND_ACTIVITY` | 推理可能已经执行，结果无法确认 | 禁止自动重发，先核对收据 |
+| 503 | `SERVICE_UNAVAILABLE` | 内部服务异常，无法判断请求执行到哪一步 | 即使 `retryable=true` 也禁止自动重发，先核对收据 |
+
+**结果不明时**　请求发出后超时、断流、收到代理错误页或未识别的错误，都不要自动重发或切换协议重发。[已开流的错误](#生成模型同步超时)可能仍是 HTTP 200。保留请求 ID、模型名和时间，先[核对收据](#用量列表分页与对账)，必要时联系管理员。未查到收据也不能证明请求未执行。
+
+### 查询、异步任务与文件的 429 和 503
+
+| 操作与错误 | 客户端处理 |
+|---|---|
+| 模型列表或详情返回 503 `AUTH_UNAVAILABLE` / `MODELS_UNAVAILABLE` | 鉴权或上游目录暂不可用，可退避重试原 GET。遇到 `BINDING_INVALID` / `MODEL_CATALOG_INVALID` 请联系管理员 |
+| 异步提交返回 429 `QUEUE_FULL` / `IMAGE_FETCH_CAPACITY` / `DOCUMENT_PREPROCESS_CAPACITY` | 队列已满或输入处理繁忙，降低提交速度，退避后用原幂等键和原请求体重试 |
+| 异步提交返回 503 `AUTH_UNAVAILABLE` / `CAPACITY_UNAVAILABLE` | 鉴权或队列容量检查暂不可用，退避后用原幂等键和原请求体重试 |
+| 异步提交返回 503 `MODEL_SUBMISSIONS_CLOSED` | 暂停接收新任务，等待恢复。已有任务继续按 ID 查询 |
+| 文件或任务请求返回 429 `STORAGE_QUOTA` / 503 `STORAGE_FULL` | 等待配额或存储空间释放，必要时联系管理员 |
+| 下载返回 503 `ARTIFACT_UNAVAILABLE` / `ARTIFACT_CORRUPT` | 文件暂不可读时可退避重试原 GET。完整性校验失败时联系管理员，无需重新提交推理 |
+
+**异步提交结果不明时**　已有任务 ID 就[查询原任务](#任务查询与取消)。`QUEUED` 表示已受理，可能仍在等执行额度。没有任务 ID 时，仅使用[原幂等键和原请求体](#幂等规则)确认是否受理，不要换键重发。`/maas/v1/ocr` 首次提交时若未提供可复用的键或请求标识，不要自动重发。
 
 <a name="11-用量与收据"></a>
 

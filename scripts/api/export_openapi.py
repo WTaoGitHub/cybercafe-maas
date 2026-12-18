@@ -86,7 +86,7 @@ max_attempts_note = (
 notes = {
     'ModelList': {
         'object': '列表类型，固定为 list。',
-        'data': '按对外模型 ID 排序的可用模型，可为空。',
+        'data': '当前凭据可见的模型，按对外模型 ID 排序，可为空。',
     },
     'ListedModel': {
         'id': 'MaaS 对外模型 ID，区分大小写。',
@@ -1051,9 +1051,13 @@ ERROR_RESPONSES = {
     'UnprocessableEntity': ('422', '请求 schema、图片、模型参数或上游校验不通过。'),
     'UnprocessableEntityUsageList': ('422', '时间格式无效或缺少时区、start_time >= end_time、source_type/model/limit 非法、cursor 无效或与当前过滤条件不匹配，或包含未知/重复查询参数时返回 INPUT_INVALID。'),
     'UnprocessableEntityTaskDetail': ('422', '无效的 include_result 或 usage_type 返回 INPUT_INVALID；最终收据不支持所请求的计量单位时返回 USAGE_TYPE_UNSUPPORTED。'),
-    'TooManyRequests': ('429', '队列、存储配额或同步并发容量已满。'),
+    'TooManyRequests': ('429', '队列已满（`QUEUE_FULL`）或输入处理繁忙（`IMAGE_FETCH_CAPACITY`、`DOCUMENT_PREPROCESS_CAPACITY`）时降低并发，'
+                        '用原幂等键和原请求体退避重试异步提交。`STORAGE_QUOTA` 需等待存储配额释放。'),
     'BadGateway': ('502', '输出无效/超限、图片获取失败或上游异常。'),
-    'ServiceUnavailable': ('503', '服务/鉴权不可用、维护暂停或后台活动隔离。'),
+    'ServiceUnavailable': ('503', '鉴权或目录暂不可用（`AUTH_UNAVAILABLE`、`MODELS_UNAVAILABLE`）时可退避重试查询。'
+                           '配置异常（`BINDING_INVALID`、`MODEL_CATALOG_INVALID`）请联系管理员。'
+                           '暂停新任务（`MODEL_SUBMISSIONS_CLOSED`）或存储空间不足（`STORAGE_FULL`）时等待恢复。'
+                           '异步提交结果不明时，已有任务 ID 就查询原任务，否则仅用原幂等键和原请求体确认是否受理。'),
     'GatewayTimeout': ('504', '入口等待上游超时，可能返回非 JSON 响应；不可自动重放。'),
 }
 
@@ -1140,8 +1144,8 @@ SYNC_ERRORS = {
         ('IMAGE_BASE64', '图片编码无效', 'Invalid base64 image'),
         ('IMAGE_INVALID', '图片数据无效', 'Input must be a valid PNG or JPEG'),
     ]),
-    '429': ('TooManyRequests', '`SYNC_CAPACITY` 表示模型并发已满，`SYNC_CONTROLLER_CAPACITY` 表示控制器并发已满。'
-            '两者均未派发推理。请降低并发并有限退避重试。', [
+    '429': ('TooManyRequests', '`SYNC_CAPACITY` 表示同步请求的并发名额已满，`SYNC_CONTROLLER_CAPACITY` 表示 MaaS 同步入口已满。'
+            '两者均未派发推理。降低并发，仅在 `error.retryable=true` 时有限退避重试。', [
         ('SYNC_CAPACITY', '模型并发已满', 'Synchronous admission capacity reached'),
         ('SYNC_CONTROLLER_CAPACITY', '控制器并发已满', 'Synchronous controller capacity is full (available_memory)'),
     ]),
@@ -1151,9 +1155,12 @@ SYNC_ERRORS = {
         ('OUTPUT_SIZE', '输出超限', 'Inference output exceeds limit'),
         ('OUTPUT_ENCODING', '上游使用压缩编码', 'Compressed responses are unsupported'),
     ]),
-    '503': ('ServiceUnavailable', '仅鉴权暂不可用（`AUTH_UNAVAILABLE`）和执行容量暂不可用（`CAPACITY_UNAVAILABLE`）可退避重试。'
-            '维护暂停（`MAINTENANCE_PAUSED`）、后端隔离（`BACKEND_QUARANTINED`）或凭据配置异常（`BINDING_INVALID`）时请等待恢复或联系运维。'
-            '`UNKNOWN_BACKEND_ACTIVITY` 表示完成情况未知。`SERVICE_UNAVAILABLE` 即使 `retryable=true` 也无法确定执行阶段，禁止自动重发。', [
+    '503': ('ServiceUnavailable', '仅当 `error.retryable=true` 且错误码为 `AUTH_UNAVAILABLE` 或 `CAPACITY_UNAVAILABLE` 之一时，才可退避重试。'
+            '前者表示鉴权暂不可用，后者表示没有有效执行额度。两者均未派发推理。模型刚启动时，详情可能已可查，执行额度仍在更新。\n\n'
+            '维护暂停（`MAINTENANCE_PAUSED`）或后端隔离（`BACKEND_QUARANTINED`）时等待恢复。'
+            '配置异常（`BINDING_INVALID`、`MODEL_CATALOG_INVALID`）或请求在执行前关闭（`EXECUTION_NOT_STARTED`）时请联系管理员。\n\n'
+            '`UNKNOWN_BACKEND_ACTIVITY` 表示推理结果未知。`SERVICE_UNAVAILABLE` 即使 `retryable=true` 也无法确定执行阶段。'
+            '这两种情况均禁止自动重发，请保留请求 ID、模型和时间，先核对收据。', [
         ('AUTH_UNAVAILABLE', '鉴权服务暂不可用', 'Upstream authentication unavailable'),
         ('CAPACITY_UNAVAILABLE', '执行容量暂不可用', 'Model execution capacity is unavailable'),
         ('UNKNOWN_BACKEND_ACTIVITY', '推理结果未知，禁止自动重发', 'Upstream completion is unconfirmed'),
@@ -1949,8 +1956,9 @@ add(
     '/maas/v1/models',
     'get',
     'listModels',
-    '列出可用模型',
-    '返回当前凭据已获授权且上游可见的公开模型列表，按对外模型 ID 排序。无匹配项时 `data` 为空数组。\n\n'
+    '列出可见模型',
+    '返回当前凭据已获授权且上游可见的公开模型列表，按对外模型 ID 排序。无匹配项时 `data` 为空数组。'
+    '模型可见不保证推理可用。\n\n'
     '列表仅展示对外模型 ID。例如，`PP-OCRv4` 和兼容名 `ocr.default` 共用授权，列表中只显示 `PP-OCRv4`。',
     '模型能力',
     {
@@ -1983,6 +1991,8 @@ add(
     detail_path, 'get', 'getModel', '查询单个模型的调用方式、参数与限制',
     '使用列表中的 ID 或已公开的兼容名查询。响应的 id 是推理请求应填写的标准模型名。'
     '不接受请求体和查询参数。查询不执行推理，也不预留容量。\n\n'
+    '**详情返回 200 不保证推理可用。** 模型目录和执行额度分别更新。模型刚启动时，同步推理可能返回 `503 CAPACITY_UNAVAILABLE`，'
+    '并发已满时可能返回 `429 SYNC_CAPACITY`。请按推理接口的错误码和重试规则处理，无需轮询详情。\n\n'
     '每次查询核验当前凭据的权限和模型可见性。id、object、created 和 owned_by 与同一状态下的列表项一致。'
     '调用参数和限制来自当前发布版本的能力快照。平台升级时可在原 ID 下更新快照。\n\n'
     'endpoints 的每个键都是完整 POST 路径。字段名中的点号表示嵌套属性。'
@@ -2002,7 +2012,7 @@ del detail_responses['504']
 for code, description in {
     '401': 'UNAUTHENTICATED，凭据缺失、无效或未登记。',
     '403': 'AUTH_DENIED 或 AUTH_REVOKED，凭据认证被拒绝或绑定已撤销。',
-    '404': 'MODEL_NOT_FOUND，未知、未就绪或对本凭据不可见的模型。',
+    '404': 'MODEL_NOT_FOUND，模型未登记、上游目录尚未列出该模型或当前凭据不可见。',
     '422': 'INPUT_INVALID，名称非法、包含查询参数或携带请求体。',
     '503': 'AUTH_UNAVAILABLE 或 MODELS_UNAVAILABLE 可退避重试。BINDING_INVALID 或 MODEL_CATALOG_INVALID 请联系管理员。',
 }.items():

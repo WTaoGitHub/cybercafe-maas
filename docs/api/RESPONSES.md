@@ -136,6 +136,8 @@ SDK 传递扩展字段时使用 `extra_body`，例如 `extra_body={"seed": 42}`�
 
 ## 用量、截断与重试
 
+收到 [429 或 503](README.md#同步推理的-429-和-503) 时，先按 HTTP 状态、`error.code` 和 `error.retryable` 判断是否可以重试。`503 CAPACITY_UNAVAILABLE` 表示尚未派发。遇到 `503 UNKNOWN_BACKEND_ACTIVITY` 时，推理结果未知，禁止自动重发。
+
 | 非流式状态 | 流式事件 | 如何处理 |
 |---|---|---|
 | `completed` | `response.completed` | 读取正文与用量。每次成功生成一笔同步收据，流式在发送完成事件前入账 |
@@ -180,4 +182,4 @@ curl -sS -H "Authorization: Bearer ${MAAS_API_KEY}" \
 - **部分用量**　非流式响应和流式终态事件都保留上游的 `usage`。例如，上游只返回 `{"input_tokens":7}`，客户端仍会收到这个对象。MaaS 不补齐输出计数。只要输入、输出计数有效，缺少总量或明细都不影响计量。
 - **收据用量不可用**　对于应生成收据的请求，`usage` 缺失或为 `null` 时，`tokens.reason` 为 `UPSTREAM_USAGE_ABSENT`。若 `usage` 是空对象、缺少输入或输出计数、计数无效，或上报总量与两者之和不符，则为 `UPSTREAM_USAGE_INVALID`。这两种情况下 `tokens.status=unavailable`，输入、输出计数均为 `null`，不能按零用量结算。
 - **分页对账**　用 `start_time` 和 `end_time` 限定入账时间范围，按收据 `id` 去重。同一模型的 Chat 与 Responses 共用同步来源，同一模型并发请求不能只凭时间确定对应关系。见[列表分页规则](README.md#用量列表分页与对账)。
-- **错误处理**　401/403 检查凭据和授权，413 缩小输入，422 核对模型能力与字段，429 并发已满时限制并发并退避。先检查 HTTP 状态和 `Content-Type`，代理错误可能返回 HTML。见[错误码](README.md#错误格式与处理)。
+- **错误处理**　401/403 检查凭据和授权，413 缩小输入，422 核对模型能力与字段，429 和 503 按[同步重试规则](README.md#同步推理的-429-和-503)处理。先检查 HTTP 状态和 `Content-Type`，代理错误可能返回 HTML。见[错误码](README.md#错误格式与处理)。
