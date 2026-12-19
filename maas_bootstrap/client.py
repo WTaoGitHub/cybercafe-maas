@@ -213,7 +213,7 @@ class ReleaseVerifier:
             if {'execution_key', 'witness_key'} & (registration.keys() | m.keys()):
                 raise BootstrapError('RELEASE_OPTIONS_UNSUPPORTED')
             if d['image_id'] not in m['compatible_image_ids']:raise BootstrapError('CONFIG_INCOMPATIBLE')
-            if m['architecture'] != d['architecture'] or m['gpustack_version'] != 'v2.2.3':
+            if m['architecture'] != d['architecture'] or m['gpustack_version'] not in ('v2.2.3','v2.3.1'):
                 raise BootstrapError('CONFIG_INCOMPATIBLE')
             if m['server_url'] not in d['allowed_server_urls'] or m['worker_data_dir'] != d['worker_data_dir']:
                 raise BootstrapError('RELEASE_TARGET_NOT_ALLOWED')

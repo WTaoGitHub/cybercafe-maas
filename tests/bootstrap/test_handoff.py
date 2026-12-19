@@ -45,6 +45,45 @@ def diskless(setup, tmp_path):
     return settings,envelope,sign
 
 
+@pytest.mark.parametrize('version,server,error', [
+    ('v2.2.3','v2.2.3',None),
+    ('v2.3.1','v2.3.1',None),
+    ('v2.2.3','v2.3.1','NATIVE_VERSION_MISMATCH'),
+    ('v2.3.1','v2.2.3','NATIVE_VERSION_MISMATCH'),
+    ('v2.3.1-rc1','v2.3.1-rc1','CONFIG_INCOMPATIBLE'),
+    ('v2.3.1',None,'NATIVE_TLS_PREFLIGHT_FAILED'),
+])
+def test_diskless_signed_version(diskless,monkeypatch,version,server,error):
+    import ssl
+    from unittest.mock import Mock
+    from maas_bootstrap import worker
+
+    settings,base,sign = diskless
+    envelope = sign(dict(base['manifest'],gpustack_version=version))
+    envelope['registration'].pop('token')
+    image = envelope['manifest']['worker_image_digest']
+    monkeypatch.setattr(worker.platform,'machine',lambda: 'x86_64')
+    monkeypatch.setattr(worker,'run',Mock(side_effect=[
+        '{"Runtimes":{"nvidia":{}}}', '', GPU+',550', json.dumps([{'RepoDigests':[image]}]), '',
+    ]))
+    monkeypatch.setattr(worker.socket,'create_connection',lambda *a,**kw: io.BytesIO())
+    opener = Mock()
+    if server is None:
+        opener.open.side_effect = ssl.SSLCertVerificationError()
+    else:
+        opener.open.return_value = io.BytesIO(json.dumps({'version':server}).encode())
+    monkeypatch.setattr(worker,'https_opener',lambda settings: opener)
+
+    def check():
+        ReleaseVerifier().verify(settings,envelope)
+        return NativeDockerWorker().check_environment(settings,envelope)
+    if error:
+        with pytest.raises(BootstrapError,match=error):
+            check()
+    else:
+        assert check()==GPU
+
+
 class Native:
     def __init__(self, uncertain=False):
         self.calls = []

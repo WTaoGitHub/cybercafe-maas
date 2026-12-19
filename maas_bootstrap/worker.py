@@ -143,8 +143,10 @@ class NativeDockerWorker:
         if envelope['manifest']['worker_name_policy']==DISKLESS_POLICY:
             try:
                 with https_opener(settings).open(envelope['manifest']['server_url']+'/version',timeout=3) as response:
-                    if json.loads(response.read(1024)).get('version')!='v2.2.3':raise ValueError()
+                    version=json.loads(response.read(1024)).get('version')
             except (OSError,ValueError,AttributeError):raise BootstrapError('NATIVE_TLS_PREFLIGHT_FAILED') from None
+            if version!=envelope['manifest']['gpustack_version']:
+                raise BootstrapError('NATIVE_VERSION_MISMATCH')
         return lines[0].split(',')[0].strip()
 
     def check_diskless_storage(self,settings):
