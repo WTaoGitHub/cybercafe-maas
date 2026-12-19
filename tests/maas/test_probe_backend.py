@@ -35,6 +35,10 @@ def test_probe_backend():
             assert data["usage"]["total_tokens"] == (2 if flags else 0)
             assert expected.encode() in post(stream=True)[1]
             assert post(probe_fail="always_503")[0] == 503
+            client.request("POST", "/native/echo", [b'{"hello":', b'"world"}'], encode_chunked=True)
+            assert json.loads(client.getresponse().read())["payload"] == {"hello": "world"}
+            client.request("POST", "/native/echo", b"100001\r\n", {"Transfer-Encoding": "chunked"})
+            assert client.getresponse().status == 413
             if flags:
                 for value in (-1, 30001, False, "500"):
                     assert post(probe_delay_ms=value)[0] == 400

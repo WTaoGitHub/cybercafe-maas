@@ -17,11 +17,29 @@ class Handler(BaseHTTPRequestHandler):
    with lock:data=dict(counts)
    return self.send(200,{'instance':socket.gethostname(),'counts':data})
   return self.send(404,{'error':'not_found'})
+ def read_body(self):
+  encoding=self.headers.get('Transfer-Encoding','').lower()
+  if not encoding:
+   n=int(self.headers.get('Content-Length','0'))
+   if n<0:raise ValueError()
+   if n>1048576:raise OverflowError()
+   return self.rfile.read(n)
+  if encoding!='chunked' or 'Content-Length' in self.headers:raise ValueError()
+  data=bytearray()
+  while True:
+   line=self.rfile.readline(128)
+   if not line.endswith(b'\r\n'):raise ValueError()
+   size=line[:-2].split(b';',1)[0]
+   if not size or any(c not in b'0123456789abcdefABCDEF' for c in size):raise ValueError()
+   n=int(size,16)
+   if len(data)+n>1048576:raise OverflowError()
+   data.extend(self.rfile.read(n))
+   if self.rfile.read(2)!=b'\r\n':raise ValueError()
+   if not n:return data
  def do_POST(self):
-  n=int(self.headers.get('Content-Length','0'))
-  if n>1048576:return self.send(413,{'error':'too_large'})
-  try:body=json.loads(self.rfile.read(n) or b'{}')
-  except Exception:return self.send(400,{'error':'bad_json'})
+  try:body=json.loads(self.read_body() or b'{}')
+  except OverflowError:return self.send(413,{'error':'too_large'})
+  except (ValueError,RecursionError):return self.send(400,{'error':'bad_json'})
   if not isinstance(body,dict):return self.send(400,{'error':'invalid_body'})
   delay=body.get('probe_delay_ms',0) if a.identify else 0
   if type(delay) is not int or not 0<=delay<=30000:return self.send(400,{'error':'invalid_delay'})
