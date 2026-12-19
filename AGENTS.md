@@ -6,9 +6,9 @@
 
 ## 环境访问
 
-连接准生产 worker VPC 前，先读取[本地 SSH 入口](.maas/worker-vpc-access.md)。文件缺失时向用户获取当前入口。
+准生产环境的 worker VPC 称为“maas跳板”。访问 MaaS 控制平面和 GPUStack Server 均经此跳板。连接跳板前，先读取[本地访问说明](.maas/control-plane-access.md)，使用用户最新提供的跳板端口。说明或目标地址缺失时，向用户获取缺失信息。
 
-用户提及“连接／重新连接 GPUStack 网页”时，直接按本地访问记忆检查、复用或重建隧道，验证成功后返回访问链接并保留隧道。访问 MaaS 控制平面或连接 GPUStack Server 前，同样先读取本地私有访问记忆 [.maas/control-plane-access.md](.maas/control-plane-access.md)，按用户最新提供的跳板端口连接。该文件由本地维护；其他 checkout 缺少时向用户获取当前访问方式。
+用户要求连接或重新连接 GPUStack 网页时，按上述说明检查、复用或重建隧道，验证网页可访问后返回链接并保留隧道。
 
 ## 提交与推送
 
