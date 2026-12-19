@@ -4,6 +4,7 @@ from importlib.util import find_spec
 import json
 from pathlib import Path
 import runpy
+import tempfile
 import unittest
 from unittest.mock import patch
 from urllib.parse import urlsplit
@@ -26,11 +27,23 @@ class DeploymentTest(unittest.TestCase):
                                     "model-route-targets")}
         self.version = "v2.2.3"
 
-    def api(self, path, body=None):
+    def api(self, path, body=None, *, method=None):
         if path == "/version":
             return {"version": self.version}
         if path == "/v2/clusters/47":
             return {"id": 47, "provider": "Docker", "owner_principal_id": 9}
+        if path == "/v2/models/101":
+            return self.rows["models"][0]
+        if path == "/v2/model-routes/201":
+            route = self.rows["model-routes"][0]
+            if body:
+                self.assertEqual(method, "PUT")
+                self.posts.append(path)
+                self.rows["model-route-targets"][0].update(body["targets"][0])
+                route["lb_mode"] = "weighted" if body["targets"][0]["weight"] else "scoring"
+                p = body["plugins"]
+                route["plugins"] = dict(p, lb={"config": p["lb"]})
+            return route
         if body is None:
             key = urlsplit(path).path.split("/")[-1]
             items = self.rows[key]
@@ -51,8 +64,9 @@ class DeploymentTest(unittest.TestCase):
             ident = 101 + len(self.rows["models"])
             self.rows["models"].append(dict(model, id=ident, owner_principal_id=9, ready_replicas=0))
             route = {k: model[k] for k in ("name", "access_policy", "categories", "generic_proxy")}
-            self.rows["model-routes"].append(dict(route, id=ident + 100, owner_principal_id=9))
-            self.rows["model-route-targets"].append(dict(model_id=ident, route_id=ident + 100,
+            self.rows["model-routes"].append(dict(route, id=ident + 100, owner_principal_id=9,
+                                                  lb_mode="weighted", targets=1, created_at="test"))
+            self.rows["model-route-targets"].append(dict(id=23, model_id=ident, route_id=ident + 100,
                                                          weight=100, state="unavailable"))
 
     def apply(self):
@@ -110,7 +124,7 @@ class DeploymentTest(unittest.TestCase):
         self.assertFalse(self.posts)
 
     def test_wrong_version_and_invalid_target(self):
-        self.version = "v2.3.1"
+        self.version = "v2.3.0"
         with self.assertRaises(ValueError):
             self.apply()
         self.assertFalse(self.posts)
@@ -119,6 +133,37 @@ class DeploymentTest(unittest.TestCase):
                 render(QWEN, registry, 42)
         with self.assertRaises(ValueError):
             package["client"]("http://remote.example", None)
+
+    def test_231_release_readback_restore_and_conflicts(self):
+        self.version = "v2.3.1"
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            def publish():
+                return deploy(self.api, self.backend, self.model, self.maas, apply=True, backups=directory)
+            self.assertIn("maas_catalog_candidate", publish())
+            self.assertEqual(publish()["action"], "matched")
+            self.assertEqual(len(self.posts), 3)
+            restore = json.loads(next(directory.glob("*.json")).read_text())
+            self.assertEqual(restore["after"]["target"]["weight"], 0)
+            route = self.rows["model-routes"][0]
+            route["access_policy"] = "allowed_principals"
+            with self.assertRaisesRegex(ValueError, "changed"):
+                package["reconcile"](self.api, 201, 9, apply=True, backups=directory, restore=restore)
+            route["access_policy"] = "authed"
+            package["reconcile"](self.api, 201, 9, apply=True, backups=directory, restore=restore)
+            self.assertEqual(deploy(self.api, self.backend, self.model, self.maas)["action"], "configure_route")
+            route["plugins"] = {"lb": {"config": {"health": {"cooldown_ms": 6000}}},
+                                "session-affinity": package["DEFAULT_AFFINITY"]}
+            publish()
+            self.assertEqual(route["plugins"]["lb"]["config"]["health"], {"cooldown_ms": 6000, "fail_open": False})
+            self.assertIsNone(route["plugins"]["session-affinity"])
+            for field, value in (("provider_id", 1), ("fallback_status_codes", ["5xx"]), ("weight", 50)):
+                with patch.dict(self.rows["model-route-targets"][0], {field: value}), self.assertRaises(ValueError):
+                    publish()
+            for plugin in ("session-affinity", "custom-score"):
+                with patch.dict(route["plugins"], {plugin: {"custom": True}}), self.assertRaises(ValueError):
+                    publish()
+            self.assertEqual(len(self.posts), 5)
 
     def test_all_manifests_share_backends_and_preserve_routes(self):
         configs = sorted((ROOT / "models").glob("*.yaml"))

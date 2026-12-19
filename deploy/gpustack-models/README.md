@@ -39,7 +39,7 @@ python3 -B deploy/gpustack-models/apply.py \
   --registry registry.example:5000 --cluster-id 42
 ```
 
-目标需有 GPUStack v2.2.3 Docker 集群和兼容的 Ready worker。源环境使用 RTX 4080 SUPER 16 GB、驱动 580.95.05、CUDA 13.0。核对每份清单的显存申报和实际主机内存。例如 Phai 在原试点需要至少 26 GiB 可用主机内存。调度申报不保证运行峰值。
+目标需有 GPUStack v2.2.3 或 v2.3.1 Docker 集群和兼容的 Ready worker。源环境使用 RTX 4080 SUPER 16 GB、驱动 580.95.05、CUDA 13.0。核对每份清单的显存申报和实际主机内存。例如 Phai 在原试点需要至少 26 GiB 可用主机内存。调度申报不保证运行峰值。
 
 - 镜像层和权重文件需独立提供。私仓按 `<REGISTRY>` 后面的路径和不可变摘要准备镜像及全部层，核对 worker 拉取权限和 TLS 信任。MiniCPM 使用固定的公共 GHCR 摘要，可省略 `--registry`。权重来源为 ModelScope 时需要网络或缓存，源部署未锁定仓库提交，严格复现前需核验权重快照。
 - 对 `local_path`，目标 worker 和推理容器必须能读取相同路径的文件，核验 [NFS 挂载](../bootstrap/clone/NFS.md)、标记文件及各模型权重清单。复制路径名不会传送文件。若更换目录，同步检查 `backend_parameters` 里的路径和镜像中的搜索路径。
@@ -82,6 +82,23 @@ cmd=(python3 -B deploy/gpustack-models/apply.py
 - 6 个已接入 MaaS 的模型带 `maas` 段。应用后返回目录和容量池候选，自动填入目标模型、路由、归属及集群 ID。9B 源目录 revision 名仍含 0.22.1-r1，新环境示例按实际 0.34.0-r2 命名。按[接入手册](../maas/MODEL-ONBOARDING.md#接入步骤)确定发布版本、独立配置授权和计量。原并发为源配置，目标硬件未验收前先按每副本 1 路验证。脚本不写 MaaS。
 
 新增同类模型时，在 `models/` 复制一份同类清单，修改模型名、权重、参数、路由策略及副本数，引用已有后端或新增对应的 `backends/<backend>.yaml`。无 MaaS 接入时删除 `maas` 段。先离线渲染、再只读预览。使用 `python3 -B tests/test_gpustack_deployment.py -v` 做内存回归。当前归档已逐项核对脱敏源配置并模拟两轮应用，新环境下载、初始化、推理和容量仍待实机验收。
+
+## v2.3.1 发布与路由补查
+
+`apply.py --apply` 在新版还需传 `--route-backups "$PRIVATE_DIR"`，指定本环境独占的 0700 目录。预览返回 `configure_route` 时暂不发布。新版在输出 MaaS 候选配置前检查同名、同属、单本地目标，改为权重 0、scoring、least-load、关闭会话亲和及 fail_open。旧版仍校验权重 100。只有完成回读、就绪和调用验证后才向客户开放。
+
+批量处理前确认组织 ID，预览并人工核对有特殊要求的路由。自定义亲和若与系统默认值完全一致，接口无法区分，须用 `--exclude 路由ID` 显式排除，并避免对该路由执行清单应用。多目标、回退、外部提供方、自定义插件等进入 review。工具仅使用 GPUStack 管理 API。
+
+```sh
+routes() {
+  python3 -B deploy/gpustack-models/reconcile_routes.py --url "$GPUSTACK_URL" \
+    --key-file "$GPUSTACK_API_KEY_FILE" --owner "$OWNER_ID" --route-backups "$PRIVATE_DIR" "$@"
+}
+routes
+routes --apply --watch
+```
+
+监听进程启动和周期重连时全量核对，期间按路由事件复查。用服务管理器监督进程，检查 review 和退出状态。手工发布前另跑一次预览。更新前重读并备份，API 没有原子比较写入，避免并行编辑。回退先停监听和发布，选取本环境对应 ID 且包含前后状态的备份，执行 `routes --restore "$BACKUP" --apply`。发现配置漂移或只有写前记录时停止，人工比对后再处理。回退后保持监听关闭或排除该路由，避免策略重新生效。
 
 <a id="iq4-xs"></a>
 ## Qwen4 UD-IQ4_XS 单卡部署

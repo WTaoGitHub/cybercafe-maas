@@ -1,6 +1,7 @@
-"""Preview or create one archived GPUStack 2.2.3 deployment. See README.md."""
+"""Preview or create one archived GPUStack deployment. See README.md."""
 import argparse
 import json
+import os
 from pathlib import Path
 import re
 from urllib.error import HTTPError
@@ -137,12 +138,15 @@ def client(url, key_file):
         raise ValueError("Invalid key file")
     opener = build_opener(ProxyHandler({}), NoRedirect())
 
-    def api(path, body=None):
+    def api(path, body=None, *, method=None, stream=False):
         data = None if body is None else json.dumps(body).encode()
-        req = Request(url.rstrip("/") + path, data=data, headers={
+        req = Request(url.rstrip("/") + path, data=data, method=method, headers={
             "Authorization": "Bearer " + key, "Content-Type": "application/json"})
         try:
-            with opener.open(req, timeout=30) as response:
+            response = opener.open(req, timeout=30)
+            if stream:
+                return response
+            with response:
                 raw = response.read()
                 return json.loads(raw) if raw else None
         except HTTPError as exc:
@@ -174,10 +178,94 @@ def check(label, actual, expected):
         raise ValueError(f"{label} mismatch: {', '.join(diff)}")
 
 
-def deploy(api, backend, model, maas, *, apply=False):
+DEFAULT_AFFINITY = {"enabled": True, "enableOnPathSuffix": None, "sessionKeys": [
+    {"header": "session-id", "bodyKey": None},
+    {"header": "x-client-request-id", "bodyKey": None},
+    {"header": None, "bodyKey": "prompt_cache_key"}]}
+
+
+def route_state(api, rid, owner):
+    route = api(f"/v2/model-routes/{rid}")
+    check("route", route, {"id": rid, "owner_principal_id": owner})
+    targets = list(items(api, f"model-route-targets?route_id={rid}"))
+    if len(targets) != 1 or route["targets"] != 1:
+        raise ValueError("Review split or fallback targets")
+    t = targets[0]
+    if (t["route_id"] != rid or not t.get("model_id") or t["weight"] not in (0, 100)
+            or t.get("max_running_requests") is not None
+            or any(t.get(k) for k in ("fallback_status_codes", "provider_id", "plugins",
+                                      "overridden_model_name"))):
+        raise ValueError("Review special target")
+    model = api(f"/v2/models/{t['model_id']}")
+    check("binding", model, {"id": t["model_id"], "name": route["name"], "owner_principal_id": owner})
+    plugins = route.get("plugins") or {}
+    if (route["access_policy"] not in ("authed", "allowed_principals")
+            or route.get("created_model_id") not in (None, model["id"])
+            or route.get("lb_mode") not in ("weighted", "scoring")
+            or plugins.keys() - {"lb", "least-load", "session-affinity"}
+            or plugins.get("session-affinity") not in (None, DEFAULT_AFFINITY)
+            or plugins.get("least-load") not in (None, {"enabled": True})):
+        raise ValueError("Review custom route policy")
+    return dict(id=rid, name=route["name"], owner=owner, access=route["access_policy"],
+                model_id=model["id"],
+                created=route["created_at"], mode=route["lb_mode"],
+                target={k: t[k] for k in ("id", "model_id", "weight")},
+                plugins={"lb": (plugins.get("lb") or {}).get("config"),
+                         "least-load": plugins.get("least-load"),
+                         "session-affinity": plugins.get("session-affinity")})
+
+
+def reconcile(api, rid, owner, *, apply=False, backups=None, expected=None, restore=None):
+    before = route_state(api, rid, owner)
+    if expected:
+        check("release", before, expected)
+    lb = before["plugins"]["lb"] or {}
+    policy = {"lb": dict(lb, enabled=True, health=dict(lb.get("health") or {}, fail_open=False)),
+              "least-load": {"enabled": True}, "session-affinity": None}
+    target = dict(before["target"], weight=0)
+    if restore:
+        if before != restore["after"]:
+            raise ValueError("Route changed since update")
+        original = restore["before"]
+        check("rollback", original, {k: before[k] for k in ("id", "created", "name", "owner", "access")})
+        check("rollback target", original["target"], {k: target[k] for k in ("id", "model_id")})
+        policy, target = original["plugins"], original["target"]
+    elif before["mode"] == "scoring" and before["target"] == target and before["plugins"] == policy:
+        return "matched"
+    if not apply:
+        return "pending"
+    if backups is None:
+        raise ValueError("Route change requires --route-backups")
+    backups.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if backups.is_symlink() or backups.stat().st_mode & 0o077:
+        raise ValueError("Use a private route backup directory")
+    if route_state(api, rid, owner) != before:
+        raise ValueError("Concurrent route change")
+    path = backups / f"{rid}-{os.urandom(8).hex()}.json"
+    with path.open("x") as f:
+        json.dump({"before": before}, f)
+    api(f"/v2/model-routes/{rid}", dict(name=before["name"], targets=[target],
+                                      plugins=policy), method="PUT")
+    after = route_state(api, rid, owner)
+    if restore:
+        check("rollback", after, original)
+    else:
+        check("readback", after, {**before, "target": target, "mode": "scoring",
+                                  "plugins": dict(policy, lb=after["plugins"]["lb"])})
+        current = after["plugins"]["lb"] or {}
+        check("lb", current, {k: v for k, v in policy["lb"].items() if k != "health"})
+        check("health", current.get("health") or {}, policy["lb"]["health"])
+    with path.with_suffix(".tmp").open("x") as f:
+        json.dump({"before": before, "after": after}, f)
+    path.with_suffix(".tmp").replace(path)
+    return "restored" if restore else "updated"
+
+
+def deploy(api, backend, model, maas, *, apply=False, backups=None, verify_created=False):
     check_health_paths(backend, model)
-    if api("/version")["version"] not in ("2.2.3", "v2.2.3"):
-        raise ValueError("Only GPUStack 2.2.3 is supported")
+    server = api("/version")["version"]
+    if server not in ("2.2.3", "v2.2.3", "2.3.1", "v2.3.1"):
+        raise ValueError("Only GPUStack 2.2.3 and 2.3.1 are supported")
     cluster = api(f"/v2/clusters/{model['cluster_id']}")
     check("cluster", cluster, {"id": model["cluster_id"], "provider": "Docker"})
     owner = cluster["owner_principal_id"]
@@ -214,7 +302,16 @@ def deploy(api, backend, model, maas, *, apply=False):
         targets = list(items(api, f"model-route-targets?route_id={r['id']}"))
         if len(targets) != 1:
             raise ValueError("Expected one route target")
-        check("target", targets[0], {"model_id": m["id"], "weight": 100})
+        check("target", targets[0], {"model_id": m["id"]})
+        if server.endswith("2.3.1"):
+            expected_route = dict(name=m["name"], access=model["access_policy"], model_id=m["id"])
+            action = reconcile(api, r["id"], owner, apply=apply, backups=backups, expected=expected_route)
+            if action == "pending":
+                return {"action": "configure_route", "route_id": r["id"]}
+            if action == "updated":
+                targets = list(items(api, f"model-route-targets?route_id={r['id']}"))
+        else:
+            check("target", targets[0], {"weight": 100})
         result = {"action": "matched", "model": m["name"], "model_id": m["id"],
                   "route_id": r["id"], "replicas": m["replicas"],
                   "ready_replicas": m["ready_replicas"], "target_state": targets[0]["state"]}
@@ -225,15 +322,19 @@ def deploy(api, backend, model, maas, *, apply=False):
                 maas["pool"], cluster_id=cluster["id"], owner_principal_id=owner,
                 model_id=m["id"], routes={alias: r["id"]})
         return result
+    if verify_created:
+        raise ValueError("Creation not confirmed; inspect GPUStack")
     if not apply:
         return {"action": "create", "backend": "reuse" if b else "create",
                 "backend_name": model["backend"], "backend_version": model["backend_version"],
                 "model": model["name"], "cluster_id": cluster["id"],
                 "replicas": model["replicas"], "access_policy": model["access_policy"]}
+    if server.endswith("2.3.1") and backups is None:
+        raise ValueError("Creation requires --route-backups on 2.3.1")
     if not b:
         api("/v2/inference-backends", backend)
     api("/v2/models", model)
-    result = deploy(api, backend, model, maas)
+    result = deploy(api, backend, model, maas, apply=True, backups=backups, verify_created=True)
     if result["action"] != "matched":
         raise ValueError("Creation not confirmed; inspect GPUStack")
     return dict(result, action="created")
@@ -248,6 +349,7 @@ def main():
     parser.add_argument("--cluster-id", type=int, required=True)
     parser.add_argument("--url")
     parser.add_argument("--key-file", type=Path)
+    parser.add_argument("--route-backups", type=Path)
     parser.add_argument("--apply", action="store_true")
     args = parser.parse_args()
     backend, model, maas = render(args.config, args.registry, args.cluster_id,
@@ -255,7 +357,8 @@ def main():
     if not args.url and not args.key_file and not args.apply:
         result = {"backend": backend, "model": model}
     elif args.url and args.key_file:
-        result = deploy(client(args.url, args.key_file), backend, model, maas, apply=args.apply)
+        result = deploy(client(args.url, args.key_file), backend, model, maas,
+                        apply=args.apply, backups=args.route_backups)
     else:
         parser.error("Online preview and --apply require --url and --key-file")
     print(json.dumps(result, indent=2))
