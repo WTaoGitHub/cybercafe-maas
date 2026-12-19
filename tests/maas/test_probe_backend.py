@@ -1,0 +1,50 @@
+"""Loopback checks for the disposable CPU backend."""
+import http.client
+import json
+from pathlib import Path
+import socket
+import subprocess
+import sys
+import time
+
+
+def test_probe_backend():
+    script = Path(__file__).resolve().parents[2] / "scripts/maas/p0/probe_backend.py"
+    for flags in ([], ["--identify"]):
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            port = sock.getsockname()[1]
+        proc = subprocess.Popen([sys.executable, str(script), "--port", str(port), *flags])
+        try:
+            client = http.client.HTTPConnection("127.0.0.1", port, timeout=3)
+            for _ in range(60):
+                try:
+                    client.connect()
+                    break
+                except ConnectionRefusedError:
+                    time.sleep(0.05)
+
+            def post(**body):
+                client.request("POST", "/v1/chat/completions", json.dumps(body))
+                response = client.getresponse()
+                return response.status, response.read()
+
+            expected = f"{socket.gethostname()}:{port}" if flags else "P0 synthetic fixture"
+            data = json.loads(post()[1])
+            assert data["choices"][0]["message"]["content"] == expected
+            assert data["usage"]["total_tokens"] == (2 if flags else 0)
+            assert expected.encode() in post(stream=True)[1]
+            assert post(probe_fail="always_503")[0] == 503
+            if flags:
+                for value in (-1, 30001, False, "500"):
+                    assert post(probe_delay_ms=value)[0] == 400
+                start = time.monotonic()
+                assert post(probe_delay_ms=120)[0] == 200
+                assert time.monotonic() - start >= 0.11
+        finally:
+            proc.terminate()
+            proc.wait(timeout=5)
+
+
+if __name__ == "__main__":
+    test_probe_backend()
