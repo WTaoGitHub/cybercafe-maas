@@ -2,7 +2,9 @@
 
 2026-12-07 从 Server 卸载。集群 2 的恢复配置使用 GPUStack 2.2.3、此插件 0.4.0 和无盘 Bootstrap。构建时以现役无插件镜像为 `GPUSTACK_BASE_IMAGE`，以本目录为构建上下文，使用 [Dockerfile.enrollment](../../deploy/maas/control-plane/stacks/gpustack-core/Dockerfile.enrollment)。在原 Server Compose 上叠加 [compose.enrollment.yaml](../../deploy/maas/control-plane/stacks/gpustack-core/compose.enrollment.yaml)，通过 `ENROLLMENT_KEY` 只读挂载与 Bootstrap 配对的私有密钥。切换前核对现有受管节点的有效会话，回退时核对所有已经签发或轮换的身份。[恢复计划与验收记录](https://github.com/WTaoGitHub/cybercafe-maas/issues/6#issuecomment-7575921014)
 
-P1 插件面向 GPUStack v2.2.3、PostgreSQL 和一个指定的 Docker 集群。安装 wheel 后，同时设置以下两项才能启用入口。
+E8 候选版 0.4.1rc2 支持在 v2.2.3 和 v2.3.1 上验证。v2.3.1 原生注册保留已有 Worker UUID。插件只在绑定和一次性许可均通过校验后，在消费许可的事务中生成新 UUID，保持 Worker ID 不变。旧状态即使用新凭据提交也应被拒绝。详见 [E8 实测记录](https://github.com/WTaoGitHub/cybercafe-maas/issues/9#issuecomment-7867551198)。
+
+P1 插件面向 PostgreSQL 和一个指定的 Docker 集群。安装 wheel 后，同时设置以下两项才能启用入口。
 
 - `MAAS_WORKER_ENROLLMENT_CLUSTER_ID` 指定集群 ID。
 - `MAAS_WORKER_ENROLLMENT_KEY_FILE` 指向 MaaS 与插件专用的 Bearer 密钥文件，建议使用随机生成的 32 字节十六进制密钥。
@@ -23,7 +25,7 @@ P2 验收覆盖新发起的 HTTP 注册和状态请求。系统凭据对受管 w
 
 0.3.0 会在接续前检查旧 worker 在服务端登记的隧道。MaaS 私有退役入口 `POST /internal/maas/worker-retire` 接收 `worker_id`、`gpu_uuid`、当前 `session_id` 和 `fence_receipt`。确认旧会话、离线、隧道和模型放置引用后，撤销原生凭据并硬删除受管记录。未发放许可的占位记录用空 `session_id`。受管记录的原生 DELETE 返回 409，避免进入 Docker 供应商软删除流程。
 
-`verify_p1.py` 和 `verify_p2.py` 分别在全新、仅容器回环可达的 GPUStack v2.2.3 实例中运行。Server 启动前装入 wheel，使用临时 PostgreSQL、首次创建的 Docker 集群、禁用内嵌 worker，并在容器环境中设置 `GPUSTACK_BOOTSTRAP_PASSWORD` 和上述插件配置。P1 使用默认模式。P2 需要将两个验证脚本放在同一目录，并启用 `required` 模式。脚本使用合成 GPU 清单，P2 仅通过临时数据库模拟心跳和许可超时。
+`verify_p1.py` 和 `verify_p2.py` 分别在全新、仅容器回环可达的 GPUStack 实例中运行。默认校验 v2.2.3，测试目标版本时设置 `EXPECTED_GPUSTACK_VERSION=v2.3.1`。Server 启动前装入 wheel，使用临时 PostgreSQL、首次创建的 Docker 集群、禁用内嵌 worker，并在容器环境中设置 `GPUSTACK_BOOTSTRAP_PASSWORD` 和上述插件配置。P1 使用默认模式。P2 需要将两个验证脚本放在同一目录，并启用 `required` 模式。脚本使用合成 GPU 清单，P2 仅通过临时数据库模拟心跳和许可超时。
 
 ### 复现 E9-INC-001
 

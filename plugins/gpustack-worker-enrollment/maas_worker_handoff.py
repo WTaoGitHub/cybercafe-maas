@@ -7,12 +7,12 @@ import json
 import re
 from secrets import token_hex
 from typing import Annotated
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from fastapi import Depends, HTTPException, Request
 from fastapi.responses import JSONResponse, Response
 from fastapi.security.utils import get_authorization_scheme_param
-from gpustack import envs
+from gpustack import __version__, envs
 from gpustack.api.auth import api_key_header_auth, authenticate_request, basic_auth, bearer_auth, cookie_auth
 from gpustack.api.auth import get_user_from_api_token
 from gpustack.api.exceptions import HTTPException as NativeHTTPException
@@ -264,6 +264,10 @@ class WorkerHandoff:
             cluster = await Cluster.one_by_id(session, self.cluster_id)
             if cluster is None or cluster.deleted_at is not None or not cluster.registration_token:
                 raise HTTPException(503, "Enrollment cluster is unavailable")
+            # 2.3.1 retains the server UUID on re-registration. Rotate it under
+            # the permit lock so a previous session cannot replay its status.
+            if __version__.removeprefix("v") == "2.3.1":
+                await WorkerService(session).update(worker, {"worker_uuid": str(uuid4())}, auto_commit=False)
             # Persist consumption before the native transaction can change the worker.
             await session.execute(handoffs.update().where(handoffs.c.worker_id == worker.id).values(phase="registering"))
             await session.commit()

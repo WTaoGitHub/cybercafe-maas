@@ -1,4 +1,4 @@
-"""Exercise enrollment against a fresh, disposable GPUStack v2.2.3 server."""
+"""Exercise enrollment against a fresh, disposable GPUStack server."""
 
 import asyncio
 from http.client import HTTPConnection
@@ -80,7 +80,7 @@ async def main():
     with tempfile.TemporaryDirectory(prefix="worker-enrollment-") as tmp, httpx.Client(
         base_url=BASE, trust_env=False, timeout=10
     ) as admin:
-        assert check(admin.get("/version"))["version"] == "v2.2.3"
+        assert check(admin.get("/version"))["version"] == os.environ.get("EXPECTED_GPUSTACK_VERSION", "v2.2.3")
         check(admin.post("/auth/login", data={"username": "admin",
                                              "password": os.environ["GPUSTACK_BOOTSTRAP_PASSWORD"]}))
         assert check(admin.get("/v2/clusters"))["items"] == [] and workers(admin) == [], "Fresh lab only"
