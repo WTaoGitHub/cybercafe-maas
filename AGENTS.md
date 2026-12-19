@@ -8,6 +8,8 @@
 
 本节的跳板、连接信息、SSH 凭据和隧道仅限 cybercafe-maas 项目使用。其他项目按各自的访问说明连接。
 
+访问 E8 局域网测试环境的 Windows 宿主机 MyDesktop（又名 myWindowsPC）前，先读取[局域网访问说明](.maas/lan-access.md)。
+
 “新PC”指准生产环境的 MaaS 控制平面和 GPUStack Server。访问两者均经“maas跳板”（准生产环境的 worker VPC）。
 
 跳板的 SSH 端口可能变更。收到用户提供的新端口时，更新[本地访问说明](.maas/control-plane-access.md)中的 SSH 命令。每次连接前读取该说明，使用最新端口。说明或目标地址缺失时，向用户获取缺失信息。
