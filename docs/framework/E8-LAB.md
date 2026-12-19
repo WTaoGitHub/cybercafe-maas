@@ -19,3 +19,11 @@
 - [集群 2 清单](../../deploy/maas/control-plane/stacks/gpustack-core/services.yaml)记录的是本地镜像 ID。用固定的 AMD64 基础镜像和[构建文件](../../deploy/maas/control-plane/stacks/gpustack-core/Dockerfile.enrollment)重建测试镜像，单独记录结果。核对登记插件 0.4.0、`required` 模式和挂载，避免将重建结果误标为现役镜像。
 - [登记插件](../../plugins/gpustack-worker-enrollment/maas_worker_enrollment.py)、[签名配置检查](../../maas_bootstrap/client.py)、[Server 预检](../../maas_bootstrap/worker.py)均限定旧版本。先复现不兼容，再按[交互边界](ENHANCEMENTS.md#e8-231-interaction-boundary)复验。保留 E5 的 x86_64 和单张 NVIDIA 卡检查。
 - 两版源码的 `backend_framework_filter.py` 和 `custom_backend_resource_fit_selector.py` 均有 CPU 路径。普通集群使用 `custom_framework: cpu` 和 `cpu_offloading: true`，只通过 GPUStack 部署。核对两个实例实际分布及请求返回的实例标识，不固定 Worker。ARM64 Mock 结果不覆盖真实 GPU 或无盘母版验收。
+
+## 独立环境实测 · 2026-12-19
+
+- E8-Control 运行 Ubuntu 24.04.5 AMD64，4 vCPU、6144 MiB、4 GiB Swap。两台 UTM Worker 均为 Ubuntu 24.04 ARM64、QEMU 硬件虚拟化、2 vCPU、4096 MiB、24 GiB 动态磁盘。三台机器使用桥接网络，Docker Engine 29.10.2、Compose v5.8.1。
+- 两台 Worker 的 SSH 主机密钥分别与启动串口核对。各自的 cloud-init 已完成，QEMU Guest Agent 与 Docker 均在运行。控制面到两台 Worker 的 SSH 端口可达，两台 Worker 均可回连控制面网络。GPUStack 注册与模型调度另验。
+- v2.2.3 AMD64 基础镜像内四个包的版本符合上表。用仓库 Dockerfile 断网构建，测试镜像 ID 为 `sha256:a06c9a1959b8dea246baa269bd7715e93b2b3ec4e8991d198893f2aa2c38d571`。实测包清单只含一个 MaaS 插件，即登记插件 0.4.0。
+- 复用 [Server Compose](../../deploy/maas/control-plane/stacks/gpustack-core/compose.yaml) 和[登记插件覆盖配置](../../deploy/maas/control-plane/stacks/gpustack-core/compose.enrollment.yaml)，使用独立网络、空卷、新生成的引导口令和登记密钥。内置 PostgreSQL 初始化完成，日志确认插件加载。空库初始化不覆盖带数据跨版本迁移。
+- 经内置网关检查，`/version` 返回 `v2.2.3 (1cfcbbf)`，`/readyz` 和 `/healthz` 返回 200。匿名读取集群和匿名 POST 登记接口均返回 401。管理员登录后核对集群、Worker 和模型列表初始为空，再通过 API 创建 Docker 集群 1（普通 CPU）和 2（无盘演练）。
