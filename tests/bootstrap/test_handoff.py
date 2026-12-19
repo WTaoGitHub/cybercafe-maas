@@ -297,6 +297,54 @@ def test_running_apply_reuses_identity_and_exited_worker_requires_reprovision(di
     assert runtime.creates==runtime.starts==p.calls==1
 
 
+def test_231_created_container_recovers_without_replacing_identity(diskless, monkeypatch):
+    settings, base, sign = diskless
+    envelope = sign(dict(base['manifest'], gpustack_version='v2.3.1'))
+    envelope['registration'].pop('token')
+    runtime = Runtime()
+    permits = PermitFetcher(permit(str(uuid4())))
+    state = LocalState(settings.data['state_dir'])
+
+    def run(trigger):
+        return apply(settings, trigger, Fetcher(envelope), runtime, permit_fetcher=permits)
+
+    def failed_start():
+        raise BootstrapError('DOCKER_START_FAILED')
+
+    with monkeypatch.context() as patch:
+        patch.setattr(runtime, 'start', failed_start)
+        with pytest.raises(BootstrapError, match='DOCKER_START_FAILED'):
+            run('boot')
+    identity = state.read('identity.json')
+    assert identity['worker_id'] == 41 and state.read('applied.json') is None
+    assert not list(state.root.rglob('worker.env'))
+    assert run('manual')['code'] == 'APPLIED'
+    assert run('boot')['code'] == 'UNCHANGED'
+    assert state.read('identity.json') == identity
+    assert runtime.creates == runtime.starts == 1 and permits.calls == 2
+
+
+def test_231_config_outage_keeps_committed_worker(diskless, monkeypatch):
+    from unittest.mock import Mock
+    from maas_bootstrap import client
+
+    settings, base, sign = diskless
+    envelope = sign(dict(base['manifest'], gpustack_version='v2.3.1'))
+    envelope['registration'].pop('token')
+    runtime = Runtime()
+    permits = PermitFetcher(permit(str(uuid4())))
+    committed = apply(settings, 'boot', Fetcher(envelope), runtime, permit_fetcher=permits)
+    opener = Mock()
+    opener.open.side_effect = TimeoutError()
+    monkeypatch.setattr(client, 'https_opener', lambda _: opener)
+    fetcher = client.HTTPSConfigFetcher(sleeper=lambda _: None)
+    with pytest.raises(BootstrapError, match='CONFIG_SERVICE_UNAVAILABLE'):
+        apply(settings, 'manual', fetcher, runtime, permit_fetcher=permits)
+    assert opener.open.call_count == 3
+    assert LocalState(settings.data['state_dir']).read('applied.json') == committed
+    assert runtime.container['running'] and runtime.creates == runtime.starts == permits.calls == 1
+
+
 def test_boot_recovers_after_io_stall_outlasts_first_window(diskless, boot, monkeypatch):
     from maas_bootstrap import cli, startup
 
