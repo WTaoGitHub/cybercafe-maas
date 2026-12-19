@@ -1,7 +1,7 @@
 """v2 authoritative targets; legacy plugin/event planning remains additive."""
 from dataclasses import replace
 from copy import copy
-from maas_replica_planner import plan_capacity
+from maas_replica_planner import has_subordinates, plan_capacity
 from maas_replica_policy import solve, summarize
 from .replica_resources import resolve_resources, positive_bytes
 
@@ -46,7 +46,7 @@ def plan_controlled_capacity(policy, devices, models, instances, *, incremental=
                              for k, v in (model.worker_selector or {}).items())]
                 for key, model in selected.items()}
     reclaimed = [0]*len(cards)
-    proof = 'managed_claims_reclaimed'
+    proof = 'allocation_unsettled' if not rules and 'unsupported_instance' in blocked.values() else 'managed_claims_reclaimed'
     counts = {key: 0 for key in rules}
     for row in instances:
         if row.model_id not in rules:
@@ -55,12 +55,9 @@ def plan_controlled_capacity(policy, devices, models, instances, *, incremental=
         if row.state in ('error', 'unreachable') and not getattr(row, 'deleted_at', None):
             continue  # Native claims remain charged. No capacity to reclaim from these rows.
         allocation = row.gpu_indexes or []
-        distributed = getattr(row, 'distributed_servers', None)
         if (getattr(row, 'deleted_at', None) or row.state not in (
                 'running', 'scheduled', 'initializing', 'downloading', 'starting', 'pending')
-                or (distributed is not None and (not isinstance(distributed, dict)
-                    or bool(distributed.keys() - {'mode', 'download_model_files', 'subordinate_workers'})
-                    or distributed.get('subordinate_workers') not in (None, [])))):
+                or has_subordinates(row)):
             proof = 'allocation_unsettled'; break
         if not allocation and row.worker_id is None and row.state == 'pending':
             continue  # No placement to reclaim; it is not additional free VRAM.

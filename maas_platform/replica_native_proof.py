@@ -1,7 +1,6 @@
 """Deployment-time, pinned native zero-score Pending deletion capability."""
 import hashlib
 import math
-from .replica_contract import private_json
 
 SOURCES = {
     'gpustack/policies/scorers/status_scorer.py': '2c0cb1c9f5f08065214ef4adeed56ea316447f52e4bb0d05e03b4ca3e0ca83d8',
@@ -10,27 +9,39 @@ SOURCES = {
     'gpustack/policies/scorers/score_chain.py': '717174c764cc408d48b4b7730b1f67cc89093b1a0f5c1b354560bed023d748f3',
     'gpustack/server/controllers.py': '35a8f9f6dbc17c7616666589a54fd0660858c44300434269271ce13f82c2db3c',
 }
+SOURCES_BY_VERSION = {
+    'v2.2.3': SOURCES,
+    'v2.3.1': {
+        **SOURCES,
+        'gpustack/policies/scorers/placement_scorer.py': '71b1e68f78fe8fc51aa9081df23a8155ca6a518c1189d14858262d85b38babb1',
+        'gpustack/server/controllers.py': '53fecfca1f23888a2148d1addd5b2327452a82d5cf7d696dd0115ea5154ce2fa',
+    },
+}
 
 
-def approved(path, endpoint, model, rows, *, pending_offline_ids=()):
+def approved(path, endpoint, model, rows, *, version, pending_offline_ids=()):
     """Prove the next native removal ranks below every protected Ready instance.
 
     SPREAD healthy scores are nonnegative plus a positive status score. This
     attestation must be refreshed whenever the native image/config is deployed;
     it is not a per-request SSH collector or a claim of native atomic CAS.
     """
-    if not path or model.get('placement_strategy') != 'spread':
+    from .replica_contract import private_json
+    if not path or model.get('placement_strategy') != 'spread' or version not in SOURCES_BY_VERSION:
         return False
     try:
         proof = private_json(path)
         scores = proof['scores']
-        if (proof['version'] != 'v2.2.3' or proof['source_sha256'] != SOURCES
+        if (proof['version'] != version or proof['source_sha256'] != SOURCES_BY_VERSION[version]
                 or proof['endpoint_sha256'] != hashlib.sha256(endpoint.encode()).hexdigest()
                 or any(type(scores[k]) not in (int, float) or not math.isfinite(scores[k])
                        or scores[k] < 0 for k in ('status', 'offload', 'placement'))
                 or scores['status'] <= 0):
             return False
         for row in rows:
+            # Role-aware ranking and instances already draining are outside the reviewed candidate set.
+            if row.get('role') or row.get('group_id') or row.get('draining_since'):
+                return False
             distributed = row.get('distributed_servers')
             if row.get('deleted_at') or (distributed and distributed.get('subordinate_workers')):
                 return False

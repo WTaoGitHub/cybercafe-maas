@@ -10,7 +10,7 @@ import unittest
 if find_spec('maas_replica_apply') is None:
     raise unittest.SkipTest('Add plugins/gpustack-replica to PYTHONPATH')
 
-from maas_platform.replica_apply import MODEL_UPDATE_FIELDS, deployment_binding, model_settings
+from maas_platform.replica_apply import MODEL_UPDATE_FIELDS, deployment_binding, model_settings, serializer_for
 from maas_platform.replica_observe import native_devices
 from maas_replica_apply import ScaleUp
 from maas_replica_execution import PendingWrite
@@ -137,14 +137,17 @@ class ReplicaApplyTest(unittest.IsolatedAsyncioTestCase):
 
     @unittest.skipUnless(find_spec('gpustack'), 'Needs the pinned GPUStack runtime')
     def test_pinned_gpu_stack_accepts_public_ocr_settings(self):
+        import gpustack
         from gpustack.schemas.models import ModelPublic, ModelUpdate
 
+        serialize = serializer_for(gpustack.__version__)
         now = datetime.now(timezone.utc)
         row = ModelPublic(id=18, name='ocr', cluster_id=1, owner_principal_id=1,
                           source='local_path', local_path='/ocr', backend='custom',
                           image_name='ocr:test', run_command='serve', replicas=1, ready_replicas=1,
                           created_at=now, updated_at=now).model_dump(mode='json')
-        self.assertEqual(set(ModelUpdate.model_fields), MODEL_UPDATE_FIELDS)
-        payload = {**model_settings(row), 'replicas': 2}
+        payload = {**serialize(row), 'replicas': 2}
+        self.assertEqual(set(ModelUpdate.model_fields), set(payload) | {'ready_replicas'})
+        self.assertNotIn('ready_replicas', payload)
         validated = ModelUpdate.model_validate(payload)
         self.assertEqual(validated.model_dump(mode='json', exclude_unset=True), payload)

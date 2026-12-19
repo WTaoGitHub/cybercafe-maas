@@ -8,7 +8,7 @@ from types import SimpleNamespace
 from uuid import uuid4
 
 from maas_replica_native import resource_pending, unassigned
-from maas_replica_planner import placement_issue
+from maas_replica_planner import placement_issue, unsupported_instance
 from .replica_contract import private_json
 from .replica_state import atomic_private
 from .replica_targets import reserve_native_claims
@@ -98,7 +98,8 @@ class PendingControl:
                         data['models'].pop(name)
                     result[key] = {'state': 'pending_write_read_only', 'suppress': True}
                     continue
-                if placement_issue(SimpleNamespace(**model)):
+                if (placement_issue(SimpleNamespace(**model))
+                        or any(unsupported_instance(SimpleNamespace(**r)) for r in selected[key])):
                     # A newly unsupported layout ends any previous shortage
                     # observation. On return to automatic placement start afresh.
                     data['models'].pop(name, None)

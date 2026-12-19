@@ -65,9 +65,16 @@ def plan_snapshot(policy, event, devices, model_rows, instance_rows):
 
 def placement_issue(model):
     """v2 controls automatically placed, single-GPU replicas only."""
+    if getattr(model, "deleted_at", None) or getattr(model, "restarting_since", None) or getattr(model, "stale", False):
+        return "deployment_transition"
+    schedule = getattr(model, "scaling_schedule", None)
+    if schedule is not None and (not isinstance(schedule, dict) or schedule.get("enabled") is not False):
+        return "native_scaling_schedule"
+    if any(getattr(model, field, None) is not None for field in ("disaggregation", "gather", "roles")):
+        return "unsupported_roles"
     if model.cpu_offloading or model.distributed_inference_across_workers:
         return "offload_or_distributed"
-    if getattr(model, "gpu_type_selector", None):
+    if getattr(model, "gpu_type_selector", None) is not None:
         return "gpu_type_selector"
     labels = model.worker_selector
     if labels is not None:
@@ -92,6 +99,13 @@ def placement_issue(model):
     if selector.get("gpu_ids") is None:
         return "gpu_ids_required"
     return None
+
+
+def unsupported_instance(row):
+    indexes = row.gpu_indexes or []
+    return (bool(getattr(row, 'role', None) or getattr(row, 'group_id', None)
+                 or getattr(row, 'draining_since', None)) or has_subordinates(row)
+            or len(indexes) > 1 or (row.state == 'running' and not indexes))
 
 
 def plan_capacity(policy, devices, model_rows, instance_rows, *, event=None, parallel=False,
@@ -126,6 +140,9 @@ def plan_capacity(policy, devices, model_rows, instance_rows, *, event=None, par
     running = {}
     for instance in instance_rows:
         by_model[instance.model_id].append(instance)
+        if (instance.model_id in models and getattr(policy, 'schema_version', 1) == 2
+                and unsupported_instance(instance)):
+            blocked.setdefault(instance.model_id, 'unsupported_instance')
         if not getattr(instance, 'deleted_at', None) and instance.state == "running" and instance.gpu_indexes and all(
             (instance.worker_id, index) in indexes for index in instance.gpu_indexes
         ):
@@ -233,9 +250,17 @@ def plan_startup_batch(rules, budgets, eligible, current, slots, timeout, *, clo
 
 def has_subordinates(row):
     distributed = getattr(row, 'distributed_servers', None)
+    # v2.3.1 includes the idle legacy orchestration fields on single-card replicas.
     return distributed is not None and (
         not isinstance(distributed, dict)
-        or bool(distributed.keys() - {'mode', 'download_model_files', 'subordinate_workers'})
+        or bool(distributed.keys() - {'mode', 'download_model_files', 'subordinate_workers',
+                                      'orchestration_mode', 'workloads', 'stop_requested',
+                                      'legacy_stop', 'group_recovery'})
+        or distributed.get('orchestration_mode', 'legacy') != 'legacy'
+        or distributed.get('stop_requested', False) is not False
+        or distributed.get('workloads') is not None
+        or distributed.get('legacy_stop') is not None
+        or distributed.get('group_recovery') is not None
         or distributed.get('subordinate_workers') not in (None, []))
 
 

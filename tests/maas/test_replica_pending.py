@@ -10,7 +10,7 @@ from test_replica_reconcile import worker
 from test_replica_reconcile import model
 from maas_platform.replica_contract import ControlPolicy
 from maas_platform.replica_pending import PendingControl
-from maas_platform.replica_native_proof import SOURCES
+from maas_platform.replica_native_proof import SOURCES, SOURCES_BY_VERSION
 from maas_replica_apply import ManagementConnectUnavailable
 
 
@@ -83,6 +83,19 @@ class PendingTest(unittest.IsolatedAsyncioTestCase):
         self.f.writer.native_proof = None
         self.assertEqual(await self.observe_for(180), 'native_scale_down_proof_required')
         self.assertEqual(self.f.writes, [])
+
+    async def test_231_pending_requires_matching_version_and_reviewed_scorers(self):
+        fixture.use_231(self.f)
+        self.assertEqual(await self.observe_for(180), 'native_scale_down_proof_required')
+        proof = json.loads(self.proof.read_text())
+        proof['version'] = 'v2.3.1'
+        self.proof.write_text(json.dumps(proof))
+        self.assertEqual(await self.f.advance(), 'native_scale_down_proof_required')
+        self.assertEqual(self.f.writes, [])
+        proof['source_sha256'] = SOURCES_BY_VERSION['v2.3.1']
+        self.proof.write_text(json.dumps(proof))
+        self.assertEqual(await self.f.advance(), 'confirmed')
+        self.assertEqual(self.f.rows['model-instances'][1]['state'], 'running')
 
     def set_unreachable_pending(self, ident):
         self.f.rows['workers'][42] = {**worker(42), 'state': 'unreachable', 'unreachable': True}

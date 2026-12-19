@@ -1,4 +1,4 @@
-"""Bounded GPUStack v2.2.3 management adapter."""
+"""Bounded GPUStack management adapter."""
 from collections import defaultdict
 import asyncio
 import hashlib
@@ -142,6 +142,7 @@ class NativeAdapter:
         ready_counts = sorted((row['id'], row.get('ready_replicas')) for row in models)
         placement = sorted((row["id"], row["model_id"], row["state"], row["worker_id"],
                             row.get("gpu_indexes"), row.get('deleted_at'),
+                            row.get('role'), row.get('group_id'), row.get('draining_since'),
                             digest(row.get('distributed_servers')),
                             digest(row.get('computed_resource_claim')), resource_pending(row)) for row in instances)
         inventory = [(key, sorted(value.items())) for key, value in gpu_inventory.items()]

@@ -1,10 +1,10 @@
 """Operator-only controller-host proof builder. Stdlib only; no worker SSH."""
 import argparse
-import ast
 import hashlib
 import json
 import os
 from pathlib import Path
+import runpy
 import subprocess
 import tempfile
 
@@ -16,20 +16,20 @@ def run_json(args):
 
 def build(native, controller, output):
     source = Path(__file__).resolve().parents[2]/'maas_platform/replica_native_proof.py'
-    tree = ast.parse(source.read_text())
-    expected = next(ast.literal_eval(node.value) for node in tree.body if isinstance(node, ast.Assign)
-                    and any(isinstance(target, ast.Name) and target.id == 'SOURCES' for target in node.targets))
+    contracts = runpy.run_path(str(source))['SOURCES_BY_VERSION']
     program = '''import json,pathlib,hashlib,gpustack
 from gpustack import envs
 root=pathlib.Path(gpustack.__file__).parent
 files=FILES
-print(json.dumps({'source_sha256':{f:hashlib.sha256((root.parent/f).read_bytes()).hexdigest() for f in files},
+print(json.dumps({'native_version':gpustack.__version__,
+ 'source_sha256':{f:hashlib.sha256((root.parent/f).read_bytes()).hexdigest() for f in files},
  'scores':{'status':envs.SCHEDULER_SCALE_DOWN_STATUS_MAX_SCORE,
            'offload':envs.SCHEDULER_SCALE_DOWN_OFFLOAD_MAX_SCORE,
            'placement':envs.SCHEDULER_SCALE_DOWN_PLACEMENT_MAX_SCORE}}))
-'''.replace('FILES', repr(list(expected)))
+'''.replace('FILES', repr(sorted(set().union(*contracts.values()))))
     proof = run_json(['docker', 'exec', native, 'python', '-c', program])
-    if proof['source_sha256'] != expected or proof['scores']['status'] <= 0:
+    expected = contracts.get(proof['native_version'])
+    if not expected or proof['source_sha256'] != expected or proof['scores']['status'] <= 0:
         raise ValueError('Native scale-down sources/configuration are not approved')
     program = '''import os,pathlib,json,hashlib,urllib.request
 base=os.environ['MAAS_REPLICA_MANAGEMENT_URL'].rstrip('/')
@@ -39,7 +39,7 @@ value=json.load(opener.open(urllib.request.Request(base+'/version',headers={'Aut
 print(json.dumps({'version':value['version'],'endpoint_sha256':hashlib.sha256(base.encode()).hexdigest()}))
 '''
     proof.update(run_json(['docker', 'exec', controller, 'python', '-c', program]))
-    if proof['version'] != 'v2.2.3':
+    if proof['version'] != proof.pop('native_version'):
         raise ValueError('Native version is not approved')
     proof['native_image'] = run_json(['docker', 'inspect', native])[0]['Image']
     output = Path(output)

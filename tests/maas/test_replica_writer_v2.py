@@ -27,6 +27,15 @@ from maas_platform.replica_apply import model_settings
 from maas_replica_native import NativeAdapter
 
 
+def use_231(fixture):
+    fixture.version = 'v2.3.1'
+    for row in fixture.rows['models'].values():
+        row.update(disaggregation=None, gather=None, roles=None, gpu_type_selector=None,
+                   native_anthropic_api=True, revision_history_limit=8, scaling_schedule=None,
+                   state='running', state_message='', role_status=None, stale=False,
+                   degradations=None, restarting_since=None, deleted_at=None)
+
+
 class WriterV2Test(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         self.tmp = TemporaryDirectory(); self.addCleanup(self.tmp.cleanup)
@@ -315,6 +324,91 @@ class WriterV2Test(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await self.advance(), 'confirmed')
         self.assertTrue(self.observer.view['plan']['parallel_safe'])
         self.assertEqual(self.rows['models'][1]['replicas'], 2)
+
+    async def test_231_adopt_and_grow_preserve_settings_and_ignore_server_status(self):
+        self.parallel()
+        use_231(self)
+        self.state.path.unlink()
+        await control('adopt', self.writer, self.policy, {1: 0}, refresh=lambda: self.policy)
+        self.assertEqual(await self.advance(), 'confirmed')
+        self.running()
+        self.rows['model-instances'][1]['distributed_servers'] = dict(
+            mode='delegated', download_model_files=True, subordinate_workers=None,
+            orchestration_mode='legacy', workloads=None, stop_requested=False,
+            legacy_stop=None, group_recovery=None)
+        self.assertEqual(await self.advance(), 'confirmed')
+        self.assertTrue(self.observer.view['plan']['parallel_safe'])
+        self.assertEqual([body['replicas'] for body in self.writes], [1, 2])
+        for body in self.writes:
+            self.assertEqual(body['revision_history_limit'], 8)
+            self.assertTrue(body['native_anthropic_api'])
+            self.assertFalse({'ready_replicas', 'state', 'stale', 'role_status', 'deleted_at'} & body.keys())
+
+    async def test_231_rejects_mismatched_schema_and_unknown_fields_before_writing(self):
+        self.version = 'v2.3.1'
+        with self.assertRaisesRegex(ValueError, 'schema'):
+            await control('adopt', self.writer, self.policy, {1: 0}, refresh=lambda: self.policy)
+        with self.assertRaisesRegex(ValueError, 'schema'):
+            await self.advance()
+        use_231(self)
+        row = self.rows['models'][1]
+        with self.assertRaisesRegex(ValueError, 'schema'):
+            model_settings(dict(row, future_field=True))
+        del row['roles']
+        with self.assertRaisesRegex(ValueError, 'schema'):
+            model_settings(row)
+        self.assertEqual(self.writes, [])
+
+    async def test_231_native_schedule_or_roles_only_block_affected_model(self):
+        self.add_automatic_deployment()
+        use_231(self)
+        row = self.rows['models'][1]
+        row['scaling_schedule'] = {'enabled': True}
+        self.assertEqual(await self.advance(), 'confirmed')
+        self.assertEqual(self.observer.unsupported, {1: 'native_scaling_schedule'})
+        self.assertEqual([w['name'] for w in self.writes], ['second'])
+        row['scaling_schedule'] = None
+        for field in ('roles', 'disaggregation', 'gather', 'gpu_type_selector', 'restarting_since'):
+            row[field] = {'enabled': True}
+            await self.advance()
+            self.assertIn(1, self.observer.unsupported)
+            row[field] = None
+        self.assertEqual(len(self.writes), 1)
+
+    async def test_231_uncertain_write_is_recovered_without_resending(self):
+        use_231(self)
+        self.outcome = 'after_commit_timeout'
+        self.assertEqual(await self.advance(), 'unresolved')
+        self.writer = self.make_writer()
+        self.assertEqual(await self.advance(), 'confirmed')
+        self.assertEqual(len(self.writes), 1)
+        self.assertIsNone(self.journal.read())
+
+    async def test_231_restart_between_snapshot_and_put_stops_dispatch(self):
+        use_231(self)
+        async def request(method, path, body=None):
+            row = await self.request(method, path, body)
+            if method == 'GET' and path == '/v2/models/1':
+                row['restarting_since'] = '2026-01-01T00:00:00Z'
+            return row
+        self.writer.request = request
+        self.assertEqual(await self.advance(), 'deployment_changed_before_dispatch')
+        self.assertFalse(self.writes)
+        self.assertIsNone(self.journal.read())
+
+    async def test_231_nonlegacy_or_draining_instances_never_authorize_contraction(self):
+        use_231(self)
+        self.set_running(3)
+        for change in ({'draining_since': 'now'}, {'role': 'prefill'},
+                       {'distributed_servers': {'stop_requested': True}},
+                       {'distributed_servers': {'workloads': []}},
+                       {'distributed_servers': {'orchestration_mode': 'managed'}}):
+            self.rows['model-instances'][1].update(change)
+            self.assertEqual(await self.advance(), 'idle')
+            self.assertEqual(self.observer.unsupported, {1: 'unsupported_instance'})
+            for key in change:
+                self.rows['model-instances'][1].pop(key)
+        self.assertFalse(self.writes)
 
     async def test_initial_stability_deadline_does_not_wait_full_thirty_second_poll(self):
         self.policy = policy('apply', stability=1)
