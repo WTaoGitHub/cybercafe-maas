@@ -122,3 +122,22 @@ v2.2.3 的路由更新接口没有新版的健康阈值字段，两轮保持原�
 ### E5 母版兼容性
 
 [客户端改动](https://github.com/WTaoGitHub/cybercafe-maas/commit/6044e5bf)通过六组本地测试，共 125 项。Ubuntu AMD64 临时离线目录中核对 23 个文件摘要、共享码权限和自动启动定时器链接，未写入实例身份或启动许可。安装后的客户端接受两版有效签名，拒绝篡改。硬件及 HTTPS 异常由测试模拟。独立无盘克隆、真实 GPU 和正式模型业务回归仍待验。
+
+### E5 独立母版、完整克隆和关机恢复
+
+2026-12-19，E8 局域网 VMware 验证通过，范围限无卡来宾。母版与克隆均为 Ubuntu Server 24.04 AMD64、2 vCPU、2 GiB 内存、32 GiB 动态盘、桥接网络。两者轮流与 6 GiB 控制面并行运行。
+
+| 封装项 | 核对结果 |
+| --- | --- |
+| 程序与配置 | [6044e5bf](https://github.com/WTaoGitHub/cybercafe-maas/commit/6044e5bf988c813f417026866a685823cac293ca)，母版标识 `e5-6044e5bf`，签名修订 `e5-231-r1` |
+| 引导交付包 SHA-256 | `fa0cb62abbf46dc5e164140f29a23d19467e2745c3a405b204193754a75d6484` |
+| 签名配置文件 SHA-256 | `e8a4d5fc662b3568ae9fff77ad84020c1895d519922bc5befcc5892407707539` |
+| 单独预载的 GPUStack v2.3.1 Linux AMD64 镜像摘要 | `sha256:1fe30248cba64a337234640dc3f04db88819aaccfda17a95cf4403d76673c82b` |
+
+1. **封装。** 保留准备前快照。母版执行 `boot-check` 返回 `PROTECTED_HOST_WORKER_FORBIDDEN`。清理来宾身份后关机、断开安装介质，从 `E5-sealed-231` 完整克隆，在克隆首次启动前保存 `E5-clean-before-firstboot`。两次引导均核对 23 个文件摘要、root 专属目录 0700、共享码及配置 0600、镜像摘要和定时器。无既有容器、仓库登录配置、启动许可或 Worker 身份。
+2. **自动首启。** 克隆的虚拟机 UUID、MAC 及主机名区别于母版。定时器触发后，无 NVIDIA 工具时连续返回 `BOOT_COMMAND_UNAVAILABLE`。仅在首次克隆临时放入 Ubuntu 的真实 `nvidia-smi` 命令，缺少驱动库，后续多轮返回 `BOOT_GPU_WAITING`。未模拟设备、未跳过检查、未注册。
+3. **人工验证。** 首启和还原后均经 HTTPS 取得同一签名修订，`prepare`、`storage-prepare`、`storage-check` 通过。NFS 4.2 实挂只读，读取探针并核对 SHA-256 成功。首次克隆另测错误 CA、错误验签公钥、错误共享码，分别拒绝并返回 `TLS_VALIDATION_FAILED`、`RELEASE_VERIFICATION_FAILED`、`CONFIG_AUTH_DENIED`。
+4. **[网络隔离 #20](https://github.com/WTaoGitHub/cybercafe-maas/issues/20)。** 手动受保护应用，确认后再应用，IPv4、IPv6 规则检查通过且入口各一条。使用空目录临时 HTTP 服务测试 10150 和 40000。IPv4 同伴访问均由 200 变为超时，丢包计数增加 4，控制端均为 200。SSH 可用，配置验签和挂载复查通过，版本接口返回 v2.3.1，匿名仓库请求返回 401。显式回退后自有链清除，同伴访问均恢复 200。
+5. **关机还原。** 在持久盘写入文件和 0600 模拟凭据，另建未启动容器。确认来宾关机后还原首启前快照，再开机三者及临时工具均消失。虚拟机 UUID 和 MAC 不变，系统 machine-id、启动 ID、Docker ID 和 SSH 主机公钥更新。自动引导重新从第 1 次开始，至少重试两次。控制面原有两台 CPU Worker 的 ID 和 ready 状态不变。复验后将克隆还原至干净关机状态，母版保留关机，撤回临时网络和共享授权。下次复验需先核对克隆身份并重新授权。
+
+**本地协议回归。** `python -m pytest -q tests/bootstrap/test_{client,startup,handoff,auto_enrollment,clone_boundary,image,nfs,worker}.py` 共 200 项通过。固定模拟 GPU 并更换启动 ID，重复申请复用许可，在线时拒绝接管，离线后复用 Worker ID 并更换会话。旧凭据失效沿用前述隔离 Server 接续测试证据。真实单卡首启、自动隔离、[同卡接续 #16](https://github.com/WTaoGitHub/cybercafe-maas/issues/16)、拉取模型和 OCR 仍需独立 NVIDIA 环境。
