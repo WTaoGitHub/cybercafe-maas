@@ -6,7 +6,7 @@
 
 ## 环境访问
 
-本节的跳板、连接信息、SSH 凭据和隧道仅限 cyber-maas 项目使用。其他项目按各自的访问说明连接。
+本节的跳板、连接信息、SSH 凭据和隧道仅限 cybercafe-maas 项目使用。其他项目按各自的访问说明连接。
 
 准生产环境的 worker VPC 称为“maas跳板”。访问 MaaS 控制平面和 GPUStack Server 均经此跳板。连接跳板前，先读取[本地访问说明](.maas/control-plane-access.md)，使用用户最新提供的跳板端口。说明或目标地址缺失时，向用户获取缺失信息。
 
