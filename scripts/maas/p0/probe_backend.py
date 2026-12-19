@@ -3,8 +3,11 @@ import argparse, collections, json, socket, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 p=argparse.ArgumentParser();p.add_argument('--port',type=int,required=True);p.add_argument('--model',default='probe')
 p.add_argument('--identify',action='store_true',help='Include the serving instance in synthetic completions')
+p.add_argument('--ocr',action='store_true',help='Return a synthetic OCR result for MaaS contract tests')
 a=p.parse_args()
 content=f'{socket.gethostname()}:{a.port}' if a.identify else 'P0 synthetic fixture'
+if a.ocr:
+ content=json.dumps(dict(text='synthetic OCR',lines=[],elapsed_ms=0,node=content))
 counts=collections.Counter();lock=threading.Lock()
 class Handler(BaseHTTPRequestHandler):
  def log_message(self,*args):pass

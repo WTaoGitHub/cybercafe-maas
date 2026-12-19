@@ -10,7 +10,7 @@ import time
 
 def test_probe_backend():
     script = Path(__file__).resolve().parents[2] / "scripts/maas/p0/probe_backend.py"
-    for flags in ([], ["--identify"]):
+    for flags in ([], ["--identify"], ["--identify", "--ocr"]):
         with socket.socket() as sock:
             sock.bind(("127.0.0.1", 0))
             port = sock.getsockname()[1]
@@ -31,7 +31,11 @@ def test_probe_backend():
 
             expected = f"{socket.gethostname()}:{port}" if flags else "P0 synthetic fixture"
             data = json.loads(post()[1])
-            assert data["choices"][0]["message"]["content"] == expected
+            result = data["choices"][0]["message"]["content"]
+            if "--ocr" in flags:
+                assert json.loads(result) == dict(text="synthetic OCR", lines=[], elapsed_ms=0, node=expected)
+            else:
+                assert result == expected
             assert data["usage"]["total_tokens"] == (2 if flags else 0)
             assert expected.encode() in post(stream=True)[1]
             assert post(probe_fail="always_503")[0] == 503
