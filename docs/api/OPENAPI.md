@@ -2,7 +2,7 @@
 
 [客户手册](README.md) · [Responses 公共协议](RESPONSES.md) · [模型与并发](RESPONSES.md#模型与额度) · [用量对账](README.md#用量列表分页与对账)
 
-本文于 2026-12-18 更新，对应 `info.version` 为 `2026-12-18` 的客户规范。两种格式均为 OpenAPI **3.1.0**，可导入支持 3.1 的 Swagger Editor 或 Swagger UI。 [openapi.yaml](openapi.yaml) · [openapi.json](openapi.json)
+本文于 2026-12-21 更新，对应 `info.version` 为 `2026-12-21` 的客户规范。两种格式均为 OpenAPI **3.1.0**，可导入支持 3.1 的 Swagger Editor 或 Swagger UI。 [openapi.yaml](openapi.yaml) · [openapi.json](openapi.json)
 
 规范覆盖 13 个客户操作，均使用 Bearer 推理 Key 鉴权。管理员在服务端将 Key 绑定到 `project`，任务、文件、幂等键空间和用量收据均按项目隔离。
 

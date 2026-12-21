@@ -94,7 +94,7 @@ if "/maas/v1/responses" in endpoints:
 - `context_window_tokens` 表示输入与输出合计可用的上下文长度。token 是模型处理文字或图片时使用的计数单位。`max_output_tokens` 限制可申请的输出长度，`default_output_tokens` 是省略时的有效值。Qwen4 申请 8,192 时，输入和模板最多占 33,792 − 8,192 = 25,600。长输入、超时和提前结束都可能缩短实际输出。
 - `execution_timeout_seconds` 是同步推理时限或异步单次执行预算。同步取 `min(max_runtime_s, 120)`，流式分片不重置。异步还受任务剩余期限约束。若同模型两种模式的预算将来不一致，公共层省略该字段，分别写入入口，禁止将一个入口的值套给另一个。
 
-**兼容与体积**。不提供 `alias` / `aliases`、额外展示名、完整 Schema、请求示例、实时容量、价格或内部部署信息。扩展字段允许向后兼容地增加，客户端应忽略未知字段。Python SDK 可读 `model_extra`，Node.js 在运行时保留扩展，TypeScript 需自定义扩展类型。两份示例按紧凑 UTF-8 序列化分别为 1,026 和 1,138 字节，较移除三个标准字段的版本各增加 60 字节。文件为便于阅读保留缩进。此大小用于回归对照，不截断合法响应。
+**兼容与体积**。不提供 `alias` / `aliases`、额外展示名、完整 Schema、请求示例、实时容量、价格或内部部署信息。扩展字段允许向后兼容地增加，客户端应忽略未知字段。Python SDK 可读 `model_extra`，Node.js 在运行时保留扩展，TypeScript 需自定义扩展类型。两份示例按紧凑 UTF-8 序列化分别为 1,025 和 1,138 字节，较移除三个标准字段的版本各增加 60 字节。文件为便于阅读保留缩进。此大小用于回归对照，不截断合法响应。
 
 <a id="snapshot"></a>
 ## 3. 发布时生成能力快照，查询时检查可见性
@@ -155,7 +155,7 @@ if "/maas/v1/responses" in endpoints:
 
 | 模型 | 入口及关键差异 | 主要限制与结果 |
 |---|---|---|
-| [Qwen4 Q4_K_XL](../api/MULTIMODAL.md) | 同步 Chat 和 Responses，均可流式。Chat 只允许 `user` 图片，Responses 允许 `user` 和 `assistant` 图片。两者支持 `seed`、文本、JSON 对象和指定结构的 JSON | [完整示例](examples/model-detail/qwen4.json)。最多 60 张内嵌图片，合计 10 MiB，单张 2000 万像素。输出默认 512，最大 8192，执行上限 120 秒 |
+| [Qwen4 Q4_K_XL](../api/MULTIMODAL.md) | 同步 Chat 和 Responses，均可流式。Chat 只允许 `user` 图片，Responses 允许 `user` 和 `assistant` 图片。两者支持 `seed`、文本、JSON 对象和指定结构的 JSON | [完整示例](examples/model-detail/qwen4.json)。最多 60 张内嵌图片，合计 10 MiB，单张 600 万像素。输出默认 512，最大 8192，执行上限 120 秒 |
 | [Qwen3.5-9B](../api/TEXT.md) | 同步 Chat 和 Responses，均可流式。仅文本。沿用 Qwen4 的基础字段，移除图片、`seed`、`response_format` 与 `text.format` 等可调项。只有 Chat 增加 `min_tokens` | 输出默认 512，最大 2048，执行上限 60 秒。Chat 的两种输出上限仍互斥 |
 | [PP-OCRv4](../api/CONSUMER-OCR.md) | 非流式 Chat 传内嵌图。异步 `/ocr` 使用顶层两选一，`/tasks` 使用 `input.image` 三选一。后者强制幂等键 | [完整示例](examples/model-detail/pp-ocrv4.json)。单图 10 MiB、2000 万像素，执行上限 25 秒。两种任务期限分别固定 120 秒、默认 120 秒。Chat 解析字符串，异步查 `/result` |
 | [OvisOCR3](../api/EXTRACTION.md) | 仅 `/tasks`。同 PP 的图片三选一和必填头，可选 `input.prompt`、`parameters.max_tokens`、`parameters.temperature`、`parameters.response_format` 及公共任务选项 | 单张图。输出格式为 `text`、`json_object`、`json_schema`，输出默认 4096，最大 8192。执行上限 60 秒，任务默认 120 秒。`result_pointer` 为 `/result/text`，即便选择 JSON 仍是字符串 |

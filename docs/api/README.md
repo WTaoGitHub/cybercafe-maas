@@ -342,7 +342,7 @@ UNKNOWN不是任务查询的 status，而是内部远端活动状态；任务可
 | 项目 | 限制或行为 |
 |---|---|
 | 请求体 | Chat、Responses、`/maas/v1/ocr` 和 `/maas/v1/tasks` 的整个 JSON 请求体默认最多 20 MiB，包含 Base64 编码开销。任务使用 URL 或 `artifact_id` 时上限相同 |
-| 图片 | PNG/JPEG，解码后的文件默认最多 10 MiB，每张最多 2,000 万像素。`Qwen4-35B-A3B-Lite-EDL` 的 Chat 和 Responses 每次请求最多 60 张，解码后合计不超过 10 MiB |
+| 图片 | `Qwen4-35B-A3B-Lite-EDL` 的 Chat 和 Responses [每张最多 600 万像素](MULTIMODAL.md#限制与错误)，每次最多 60 张，解码后合计不超过 10 MiB。OCR 和文档解析的单张 PNG/JPEG 最多 2,000 万像素，文件默认最多 10 MiB |
 | PDF | 无加密 PDF，1–10 页。文件上传或 `document_url` 下载最多 90 MiB，URL 下载总时限 10 秒。`document_base64` 解码后默认最多 10 MiB |
 | 并发 | 见[生成模型的并发额度](RESPONSES.md#模型与额度)。同步额度满时可能返回 `429 SYNC_CAPACITY`。异步队列满时返回 `429 QUEUE_FULL`，排队时间计入任务总期限 |
 | 输入及结果文件 | 默认分别从上传或创建时起保留 24 小时，过期下载返回 410。活动任务引用保护只影响清理，不延长客户下载期限 |

@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Cybercafe MaaS 推理 API
-  version: '2026-12-18'
+  version: '2026-12-21'
   description: '## 按任务选择模型和示例
 
 
@@ -107,6 +107,8 @@ info:
 
     ### 2. 图片大小和像素限制
 
+
+    - Qwen4-35B-A3B-Lite-EDL 的 Chat 和 Responses 逐张检查图片，宽 × 高最多 `6,000,000` 像素。任一张超限，整次请求返回 `413 IMAGE_PIXELS`。请先缩小该图的宽高。
 
     - 异步任务的 PNG、JPEG 图片默认最多 `10 MiB`（10,485,760 字节），宽 × 高不得超过 `20,000,000` 像素。
 
@@ -2452,7 +2454,7 @@ paths:
                       - image/png
                       max_images: 60
                       max_total_image_bytes: 10485760
-                      max_pixels_per_image: 20000000
+                      max_pixels_per_image: 6000000
                       execution_timeout_seconds: 120
                     endpoints:
                       /maas/v1/chat/completions:
@@ -3318,7 +3320,7 @@ components:
                   retryable: false
                   request_id: req_example
     SyncPayloadTooLarge:
-      description: 缩小请求体（默认 20 MiB）。Qwen4-35B-A3B-Lite-EDL 图片解码后合计最多 10 MiB，每张最多 2000 万像素。
+      description: 缩小请求体（默认 20 MiB）。Qwen4-35B-A3B-Lite-EDL 图片解码后合计最多 10 MiB，每张宽 × 高最多 6,000,000 像素。
       headers:
         X-Request-ID:
           $ref: '#/components/headers/XRequestId'
@@ -3344,11 +3346,11 @@ components:
                   retryable: false
                   request_id: req_example
             IMAGE_PIXELS:
-              summary: 图片像素超限
+              summary: Qwen4 单张图片像素超限
               value:
                 error:
                   code: IMAGE_PIXELS
-                  message: Image exceeds 20 million pixels
+                  message: Image exceeds 6,000,000 pixels
                   retryable: false
                   request_id: req_example
         text/html:
@@ -3664,7 +3666,7 @@ components:
                   type: invalid_request_error
                   param: null
     ResponsesPayloadTooLarge:
-      description: 缩小请求体（默认 20 MiB）。Qwen4-35B-A3B-Lite-EDL 图片解码后合计最多 10 MiB，每张最多 2000 万像素。
+      description: 缩小请求体（默认 20 MiB）。Qwen4-35B-A3B-Lite-EDL 图片解码后合计最多 10 MiB，每张宽 × 高最多 6,000,000 像素。
       headers:
         X-Request-ID:
           $ref: '#/components/headers/XRequestId'
@@ -3692,11 +3694,11 @@ components:
                   type: invalid_request_error
                   param: null
             IMAGE_PIXELS:
-              summary: 图片像素超限
+              summary: Qwen4 单张图片像素超限
               value:
                 error:
                   code: IMAGE_PIXELS
-                  message: Image exceeds 20 million pixels
+                  message: Image exceeds 6,000,000 pixels
                   retryable: false
                   request_id: req_example
                   type: invalid_request_error
@@ -3920,8 +3922,8 @@ components:
           minLength: 1
           title: Image Url
           type: string
-          description: 内嵌静态 JPEG/PNG 的 Base64 data URL，媒体类型必须与文件一致。不支持远程地址或文件 ID。每次请求合计最多 60 张，每张最多 2,000 万像素。解码后文件总计最多
-            10 MiB，JSON 请求体默认最多 20 MiB。
+          description: 内嵌静态 JPEG/PNG 的 Base64 data URL，媒体类型必须与文件一致。不支持远程地址或文件 ID。每次请求合计最多 60 张，每张宽 × 高最多 6,000,000
+            像素。解码后文件总计最多 10 MiB，JSON 请求体默认最多 20 MiB。
           pattern: ^data:image/(jpeg|png);base64,[A-Za-z0-9+/]{4,}={0,2}$
         detail:
           anyOf:
@@ -5674,8 +5676,8 @@ components:
           title: Url
           type: string
           pattern: ^data:image/(jpeg|png);base64,[A-Za-z0-9+/]{4,}={0,2}$
-          description: 内嵌静态 JPEG/PNG 的 Base64 data URL，媒体类型必须与文件一致。不支持远程地址或文件 ID。每次请求合计最多 60 张，每张最多 2,000 万像素。解码后文件总计最多
-            10 MiB，JSON 请求体默认最多 20 MiB。
+          description: 内嵌静态 JPEG/PNG 的 Base64 data URL，媒体类型必须与文件一致。不支持远程地址或文件 ID。每次请求合计最多 60 张，每张宽 × 高最多 6,000,000
+            像素。解码后文件总计最多 10 MiB，JSON 请求体默认最多 20 MiB。
         detail:
           anyOf:
           - const: auto

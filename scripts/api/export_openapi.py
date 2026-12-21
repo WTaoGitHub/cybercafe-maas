@@ -18,7 +18,7 @@ from maas_platform.model_detail import ModelDetail
 from maas_platform.model_ids import MODEL_ID_PATTERN, UNLISTED_MODELS, external_model_id
 from maas_platform.responses_connector import (
     DEFAULT_OUTPUT_TOKENS, MAX_INLINE_IMAGES, RESPONSE_IMAGE_ROLES, TEXT_MODEL as TEXT_KEY, TEXT_OUTPUT_TOKENS,
-    VISION_MODELS, VISION_OUTPUT_TOKENS, ResponsesRequest, SchemaNode,
+    Q4_K_XL_MAX_PIXELS, VISION_MODELS, VISION_OUTPUT_TOKENS, ResponsesRequest, SchemaNode,
 )
 from maas_platform.ocr_connector import OCRInput, OCRParameters, OCRResult
 from maas_platform.schemas import (
@@ -407,7 +407,7 @@ for name, field in [('ChatImageURL', 'url'), ('InputImage', 'image_url')]:
     image_field.update(
         pattern='^data:image/(jpeg|png);base64,[A-Za-z0-9+/]{4,}={0,2}$',
         description='内嵌静态 JPEG/PNG 的 Base64 data URL，媒体类型必须与文件一致。不支持远程地址或文件 ID。'
-                    '每次请求合计最多 60 张，每张最多 2,000 万像素。解码后文件总计最多 10 MiB，JSON 请求体默认最多 20 MiB。')
+                    f'每次请求合计最多 60 张，每张宽 × 高最多 {Q4_K_XL_MAX_PIXELS:,} 像素。解码后文件总计最多 10 MiB，JSON 请求体默认最多 20 MiB。')
     describe_fields(S[name], detail='图片细节级别。可省略、传 null 或指定 auto。')
 
 S['Message']['description'] = f'{TEXT_MODEL} Chat 文本消息。'
@@ -1146,10 +1146,10 @@ SYNC_ERRORS = {
             '请重新确认模型配置，禁止自动重发。', [
         ('MODEL_REVISION_CHANGED', '模型配置已变化', 'Registered model configuration changed'),
     ]),
-    '413': ('PayloadTooLarge', f'缩小请求体（默认 20 MiB）。{VISION_CHAT_MODEL} 图片解码后合计最多 10 MiB，每张最多 2000 万像素。', [
+    '413': ('PayloadTooLarge', f'缩小请求体（默认 20 MiB）。{VISION_CHAT_MODEL} 图片解码后合计最多 10 MiB，每张宽 × 高最多 {Q4_K_XL_MAX_PIXELS:,} 像素。', [
         ('REQUEST_SIZE', 'JSON 请求体超限', 'JSON request exceeds configured limit'),
         ('INPUT_SIZE', '图片解码后总大小超限', 'Image exceeds decoded byte limit'),
-        ('IMAGE_PIXELS', '图片像素超限', 'Image exceeds 20 million pixels'),
+        ('IMAGE_PIXELS', 'Qwen4 单张图片像素超限', f'Image exceeds {Q4_K_XL_MAX_PIXELS:,} pixels'),
     ]),
     '415': ('UnsupportedMediaType', f'`IMAGE_FORMAT` 表示图片未通过 MaaS 校验。{VISION_CHAT_MODEL} 请使用静态 JPEG 或 PNG，'
             '确保 data URL 声明与图片内容一致。`UPSTREAM_REJECTED` 表示推理上游返回了 415，'
@@ -2244,7 +2244,7 @@ doc = {
     'openapi': '3.1.0',
     'info': {
         'title': 'Cybercafe MaaS 推理 API',
-        'version': '2026-12-18',
+        'version': '2026-12-21',
         'description': (
             '## 按任务选择模型和示例\n\n'
             '先调用 `GET /maas/v1/models` 查看已授权的模型，再用 `GET /maas/v1/models/{model_id}` 查询可用入口、参数和限制。\n\n'
@@ -2287,6 +2287,8 @@ doc = {
             '```\n\n'
             '创建任务时，内嵌 Base64、传入文件 URL 或引用 `artifact_id` 均适用同一上限。通过 URL 下载或通过 ID 引用的文件另按下方文件大小限制计算。\n\n'
             '### 2. 图片大小和像素限制\n\n'
+            f'- {VISION_CHAT_MODEL} 的 Chat 和 Responses 逐张检查图片，宽 × 高最多 `{Q4_K_XL_MAX_PIXELS:,}` 像素。'
+            '任一张超限，整次请求返回 `413 IMAGE_PIXELS`。请先缩小该图的宽高。\n'
             '- 异步任务的 PNG、JPEG 图片默认最多 `10 MiB`（10,485,760 字节），宽 × 高不得超过 `20,000,000` 像素。\n'
             '- 内嵌 Base64 按解码后的大小计算，同时须满足 JSON 请求体限制。\n'
             '- URL 按实际下载的大小计算，下载总时限为 `10 秒`。\n'
