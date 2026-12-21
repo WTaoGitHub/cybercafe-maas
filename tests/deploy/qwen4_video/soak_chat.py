@@ -1,4 +1,4 @@
-"""Timed MaaS Chat load test. Default: check local inputs without sending requests."""
+"""Timed Qwen4 Chat load test. Default: check local inputs without sending requests."""
 import argparse
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
@@ -52,7 +52,7 @@ class NoRedirect(HTTPRedirectHandler):
         return None
 
 
-def read_stream(response, row, start):
+def read_stream(response, row, start, expected_model=MODEL):
     finishes, usage = [], None
     for line in response:
         if not line.startswith(b"data:"):
@@ -63,7 +63,7 @@ def read_stream(response, row, start):
         chunk = json.loads(data)
         if "error" in chunk:
             return "stream_error"
-        if chunk["model"] != MODEL:
+        if chunk["model"] != expected_model:
             return "wrong_model"
         if chunk["choices"] == []:
             usage = chunk["usage"]
@@ -86,7 +86,7 @@ def read_stream(response, row, start):
                output_tokens=usage["completion_tokens"])
 
 
-def post(endpoint, key, raw, row, start):
+def post(endpoint, key, raw, row, start, expected_model):
     req = Request(endpoint, data=raw, headers={
         "Content-Type": "application/json", "Authorization": "Bearer " + key,
         "X-Request-ID": row["client_id"]})
@@ -96,7 +96,7 @@ def post(endpoint, key, raw, row, start):
             row.update(http=response.status, request_id=response.headers.get("X-Request-ID"))
             if response.status != 200:
                 return "http_error"
-            return read_stream(response, row, start)
+            return read_stream(response, row, start, expected_model)
     except HTTPError as exc:
         with exc:
             row.update(http=exc.code, request_id=exc.headers.get("X-Request-ID"))
@@ -184,15 +184,31 @@ def parse_duration(value):
     return int(match[1]) * {"": 1, "s": 1, "m": 60, "h": 3600}[match[2]]
 
 
-def maas_root(value):
-    url = urlsplit(value)
-    if (not url.hostname or url.username is not None or url.path not in ("", "/")
-            or url.query or url.fragment or url.port == 0):
-        raise argparse.ArgumentTypeError("Expected a MaaS root URL without credentials or path")
+def chat_base(value):
+    try:
+        url = urlsplit(value)
+        port = url.port
+    except ValueError:
+        raise argparse.ArgumentTypeError("Invalid Chat host or port") from None
+    if (not url.hostname or url.username is not None or port == 0 or url.netloc.endswith(":")
+            or not value.isascii() or re.search(r"[\x00-\x20\x7f?#%\\]", value)):
+        raise argparse.ArgumentTypeError("Use a Chat base URL without credentials, query or fragment")
     local = url.hostname in ("localhost", "127.0.0.1", "::1") or url.netloc == "maas-service:18831"
     if url.scheme != "https" and not (url.scheme == "http" and local):
         raise argparse.ArgumentTypeError("Use HTTPS outside loopback or the local MaaS bridge")
-    return value.rstrip("/")
+    # A bare root is the original MaaS CLI contract. Explicit API prefixes win.
+    path = (url.path.rstrip("/") or "/maas/v1").removesuffix("/chat/completions")
+    if not path.endswith("/v1") or any(
+            part in (".", "..") or not re.fullmatch(r"[\w.~-]+", part)
+            for part in path[1:].split("/")):
+        raise argparse.ArgumentTypeError("Use a MaaS root or an API base ending in /v1")
+    return f"{url.scheme}://{url.netloc}{path}"
+
+
+def with_model(raw, model):
+    body = json.loads(raw)
+    body["model"] = model
+    return json.dumps(body, ensure_ascii=False, separators=(",", ":")).encode()
 
 
 def main():
@@ -205,7 +221,9 @@ def main():
                    help="Formal run duration in seconds or with s/m/h suffix (default: 12h)")
     address = p.add_mutually_exclusive_group()
     address.add_argument("--port", type=int, default=18830, help="Loopback MaaS API port")
-    address.add_argument("--base-url", type=maas_root, help="MaaS root URL, without /maas/v1")
+    address.add_argument("--base-url", type=chat_base,
+                         help="Gateway API base including /v1. A bare root uses /maas/v1")
+    p.add_argument("--model", help=f"Gateway request and response model ID (default: {MODEL})")
     modes = p.add_mutually_exclusive_group()
     modes.add_argument("--smoke", type=Path, help="New result directory, one request per client")
     modes.add_argument("--run", type=Path, help="New result directory, warm-up plus timed load")
@@ -217,8 +235,12 @@ def main():
         p.error("--concurrency must be a positive integer")
     if not 1 <= args.port <= 65535:
         p.error("--port must be between 1 and 65535")
-    root = args.base_url or f"http://127.0.0.1:{args.port}"
-    endpoint = root + "/maas/v1/chat/completions"
+    base = args.base_url or f"http://127.0.0.1:{args.port}/maas/v1"
+    endpoint = base + "/chat/completions"
+    maas = base.endswith("/maas/v1")
+    if args.model is not None and (not args.model.isprintable() or not re.fullmatch(r"\S+", args.model)):
+        p.error("--model must be a non-empty model ID without whitespace")
+    model = args.model or MODEL
     try:
         windows = load_windows(args.input)
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
@@ -226,7 +248,8 @@ def main():
     digest = hashlib.sha256()
     for _, raw, _ in windows:
         digest.update(raw)
-    info = dict(model=MODEL, windows=len(windows), images=sum(w[2] for w in windows),
+    info = dict(model=model, api="MaaS" if maas else "Gateway",
+                windows=len(windows), images=sum(w[2] for w in windows),
                 sha256=digest.hexdigest(), concurrency=args.concurrency, duration_s=duration_s)
     print(json.dumps(info), flush=True)
     dest = args.run or args.smoke
@@ -234,9 +257,12 @@ def main():
         return
     if dest.exists() or not dest.parent.is_dir():
         p.error("Choose a new result directory under an existing parent")
-    key = getpass("MaaS key: ") if sys.stdin.isatty() else sys.stdin.readline().strip()
+    key = getpass("API key: ") if sys.stdin.isatty() else sys.stdin.readline().strip()
     if not key:
-        p.error("Missing MaaS key")
+        p.error("Missing API key")
+    # Keep the digest tied to the original dataset. Prepare once, outside timed requests.
+    if not maas or args.model:
+        windows = [(n, with_model(raw, model), count) for n, raw, count in windows]
     dest.mkdir(mode=0o700)
     (dest / "plan.json").write_text(json.dumps(info))
     stop = threading.Event()
@@ -244,7 +270,7 @@ def main():
         signal.signal(sig, lambda *_: stop.set())
 
     def send(*request):
-        return post(endpoint, key, *request)
+        return post(endpoint, key, *request, expected_model=model)
 
     reports = {}
     for name, duration in [("warmup", 0), ("formal", duration_s)]:

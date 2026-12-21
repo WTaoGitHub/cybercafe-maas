@@ -1,4 +1,4 @@
-"""Build the standalone LAN test ZIP from the original 15-window Chat kit. See README.md."""
+"""Build the standalone load test ZIP from the original 15-window Chat kit. See README.md."""
 import argparse
 import hashlib
 import json
@@ -44,7 +44,7 @@ def build(kit, dest):
 
     with ZipFile(dest, "x", compression=ZIP_DEFLATED) as archive:
         for name, data in files.items():
-            archive.writestr(f"qwen4-lan/{name}", data)
+            archive.writestr(f"qwen4-chat/{name}", data)
 
 
 if __name__ == "__main__":

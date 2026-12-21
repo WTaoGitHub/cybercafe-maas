@@ -1,4 +1,4 @@
-"""Render a self-contained, aggregate-only HTML report for the LAN load client."""
+"""Render a self-contained, aggregate-only HTML report for the Chat load client."""
 from datetime import datetime
 from html import escape
 
@@ -81,7 +81,7 @@ def render_report(plan, reports):
 <body><main>
 <header><div class="status {'' if complete else 'warning'}">{stage}{status}</div>
 <h1>Qwen4 多图压测报告</h1>
-<p>{escape(plan['model'])} · {plan['concurrency']} 路并发 · 每轮 {plan['windows']} 窗 / {plan['images']} 图次</p>
+<p>{escape(plan['api'])} Chat · {escape(plan['model'])} · {plan['concurrency']} 路并发 · 每轮 {plan['windows']} 窗 / {plan['images']} 图次</p>
 <p>{stage}开始于 {started.isoformat(' ', timespec='seconds')}　计划 {target}　实际用时 {summary['elapsed_s']:,.2f} 秒（含收尾）</p>
 {note}</header>
 <div class="stats">{cards}</div>

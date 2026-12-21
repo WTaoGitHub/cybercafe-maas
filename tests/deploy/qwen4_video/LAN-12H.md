@@ -1,12 +1,24 @@
-# Qwen4 局域网多图压测运行说明
+# Qwen4 公网与局域网多图压测运行说明
 
-本包测试 MaaS Chat 的连续服务能力。默认 2 路并发、正式发压 12 小时。运行结束后直接用浏览器打开结果目录里的 `report.html`。每路发出一份视频标注请求，收到完整响应后立即取下一份。全程按编号循环使用同一批 15 个窗口，合计 738 图次。
+本包通过公网网关或 MaaS Chat 测试 Qwen4 的连续服务能力。默认 2 路并发、正式发压 12 小时。运行结束后直接用浏览器打开结果目录里的 `report.html`。每路发出一份视频标注请求，收到完整响应后立即取下一份。全程按编号循环使用同一批 15 个窗口，合计 738 图次。
 
 ## 运行前
 
 解压到可写目录，在包含 `soak_chat.py` 的目录打开终端。客户端只需要 Python 3.10 或更高版本的标准库。Windows 可将命令里的 `python3` 换成 `py -3`。图片已经嵌入请求文件。
 
-向管理员取得 MaaS 业务根地址和有该模型权限的推理 Key。每个就绪实例的 Chat 和 Responses 共用 2 路容量。按可用额度选择并发，避免同时占用其他任务的额度。实际推理会产生计量。长测期间保持机器唤醒、终端连接稳定。
+向管理员取得可信的 API 地址、网关目录中该模型的名称和有调用权限的 Key。每个就绪实例的 Chat 和 Responses 共用 2 路容量，公网网关还可能单独限流。实际推理会产生计量。长测期间保持机器唤醒、终端连接稳定。
+
+## 选择入口
+
+**公网地址请带上 `/v1`**。如果网关提供了额外的路径前缀，也一并保留。脚本不会探测其他路径或跟随重定向。
+
+| `--base-url` 示例 | 实际 POST 路径 | 报告入口 |
+|---|---|---|
+| `https://gateway.example.com/v1` | `/v1/chat/completions` | Gateway Chat |
+| `https://gateway.example.com/team/v1/` | `/team/v1/chat/completions` | Gateway Chat |
+| `https://maas.example.com` 或 `https://maas.example.com/maas/v1` | `/maas/v1/chat/completions` | MaaS Chat |
+
+网关应支持多图、JSON Schema、流式 Chat 和流尾用量统计。原始请求最大约 6.65 MB。建议先用单并发短测检查鉴权和响应格式。短测只覆盖开头的窗口，后续大窗口如果返回 HTTP 413，请让网关管理员核对请求体大小限制。
 
 ## 三种运行方式
 
@@ -16,27 +28,28 @@
 python3 soak_chat.py
 ```
 
-**短测**按并发数发送同等数量的请求。将示例域名换成管理员提供的根地址。按提示输入 Key，终端不回显。每次运行使用新的结果目录名。
+**短测**按并发数发送同等数量的请求。将示例地址换成管理员提供的 API 地址。按提示输入 Key，终端不回显。每次运行使用新的结果目录名。
 
 ```sh
-python3 soak_chat.py --base-url https://maas.example.com --concurrency 2 --smoke smoke-01
+python3 soak_chat.py --base-url https://gateway.example.com/v1 --concurrency 1 --smoke smoke-01
 ```
 
 **正式压测**先完成一轮预热，然后重新从第一个窗口开始计时。以下示例持续发压 30 分钟。达到设定时长后停止发新请求，等待已发出的请求结束。总用时另含预热和收尾。
 
 ```sh
-python3 soak_chat.py --base-url https://maas.example.com --concurrency 2 --duration 30m --run run-01
+python3 soak_chat.py --base-url https://gateway.example.com/v1 --concurrency 2 --duration 30m --run run-01
 ```
 
 | 参数 | 用法 |
 |---|---|
 | `--concurrency N` 或 `-c N` | 正整数，默认 2。控制客户端最多同时等待的请求数。提高并发不会改变服务端容量。 |
 | `--duration` 或 `-d` | 正式发压时长，默认 `12h`。正整数加 `s`、`m` 或 `h`，如 `90s`、`30m`、`2h`。纯数字按秒计。可以离线预览，不能与 `--smoke` 同用。 |
-| `--base-url` | 填 HTTPS 根地址，程序自动拼接 `/maas/v1/chat/completions`。受控同机容器可用 `http://maas-service:18831`。仅连接可信入口，客户端禁用代理和重定向。 |
+| `--base-url` | 填上表中的 HTTPS 地址，也可填以 `/v1/chat/completions` 结尾的完整地址。不要包含凭据、查询参数或片段。客户端直连并校验证书，禁用代理。回环和受控同机容器 `http://maas-service:18831` 可使用 HTTP。 |
+| `--model` | 网关目录名称不同且响应也返回该名称时，追加 `--model 目录中的名称`。默认 `Qwen4-35B-A3B-Lite-EDL`。请确认指向同一个 Q4_K_XL 部署。 |
 | `--port` | 在控制机上使用回环入口时可以只传端口，默认 18830。与 `--base-url` 二选一。 |
 | `--smoke 目录`、`--run 目录` | 二选一。两者都省略时仅做离线自检。脚本默认读取旁边的 `input/`，也兼容在脚本名后指定输入目录。 |
 
-Key 也可从受保护的单行凭据文件重定向到标准输入。输入文件沿用原始模型 ID `qwen4-35b-a3b-ud-q4-k-xl`，当前 MaaS 响应使用 `Qwen4-35B-A3B-Lite-EDL`。请使用兼容该映射的 MaaS Chat 入口。
+Key 也可从受保护的单行凭据文件重定向到标准输入。MaaS 默认发送原始文件，内部模型 ID 为 `qwen4-35b-a3b-ud-q4-k-xl`。网关入口或显式指定 `--model` 时，客户端在内存中替换请求的模型名，文件和测试集摘要保持不变。每个响应分片的模型名须与计划中的模型名一致。
 
 ## 查看结果
 
@@ -46,7 +59,7 @@ Key 也可从受保护的单行凭据文件重定向到标准输入。输入文�
 
 | 文件或字段 | 含义 |
 |---|---|
-| `plan.json` | 测试集摘要、目标模型、并发与时长 |
+| `plan.json` | 入口类型、测试集摘要、目标模型、并发与时长。结果中不记录入口地址。 |
 | `warmup.jsonl`、`warmup.json` | 短测或预热的明细与汇总，独立于正式统计 |
 | `complete`、`sent`、`passed`、`failed` | 阶段是否完成、发出数、协议成功数、失败数 |
 | `elapsed_s`、`errors` | 阶段实际秒数及各类错误次数。分小时结果只计该时间段的发压时长。 |

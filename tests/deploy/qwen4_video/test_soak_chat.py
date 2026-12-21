@@ -1,4 +1,5 @@
 """Offline tests. Run pytest on this file."""
+import hashlib
 import io
 import json
 import threading
@@ -121,7 +122,12 @@ def test_stream(case, error):
     ["--smoke", "out", "--duration", "5s"],
     ["-c", "0"], ["--concurrency", "-2"], ["-c", "1.5"],
     ["--base-url", "http://maas.example"], ["--base-url", "https://test:pass@maas.example"],
-    ["--base-url", "https://maas.example/maas/v1"], ["--base-url", "https://maas.example", "--port", "80"],
+    ["--base-url", "https://maas.example", "--port", "80"],
+    ["--base-url", "https://gateway.example/v1?key=hidden"], ["--base-url", "https://gateway.example/v1#tag"],
+    ["--base-url", "https://gateway.example/v1/responses"], ["--base-url", "https://gateway.example/../v1"],
+    ["--base-url", "https://gateway.example:99999/v1"], ["--base-url", "https://gateway.example/chat/completions"],
+    ["--base-url", "https://gateway.example/%2e/v1"], ["--base-url", "http://gateway.example/v1"],
+    ["--model", ""], ["--model", "bad name"],
 ])
 def test_invalid_options(monkeypatch, args):
     monkeypatch.setattr(soak.sys, "argv", ["soak_chat.py", *args])
@@ -129,6 +135,55 @@ def test_invalid_options(monkeypatch, args):
     with pytest.raises(SystemExit) as exc:
         soak.main()
     assert exc.value.code == 2
+
+
+@pytest.mark.parametrize("base,path", [
+    ("https://maas.example", "/maas/v1"),
+    ("https://maas.example/maas/v1/", "/maas/v1"),
+    ("http://maas-service:18831", "/maas/v1"),
+    ("http://[::1]:8080/v1", "/v1"),
+    ("https://gateway.example/v1/", "/v1"),
+    ("https://gateway.example/org/test/v1/chat/completions", "/org/test/v1"),
+])
+def test_chat_base(base, path):
+    assert soak.chat_base(base) == "/".join(base.split("/")[:3]) + path
+
+
+@pytest.mark.parametrize("model", [None, "tenant/qwen4"])
+def test_gateway_smoke(monkeypatch, tmp_path, model):
+    dest = tmp_path / "out"
+    base = "https://gateway.example:8443/team/v1"
+    args = ["soak_chat.py", "--base-url", base, "-c", "1", "--smoke", str(dest)]
+    if model:
+        args.extend(["--model", model])
+    expected = model or soak.MODEL
+    body = dict(model=soak.INTERNAL_MODEL, messages=[{"content": "原样保留"}], stream=True)
+    raw = json.dumps(body).encode()
+    monkeypatch.setattr(soak.sys, "argv", args)
+    monkeypatch.setattr(soak.sys, "stdin", io.StringIO("test-key"))
+    monkeypatch.setattr(soak, "load_windows", lambda _: [(1, raw, 60)])
+    monkeypatch.setattr(soak.signal, "signal", lambda *_: None)
+
+    def respond(request, timeout):
+        assert request.full_url == base + "/chat/completions"
+        assert request.get_method() == "POST" and request.get_header("Authorization") == "Bearer test-key"
+        assert json.loads(request.data) == dict(body, model=expected)
+        frames = [dict(model=expected, choices=[dict(delta=dict(content="!"), finish_reason="stop")]),
+                  dict(model=expected, choices=[], usage=dict(prompt_tokens=10, completion_tokens=1))]
+        stream = io.BytesIO(b"".join(b"data: " + json.dumps(f).encode() + b"\n\n" for f in frames)
+                            + b"data: [DONE]\n\n")
+        stream.status, stream.headers = 200, {}
+        return stream
+
+    monkeypatch.setattr(soak, "build_opener", lambda *_: SimpleNamespace(open=respond))
+    soak.main()
+    plan = json.loads((dest / "plan.json").read_text())
+    assert plan["sha256"] == hashlib.sha256(raw).hexdigest() and plan["model"] == expected
+    html = (dest / "report.html").read_text(encoding="utf-8")
+    assert "Gateway Chat" in html and expected in html and "短测完成" in html
+    for file in dest.iterdir():
+        text = file.read_text(encoding="utf-8")
+        assert "gateway.example" not in text and "test-key" not in text
 
 
 @pytest.mark.parametrize("options,seconds", [
@@ -147,8 +202,9 @@ def test_cli_concurrency_and_endpoint(monkeypatch, tmp_path, options, seconds):
     monkeypatch.setattr(soak, "time", clock)
     group = threading.Barrier(3, action=lambda: setattr(clock, "now", clock.now + seconds / 2), timeout=3)
 
-    def post(endpoint, key, raw, row, start):
+    def post(endpoint, key, raw, row, start, expected_model):
         assert endpoint == "https://maas.example/maas/v1/chat/completions"
+        assert raw == b"payload" and expected_model == soak.MODEL
         assert key == "test-key"
         group.wait()
         row.update(first_s=1, input_tokens=10, output_tokens=1)
@@ -178,8 +234,9 @@ def test_short_and_interrupted_reports(monkeypatch, tmp_path, mode, fail_at, tit
     monkeypatch.setattr(soak.signal, "signal", lambda *_: None)
     calls = 0
 
-    def post(endpoint, key, raw, row, start):
+    def post(endpoint, key, raw, row, start, expected_model):
         nonlocal calls
+        assert endpoint == "http://127.0.0.1:18830/maas/v1/chat/completions"
         calls += 1
         row.update(request_id="private-id", input_tokens=100, output_tokens=0)
         if calls == fail_at:
