@@ -1,8 +1,22 @@
 # 用 GPUStack 复测 Qwen4 视频标注
 
-[局域网 MaaS Chat 12 小时双路压测](LAN-12H.md)使用多图标注负载，默认仅做离线检查。
+[局域网 MaaS Chat 12 小时压测运行说明](LAN-12H.md)适用于可调并发的独立交付包。默认仅做离线检查。
 
 下文介绍 GPUStack 接口的单路和并发复测。运行会占用已部署的模型实例并产生推理计量。先确认测试时段和访问权限，使用独立的临时目录。脚本不会改模型配置。
+
+## 制作局域网压测包
+
+从仓库根目录运行。需要 Python 3.10+。KIT 指向[首轮压测](../../../results/qwen4-lan-20261216/README.md)的私有原包，包含 Chat 请求目录 input、manifest.json、wh.md、vox.md 和 LICENSE。ZIP 指向 Git 跟踪范围外的新文件。打包器核对原始 15 窗请求摘要，按白名单写入测试包。原始数据、压测结果和凭据均需私下保管。
+
+```sh
+python3 -B tests/deploy/qwen4_video/package_soak.py "$KIT" "$ZIP"
+python3 -B -m zipfile -t "$ZIP"
+python3 -B -m pytest -q tests/deploy/qwen4_video/test_soak_chat.py
+```
+
+客户端只依赖标准库，开发回归测试需要 pytest。解压后按包内 README.md 自检和运行。与[首轮故障记录](../../../results/qwen4-lan-20261216/README.md)对照时注意，当前压测只统计协议成功，原先的标注检查仍用于下方独立的 Responses 评测。
+
+如需验收同实例长稳，在 GPUStack 记录实例、重启次数和卡号，每分钟采样实例状态、worker 内存与显存，按正式发起时间对齐每小时数据。单独说明缺样、重启和实例替换。运行前登记测试目录、进程及凭据归属。运行后按服务端请求 ID、准入记录和[用量列表](../../../docs/api/README.md#用量列表分页与对账)核对预热和正式请求，按项目约定清理可确认归属本轮的资源。
 
 ## 通过 GPUStack 查看 Basalt-Ada 启动时的专家副本
 

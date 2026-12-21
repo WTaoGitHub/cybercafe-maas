@@ -1,50 +1,65 @@
-# Qwen4 多图标注局域网 12 小时压测
+# Qwen4 局域网多图压测运行说明
 
-[#142](https://github.com/WTaoGitHub/cybercafe-maas/issues/142) 验证同一实例能否在两路持续请求下完成整晚的标注。沿用[局域网对照](../../../results/qwen35-public-20261210/REPORT.md)的发压位置。在控制机请求本机 MaaS Chat，MaaS 经 GPUStack 逻辑模型入口调度到内网 worker。SSH 仅用于操作和传输测试包。耗时包含 MaaS、GPUStack 和推理，不覆盖公网或另一台客户机到控制机的网络。
+本包测试 MaaS Chat 的连续服务能力。正式阶段固定为 12 小时，默认 2 路并发。每路发出一份视频标注请求，收到完整响应后立即取下一份。全程按编号循环使用同一批 15 个窗口，合计 738 图次。
 
-## 开跑条件
+## 运行前
 
-- 使用 [Q4_K_XL](../../../deploy/gpustack-models/models/qwen4-35b-a3b-ud-q4-k-xl.yaml) 的现有部署。开跑前检查 GPUStack 只有一个就绪实例、两路并发，MaaS 试点凭据可见该模型。每个实例的 Chat 与 Responses [共享两路](../../../docs/api/MULTIMODAL.md)，须预留测试时段和计量额度。不要另开并行探针。
-- 在 GPUStack 记录实例 ID、重启次数、worker 和卡号。通过同一控制面的模型实例、worker 详情每分钟记录重启计数、整机内存和该卡显存已用量，按小时对齐客户端时间。缺样单列，实例替换或重启就分段，不能算同实例长稳通过。客户端只持有推理凭据，资源监测单独进行。
-- 先登记本轮目录、发压进程和测试凭据的归属，使用可在 SSH 断开后存活的受控终端。控制机需要 Python 3.10+、支持 Draft 2020-12 的 jsonschema 和可用的回环 MaaS API。按实际部署核对端口，默认值来自 [compose](../../../deploy/maas/control-plane/stacks/maas-core/compose.yaml)。
+解压到可写目录，在包含 `soak_chat.py` 的目录打开终端。客户端只需要 Python 3.10 或更高版本的标准库。Windows 可将命令里的 `python3` 换成 `py -3`。图片已经嵌入请求文件。
 
-## 负载与运行
+向管理员取得 MaaS 业务根地址和有该模型权限的推理 Key。每个就绪实例的 Chat 和 Responses 共用 2 路容量。按可用额度选择并发，避免同时占用其他任务的额度。实际推理会产生计量。长测期间保持机器唤醒、终端连接稳定。
 
-用 [150 窗数据集](README.md#连续测试-150-个不同窗口)的家务与工厂视频。每秒 4 帧，每次请求含目标帧和辅助帧，要求按顺序标注动作、双语描述和证据帧。取原窗口编号 003、009、014、040、044、059、061、070、072、086、104、107、111、119、130，含 9 个完整 60 图窗和 6 个尾窗，一轮 738 图次。按编号循环，重复图像可能命中图像缓存。[150 窗基线](../../../results/qwen4-video-20261214/DUAL-150.md)使用 GPUStack Responses 和不同样本分布，吞吐仅供参考。
+## 三种运行方式
 
-已备好 Chat 包时直接从离线检查开始。重建时在仓库根目录使用 Bash、jq、原始 Responses 请求目录 INPUT 和新私有目录 KIT。下面的文件名按原始索引从零起算。将来源说明和许可随包保留，素材和私有结果不进 Git。
-
-```bash
-umask 077
-mkdir "$KIT" && mkdir "$KIT/input" || exit 1
-src=tests/deploy/qwen4_video
-cp "$src"/{soak_chat,annotation}.py "$KIT/"
-for i in 2 8 13 39 43 58 60 69 71 85 103 106 110 118 129; do
-  bash "$src/run_maas_chat_window.sh" --prepare < "$INPUT/$i.json" > "$KIT/input/$i.json" || exit 1
-done
-```
-
-在控制机进入私有包目录，先执行离线检查。确认 15 窗、738 图次，记录输入摘要。可另在仓库运行 `python3 -B -m pytest -q tests/deploy/qwen4_video/test_soak_chat.py` 验证计时和异常处理。
+**离线自检**只读本地输入，显示测试计划。预期 `windows=15`、`images=738`、`duration_s=43200`。按文件名数字顺序拼接请求的 SHA-256 应为 `13e56140e96bc4282acd4ecba973edadefea4a6612328ac630458733e11c234d`。文件发生变化时请重新解压原包。
 
 ```sh
-python3 -B soak_chat.py input
+python3 soak_chat.py
 ```
 
-仅在正式测试时段执行下列命令。RUN 指向新目录，交互输入单行 MaaS 推理 Key，也可以从受保护的单行凭据文件重定向标准输入。若只验两笔，将 `--run` 换成 `--smoke`。两种方式都会推理并计量。
+**短测**按并发数发送同等数量的请求。将示例域名换成管理员提供的根地址。按提示输入 Key，终端不回显。每次运行使用新的结果目录名。
 
 ```sh
-umask 077
-python3 -B soak_chat.py input --run "$RUN"
+python3 soak_chat.py --base-url https://maas.example.com --concurrency 2 --smoke smoke-01
 ```
 
-- 两笔预热均通过才开始正式计时。两个客户端各自收到结果并校验后立即补下一窗。单调时钟到 43,200 秒停止分发，等待在途请求结束。总用时另含预热和收尾。
-- 每次要求返回目标模型、正常结束标记、非空正文、完整用量，并通过 JSON Schema、首段起点、顺序、双语非空和证据检查。此处要求完整用量以便压测对账。结构通过不能证明动作标注正确。
-- 首次失败、Ctrl+C 或 SIGTERM 会停止分发，等待在途请求，提前结束时退出非零。无自动重试。MaaS 同步时限 120 秒，客户端套接字超时 135 秒。断流或超时后先查收据，不直接重发。
+**正式压测**先完成一轮预热，然后重新从第一个窗口开始计时。到 43,200 秒停止发出新请求，等在途请求结束。总用时另含预热和收尾。
 
-## 结果与清理
+```sh
+python3 soak_chat.py --base-url https://maas.example.com --concurrency 2 --run run-01
+```
 
-`plan.json` 记录计划。预热和正式结果分别以 `warmup`、`formal` 命名。JSONL 逐条记录请求时间、客户端和服务端请求 ID、窗口号及指标，不写图片、回答或 Key。JSON 汇总中的 `complete` 必须为真，正式阶段应覆盖 12 小时且零失败。比较首末小时和中间各小时吞吐及延迟，再结合 GPUStack 采样判断实例是否稳定。
+| 参数 | 用法 |
+|---|---|
+| `--concurrency N` 或 `-c N` | 正整数，默认 2。控制客户端最多同时等待的请求数。提高并发不会改变服务端容量。 |
+| `--base-url` | 填 HTTPS 根地址，程序自动拼接 `/maas/v1/chat/completions`。受控同机容器可用 `http://maas-service:18831`。仅连接可信入口，客户端禁用代理和重定向。 |
+| `--port` | 在控制机上使用回环入口时可以只传端口，默认 18830。与 `--base-url` 二选一。 |
+| `--smoke 目录`、`--run 目录` | 二选一。两者都省略时仅做离线自检。脚本默认读取旁边的 `input/`，也兼容在脚本名后指定输入目录。 |
 
-按发起时间分小时，跨小时请求归入发起小时。P95 为成功请求耗时升序第 ⌈0.95N⌉ 项。首字计到第一段非空正文，整窗计到收到 `[DONE]`。每小时的窗/分钟按该小时发起且最终通过的窗口数计算。全程窗/分钟的分母包含收尾。报告输入输出 token 总量，缺少用量单列失败。
+Key 也可从受保护的单行凭据文件重定向到标准输入。输入文件沿用原始模型 ID `qwen4-35b-a3b-ud-q4-k-xl`，当前 MaaS 响应使用 `Qwen4-35B-A3B-Lite-EDL`。请使用兼容该映射的 MaaS Chat 入口。
 
-核对发压进程退出。按服务端请求 ID、准入记录及[用量列表](../../../docs/api/README.md#用量列表分页与对账)关联本轮收据，核对预热和正式用量。只清理可确认归属本轮的测试数据，保留未能匹配的记录待查。保留脱敏汇总，删除本轮临时副本和私有日志，复查工作区与控制面。无需修改模型部署。
+## 查看结果
+
+运行中查看结果目录中的 `formal.jsonl`，每个已完成的请求占一行。文件包含服务端请求 ID 和用量，请私下保留。客户端不保存 Key、图片或模型回答。结束时查看 `formal.json`，对外汇报可使用该汇总。
+
+| 文件或字段 | 含义 |
+|---|---|
+| `plan.json` | 测试集摘要、目标模型、并发与时长 |
+| `warmup.jsonl`、`warmup.json` | 短测或预热的明细与汇总，独立于正式统计 |
+| `complete`、`sent`、`passed`、`failed` | 阶段是否完成、发出数、协议成功数、失败数 |
+| `windows_min`、`by_start_hour` | 每分钟成功窗数，分小时按发起时间归类。全程吞吐的分母包含收尾。 |
+| `first_p95_s`、`latency_p95_s` | 从发起到第一段非空正文、到收到流结束标志的秒数。P95 取有效样本升序第 ⌈0.95N⌉ 项。 |
+| `input_tokens`、`output_tokens` | 成功请求的输入和输出计量总数 |
+| `length_stops`、`no_content` | 达到输出上限的次数、没有非空正文的次数。两者可重叠。无正文的请求不计入首字延迟，全部无正文时该延迟显示为 null。 |
+
+**验收口径**为正式阶段 `complete=true` 且 `failed=0`。模型仍按原请求生成结构化标注。客户端只解析流式协议，不解析标注正文。标注顺序、格式、内容质量均不参与通过判定。正常返回 `stop` 或 `length`、收到 `[DONE]`、模型匹配且用量有效时，计为协议成功。
+
+HTTP 错误、超时、断流、模型不匹配、用量缺失或无效会停止发新请求。Ctrl+C 或 SIGTERM 也会停止分发。客户端等待在途请求结束，提前退出时返回非零状态。MaaS 同步时限为 120 秒，客户端套接字超时为 135 秒。若出现 429，请核对可用并发额度。断流或超时后可凭服务端请求 ID 让管理员核对收据。客户端不会自动重试。
+
+## 测试集来源
+
+`input/` 内的 JSON 文件以原始零基索引命名，结果窗口号为索引加一。每秒抽取 4 帧，缩放至 768×432，上下各补 36 像素后编码为 JPEG。9 个完整窗各有 60 图，另有 6 个尾窗。循环素材可能命中图像缓存。
+
+- 家务素材来自 WhissleAI 的 [Egocentric Activity Sample](https://huggingface.co/datasets/WhissleAI/egocentric-activity-sample/tree/4069ed2f644c2cc7d244a6060829c7f7f9ae251b)，按 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) 署名，详见包内 `wh.md`。
+- 工厂素材来自 Build AI (2025) 的 Egocentric-10K，[Voxel51 选编](https://huggingface.co/datasets/Voxel51/Egocentric_10K_subset/tree/8a136de2d005a7041d80d2f78ac0478ce5f2fb54)，详见包内 `vox.md` 和 Apache 2.0 `LICENSE`。
+
+包内 `sources.json` 列出各窗口的原片名和时间范围，`SHA256SUMS` 可用于逐文件核验。交接时请保留来源与许可，单独交付推理凭据。

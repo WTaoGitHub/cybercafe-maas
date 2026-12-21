@@ -1,4 +1,4 @@
-"""Offline tests. Run pytest on this file with jsonschema installed."""
+"""Offline tests. Run pytest on this file."""
 import io
 import json
 import threading
@@ -9,7 +9,7 @@ import pytest
 import soak_chat as soak
 
 
-WINDOWS = [(i, b"payload", {}, 60) for i in (3, 9, 14)]
+WINDOWS = [(i, b"payload", 60) for i in (3, 9, 14)]
 
 
 def test_12h_cutoff_and_drain(monkeypatch):
@@ -24,7 +24,7 @@ def test_12h_cutoff_and_drain(monkeypatch):
 
     pair = threading.Barrier(2, action=advance, timeout=3)
 
-    def send(raw, schema, row, start):
+    def send(raw, row, start):
         pair.wait()
         row.update(first_s=5, input_tokens=100, output_tokens=10)
         pair.wait()
@@ -45,7 +45,7 @@ def test_failure_stops_dispatch_without_retry_or_private_logs():
     stop = threading.Event()
     pair = threading.Barrier(2, timeout=3)
 
-    def send(raw, schema, row, start):
+    def send(raw, row, start):
         pair.wait()
         if row["seq"] == 0:
             raise TimeoutError("private text")
@@ -58,26 +58,31 @@ def test_failure_stops_dispatch_without_retry_or_private_logs():
     assert "TimeoutError" in out.getvalue() and "private" not in out.getvalue()
 
 
-def test_warmup_only():
-    def send(raw, schema, row, start):
+@pytest.mark.parametrize("clients", [1, 2, 4])
+def test_warmup_only(clients):
+    ready = threading.Barrier(clients, timeout=3)
+
+    def send(raw, row, start):
+        ready.wait()
         row.update(first_s=1, input_tokens=10, output_tokens=1)
 
-    report = soak.phase(WINDOWS, send, io.StringIO(), threading.Event(), 0)
-    assert report["complete"] and report["sent"] == 2 and "by_start_hour" not in report
+    report = soak.phase(WINDOWS, send, io.StringIO(), threading.Event(), 0, clients)
+    assert report["complete"] and report["sent"] == clients and "by_start_hour" not in report
 
 
 @pytest.mark.parametrize("case,error", [
-    ("ok", None), ("length", "incomplete"), ("no_done", "missing_done"),
-    ("no_usage", "invalid_usage"), ("bad_json", "invalid_annotation"),
-    ("bad_order", "invalid_annotation"), ("error", "stream_error"), ("other", "wrong_model"),
+    ("ok", None), ("length", None), ("empty", None), ("no_finish", "incomplete"), ("no_done", "missing_done"),
+    ("no_usage", "invalid_usage"), ("bad_json", None),
+    ("bad_order", None), ("error", "stream_error"), ("other", "wrong_model"),
     ("internal_usage", "wrong_model"),
 ])
 def test_stream(case, error):
-    schema = {"properties": {"segments": {"prefixItems": [
-        {"properties": {"start_image": {"enum": ["first"]}}}]}}}
     segment = dict(start_image="first", evidence=["first"], title_en="A", title_zh="甲",
                    description_en="B", description_zh="乙")
     text = json.dumps(dict(segments=[segment] * (2 if case == "bad_order" else 1)))
+
+    if case == "empty":
+        text = ""
 
     def frame(**data):
         model = "other" if case == "other" else soak.MODEL
@@ -85,19 +90,65 @@ def test_stream(case, error):
             model = soak.INTERNAL_MODEL
         return b"data: " + json.dumps(dict(model=model, **data)).encode() + b"\n"
 
+    finish = {"length": "length", "no_finish": None}.get(case, "stop")
     lines = [
         frame(choices=[dict(delta=dict(content=text[:5]))]),
         frame(choices=[dict(delta=dict(content="!" if case == "bad_json" else text[5:]),
-                            finish_reason="length" if case == "length" else "stop")]),
+                            finish_reason=finish)]),
     ]
     if case == "error":
         lines.append(frame(error={"message": "private"}))
     if case != "no_usage":
-        lines.append(frame(choices=[], usage=dict(prompt_tokens=100, completion_tokens=10)))
+        lines.append(frame(choices=[], usage=dict(prompt_tokens=100, completion_tokens=0 if case == "empty" else 10)))
     if case != "no_done":
         lines.append(b"data: [DONE]\n")
     row = {}
-    assert soak.read_stream(lines, schema, row, soak.time.monotonic()) == error
+    assert soak.read_stream(lines, row, soak.time.monotonic()) == error
     if not error:
-        assert row["input_tokens"] == 100 and row["output_tokens"] == 10
-        assert 0 <= row["first_s"] <= row["seconds"] and row["segments"] == 1
+        assert row["input_tokens"] == 100 and row["finish_reason"] == finish
+        assert "segments" not in row and "schema_ok" not in row
+        summary = soak.summarize([row], 1)
+        assert summary["length_stops"] == int(case == "length")
+        if case == "empty":
+            assert summary["no_content"] == 1 and summary["first_p95_s"] is None
+            assert summary["output_tokens"] == 0
+        else:
+            assert row["output_tokens"] == 10 and 0 <= row["first_s"] <= row["seconds"]
+
+
+@pytest.mark.parametrize("args", [
+    ["-c", "0"], ["--concurrency", "-2"], ["-c", "1.5"],
+    ["--base-url", "http://maas.example"], ["--base-url", "https://test:pass@maas.example"],
+    ["--base-url", "https://maas.example/maas/v1"], ["--base-url", "https://maas.example", "--port", "80"],
+])
+def test_invalid_options(monkeypatch, args):
+    monkeypatch.setattr(soak.sys, "argv", ["soak_chat.py", *args])
+    monkeypatch.setattr(soak, "load_windows", lambda _: pytest.fail("invalid options reached input"))
+    with pytest.raises(SystemExit) as exc:
+        soak.main()
+    assert exc.value.code == 2
+
+
+def test_cli_concurrency_and_endpoint(monkeypatch, tmp_path):
+    dest = tmp_path / "run"
+    monkeypatch.setattr(soak.sys, "argv", ["soak_chat.py", "--concurrency", "3", "--base-url",
+                                           "https://maas.example/", "--run", str(dest)])
+    monkeypatch.setattr(soak.sys, "stdin", io.StringIO("test-key"))
+    monkeypatch.setattr(soak, "load_windows", lambda _: WINDOWS)
+    monkeypatch.setattr(soak.signal, "signal", lambda *_: None)
+    clock = SimpleNamespace(now=0)
+    clock.time = clock.monotonic = lambda: clock.now
+    monkeypatch.setattr(soak, "time", clock)
+    group = threading.Barrier(3, action=lambda: setattr(clock, "now", clock.now + 21600), timeout=3)
+
+    def post(endpoint, key, raw, row, start):
+        assert endpoint == "https://maas.example/maas/v1/chat/completions"
+        assert key == "test-key"
+        group.wait()
+        row.update(first_s=1, input_tokens=10, output_tokens=1)
+
+    monkeypatch.setattr(soak, "post", post)
+    soak.main()
+    assert json.loads((dest / "plan.json").read_text())["concurrency"] == 3
+    assert json.loads((dest / "warmup.json").read_text())["passed"] == 3
+    assert json.loads((dest / "formal.json").read_text())["passed"] == 6
