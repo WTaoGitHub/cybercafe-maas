@@ -11,7 +11,7 @@ Issue正文包含当前状态、既有优先级/排期、待办、验收条件�
 | PPOCR-INC-001 | [#148 PP-OCRv4 缺少启动健康检查](https://github.com/WTaoGitHub/cybercafe-maas/issues/148) | CLOSED（现役后端与清单启用 `/health`，已校验自定义后端和模型覆盖，[同步与异步验收通过](../../results/pp-ocrv4/20261218-cold-start/REPORT.md)） |
 | CAPACITY-INC-012 | [#149 就绪变化后额度刷新延迟导致首次同步调用 503](https://github.com/WTaoGitHub/cybercafe-maas/issues/149) | CLOSED（模型变化立即触发完整重读，[两阶段实测](../../results/pp-ocrv4/20261218-cold-start/REPORT.md#两阶段实测) · [客户重试规则](../api/README.md#同步推理的-429-和-503)） |
 | API-INC-001 | [#150 客户 API 的 503 SERVICE_UNAVAILABLE 禁止自动重发](https://github.com/WTaoGitHub/cybercafe-maas/issues/150) | OPEN（[客户错误处理](../api/README.md#错误格式与处理) · [离线回归](../../tests/maas/test_openapi_examples.py)） |
-| Q4CHAT-INC-001 | [#152 Qwen4 两次读图超过引擎可借用显存](https://github.com/WTaoGitHub/cybercafe-maas/issues/152) | OPEN（[原图和缩小图对照](https://github.com/WTaoGitHub/cybercafe-maas/issues/152#issuecomment-7837162352) · [MaaS 单张 600 万像素限制](../api/MULTIMODAL.md#限制与错误)） |
+| Q4CHAT-INC-001 | [#152 Qwen4 两次读图超过引擎可借用显存](https://github.com/WTaoGitHub/cybercafe-maas/issues/152) | CLOSED（[原图和缩小图对照](https://github.com/WTaoGitHub/cybercafe-maas/issues/152#issuecomment-7837162352) · [MaaS 单张 600 万像素限制](../api/MULTIMODAL.md#限制与错误) · [准生产验收](https://github.com/WTaoGitHub/cybercafe-maas/issues/152#issuecomment-7900354310)） |
 | E1 | [#2 [E1] 逐 worker 排空与突发故障隔离](https://github.com/WTaoGitHub/cybercafe-maas/issues/2) | OPEN |
 | E2 | [#3 [E2] 批次处理与结果打包服务](https://github.com/WTaoGitHub/cybercafe-maas/issues/3) | OPEN |
 | E3 | [#4 [E3] 完成多执行器并发、显存预算与容量验收](https://github.com/WTaoGitHub/cybercafe-maas/issues/4) | OPEN（基础试点通过，TUNE停于T4选型） |
