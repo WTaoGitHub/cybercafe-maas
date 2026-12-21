@@ -1,11 +1,13 @@
-"""12-hour MaaS Chat load test. Default: check local inputs without sending requests."""
+"""Timed MaaS Chat load test. Default: check local inputs without sending requests."""
 import argparse
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from getpass import getpass
 import hashlib
 import json
 import math
 from pathlib import Path
+import re
 import signal
 import sys
 import threading
@@ -14,6 +16,8 @@ from urllib.error import HTTPError
 from urllib.parse import urlsplit
 from urllib.request import build_opener, HTTPRedirectHandler, ProxyHandler, Request
 import uuid
+
+from soak_report import render_report
 
 
 MODEL = "Qwen4-35B-A3B-Lite-EDL"
@@ -106,7 +110,9 @@ def summarize(rows, seconds):
         values = sorted(r[field] for r in good if field in r)
         return values[math.ceil(len(values) * .95) - 1] if values else None
 
-    return dict(sent=len(rows), passed=len(good), failed=len(rows)-len(good),
+    errors = Counter(f"HTTP {r['http']}" if r["error"] == "http_error" else r["error"]
+                     for r in rows if r.get("error"))
+    return dict(elapsed_s=seconds, errors=dict(errors), sent=len(rows), passed=len(good), failed=len(rows)-len(good),
                 no_content=sum("first_s" not in r for r in good),
                 length_stops=sum(r.get("finish_reason") == "length" for r in good),
                 first_p95_s=p95("first_s"), latency_p95_s=p95("seconds"),
@@ -119,6 +125,7 @@ def phase(windows, send, out, stop, duration, concurrency=2):
     lock = threading.Lock()
     rows = []
     seq = 0
+    started_at = time.time()
     start = time.monotonic()
 
     def worker():
@@ -161,13 +168,20 @@ def phase(windows, send, out, stop, duration, concurrency=2):
             raise
     elapsed = time.monotonic() - start
     complete = not stop.is_set() and (elapsed >= duration if duration else seq == concurrency)
-    result = dict(complete=complete, elapsed_s=elapsed, **summarize(rows, elapsed))
+    result = dict(complete=complete, started_at=started_at, **summarize(rows, elapsed))
     if duration:
         result["by_start_hour"] = [
             summarize([r for r in rows if h <= r["offset_s"] < h + 3600],
                       min(3600, duration - h, elapsed - h))
             for h in range(0, min(duration, math.ceil(elapsed)), 3600)]
     return result
+
+
+def parse_duration(value):
+    match = re.fullmatch(r"([0-9]+)([smh]?)", value.lower())
+    if not match or int(match[1]) == 0:
+        raise argparse.ArgumentTypeError("Use a positive duration such as 90, 90s, 30m or 12h")
+    return int(match[1]) * {"": 1, "s": 1, "m": 60, "h": 3600}[match[2]]
 
 
 def maas_root(value):
@@ -187,13 +201,18 @@ def main():
                    help="Numbered Chat JSON files (default: input beside this script)")
     p.add_argument("-c", "--concurrency", type=int, default=2,
                    help="Number of concurrent clients, also the warm-up request count (default: 2)")
+    p.add_argument("-d", "--duration", type=parse_duration,
+                   help="Formal run duration in seconds or with s/m/h suffix (default: 12h)")
     address = p.add_mutually_exclusive_group()
     address.add_argument("--port", type=int, default=18830, help="Loopback MaaS API port")
     address.add_argument("--base-url", type=maas_root, help="MaaS root URL, without /maas/v1")
     modes = p.add_mutually_exclusive_group()
     modes.add_argument("--smoke", type=Path, help="New result directory, one request per client")
-    modes.add_argument("--run", type=Path, help="New result directory, warm-up plus 12 hours")
+    modes.add_argument("--run", type=Path, help="New result directory, warm-up plus timed load")
     args = p.parse_args()
+    if args.smoke and args.duration is not None:
+        p.error("--duration only applies to timed runs, not --smoke")
+    duration_s = 0 if args.smoke else (args.duration or DURATION)
     if args.concurrency < 1:
         p.error("--concurrency must be a positive integer")
     if not 1 <= args.port <= 65535:
@@ -208,7 +227,7 @@ def main():
     for _, raw, _ in windows:
         digest.update(raw)
     info = dict(model=MODEL, windows=len(windows), images=sum(w[2] for w in windows),
-                sha256=digest.hexdigest(), concurrency=args.concurrency, duration_s=DURATION)
+                sha256=digest.hexdigest(), concurrency=args.concurrency, duration_s=duration_s)
     print(json.dumps(info), flush=True)
     dest = args.run or args.smoke
     if not dest:
@@ -227,15 +246,21 @@ def main():
     def send(*request):
         return post(endpoint, key, *request)
 
-    for name, duration in [("warmup", 0), ("formal", DURATION)]:
+    reports = {}
+    for name, duration in [("warmup", 0), ("formal", duration_s)]:
         with (dest / f"{name}.jsonl").open("x") as out:
             report = phase(windows, send, out, stop, duration, args.concurrency)
         (dest / f"{name}.json").write_text(json.dumps(report, indent=2))
         print(name, json.dumps(report), flush=True)
-        if not report["complete"]:
-            raise SystemExit("Stopped early. Reconcile requests before resuming.")
-        if args.smoke:
+        reports[name] = report
+        if args.smoke or not report["complete"]:
             break
+
+    path = dest / "report.html"
+    path.write_text(render_report(info, reports), encoding="utf-8")
+    print(f"Report: {path}", flush=True)
+    if not report["complete"]:
+        raise SystemExit("Stopped early. Reconcile requests before resuming.")
 
 
 if __name__ == "__main__":

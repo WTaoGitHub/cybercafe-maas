@@ -117,6 +117,8 @@ def test_stream(case, error):
 
 
 @pytest.mark.parametrize("args", [
+    ["-d", "0"], ["--duration", "-1"], ["-d", "0h"], ["-d", "12x"], ["--duration", "m"],
+    ["--smoke", "out", "--duration", "5s"],
     ["-c", "0"], ["--concurrency", "-2"], ["-c", "1.5"],
     ["--base-url", "http://maas.example"], ["--base-url", "https://test:pass@maas.example"],
     ["--base-url", "https://maas.example/maas/v1"], ["--base-url", "https://maas.example", "--port", "80"],
@@ -129,17 +131,21 @@ def test_invalid_options(monkeypatch, args):
     assert exc.value.code == 2
 
 
-def test_cli_concurrency_and_endpoint(monkeypatch, tmp_path):
+@pytest.mark.parametrize("options,seconds", [
+    ([], 43200), (["-d", "90"], 90), (["--duration", "30s"], 30),
+    (["--duration", "90m"], 5400), (["-d", "2h"], 7200),
+])
+def test_cli_concurrency_and_endpoint(monkeypatch, tmp_path, options, seconds):
     dest = tmp_path / "run"
     monkeypatch.setattr(soak.sys, "argv", ["soak_chat.py", "--concurrency", "3", "--base-url",
-                                           "https://maas.example/", "--run", str(dest)])
+                                           "https://maas.example/", "--run", str(dest), *options])
     monkeypatch.setattr(soak.sys, "stdin", io.StringIO("test-key"))
     monkeypatch.setattr(soak, "load_windows", lambda _: WINDOWS)
     monkeypatch.setattr(soak.signal, "signal", lambda *_: None)
     clock = SimpleNamespace(now=0)
     clock.time = clock.monotonic = lambda: clock.now
     monkeypatch.setattr(soak, "time", clock)
-    group = threading.Barrier(3, action=lambda: setattr(clock, "now", clock.now + 21600), timeout=3)
+    group = threading.Barrier(3, action=lambda: setattr(clock, "now", clock.now + seconds / 2), timeout=3)
 
     def post(endpoint, key, raw, row, start):
         assert endpoint == "https://maas.example/maas/v1/chat/completions"
@@ -149,6 +155,45 @@ def test_cli_concurrency_and_endpoint(monkeypatch, tmp_path):
 
     monkeypatch.setattr(soak, "post", post)
     soak.main()
-    assert json.loads((dest / "plan.json").read_text())["concurrency"] == 3
+    plan = json.loads((dest / "plan.json").read_text())
+    assert plan["concurrency"] == 3 and plan["duration_s"] == seconds
     assert json.loads((dest / "warmup.json").read_text())["passed"] == 3
-    assert json.loads((dest / "formal.json").read_text())["passed"] == 6
+    formal = json.loads((dest / "formal.json").read_text())
+    assert formal["passed"] == 6 and formal["elapsed_s"] == seconds
+    assert sum(h["elapsed_s"] for h in formal["by_start_hour"]) == seconds
+    html = (dest / "report.html").read_text(encoding="utf-8")
+    assert "正式压测完成" in html and "100.00%" in html
+    assert html.count("第 ") == len(formal["by_start_hour"])
+    assert "test-key" not in html and "maas.example" not in html
+
+
+@pytest.mark.parametrize("mode,fail_at,title", [
+    ("--smoke", None, "短测完成"), ("--run", 1, "预热提前停止"), ("--run", 2, "正式压测提前停止"),
+])
+def test_short_and_interrupted_reports(monkeypatch, tmp_path, mode, fail_at, title):
+    dest = tmp_path / "out"
+    monkeypatch.setattr(soak.sys, "argv", ["soak_chat.py", "-c", "1", mode, str(dest)])
+    monkeypatch.setattr(soak.sys, "stdin", io.StringIO("test-key"))
+    monkeypatch.setattr(soak, "load_windows", lambda _: WINDOWS)
+    monkeypatch.setattr(soak.signal, "signal", lambda *_: None)
+    calls = 0
+
+    def post(endpoint, key, raw, row, start):
+        nonlocal calls
+        calls += 1
+        row.update(request_id="private-id", input_tokens=100, output_tokens=0)
+        if calls == fail_at:
+            row["http"] = 429
+            return "http_error"
+
+    monkeypatch.setattr(soak, "post", post)
+    if fail_at:
+        with pytest.raises(SystemExit):
+            soak.main()
+    else:
+        soak.main()
+    html = (dest / "report.html").read_text(encoding="utf-8")
+    assert title in html and "private-id" not in html and "test-key" not in html
+    assert ("HTTP 429" in html) == bool(fail_at)
+    assert ("正式压测尚未开始" in html) == (fail_at == 1)
+    assert ("第 1 小时" in html) == (fail_at == 2)

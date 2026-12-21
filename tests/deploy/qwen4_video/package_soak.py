@@ -31,6 +31,7 @@ def build(kit, dest):
     files = {
         "README.md": (src / "LAN-12H.md").read_bytes(),
         "soak_chat.py": (src / "soak_chat.py").read_bytes(),
+        "soak_report.py": (src / "soak_report.py").read_bytes(),
         "sources.json": json.dumps(sources, ensure_ascii=False, indent=2).encode(),
     }
     for name in ("LICENSE", "wh.md", "vox.md"):
@@ -43,7 +44,7 @@ def build(kit, dest):
 
     with ZipFile(dest, "x", compression=ZIP_DEFLATED) as archive:
         for name, data in files.items():
-            archive.writestr(f"qwen4-lan-12h/{name}", data)
+            archive.writestr(f"qwen4-lan/{name}", data)
 
 
 if __name__ == "__main__":
