@@ -23,7 +23,7 @@
     ],
     "max_images": 60,
     "max_total_image_bytes": 10485760,
-    "max_pixels_per_image": 20000000,
+    "max_pixels_per_image": 6000000,
     "execution_timeout_seconds": 120
   },
   "endpoints": {

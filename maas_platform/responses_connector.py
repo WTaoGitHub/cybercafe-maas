@@ -4,7 +4,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
-from .consumer_ocr import decode_base64, validate_image
+from .consumer_ocr import MAX_PIXELS, decode_base64, validate_image
 from .errors import ServiceError
 from .model_ids import external_model_id
 
@@ -12,6 +12,7 @@ RESPONSES_DRIVER = 'gpustack.responses'
 TEXT_MODEL = 'qwen3.5-9b-fp8'
 VISION_CHAT_MODEL = 'qwen4-35b-a3b-ud-q4-k-xl'
 VISION_MODELS = (VISION_CHAT_MODEL, 'qwen4-35b-a3b-ud-iq4-xs')
+Q4_K_XL_MAX_PIXELS = 6_000_000
 TEXT_OUTPUT_TOKENS = 2048
 VISION_OUTPUT_TOKENS = 8192
 DEFAULT_OUTPUT_TOKENS = 512
@@ -154,14 +155,18 @@ class SchemaNode(StrictModel):
         return self
 
 
-def validate_inline_images(urls, byte_limit, param):
+def image_pixel_limit(model):
+    return Q4_K_XL_MAX_PIXELS if model == VISION_CHAT_MODEL else MAX_PIXELS
+
+
+def validate_inline_images(urls, byte_limit, param, *, model):
     if len(urls) > MAX_INLINE_IMAGES:
         raise invalid(param, f'At most {MAX_INLINE_IMAGES} images per request')
     for url in urls:
         if not url.startswith('data:'):
             raise invalid(param, 'Use inline JPEG or PNG data URLs')
         raw, media = decode_base64(url, byte_limit)
-        validate_image(raw, media)
+        validate_image(raw, media, max_pixels=image_pixel_limit(model))
         byte_limit -= len(raw)
 
 
@@ -204,7 +209,7 @@ def responses_input(body, byte_limit):
                     if req.model == VISION_CHAT_MODEL and msg.role not in RESPONSE_IMAGE_ROLES:
                         raise invalid('input', 'Only user and assistant messages may contain images')
                     urls.append(part.image_url)
-        validate_inline_images(urls, byte_limit, 'input')
+        validate_inline_images(urls, byte_limit, 'input', model=req.model)
     result = req.model_dump(by_alias=True, exclude_none=True)
     if vision:
         result.pop('reasoning', None)

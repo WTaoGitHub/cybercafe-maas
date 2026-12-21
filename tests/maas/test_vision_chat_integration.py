@@ -4,11 +4,13 @@ import asyncio
 import base64
 import json
 from concurrent.futures import ThreadPoolExecutor
+from io import BytesIO
 from pathlib import Path
 from threading import Event
 
 import httpx
 import pytest
+from PIL import Image
 
 from maas_platform.chat_connector import VISION_CHAT_MODEL as MODEL, vision_chat_input
 from maas_platform.model_ids import PUBLIC_MODEL_IDS, input_model_id
@@ -108,6 +110,29 @@ def test_sampling_seed_forwarded(models, stream, options):
     if stream:
         assert r.text.endswith('data: [DONE]\n\n')
     assert len(client.get('/maas/v1/usages', headers=headers()).json()['items']) == 1
+
+
+@pytest.mark.parametrize('name', [MODEL, LITE])
+@pytest.mark.parametrize('stream', [False, True])
+def test_oversized_photo_rejected_before_dispatch(models, name, stream):
+    client, service = models
+    mock_upstream(client, lambda _: pytest.fail('Oversized photo reached the engine'))
+    buf = BytesIO()
+    Image.new('L', (3001, 2000)).save(buf, format='JPEG')
+    url = 'data:image/jpeg;base64,' + base64.b64encode(buf.getvalue()).decode()
+    for path, payload in (
+        (CHAT, {'messages': [message([photo(), {'type': 'image_url', 'image_url': {'url': url}}])]}),
+        (PATH, {'input': [message([image()]), {'role': 'assistant', 'content': [
+            {'type': 'input_image', 'image_url': url}]}]}),
+    ):
+        r = client.post(path, headers=headers(), json={'model': name, 'stream': stream, **payload})
+        assert r.status_code == 413
+        error = r.json()['error']
+        assert error['code'] == 'IMAGE_PIXELS' and error['retryable'] is False
+        assert '6,000,000 pixels' in error['message']
+    with service.db.transaction() as c:
+        assert not c.execute('SELECT 1 FROM sync_activity').fetchone()
+    assert not client.get('/maas/v1/usages', headers=headers()).json()['items']
 
 
 def test_reject_before_dispatch(models):

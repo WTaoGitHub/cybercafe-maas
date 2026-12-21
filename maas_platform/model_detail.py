@@ -7,12 +7,12 @@ from pydantic import BaseModel, Field, PositiveInt
 from . import document_render, documents, ovis_ocr
 from .adapters import adapter_for, supports_async, sync_protocol, sync_runtime
 from .chat_connector import CHAT_IMAGE_ROLES, CHAT_TOKEN_LIMITS, ChatRequest, VisionChatRequest
-from .consumer_ocr import (IMAGE_TYPES, MAX_PIXELS, SHORTCUT_SOURCES, AsyncConsumerOCRRequest,
+from .consumer_ocr import (IMAGE_TYPES, SHORTCUT_SOURCES, AsyncConsumerOCRRequest,
                            supports_shortcut)
 from .limits import EDGE_JSON_BYTES, json_body_limits
 from .responses_connector import (DEFAULT_OUTPUT_TOKENS, MAX_INLINE_IMAGES, RESPONSE_IMAGE_ROLES,
                                   TEXT_MODEL, TEXT_OUTPUT_TOKENS, VISION_CHAT_MODEL, VISION_MODELS,
-                                  VISION_OUTPUT_TOKENS, ResponsesRequest)
+                                  VISION_OUTPUT_TOKENS, ResponsesRequest, image_pixel_limit)
 from .schemas import TASK_DETAIL_PATH, ListedModel, TaskCreate, default_task_timeout
 
 if TYPE_CHECKING:
@@ -228,7 +228,7 @@ def build_capabilities(name: str, model: dict, context_window_tokens: int | None
         elif 'pdf' in inputs:
             image_bytes = min(image_bytes, documents.MAX_DOCUMENT_IMAGE_BYTES)
         limits.update(image_types=IMAGE_TYPES, max_images=MAX_INLINE_IMAGES if vision else 1,
-                      max_total_image_bytes=image_bytes, max_pixels_per_image=MAX_PIXELS)
+                      max_total_image_bytes=image_bytes, max_pixels_per_image=image_pixel_limit(name))
 
     runtime = model['max_runtime_s']
     budgets = {path: sync_runtime(runtime) if ep.mode == 'sync' else runtime for path, ep in endpoints.items()}

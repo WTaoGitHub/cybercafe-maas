@@ -130,7 +130,7 @@ def vision_chat_input(body, byte_limit):
                     if msg.role not in CHAT_IMAGE_ROLES:
                         raise ServiceError('SYNC_INPUT', 'Only user messages may contain images', 422)
                     urls.append(part.image_url.url)
-    validate_inline_images(urls, byte_limit, 'messages')
+    validate_inline_images(urls, byte_limit, 'messages', model=request.model)
     return forwarded_chat(request)
 
 
