@@ -87,6 +87,30 @@ def settings(root, isolated_socket=False):
                     max_running=8, max_project_running=8, executor_slots=8)
 
 
+def select_output(mode):
+    """Test-only controls after dequeue. No per-event clocks or request instrumentation."""
+    from maas_platform import diagnostics as diag
+
+    if mode == "full":
+        return
+    output = diag._Writer.output
+
+    def consume(self, at, event, fields):
+        # Keep the readiness handshake and loss alarms visible in both controls.
+        if event in ("executor_started", "log_dropped"):
+            return output(self, at, event, fields)
+        if mode == "encode":
+            try:
+                data = diag._encode(self.role, at, event, fields)
+                if len(data) > (diag.PUBLISHED_LIMIT if event == diag.PUBLISHED else diag.LIMIT):
+                    return "oversize"
+            except Exception:
+                return "encode"
+        return None
+
+    diag._Writer.output = consume
+
+
 def child(role, root, args):
     if role == "gateway":
         uvicorn.run(gateway(), host=HOST, port=MOCK, access_log=False)
@@ -94,6 +118,8 @@ def child(role, root, args):
     if args.isolated_socket:
         # Fix both roles at eight slots despite changing host memory.
         resource.setrlimit(resource.RLIMIT_NOFILE, (96, resource.getrlimit(resource.RLIMIT_NOFILE)[1]))
+    if args.output_mode:
+        select_output(args.output_mode)
     if args.recovery_probe:
         import e18_recovery_probe as recovery
         if args.candidate:
@@ -190,6 +216,7 @@ def run(args):
                                      *(["--candidate"] if args.candidate else []),
                                      *(["--bypass-events"] if args.bypass_events else []),
                                      *(["--profile-api"] if args.profile_api else []),
+                                     *(["--output-mode", args.output_mode] if args.output_mode else []),
                                      *(["--recovery-probe", args.recovery_probe] if args.recovery_probe else [])],
                                     stdout=out, stderr=out)
             procs[role] = proc
@@ -215,6 +242,8 @@ def run(args):
         join(root, client_rows)
     summary = json.loads((root / "summary.json").read_text())
     summary["candidate"] = args.candidate
+    if args.output_mode:
+        summary["output_mode"] = args.output_mode
     if args.recovery_probe:
         summary["probe"] = args.recovery_probe
     summary["bypass_events"] = args.bypass_events
@@ -225,7 +254,7 @@ def run(args):
         for role in ("api", "observer", "executor"):
             rows = [json.loads(line) for line in (root / (role+".log")).read_bytes().splitlines()
                     if line.startswith(b'{')]
-            if args.bypass_events:
+            if args.bypass_events or args.output_mode in ("encode", "drain"):
                 expected = ["executor_started"] if role == "executor" else []
                 if [r["event"] for r in rows] != expected:
                     raise RuntimeError("Unexpected events in negative control")
@@ -428,6 +457,22 @@ def measure(args, root, client, db, procs, cfg):
     for name, phase_stats in summary["phases"].items():
         phase_stats["queue_ms"] = distribution(x for phase, x in queues if phase == name)
     summary["max_sample_offset_ms"] = round(max((r["end"]-r["target"])*1000 for r in samples), 2)
+    if args.output_mode:
+        # Reuse client timestamps only after all requests have completed.
+        summary["recovery_latency"] = {}
+        submits = [(r["start"], r["elapsed"]) for r in calls if r["kind"] == "async"]
+        empty = next((r["target"] for r in samples if r["target"] >= recovery and not r["ready"]),
+                     recovery + 30)
+        for key, left, right in (("all", recovery, recovery + 30),
+                                 ("first10", recovery, recovery + 10),
+                                 ("last20", recovery + 10, recovery + 30),
+                                 ("backlog", recovery, empty),
+                                 ("after", empty, recovery + 30)):
+            row = {}
+            for kind, readings in (("submit", submits), ("poll", polls)):
+                values = [v for at, v in readings if left <= at < right]
+                row[kind] = dict(n=len(values), **distribution(values))
+            summary["recovery_latency"][key] = row
     summary["input"] = dict(mock_ms=LATENCY*1000, models=len(MODELS), projects=len(auth),
                             image_bytes=len(image.getvalue()), poll_delay_ms=500)
     summary.update(resources=resources, steady_window=window(2, args.seconds),
@@ -479,10 +524,12 @@ if __name__ == "__main__":
     probe.add_argument("--bypass-events", action="store_true", help="candidate negative control only")
     probe.add_argument("--recovery-probe", choices=("base", "full", "drain", "noqueue"),
                        help="match client, API and writer timing for the recovery experiment")
+    probe.add_argument("--output-mode", choices=("full", "encode", "drain"),
+                       help="candidate output comparison without API or writer timing hooks")
     args = parser.parse_args()
     if args.recovery_probe and args.candidate == (args.recovery_probe == "base"):
         parser.error("use base with the original, other recovery probes with --candidate")
-    if (args.bypass_events or args.profile_api) and not args.candidate:
+    if (args.bypass_events or args.profile_api or args.output_mode) and not args.candidate:
         parser.error("attribution requires --candidate")
     if args.child:
         child(args.child, args.directory, args)
