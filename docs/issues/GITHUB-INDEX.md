@@ -58,7 +58,7 @@ Issue正文包含当前状态、既有优先级/排期、待办、验收条件�
 | Qwen4 多图长稳 | [#142 Q4_K_XL 双路多图视频标注 12 小时压测](https://github.com/WTaoGitHub/cybercafe-maas/issues/142) | OPEN（[局域网首轮报告](../../results/qwen4-lan-20261216/README.md)，Q4LAN-INC-001 标注顺序校验曾中断首轮，[独立压测包](../../tests/deploy/qwen4_video/LAN-12H.md)支持公网网关与 MaaS 入口，可调并发与时长，按协议完成情况生成 HTML 报告） |
 | E14 模型详情与名称唯一性 | [#146 精简模型详情与 ID 校验](https://github.com/WTaoGitHub/cybercafe-maas/issues/146) | CLOSED（[测试环境部署与验收](../framework/MODEL-DETAIL.md#live-acceptance)，五款详情、兼容名、实际任务结果及独立密钥撤权通过） |
 | 同步推理超时 | [#154 按模型设置同步总时限与流式首段、停顿时限](https://github.com/WTaoGitHub/cybercafe-maas/issues/154) | OPEN（[新 PC 现役部署与长输出验收通过](../../results/sync-timeouts-20261222/LIVE.md)，[隔离验证旧时限](../../results/sync-timeouts-20261222/REPORT.md)，[计时与重试规则](../api/README.md#生成模型同步超时)，[发布步骤](../../deploy/maas/MODEL-ONBOARDING.md#设置同步生成时限)） |
-| E18 | [#156 MaaS 内部统一诊断日志与按请求、任务排障](https://github.com/WTaoGitHub/cybercafe-maas/issues/156) | OPEN（已按评审收窄[首版设计与实施计划](../framework/MAAS-LOGGING.md)。锁外投递、结算保护和按 ID 分步查询，[性能与故障验收](../framework/MAAS-LOGGING.md#8-验收与回退)待执行。未实现、未部署） |
+| E18 | [#156 MaaS 内部统一诊断日志与按请求、任务排障](https://github.com/WTaoGitHub/cybercafe-maas/issues/156) | OPEN（[首版设计与实施计划](../framework/MAAS-LOGGING.md)已精简[常规验收](../framework/MAAS-LOGGING.md#8-验收与回退)，保留性能和稳定性标准。多档负载及长流回放按需补测。未实现、未部署、未验收） |
 
 ## 状态和职责
 
