@@ -37,6 +37,7 @@
 
 | 位置 | 拟承担的职责 |
 |---|---|
+| `maas_platform/api_entry.py`（阶段 3 拟新增） | 仅提供部署工厂 `create_deployed_app()`，保护业务模块导入和工厂调用，显式启用当前应用实例的诊断 |
 | `maas_platform/diagnostics.py`（新增） | 复用 Python 标准库 `logging`。每进程只启动一个写线程，提供安全投递、后台编码和有时限的退出。不反向导入业务模块 |
 | [API](../../maas_platform/api.py#L104)、[同步入口](../../maas_platform/sync_ingress.py#L230)、流式解析器 | 复用服务端请求号，按请求暂存事实。同步入口对象由多个请求共享，不能在对象上存当前请求信息 |
 | [任务服务](../../maas_platform/service.py)、[执行器](../../maas_platform/worker.py#L93) | 受理后关联任务，每次领取独立关联尝试。业务函数保留原返回值和异常，日志不额外查库 |
@@ -48,6 +49,14 @@
 ### API 启动顺序
 
 [仓库固定的 Uvicorn 0.34.2](../../requirements-maas.txt#L2)先[配置日志，再加载应用工厂](https://github.com/Kludex/uvicorn/blob/0.34.2/uvicorn/config.py)，随后[启动应用生命周期](https://github.com/Kludex/uvicorn/blob/0.34.2/uvicorn/server.py)。[读取环境配置](../../maas_platform/api.py#L72)和[校验模型目录](../../maas_platform/api.py#L91)都发生在工厂内，早于 FastAPI 管理应用启停的 `lifespan`。因此，部署入口先保护启动输出，进入 `lifespan` 后才启用后台投递。具体顺序见[第 5 节](#5-输出与故障隔离)。
+
+### 阶段 3 的独立薄入口
+
+[通用 API 模块](../../maas_platform/api.py#L12)在顶层导入认证、配置、任务服务等业务依赖。如果把部署工厂定义在同一文件中，导入出错时还没有机会启用过滤。因此阶段 3 使用独立的 `api_entry.py`，其顶层和[包初始化](../../maas_platform/__init__.py)均不提前导入业务模块，也不在导入时修改日志配置。
+
+1. Uvicorn 调用无参工厂 `create_deployed_app()`。工厂先启用 `diagnostics` 提供的启动输出过滤，再在受保护范围内延迟导入并调用 [`api.create_app`](../../maas_platform/api.py#L72)。业务导入或工厂初始化失败时，只报告固定错误类别并非零退出，保留原有信号处理。
+2. 工厂显式传递只对当前应用实例生效、默认关闭的诊断开关，直接返回原 FastAPI 应用。保留 `create_app(settings, auth)` 调用方式，不靠修改环境变量或进程全局标志开启诊断。通用工厂不配置部署日志，写线程仍由原 `lifespan` 按开关启停。
+3. 入口仅在启动时执行。不增加请求包装、中间件或独立 `serve_api` 启动器。Uvicorn 继续管理监听、信号和退出。此约束只细化已冻结的工厂调用前保护，首版范围及发布标准不变。
 
 ## 3. 事件与字段
 
@@ -186,12 +195,18 @@
 |---|---|---:|
 | 1. 固定基线 | 核对三进程配置、并发上限、镜像内 Python 和 Uvicorn 版本、启动命令及原输出。核实访问日志、容量日志与快捷 OCR 客户号的使用方及替代查法。确认原版稳定吞吐，固定输入、请求比例、发送速率和突发时段，试验能否形成持续积压并统计成功完成数 | 0.5 |
 | 2. 公共模块和工具 | 先验证安全投递、脱敏和异常隔离。用独立 Python 进程验证满队列持续阻塞、恢复和真实退出。通过后完成按 ID 查询及新旧格式验证 | 0.5–1 |
-| 3. 最少业务改动 | 保护 API 启停，关闭默认访问日志。分别接入请求关联、异常报告、跨线程结算和容量日志。核对同步准入事务外投递、异步先登记续租再投递。各项独立回归和审查，已有消费者验证通过后才切换，禁止双写 | 1–1.5 |
+| 3. 最少业务改动 | 按[独立薄入口约束](#阶段-3-的独立薄入口)保护 API 启停，关闭默认访问日志。分别接入请求关联、异常报告、跨线程结算和容量日志。核对同步准入事务外投递、异步先登记续租再投递。各项独立回归和审查，已有消费者验证通过后才切换，禁止双写 | 1–1.5 |
 | 4. 隔离验收与回退演练 | 核实[候选镜像](../../deploy/maas/control-plane/config/maas-core/Dockerfile)含部署入口、公共模块和接入文件。用实际命令验证启停、脱敏及三个进程阻塞时的业务行为。按[第 8 节](#8-验收与回退)完成稳态延迟与突发吞吐对照、短时流式测试、一轮真实链路抽验和回退演练。更新[运维手册](../handbooks/OPERATIONS.md)与[快捷 OCR 说明](../api/CONSUMER-OCR.md) | 1–2 |
 
 **阶段 2 未通过持续堵塞和真实进程退出验证前，不得进入阶段 3 接入推理业务。** 阶段 2 使用独立进程隔离日志模块自身的风险，阶段 4 复用同一故障场景，在集成后核对推理、计量、额度刷新和任务续租。
 
 [现有混合压测工具](../../scripts/maas/runtime/benchmark_mixed_ingress.py#L49)按固定笔数运行，单次异步最多 200 笔。阶段 1 要确认客户端能按预定速率发送请求并分段统计，避免候选版变慢时客户端也跟着少发请求。
+
+**阶段 3 的部署与回归**
+
+- [maas-core 的 API 命令](../../deploy/maas/control-plane/stacks/maas-core/compose.yaml#L46)拟将工厂目标从 `maas_platform.api:create_app` 改为 `maas_platform.api_entry:create_deployed_app`，保留 `--factory`、监听地址和端口，增加 `--no-access-log`。
+- 核对[增量构建清单](../../deploy/maas/control-plane/config/maas-core/Dockerfile#L4)将 `api_entry.py`、`diagnostics.py` 和配套的 `api.py` 一起打入候选镜像。回退时按原流程一并恢复镜像和启动命令。
+- 复用第 8 节启停与[嵌入测试](../../tests/maas/test_integration.py#L41)，分别验证业务导入失败和工厂校验失败均不回显原文、不接单，直接构造测试应用不改宿主日志、不启动诊断线程。
 
 各阶段均为后续工作。本轮不创建上述模块或工具，不改入口、镜像、部署和测试。未迁移的旧消费者继续使用原版本。不依赖[拟议的用量调用号](USAGE-METERING.md)。
 
