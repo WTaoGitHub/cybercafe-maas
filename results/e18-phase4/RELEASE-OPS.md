@@ -2,6 +2,8 @@
 
 2026-12-22 至 23 日（北京时间） · [#156](https://github.com/WTaoGitHub/cybercafe-maas/issues/156) · [发布评估](RELEASE-CHECK.md) · [操作手册](../../docs/handbooks/OPERATIONS.md#14-e18-诊断日志与回退)
 
+后续[最终评估](FINAL-ASSESSMENT.md)补充三角色实际可查时长、两批日志增长量及现役回退配置核验。
+
 **本次未发布。** 仅核对现役状态并使用独立的断网测试容器。下列轮转参数为建议值，未应用到现役服务。未改变现役服务命令、镜像、模型、凭据、快照、数据库、挂载或 Docker 全局配置。
 
 ## 镜像与基线
