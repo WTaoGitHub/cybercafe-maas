@@ -94,10 +94,15 @@ def child(role, root, args):
     if args.isolated_socket:
         # Fix both roles at eight slots despite changing host memory.
         resource.setrlimit(resource.RLIMIT_NOFILE, (96, resource.getrlimit(resource.RLIMIT_NOFILE)[1]))
-    # Supply only test configuration. Keep application code and logging unchanged.
+    if args.bypass_events:
+        from e18_attribution import bypass_events
+        bypass_events()
     cfg = settings(root, args.isolated_socket)
     Settings.from_env = classmethod(lambda cls: cfg)
     if role == "api":
+        if args.profile_api:
+            from e18_api_probe import install
+            install(root)
         if args.candidate:
             uvicorn.run("maas_platform.api_entry:create_deployed_app", factory=True,
                         host=HOST, port=API, access_log=False)
@@ -176,7 +181,9 @@ def run(args):
             out = stack.enter_context((root / (role + ".log")).open("wb"))
             proc = subprocess.Popen([sys.executable, "-B", __file__, str(root), "--child", role,
                                      *(["--isolated-socket"] if args.isolated_socket else []),
-                                     *(["--candidate"] if args.candidate else [])],
+                                     *(["--candidate"] if args.candidate else []),
+                                     *(["--bypass-events"] if args.bypass_events else []),
+                                     *(["--profile-api"] if args.profile_api else [])],
                                     stdout=out, stderr=out)
             procs[role] = proc
             stack.callback(stop, proc)
@@ -198,11 +205,18 @@ def run(args):
         measure(args, root, client, db, procs, cfg)
     summary = json.loads((root / "summary.json").read_text())
     summary["candidate"] = args.candidate
+    summary["bypass_events"] = args.bypass_events
+    if args.profile_api and not (root/"timing.json").is_file():
+        raise RuntimeError("Missing API timing sample")
     summary["exit"] = {k:p.returncode for k,p in procs.items()}
     if args.candidate:
         for role in ("api", "observer", "executor"):
             rows = [json.loads(line) for line in (root / (role+".log")).read_bytes().splitlines()
                     if line.startswith(b'{')]
+            if args.bypass_events:
+                expected = ["executor_started"] if role == "executor" else []
+                if [r["event"] for r in rows] != expected:
+                    raise RuntimeError("Unexpected events in negative control")
             summary["log_counts"][role] = dict(Counter(r["event"] for r in rows))
             summary["log_counts"][role]["lost"] = sum(
                 r["count"] for r in rows if r["event"] == "log_dropped")
@@ -328,6 +342,8 @@ def measure(args, root, client, db, procs, cfg):
         print("warmup passed", flush=True)
         # Separate clocks keep response times from shifting the next scheduled arrival.
         start = clock() + .2
+        if args.profile_api:
+            summary["profile_start"] = start
         burst = start + args.seconds
         recovery = burst + 10
         phases = [("steady", args.rate, args.seconds, start), ("burst", args.burst, 10, burst),
@@ -439,7 +455,12 @@ if __name__ == "__main__":
     parser.add_argument("--rate", type=float, default=9.6)
     parser.add_argument("--seconds", type=int, default=50)
     parser.add_argument("--burst", type=int, default=26)
+    probe = parser.add_mutually_exclusive_group()
+    probe.add_argument("--profile-api", action="store_true", help="instrument a separate candidate pass")
+    probe.add_argument("--bypass-events", action="store_true", help="candidate negative control only")
     args = parser.parse_args()
+    if (args.bypass_events or args.profile_api) and not args.candidate:
+        parser.error("attribution requires --candidate")
     if args.child:
         child(args.child, args.directory, args)
     else:

@@ -46,11 +46,12 @@ def commands(candidate):
             'observer': ['maas_platform.observe', '--loop', '--output', str(ROOT/'monitor')]}
 
 
-def exercise(mode, samples, focus):
+def exercise(mode, samples, focus, *, bypass_events=False, profile_api=False, chat_only=False):
     candidate = mode not in ('original', 'rollback', 'reference')
     hooks = mode in ('normal', 'blocked', 'recover', 'reference')
     blocked = mode in ('blocked', 'recover')
-    stats = dict(mode=mode, exits={}, pids={}, samples=samples, focus=focus)
+    stats = dict(mode=mode, exits={}, pids={}, samples=samples, focus=focus,
+                 bypass_events=bypass_events, profile_api=profile_api, chat_only=chat_only)
     release()
     with ExitStack() as stack:
         cfg = Settings.from_env()
@@ -102,7 +103,11 @@ def exercise(mode, samples, focus):
                 cmd = [sys.executable, str(HERE/'e18_isolated.py'), 'gateway']
             else:
                 args = commands(candidate)[role]
-                if hooks:
+                if profile_api and role == 'api':
+                    args[1] = 'e18_api_probe:stream_factory'
+                if bypass_events:
+                    cmd = [sys.executable, str(HERE/'e18_attribution.py'), *args]
+                elif hooks:
                     cmd = [sys.executable, str(HERE/'e18_process_probe.py'), role, mode, *args]
                 else:
                     cmd = args if role == 'api' else [sys.executable, '-m', *args]
@@ -272,6 +277,8 @@ def step(c, mode, db, stats):
     stats['streams'] = {}
     for resp in (False, True):
         for n in (1, 128):
+            if stats['chat_only'] and (resp or n != 1):
+                continue
             if stats['focus'] and not resp and n == 128:
                 continue
             runs = 40 if stats['focus'] and n == 128 else stats['samples']
@@ -291,6 +298,10 @@ def check_logs(mode, candidate, stats):
         assert not out and b'Traceback' not in data
         rows = [json.loads(line) for line in data.splitlines() if line.endswith(b'}')]
         stats['drops'][role] = sum(r['count'] for r in rows if r['event']=='log_dropped')
+        if stats['bypass_events']:
+            expected = ['executor_started'] if role == 'executor' else []
+            assert [r['event'] for r in rows] == expected
+            continue
         if mode == 'recover':
             assert stats['drops'][role] and any(r.get('code')=='framework' for r in rows)
         if mode not in ('blocked', 'recover'):
@@ -309,9 +320,18 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('mode', choices=('original','candidate','rollback','normal','blocked','recover','reference'))
     parser.add_argument('--samples', type=int, choices=(6, 40, 160), default=6)
-    parser.add_argument('--focus', action='store_true', help='repeat short streams and the Responses slow read')
+    scenarios = parser.add_mutually_exclusive_group()
+    scenarios.add_argument('--chat-only', action='store_true', help='recheck the single chunk Chat tail')
+    scenarios.add_argument('--focus', action='store_true', help='repeat short streams and the Responses slow read')
+    probe = parser.add_mutually_exclusive_group()
+    probe.add_argument('--profile-api', action='store_true', help='instrument a separate candidate pass')
+    probe.add_argument('--bypass-events', action='store_true', help='candidate negative control only')
     args = parser.parse_args()
+    if (args.bypass_events or args.profile_api) and args.mode != 'candidate':
+        parser.error('attribution requires candidate')
     mode = args.mode
-    report = exercise(mode, args.samples, args.focus)
+    report = exercise(**vars(args))
+    if args.profile_api:
+        assert (ROOT/'timing.json').is_file()
     (ROOT/(mode+'.json')).write_text(json.dumps(report, indent=2)+'\n')
     print(mode, report['exits'], report['after'])
