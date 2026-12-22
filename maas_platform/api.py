@@ -9,6 +9,8 @@ from fastapi.responses import JSONResponse, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.encoders import jsonable_encoder
 from starlette.requests import ClientDisconnect
+from . import diagnostics
+from .capacity_trace import start_diagnostics
 from .limits import JsonBodyLimit, json_body_limits
 from .auth import AuthConnector
 from .config import Settings
@@ -69,19 +71,31 @@ def task_response(row):
     return {**task, 'status': status, 'error': error}
 
 
-def create_app(settings=None, auth=None):
+def create_app(settings=None, auth=None, *, deployed=False):
     settings = settings or Settings.from_env()
     service = TaskService(settings, auth or AuthConnector(settings))
     @asynccontextmanager
     async def lifespan(app):
-        service.db.migrate()
-        stop = asyncio.Event()
-        cleanup = asyncio.create_task(shutdown_cleanup(service.db, stop))
+        phase = 'startup'
+        if deployed:
+            start_diagnostics('api', settings, catalog)
         try:
-            yield
+            service.db.migrate()
+            stop = asyncio.Event()
+            cleanup = asyncio.create_task(shutdown_cleanup(service.db, stop))
+            try:
+                phase = 'cleanup'
+                yield
+            finally:
+                stop.set()
+                await cleanup
+        except Exception:
+            if deployed:
+                diagnostics.emit('operation_failed', {'stage': 'internal', 'code': phase})
+            raise
         finally:
-            stop.set()
-            await cleanup
+            if deployed:
+                diagnostics.stop()
     app = FastAPI(title='MaaS persistent tasks', version='0.1.0', lifespan=lifespan)
     app.include_router(gpu_time_router(service.db))
     app.include_router(gpu_daily_router(service.db))

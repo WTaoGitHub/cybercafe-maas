@@ -8,6 +8,8 @@ import socket
 import threading
 import time
 import uuid
+from . import diagnostics
+from .capacity_trace import start_diagnostics
 from .auth import AuthConnector
 from .adapters import adapter_for, ExecutionContext
 from .capacity_admission import follows_ready_capacity
@@ -144,8 +146,8 @@ class Worker:
                 legacy_room = active < slots
                 automatic_room = automatic_limit is not None and active < automatic_limit[0]
                 if automatic_limit is not None and not automatic_room and not reported:
-                    log.warning('executor_local_limit_reached executor=%s slots=%s basis=%s',
-                                self.executor_id, *automatic_limit)
+                    diagnostics.emit('executor_local_limit_reached',
+                                     lambda: dict(slots=automatic_limit[0], basis=automatic_limit[1]))
                     reported = True
                 if not (legacy_room or automatic_room):
                     await asyncio.wait(pending, timeout=.5, return_when=asyncio.FIRST_COMPLETED)
@@ -192,8 +194,8 @@ class Worker:
             buffer = 2 * (max(settings.max_input_bytes, MAX_RENDERED_REQUEST_BYTES) + settings.max_output_bytes)
             automatic_limit = local_slots(buffer, slots)
             connection_limit = max(slots, automatic_limit[0])
-            log.info('executor_automatic_capacity executor=%s slots=%s basis=%s',
-                     self.executor_id, *automatic_limit)
+            diagnostics.emit('executor_automatic_capacity',
+                             lambda: dict(slots=automatic_limit[0], basis=automatic_limit[1]))
         done = asyncio.Event()
         async with inference_client(connection_limit) as client:
             async with asyncio.TaskGroup() as background:
@@ -206,22 +208,34 @@ class Worker:
 
 
 def main():
-    logging.basicConfig(level=logging.INFO)
+    diagnostics.protect_process()
+    try:
+        _serve()
+    except Exception:
+        diagnostics.emit('operation_failed', {'stage': 'internal', 'code': 'internal'})
+        raise SystemExit(1) from None
+    finally:
+        diagnostics.stop()
+
+
+def _serve():
     settings = Settings.from_env()
-    settings.catalog()
+    catalog = settings.catalog()
+    start_diagnostics('executor', settings, catalog)
     service = TaskService(settings, AuthConnector(settings))
     service.db.migrate()
     stop = threading.Event()
     for sig in (signal.SIGINT, signal.SIGTERM):
         signal.signal(sig, lambda *_: stop.set())
     worker = Worker(service, stop_claiming=stop)
-    log.info('executor_started executor=%s pid=%s legacy_slots=%s legacy_global_limit=%s legacy_project_limit=%s',
-             worker.executor_id, os.getpid(), settings.executor_slots, settings.max_running, settings.max_project_running)
+    diagnostics.emit('executor_started', lambda: dict(
+        pid=os.getpid(), legacy_slots=settings.executor_slots, legacy_global_limit=settings.max_running,
+        legacy_project_limit=settings.max_project_running))
     try:
         asyncio.run(worker.serve(settings.executor_slots))
     finally:
         service.auth.client.close()
-    log.info('executor_stopped executor=%s', worker.executor_id)
+    diagnostics.emit('executor_stopped', {})
 
 
 if __name__ == '__main__':

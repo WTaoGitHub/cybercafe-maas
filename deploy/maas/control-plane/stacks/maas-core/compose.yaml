@@ -43,7 +43,7 @@ x-core-environment: &core-environment
 services:
   api:
     <<: *core
-    command: [uvicorn, 'maas_platform.api:create_app', --factory, --host, 127.0.0.1, --port, '18830']
+    command: [uvicorn, 'maas_platform.api_entry:create_deployed_app', --factory, --no-access-log, --host, 127.0.0.1, --port, '18830']
     healthcheck:
       test: [CMD, python, -c, 'import urllib.request; urllib.request.urlopen(''http://127.0.0.1:18830/healthz'',timeout=3)']
       timeout: 4s

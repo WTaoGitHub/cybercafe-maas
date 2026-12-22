@@ -70,7 +70,7 @@ def _parse(line):
     else:
         raise ValueError
 
-    if type(fields) is not dict or not _REQUIRED[event] <= fields.keys():
+    if type(fields) is not dict or not _REQUIRED.get(event, set()) <= fields.keys():
         raise ValueError
     if header and event != d.PUBLISHED and len(line.encode()) + 1 > d.LIMIT:
         raise ValueError

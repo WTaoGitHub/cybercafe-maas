@@ -39,12 +39,31 @@ _FIELDS = {
                                     'model', 'timeout_phase', 'upstream_status', 'stream', 'probe'},
     'log_dropped': {'reason', 'count'},
 }
+# Existing operational markers keep their names. Only fixed categories and counts survive.
+_NOTICES = {
+    'executor_started': {'pid', 'legacy_slots', 'legacy_global_limit', 'legacy_project_limit'},
+    'executor_stopped': set(),
+    'executor_automatic_capacity': {'slots', 'basis'},
+    'executor_local_limit_reached': {'slots', 'basis'},
+    'alert_open': {'alert', 'severity'}, 'alert_resolved': {'alert'},
+    'artifact_gc': {'expired', 'orphans'},
+}
+_WARNINGS = {'lease_heartbeat_unavailable', 'worker_loop_unavailable', 'worker_maintenance_unavailable',
+             'capacity_observer_unavailable', 'quarantine_listener_disconnected', 'pp_gateway_intent_write_failed',
+             'capacity_database_unavailable', 'capacity_observation_unavailable', 'capacity_observation_stale',
+             'shutdown_event_cleanup_unavailable', 'document_cleanup_failed', 'model_context_omitted'}
+_FIELDS.update(_NOTICES)
+_FIELDS.update({event: set() for event in _WARNINGS})
 _DENIALS = {'CAPACITY_REDUCED', 'SYNC_PRIORITY', 'BACKEND_QUARANTINED', 'CAPACITY_UNAVAILABLE', 'SYNC_CAPACITY'}
 _INTERNAL = {'internal', 'framework', 'startup', 'cleanup'}
 _DROPS = {'full', 'invalid', 'enqueue', 'encode', 'oversize', 'write', 'overflow'}
 _ERRORS = (KeyError, ValueError, TypeError, RuntimeError, AttributeError, IndexError, OSError, AssertionError)
 _STATES = {'DISPATCHING', 'COMPLETED', 'UNKNOWN', 'RESOLVED'}
 _ENUM = {
+    'basis': {'available_memory', 'unmeasured_memory', 'file_descriptors'},
+    'alert': {'BACKEND_QUARANTINED', 'DISK_LOW', 'STORAGE_QUOTA_NEAR', 'QUEUE_NEAR_FULL', 'QUEUE_WAIT',
+              'MAINTENANCE_PAUSED', 'OBSERVABILITY_UNAVAILABLE'},
+    'severity': {'info', 'warning', 'critical'},
     'decision': _DENIALS | {'authorized', 'claimed'},
     'gate': {'sync', 'async_claim', 'async_dispatch'},
     'task_state': {'QUEUED', 'RUNNING', 'RETRY_WAIT', 'CANCEL_REQUESTED', 'CANCELLED', 'SUCCEEDED', 'FAILED'},
@@ -141,7 +160,8 @@ def _field(event, key, value, models, pools, sources):
                     return value
     if key in ('created', 'stream', 'probe', 'terminal') and type(value) is bool:
         return value
-    if key in ('attempt', 'generation', 'count', 'pool_sync_waiting') and _uint(value):
+    if key in ('attempt', 'generation', 'count', 'pool_sync_waiting', 'slots', 'pid', 'legacy_slots',
+               'legacy_global_limit', 'legacy_project_limit', 'expired', 'orphans') and _uint(value):
         return value
     if key in ('status', 'upstream_status') and _uint(value) and 100 <= value <= 599:
         return value
@@ -180,6 +200,10 @@ def snapshot(event, fields, models=(), pools=(), *, sources=None):
 
 
 def _level(event, fields):
+    if event in ('worker_loop_unavailable', 'pp_gateway_intent_write_failed', 'capacity_observer_unavailable'):
+        return 'ERROR'
+    if event in _WARNINGS or event in ('alert_open', 'executor_local_limit_reached'):
+        return 'WARNING'
     if fields.get('code') in _INTERNAL:
         return 'ERROR'
     if (event == 'log_dropped' or 'timeout_phase' in fields or fields.get('commit') == 'unconfirmed'
@@ -327,6 +351,20 @@ def record_overflow(count):
 class _SafeHandler(logging.Handler):
     def emit(self, record):
         # Never format a framework message, its arguments or its exception.
+        if type(record.msg) is str and type(record.name) is str and record.name.startswith(('maas.', 'maas_platform.')):
+            event = record.msg.partition(' ')[0]
+            if event in _WARNINGS:
+                emit(event, {})
+                return
+            if event == 'alert_open':
+                emit(event, lambda: dict(alert=record.args[0], severity=record.args[1]))
+                return
+            if event == 'alert_resolved':
+                emit(event, lambda: dict(alert=record.args[0]))
+                return
+            if event == 'artifact_gc':
+                emit(event, lambda: dict(expired=record.args[0], orphans=record.args[1]))
+                return
         if type(record.levelno) is int and record.levelno >= logging.WARNING:
             emit('operation_failed', {'stage': 'internal', 'code': 'framework'})
 
@@ -335,3 +373,14 @@ def protect(logger):
     """Explicit entry-point hook. Keep the sink in place before start and after stop."""
     logger.handlers[:] = [_SafeHandler()]
     logger.propagate = False
+
+
+def protect_process():
+    """Deployment only. Never restore synchronous handlers during teardown."""
+    for name in (None, 'uvicorn', 'uvicorn.error', 'uvicorn.access', 'httpx', 'httpcore'):
+        logger = logging.getLogger(name)
+        protect(logger)
+        if name in (None, 'httpx', 'httpcore'):
+            logger.setLevel(logging.WARNING)
+    for name in ('maas', 'maas_platform'):
+        logging.getLogger(name).setLevel(logging.INFO)
