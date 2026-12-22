@@ -1,6 +1,6 @@
 # E18 · MaaS 内部统一诊断日志
 
-2026-12-22 · [Issue #156](https://github.com/WTaoGitHub/cybercafe-maas/issues/156) · **首版设计已冻结。[阶段 1 原版基线](../../results/e18-phase1/README.md)已记录，[阶段 2 独立验证](../../results/e18-phase2/README.md)通过。[阶段 3 业务接入与回归](../../results/e18-phase3/README.md)已完成，阶段 4 未开始。未部署，尚未验收推理性能。**
+2026-12-22 · [Issue #156](https://github.com/WTaoGitHub/cybercafe-maas/issues/156) · **首版设计已冻结。[阶段 1 原版基线](../../results/e18-phase1/README.md)已记录，[阶段 2 独立验证](../../results/e18-phase2/README.md)通过。[阶段 3 业务接入与回归](../../results/e18-phase3/README.md)已完成，[阶段 4 隔离验收与回退](../../results/e18-phase4/README.md)已执行，回退通过，部分延迟超线，暂缓发布。**
 
 本版冻结功能范围、推理保护约束、实施顺序和发布标准。新增能力留待后续版本评估。实施中若发现影响正确性或稳定性的阻碍，在原 Issue 记录证据并复核受影响的设计，不降低验收标准。
 
@@ -230,10 +230,10 @@
 **阶段 3 的部署与回归**
 
 - [maas-core 的 API 命令](../../deploy/maas/control-plane/stacks/maas-core/compose.yaml#L46)已将工厂目标从 `maas_platform.api:create_app` 改为 `maas_platform.api_entry:create_deployed_app`，保留 `--factory`、监听地址和端口，增加 `--no-access-log`。
-- 核对[增量构建清单](../../deploy/maas/control-plane/config/maas-core/Dockerfile#L4)将 `api_entry.py`、`diagnostics.py` 和配套的 `api.py` 一起打入候选镜像。回退时按原流程一并恢复镜像和启动命令。
+- 核对[增量构建清单](../../deploy/maas/control-plane/config/maas-core/Dockerfile#L6)将 `api_entry.py`、`diagnostics.py` 和配套的 `api.py` 一起打入候选镜像。回退时按原流程一并恢复镜像和启动命令。
 - 复用第 8 节启停与[嵌入测试](../../tests/maas/test_integration.py#L41)，分别验证业务导入失败和工厂校验失败均不回显原文、不接单，直接构造测试应用不改宿主日志、不启动诊断线程。
 
-阶段 1 新增[隔离基线测试](../../tests/maas/benchmark_e18_baseline.py)，未改业务入口、镜像或部署。阶段 2 已完成公共模块与查询工具，见[阶段 2 独立验证](../../results/e18-phase2/README.md)。[阶段 3 业务接入与回归](../../results/e18-phase3/README.md)已完成，阶段 4 尚未开始。未迁移的旧消费者继续使用原版本。不依赖[拟议的用量调用号](USAGE-METERING.md)。
+阶段 1 新增[隔离基线测试](../../tests/maas/benchmark_e18_baseline.py)，未改业务入口、镜像或部署。阶段 2 已完成公共模块与查询工具，见[阶段 2 独立验证](../../results/e18-phase2/README.md)。[阶段 3 业务接入与回归](../../results/e18-phase3/README.md)已完成，[阶段 4 隔离验收与回退](../../results/e18-phase4/README.md)已执行，回退通过，部分延迟超线，暂缓发布。未迁移的旧消费者继续使用原版本。不依赖[拟议的用量调用号](USAGE-METERING.md)。
 
 ## 8. 验收与回退
 
