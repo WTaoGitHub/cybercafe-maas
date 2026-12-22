@@ -78,9 +78,12 @@ def profile(directory):
             execute = r["transaction"] - r["connect"] - r["exit"]
             wait = r["dispatch"] + r["resume"]
             assert 0 <= r["maintenance"] <= r["sql"] <= execute
-            assert r["transaction"] + wait <= r["end"] - r["start"]
+            api_time = r["end"] - r["start"]
+            assert r["transaction"] + wait <= api_time
             row = {k:r[k] for k in ("elapsed", "connect", "sql", "maintenance", "exit", "dispatch", "resume")}
-            row.update(execute=execute, wait=wait, other=r["elapsed"] - r["transaction"] - wait)
+            # Response delivery can overlap ASGI teardown. Keep the signed difference.
+            row.update(execute=execute, wait=wait, api_other=api_time - r["transaction"] - wait,
+                       client_difference=r["elapsed"] - api_time)
             if api:
                 row["writer_overlap"] = overlap(start, start + r["elapsed"])
             (before if start - left < result["drain_s"] else after).append(r["elapsed"])
