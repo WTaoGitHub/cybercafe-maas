@@ -93,6 +93,14 @@ _ENUM = {
 _PACKAGE = os.path.dirname(__file__) + os.sep
 
 
+def _package_module(name):
+    module_name = 'maas_platform.' + name[:-3]
+    main = sys.modules.get('__main__')
+    if getattr(getattr(main, '__spec__', None), 'name', None) == module_name:
+        return main  # python -m maas_platform.worker / observe
+    return sys.modules.get(module_name)
+
+
 def exception_fields(exc):
     """Only for unexpected failures. Never inspect source, message or locals."""
     result = {}
@@ -111,7 +119,7 @@ def exception_fields(exc):
             if path.startswith(_PACKAGE):
                 name = path[len(_PACKAGE):]
                 if re.fullmatch(r'[a-zA-Z_]\w{0,95}\.py', name, re.ASCII):
-                    module = sys.modules.get('maas_platform.' + name[:-3])
+                    module = _package_module(name)
                     if (module and vars(module) is frame.f_globals and module.__file__ == path
                             and 0 < tb.tb_lineno <= 999999):
                         location = f'{name}:{tb.tb_lineno}'
@@ -164,7 +172,7 @@ def _field(event, key, value, models, pools, sources):
                 if name in sources:
                     return value
             else:
-                module = sys.modules.get('maas_platform.' + name[:-3])
+                module = _package_module(name)
                 if module and module.__file__ == _PACKAGE + name:
                     return value
     if key in ('created', 'stream', 'probe', 'terminal') and type(value) is bool:
@@ -420,7 +428,13 @@ def protect(logger):
 
 def protect_process():
     """Deployment only. Never restore synchronous handlers during teardown."""
-    for name in (None, 'uvicorn', 'uvicorn.error', 'uvicorn.access', 'httpx', 'httpcore'):
+    # Both Uvicorn HTTP protocols use hasHandlers() to decide whether to
+    # construct per-request access records. Even a discard handler enables it.
+    access = logging.getLogger('uvicorn.access')
+    access.disabled = True
+    access.handlers.clear()
+    access.propagate = False
+    for name in (None, 'uvicorn', 'uvicorn.error', 'httpx', 'httpcore'):
         logger = logging.getLogger(name)
         protect(logger)
         if name in (None, 'httpx', 'httpcore'):

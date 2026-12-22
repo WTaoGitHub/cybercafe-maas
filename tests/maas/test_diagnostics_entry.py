@@ -53,9 +53,21 @@ elif case == 'capacity':
     observe.atomic = fail
     observe.capacity_loop(None, None, None, None, None)
 else:
+    import uvicorn
+    uvicorn.Config('maas_platform.api_entry:create_deployed_app', factory=True, access_log=False)
+    access = logging.getLogger('uvicorn.access')
+    assert not access.hasHandlers()
     d.protect_process()
+    assert not access.hasHandlers() and logging.getLogger('uvicorn.error').hasHandlers()
+    access.warning('private-SENTINEL')
     assert d.start('api')
     logging.getLogger('httpx').warning('private-SENTINEL')
+    try:
+        raise ValueError('private-SENTINEL')
+    except ValueError as exc:
+        d.reported(exc)
+        logging.getLogger('uvicorn.error').exception('private-SENTINEL')
+    logging.getLogger('uvicorn.error').error('private-SENTINEL')
     logging.getLogger('maas.worker').warning('lease_heartbeat_unavailable executor=%s','private-SENTINEL')
     logging.getLogger('maas.observer').warning('alert_open code=%s severity=%s', 'DISK_LOW', 'critical')
     logging.getLogger('maas.observer').info('alert_resolved code=%s', 'DISK_LOW')
@@ -76,7 +88,7 @@ else:
     assert not out and SECRET.encode() not in err and b'Traceback' not in err
     if case == 'late':
         assert [json.loads(line)['event'] for line in err.splitlines()] == [
-            'operation_failed', 'lease_heartbeat_unavailable', 'alert_open', 'alert_resolved']
+            'operation_failed', 'operation_failed', 'lease_heartbeat_unavailable', 'alert_open', 'alert_resolved']
     else:
         assert not err
 
@@ -122,5 +134,7 @@ def test_deployment_command_and_incremental_build():
     compose = (deploy / 'stacks/maas-core/compose.yaml').read_text()
     assert "'maas_platform.api_entry:create_deployed_app', --factory, --no-access-log," in compose
     dockerfile = (deploy / 'config/maas-core/Dockerfile').read_text()
-    for name in ('api_entry', 'api', 'diagnostics', 'worker', 'observe', 'capacity_trace'):
+    for name in ('api_entry', 'api', 'diagnostics', 'worker', 'observe', 'capacity_trace', 'adapters',
+                 'limits', 'capacity_admission', 'capacity_observe', 'inference_trace', 'ocr_connector',
+                 'service', 'sync_ingress', 'chat_stream', 'responses_stream'):
         assert f'maas_platform/{name}.py' in dockerfile
