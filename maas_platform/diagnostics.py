@@ -34,9 +34,9 @@ _FIELDS = {
     'task_submitted': {'request_id', 'task_id', 'created', 'task_state', 'model'},
     'task_claimed': _TASK,
     'task_deferred': _TASK | {'reason', 'attempt_state'},
-    'task_settled': _TASK | _RESULT | {'attempt_state', 'backend_state'},
+    'task_settled': _TASK | _RESULT | {'request_id', 'attempt_state', 'backend_state'},
     'sync_settled': _RESULT | {'request_id', 'sync_state', 'outcome'},
-    'operation_failed': set(IDS) | {'stage', 'code', 'status', 'exc_type', 'exc_location',
+    'operation_failed': set(IDS) | {'attempt', 'stage', 'code', 'status', 'exc_type', 'exc_location',
                                     'model', 'timeout_phase', 'upstream_status', 'stream', 'probe'},
     'log_dropped': {'reason', 'count'},
 }
@@ -324,6 +324,14 @@ def stop():
         writer.thread.join(timeout=0.75)
     except Exception:
         pass
+
+
+def isolate(record, *args):
+    """Only for diagnostic bookkeeping. May run under a business lock, so never log here."""
+    try:
+        return record(*args)
+    except Exception:
+        return None
 
 
 def error_code(code):

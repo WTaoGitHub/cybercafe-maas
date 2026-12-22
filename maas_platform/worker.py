@@ -17,6 +17,7 @@ from .config import Settings
 from .controller_capacity import local_slots
 from .document_ocr import MAX_RENDERED_REQUEST_BYTES
 from .errors import ServiceError
+from .inference_trace import TaskTrace
 from .ocr_connector import inference_client
 from .service import TaskService, fingerprint
 from .artifact_gc import PeriodicArtifactCleanup
@@ -91,14 +92,18 @@ class Worker:
         return ExecutionContext(task, self.service, threading.Event(), deadline, model, identity)
 
     async def _execute(self, task, client, decisions=None):
+        trace = TaskTrace() if diagnostics.enabled() else None
         try:
-            await self._attempt(task, client, decisions)
+            await self._attempt(task, client, decisions, trace)
         except Exception as exc:
             # Leave an unconfirmed write to lease recovery. Cancellation still propagates.
-            log.error('attempt_failed executor=%s task=%s attempt=%s error=%s',
-                      self.executor_id, task['id'], task['attempts'], type(exc).__name__)
+            if trace is not None:
+                diagnostics.isolate(trace.publish, task, exc)
+        else:
+            if trace is not None:
+                diagnostics.isolate(trace.publish, task)
 
-    async def _attempt(self, task, client, decisions):
+    async def _attempt(self, task, client, decisions, trace):
         if self.draining():
             try:
                 await asyncio.to_thread(self.service.defer_dispatch, task, reason='EXECUTOR_DRAINING')
@@ -113,21 +118,27 @@ class Worker:
             if decisions is not None:
                 decisions.publish()
             ctx = await asyncio.to_thread(self._context, task, started)
+            if trace is not None:
+                ctx.trace = trace
             adapter = adapter_for(ctx.model['driver'])
             if adapter.requires_upstream:
                 outputs = await adapter.execute_async(ctx, client, self.draining)
             else:
                 outputs = await asyncio.to_thread(adapter.execute, ctx)
-            committed = await asyncio.to_thread(self._finish, ctx, outputs)
-            log.info('task_finished executor=%s task=%s committed=%s outcome=success', self.executor_id, task['id'], bool(committed))
+            changed = await asyncio.to_thread(self._finish, ctx, outputs)
+            if trace is not None:
+                diagnostics.isolate(trace.collect, None, changed)
         except ServiceError as exc:
+            if trace is not None:
+                diagnostics.isolate(trace.collect, exc)
             if exc.code in ('MAINTENANCE_PAUSED', 'EXECUTOR_DRAINING'):
                 await asyncio.to_thread(self.service.defer_dispatch, task, reason=exc.code)
             elif exc.code != 'DISPATCH_DEFERRED':
-                await asyncio.to_thread(self.service.finish, task, error=exc)
+                changed = await asyncio.to_thread(self.service.finish, task, error=exc, trace=trace)
+                if trace is not None:
+                    diagnostics.isolate(trace.collect, None, changed)
         finally:
             self.active.pop(task['token'])
-            log.info('task_released executor=%s task=%s elapsed_seconds=%.3f', self.executor_id, task['id'], time.monotonic()-started)
 
     def _finish(self, ctx, outputs):
         ctx.check()
@@ -146,7 +157,8 @@ class Worker:
             metering = receipt('task', task['id'], task['model'], model['revision'], ctx.metering_tokens, **kwargs)
             output['metering'] = metering
         deadline = ctx.deadline if model['driver'] == 'gpustack.document_ocr' else None
-        return self.service.finish(task, output=output, metering=metering, publication_deadline=deadline)
+        return self.service.finish(task, output=output, metering=metering, publication_deadline=deadline,
+                                   trace=ctx.trace)
 
     async def _dispatch(self, client, slots, automatic_limit):
         pending = set()

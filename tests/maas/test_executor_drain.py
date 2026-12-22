@@ -42,11 +42,12 @@ def test_process_identity_is_stable_for_a_worker_and_distinct_between_workers():
 
 
 @pytest.mark.parametrize('code', ['AUTH_DENIED', 'MAINTENANCE_PAUSED'])
-def test_failed_writeback_keeps_sibling_running_and_allows_next_claim(code, monkeypatch, caplog):
+def test_failed_writeback_keeps_sibling_running_and_allows_next_claim(code, monkeypatch, caplog, trace_rows):
     stop = threading.Event()
     started = threading.Event()
     next_started = asyncio.Event()
-    tasks = iter(['slow', 'bad', 'next'])
+    bad = 'task_' + 'b' * 32
+    tasks = iter(['slow', bad, 'next'])
     completed, writes = [], []
 
     def claim(**kwargs):
@@ -56,12 +57,12 @@ def test_failed_writeback_keeps_sibling_running_and_allows_next_claim(code, monk
         return dict(id=name, token=name, attempts=1)
 
     def context(task, started_at):
-        if task['id'] == 'bad':
+        if task['id'] == bad:
             assert started.wait(3)
             raise ServiceError(code, 'fixture')
         return SimpleNamespace(task=task, model={'driver':'mock'})
 
-    def writeback(task, *, reason=None, error=None):
+    def writeback(task, *, reason=None, error=None, trace=None):
         writes.append((task['id'], reason if error is None else error.code))
         raise OSError('database unavailable')
 
@@ -81,13 +82,15 @@ def test_failed_writeback_keeps_sibling_running_and_allows_next_claim(code, monk
     monkeypatch.setattr('maas_platform.worker.adapter_for', lambda driver:
                         SimpleNamespace(requires_upstream=True, execute_async=execute))
     asyncio.run(asyncio.wait_for(worker._dispatch(None, 2, None), 6))
-    assert writes == [('bad', code)]
+    assert writes == [(bad, code)]
     assert sorted(completed) == ['next', 'slow']
-    assert not worker.active and 'task=bad' in caplog.text
-    assert 'error=OSError' in caplog.text and 'database unavailable' not in caplog.text
+    failure, = trace_rows('operation_failed')
+    assert not worker.active and failure['task_id'] == bad
+    assert failure['exc_type'] == 'OSError' and 'database unavailable' not in str(failure) + caplog.text
 
 
-def test_drain_writeback_failure_keeps_lease_without_retry(caplog):
+def test_drain_writeback_failure_keeps_lease_without_retry(trace_rows):
+    draining = "task_" + "d" * 32
     stop = threading.Event()
     stop.set()
     calls = []
@@ -97,9 +100,10 @@ def test_drain_writeback_failure_keeps_lease_without_retry(caplog):
         raise OSError('database unavailable')
 
     worker = Worker(SimpleNamespace(defer_dispatch=defer), stop_claiming=stop)
-    asyncio.run(worker._execute({'id':'draining', 'token':'t', 'attempts':1}, None))
-    assert calls == [('draining', 'EXECUTOR_DRAINING')]
-    assert 'task=draining' in caplog.text and 'error=OSError' in caplog.text
+    asyncio.run(worker._execute({'id':draining, 'token':'t', 'attempts':1}, None))
+    assert calls == [(draining, 'EXECUTOR_DRAINING')]
+    failure, = trace_rows('operation_failed')
+    assert failure['task_id'] == draining and failure['exc_type'] == 'OSError'
 
 
 def test_explicit_task_cancellation_still_propagates(monkeypatch):

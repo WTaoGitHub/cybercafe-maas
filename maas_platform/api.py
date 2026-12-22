@@ -304,8 +304,8 @@ def create_app(settings=None, auth=None, *, deployed=False):
         return {**task, 'error': error, 'result': result}
 
     @app.post('/maas/v1/tasks/{ident}/cancel', response_model=TaskResponse)
-    def cancel(ident: str, who=Depends(identity)):
-        return task_response(service.cancel(who, ident))
+    def cancel(ident: str, request: Request, who=Depends(identity)):
+        return task_response(service.cancel(who, ident, request_id=request.state.request_id))
 
     ALLOWED_USAGE_LIST_PARAMS = frozenset({'start_time', 'end_time', 'source_type', 'model', 'limit', 'cursor'})
 

@@ -1,6 +1,6 @@
 """Per-call diagnostics. No request bodies, exceptions, live DB rows or raw tokens are retained."""
 from . import diagnostics as diag
-from .capacity_trace import attempt_ref
+from .capacity_trace import attempt_ref, task_fields
 from .errors import ServiceError
 
 
@@ -71,3 +71,50 @@ class SyncTrace:
                 facts.update(result)
                 return facts
             diag.emit('sync_settled', fields)
+
+
+class TaskTrace:
+    """One lease. Only the finishing thread writes pending, only the awaiter consumes it."""
+    def __init__(self):
+        self.pending = None
+        self.results = []
+        self.upstream_status = None
+
+    def begin(self):
+        self.pending = dict(commit='unconfirmed', receipt='unknown')
+        self.backend_state = None
+
+    def confirmed(self, state, code, activity, written):
+        # The transaction exited normally. The enclosing file lock may still be held.
+        facts = dict(task_state=state, attempt_state=state,
+                     receipt='written' if written else 'not_written', commit='ack')
+        if activity:
+            facts['backend_state'] = self.backend_state or activity['state']
+        if code:
+            facts['code'] = code
+        self.pending = facts
+
+    def collect(self, exc=None, changed=None):
+        # Called only after the original await, never from a cancellation finally.
+        if self.pending is None:
+            return
+        facts, self.pending = self.pending, None
+        if changed is False:
+            facts = dict(commit='no_change', receipt='not_written')
+        elif exc is not None:
+            facts.update(failure(exc, 'save'))
+        self.results.append(facts)
+
+    def publish(self, task, exc=None):
+        if exc is not None and self.pending is None:
+            diag.emit('operation_failed', lambda: {**task_fields(task), **failure(exc)})
+        self.collect(exc)
+        for result in self.results:
+            def fields():
+                facts = dict(task_fields(task), **result)
+                if 'code' in facts:
+                    facts['code'] = diag.error_code(facts['code'])
+                if self.upstream_status is not None:
+                    facts['upstream_status'] = self.upstream_status
+                return facts
+            diag.emit('task_settled', fields)

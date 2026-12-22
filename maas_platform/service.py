@@ -312,7 +312,7 @@ class TaskService:
     def public(row):
         return {k: row[k] for k in ('id','model','revision','state','attempts','result_artifact_id','error_code','deadline','created_at','updated_at')}
 
-    def cancel(self, identity, ident):
+    def cancel(self, identity, ident, *, request_id=None):
         with self.db.transaction() as c:
             row = c.execute('SELECT * FROM tasks WHERE id=%s AND project=%s FOR UPDATE', (ident, identity.project)).fetchone()
             if not row: raise ServiceError('NOT_FOUND', 'Task not found', 404)
@@ -321,7 +321,12 @@ class TaskService:
             elif row['state'] == 'RUNNING': state = 'CANCEL_REQUESTED'
             else: state = row['state']
             updated = c.execute('UPDATE tasks SET state=%s,updated_at=now() WHERE id=%s RETURNING *', (state, ident)).fetchone()
-            return self.public(updated)
+            result = self.public(updated)
+        if state != row['state']:
+            diag.emit('task_settled', lambda: dict(
+                task_id=updated['id'], task_state=state, commit='ack', receipt='not_written',
+                **({'request_id': request_id} if request_id else {})))
+        return result
 
     def artifact(self, identity, ident):
         with self.db.transaction() as c:
@@ -618,7 +623,10 @@ class TaskService:
                     or row['deadline'] <= datetime.now(timezone.utc) or row['lease_until'] <= datetime.now(timezone.utc))
 
     @serialized_artifacts
-    def finish(self, task, output=None, error=None, metering=None, *, publication_deadline=None):
+    def finish(self, task, output=None, error=None, metering=None, *, publication_deadline=None, trace=None):
+        if trace is not None:
+            diag.isolate(trace.begin)
+        written = False
         result = None
         preserve_result_file = False
         try:
@@ -639,7 +647,7 @@ class TaskService:
                 activity = c.execute("SELECT state,gpustack_routed FROM backend_activity WHERE token=%s FOR UPDATE", (task['token'],)).fetchone()
                 state, code, result_id = 'FAILED', error.code if error else None, None
                 if activity and activity['state'] in ('DISPATCHING','UNKNOWN'):
-                    state, code = self.end_uncertain_attempt(c, row, activity, bool(error and error.transient_before_grant))
+                    state, code = self.end_uncertain_attempt(c, row, activity, bool(error and error.transient_before_grant), trace=trace)
                 elif row['state'] == 'CANCEL_REQUESTED': state, code = 'CANCELLED', None
                 elif row['deadline'] <= datetime.now(timezone.utc): code = 'DEADLINE_EXCEEDED'
                 elif error:
@@ -661,22 +669,27 @@ class TaskService:
                     if metering['source_type']!='task' or metering['source_id']!=row['id']:
                         raise ValueError('Usage source mismatch')
                     persist(c,row['project'],metering)
+                    written = True
                 c.execute('UPDATE task_attempts SET state=%s,error_code=%s,ended_at=now() WHERE token=%s', (state, code, row['token']))
                 if state == 'SUCCEEDED' and publication_deadline is not None and time.monotonic() >= publication_deadline:
                     raise ServiceError('RUNTIME_EXCEEDED', 'No execution time remains to publish the document')
                 preserve_result_file = result_id is not None
+            if trace is not None:
+                diag.isolate(trace.confirmed, state, code, activity, written)
             return True
         finally:
             if result and not preserve_result_file: self.store.remove(result['id'])
 
     @staticmethod
-    def close_uncertain(c, token):
+    def close_uncertain(c, token, trace=None):
         row = c.execute("""UPDATE backend_activity SET state='UNKNOWN',updated_at=now()
             WHERE token=%s AND state='DISPATCHING' RETURNING state""", (token,)).fetchone()
+        if row and trace is not None:
+            trace.backend_state = row['state']
         return 'EXECUTION_NOT_STARTED' if row and row['state'] == 'RESOLVED' else 'UNKNOWN_BACKEND_ACTIVITY'
 
-    def end_uncertain_attempt(self, c, row, activity, transient):
-        code = self.close_uncertain(c, row['token'])
+    def end_uncertain_attempt(self, c, row, activity, transient, trace=None):
+        code = self.close_uncertain(c, row['token'], trace)
         native_unknown = activity['gpustack_routed'] and code == 'UNKNOWN_BACKEND_ACTIVITY'
         unstarted = (code == 'EXECUTION_NOT_STARTED' and transient
                      and row['model'] in self.settings.retry_unstarted_models)
