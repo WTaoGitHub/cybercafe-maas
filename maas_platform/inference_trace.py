@@ -4,27 +4,30 @@ from .capacity_trace import attempt_ref, task_fields
 from .errors import ServiceError
 
 
+def failure_stage(code, status=None):
+    if code in ('UNAUTHENTICATED', 'MODEL_FORBIDDEN', 'BINDING_INVALID') or code.startswith('AUTH_'):
+        return 'auth'
+    if code in ('SYNC_CAPACITY', 'CAPACITY_UNAVAILABLE', 'SYNC_CONTROLLER_CAPACITY', 'MAINTENANCE_PAUSED',
+                'QUEUE_FULL', 'BACKEND_QUARANTINED'):
+        return 'admission'
+    if code.startswith(('IMAGE_', 'DOCUMENT_')):
+        return 'prepare'
+    if code in ('EXECUTION_NOT_STARTED', 'EXECUTOR_DRAINING', 'DISPATCH_DEFERRED', 'UPSTREAM_CONNECT_FAILED'):
+        return 'dispatch'
+    if code.startswith(('UPSTREAM_', 'UNKNOWN_BACKEND_', 'BACKEND_RESULT_')):
+        return 'upstream'
+    if code.startswith('OUTPUT_'):
+        return 'parse'
+    if code.startswith('STORAGE_') or code == 'RESULT_NOT_COMMITTED':
+        return 'save'
+    return 'validation' if status is not None and status < 500 else 'internal'
+
+
 def failure(exc, stage=None):
     if not isinstance(exc, ServiceError):
         return dict(stage=stage or 'internal', code='internal', **diag.exception_fields(exc))
     code = diag.error_code(exc.code)
-    if not stage:
-        if code in ('UNAUTHENTICATED', 'MODEL_FORBIDDEN', 'AUTH_UNAVAILABLE'):
-            stage = 'auth'
-        elif code in ('SYNC_CAPACITY', 'CAPACITY_UNAVAILABLE', 'SYNC_CONTROLLER_CAPACITY',
-                      'MAINTENANCE_PAUSED', 'QUEUE_FULL', 'BACKEND_QUARANTINED'):
-            stage = 'admission'
-        elif code.startswith(('IMAGE_', 'DOCUMENT_')):
-            stage = 'prepare'
-        elif code.startswith(('UPSTREAM_', 'UNKNOWN_BACKEND_', 'BACKEND_RESULT_')):
-            stage = 'upstream'
-        elif code.startswith('OUTPUT_'):
-            stage = 'parse'
-        elif code.startswith('STORAGE_'):
-            stage = 'save'
-        elif exc.status < 500:
-            stage = 'validation'
-    facts = dict(code=code, stage=stage or 'internal')
+    facts = dict(code=code, stage=stage or failure_stage(code, exc.status))
     if exc.timeout_phase:
         facts['timeout_phase'] = exc.timeout_phase
     return facts
@@ -114,6 +117,8 @@ class TaskTrace:
                 facts = dict(task_fields(task), **result)
                 if 'code' in facts:
                     facts['code'] = diag.error_code(facts['code'])
+                    if 'stage' not in facts:
+                        facts['stage'] = failure_stage(facts['code'])
                 if self.upstream_status is not None:
                     facts['upstream_status'] = self.upstream_status
                 return facts

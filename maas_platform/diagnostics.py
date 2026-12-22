@@ -76,7 +76,9 @@ _ENUM = {
     'stage': {'auth', 'validation', 'prepare', 'admission', 'dispatch', 'upstream', 'parse', 'save',
               'response', 'internal'},
     'code': _DENIALS | _INTERNAL | {
-            'other', 'AUTH_UNAVAILABLE', 'REQUEST_SIZE', 'INPUT_SIZE',
+            'other', 'AUTH_UNAVAILABLE', 'AUTH_DENIED', 'AUTH_REVOKED', 'BINDING_INVALID',
+            'REQUEST_SIZE', 'INPUT_SIZE', 'INPUT_NOT_FOUND', 'ASYNC_UNSUPPORTED', 'ARTIFACT_CORRUPT',
+            'ARTIFACT_UNAVAILABLE', 'MODELS_UNAVAILABLE', 'MODEL_CATALOG_INVALID', 'USAGE_NOT_AVAILABLE',
             'IDEMPOTENCY_REQUIRED', 'IDEMPOTENCY_IN_PROGRESS', 'MODEL_REVISION_CHANGED', 'MODEL_NOT_FROZEN',
             'IMAGE_FETCH_FAILED', 'IMAGE_FETCH_CAPACITY', 'IMAGE_URL_NOT_ALLOWED', 'IMAGE_INVALID',
             'DOCUMENT_FORMAT', 'DOCUMENT_RENDER_SIZE', 'DOCUMENT_RESOURCE_LIMIT', 'DOCUMENT_PIXELS',
@@ -224,7 +226,8 @@ def _level(event, fields):
     if fields.get('code') in _INTERNAL:
         return 'ERROR'
     if (event == 'log_dropped' or 'timeout_phase' in fields or fields.get('commit') == 'unconfirmed'
-            or 'UNKNOWN' in fields.values() or fields.get('code') == 'UNKNOWN_BACKEND_ACTIVITY'):
+            or 'UNKNOWN' in fields.values() or fields.get('code') in (
+                'UNKNOWN_BACKEND_ACTIVITY', 'IMAGE_FETCH_TIMEOUT', 'RUNTIME_EXCEEDED', 'DEADLINE_EXCEEDED')):
         return 'WARNING'
     return 'INFO'
 

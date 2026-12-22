@@ -102,7 +102,7 @@ def test_concurrent_idempotency_and_conflict(env):
     assert submit(client,key='b').status_code==202
 
 
-def test_auth_project_isolation_revocation(env):
+def test_auth_project_isolation_revocation(env, trace_rows):
     client,s,settings,auth,revoked=env
     task=submit(client).json();ident=task['id']
     hidden = client.get('/maas/v1/tasks/'+ident, headers=headers('b'))
@@ -116,6 +116,11 @@ def test_auth_project_isolation_revocation(env):
     revoked.add('gpustack_registered_a')
     assert client.get('/maas/v1/tasks/'+ident,headers=headers()).status_code==403
     assert Worker(s).run_once();assert s.metrics()['tasks']['FAILED']==1
+    rejected = trace_rows('operation_failed')[-1]
+    failed, = trace_rows('task_settled')
+    assert rejected['stage'] == failed['stage'] == 'auth'
+    assert rejected['code'] == failed['code'] == 'AUTH_DENIED'
+    assert failed['task_state'] == 'FAILED' and failed['receipt'] == 'not_written'
 
 
 def test_fencing_expired_attempt_and_once_metering(env):
