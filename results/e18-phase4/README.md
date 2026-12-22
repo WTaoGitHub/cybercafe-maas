@@ -4,6 +4,8 @@
 
 **暂缓发布。** 同库回退、持续堵塞下的续租和排空通过，突发成功吞吐持平。两台设备的稳态同步、异步提交均在初筛范围内，但短流和 MyMacbook 的突发提交、状态轮询出现延迟超线。尚不能排除性能退化。现役服务未切换。
 
+**后续[定向复测与性能归因](ATTRIBUTION.md)** 在相同候选代码上比较启用与跳过业务事件的差异。固定背景负载后流式 P95 未再超线，MyMacbook 的轮询与恢复期提交仍有超线。未发现足以解释差值的前台日志耗时，间接影响未排除。以下保留首次验收结果。
+
 ## 1. 版本和隔离边界
 
 - 准生产主机只运行独立测试容器。原版 [8fea9567](https://github.com/WTaoGitHub/cybercafe-maas/tree/8fea9567a410fa04d878d74d8aa5e9277bfe5b08) 和候选 [8e13c179](https://github.com/WTaoGitHub/cybercafe-maas/tree/8e13c17958a2f792c1b6be83d3e105c703cd8670) 使用同一依赖，Python 3.11.17、Uvicorn 0.34.2、PostgreSQL 16.15。隔离原版镜像 ID 前缀 `d8c1cb226a3a`，候选 `191333e90f16`。构建时先补齐原版全包，排除现役 API 与仓库原版的已有差异。
