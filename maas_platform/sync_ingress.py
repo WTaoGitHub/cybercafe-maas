@@ -14,7 +14,7 @@ from .adapters import sync_protocol, sync_runtime
 from .capacity_admission import Admission, follows_ready_capacity, unavailable
 from .capacity_trace import record_transport
 from .chat_connector import chat_input, chat_output, vision_chat_input
-from .chat_stream import ChatStreamResponse, SyncStreamResponse
+from .chat_stream import ChatStreamResponse, StreamDeadline, SyncStreamResponse
 from .responses_connector import TEXT_MODEL, response_metering_success, response_output, responses_input
 from .responses_stream import ResponsesStreamResponse
 from .controller_capacity import local_slots
@@ -27,6 +27,24 @@ from .quarantine import save_scope, blocks, unresolved
 SYNC_WAITER_LEASE_SECONDS = 2.0
 SYNC_WAITER_POLL_SECONDS = 0.05
 TERMINAL_HTTP_STATUSES = (200, 400, 401, 403, 404, 413, 415, 422)
+
+
+def _transport_timeout(settings, runtime):
+    return httpx.Timeout(runtime, connect=min(getattr(settings, 'sync_connect_timeout_seconds', 5), runtime))
+
+
+def _connection_failure(exc):
+    # A connection or pool acquisition failed before any inference request was sent.
+    return isinstance(exc, (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout))
+
+
+def _transport_error(exc, phase):
+    timed_out = isinstance(exc, (TimeoutError, httpx.TimeoutException))
+    if _connection_failure(exc):
+        return ServiceError('UPSTREAM_CONNECT_FAILED', 'Could not connect to GPUStack', 503, True,
+                            timeout_phase='connect' if timed_out else None)
+    return ServiceError('UNKNOWN_BACKEND_ACTIVITY', 'GPUStack did not confirm the inference outcome', 503,
+                        timeout_phase=phase if timed_out else None)
 
 
 class SyncIngress:
@@ -223,7 +241,7 @@ class SyncIngress:
             body = chat_input(body)
         endpoint = self.service.settings.gpustack_url + ('/v1/responses' if responses else '/v1/chat/completions')
         key = await run_in_threadpool(self.service.auth.key_for, who)
-        runtime=sync_runtime(model['max_runtime_s'])
+        runtime=sync_runtime(model)
         if prepare_input and getattr(self.service.settings, 'capacity_policy_file', None):
             input_slots = self.input_slots if self.request_slots is None else None
             if input_slots is not None and not input_slots.acquire(blocking=False):
@@ -250,7 +268,7 @@ class SyncIngress:
                 body=await self.prepare(prepare_input)
             confirmed=False
             async with asyncio.timeout(runtime):
-                async with self.client_factory(trust_env=False,follow_redirects=False,timeout=httpx.Timeout(runtime,connect=min(5,runtime))) as client:
+                async with self.client_factory(trust_env=False,follow_redirects=False,timeout=_transport_timeout(self.service.settings, runtime)) as client:
                     if getattr(self.service.settings, 'capacity_policy_file', None):
                         record_transport('sync', token)
                     async with client.stream('POST',endpoint,
@@ -304,10 +322,12 @@ class SyncIngress:
                         response_headers={'Cache-Control':'no-store'}
                         if metering:response_headers['X-Usage-ID']=metering['id']
                         return Response(output,media_type='application/json',headers=response_headers)
-        except (httpx.HTTPError,TimeoutError):
+        except (httpx.HTTPError,TimeoutError) as exc:
+            if _connection_failure(exc):
+                confirmed = True
             if guarded and await run_in_threadpool(finished,self.service.db,'sync',token):
                 raise ServiceError('BACKEND_RESULT_UNAVAILABLE','GPU finished but its response was unavailable',502) from None
-            raise ServiceError('UNKNOWN_BACKEND_ACTIVITY','GPUStack did not confirm the inference outcome',503) from None
+            raise _transport_error(exc, 'total') from None
         finally:
             # A crashed process may not reach this write. Its expired DISPATCHING
             # record becomes UNKNOWN on the next admission/status inspection.
@@ -318,7 +338,7 @@ class SyncIngress:
 
     async def _open_stream(self, body, route, token, key, model, runtime, request_id, endpoint, responses):
         settings = self.service.settings
-        deadline = asyncio.get_running_loop().time() + runtime
+        deadline = StreamDeadline(asyncio.get_running_loop().time(), runtime, model.get('streaming'))
         include_usage = body.get('stream_options', {}).get('include_usage', False)
         payload = {**body, 'model': route}
         if not responses:
@@ -326,9 +346,9 @@ class SyncIngress:
         stack = AsyncExitStack()
         confirmed = True
         try:
-            async with asyncio.timeout_at(deadline):
+            async with asyncio.timeout_at(deadline.cutoff):
                 client = await stack.enter_async_context(self.client_factory(
-                    trust_env=False, follow_redirects=False, timeout=httpx.Timeout(runtime, connect=min(5, runtime))))
+                    trust_env=False, follow_redirects=False, timeout=_transport_timeout(settings, runtime)))
                 if getattr(settings, 'capacity_policy_file', None):
                     record_transport('sync', token)
                 confirmed = False
@@ -353,9 +373,9 @@ class SyncIngress:
                 try:
                     await stack.aclose()
                 finally:
-                    await run_in_threadpool(self.finish, token, confirmed)
+                    await run_in_threadpool(self.finish, token, confirmed or _connection_failure(exc))
             if isinstance(exc, (httpx.HTTPError, TimeoutError)):
-                raise ServiceError('UNKNOWN_BACKEND_ACTIVITY', 'GPUStack did not confirm the inference outcome', 503) from None
+                raise _transport_error(exc, deadline.phase) from None
             raise
 
     @staticmethod

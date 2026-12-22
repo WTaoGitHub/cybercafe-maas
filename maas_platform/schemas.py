@@ -1,4 +1,4 @@
-from typing import Any
+from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 
@@ -86,6 +86,7 @@ class ApiErrorDetail(BaseModel):
     message: str
     retryable: bool
     request_id: str
+    timeout_phase: Literal['connect', 'first_output', 'idle', 'total'] | None = None
 
 
 class ApiError(BaseModel):

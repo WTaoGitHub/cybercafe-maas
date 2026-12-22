@@ -2,7 +2,7 @@
 
 [客户手册](README.md) · [Responses 公共协议](RESPONSES.md) · [模型与并发](RESPONSES.md#模型与额度) · [用量对账](README.md#用量列表分页与对账)
 
-本文于 2026-12-21 更新，对应 `info.version` 为 `2026-12-21` 的客户规范。两种格式均为 OpenAPI **3.1.0**，可导入支持 3.1 的 Swagger Editor 或 Swagger UI。 [openapi.yaml](openapi.yaml) · [openapi.json](openapi.json)
+本文于 2026-12-22 更新，对应 `info.version` 为 `2026-12-22` 的客户规范。两种格式均为 OpenAPI **3.1.0**，可导入支持 3.1 的 Swagger Editor 或 Swagger UI。 [openapi.yaml](openapi.yaml) · [openapi.json](openapi.json)
 
 规范覆盖 13 个客户操作，均使用 Bearer 推理 Key 鉴权。管理员在服务端将 Key 绑定到 `project`，任务、文件、幂等键空间和用量收据均按项目隔离。
 
@@ -67,7 +67,7 @@ Chat 的 `textChat`、`textChatStream`、`visionChat`、`visionChatStream` 和 `
 
 在 `POST /maas/v1/chat/completions` 下选 `visionChat`，可直接提交蓝、红两张内嵌图片。预期 `choices[0].message.content` 是包含 `first` 和 `second` 的 JSON 字符串。`visionChatStream` 使用相同输入并请求用量分片。见[双图示例](MULTIMODAL.md#chat-completions)。
 
-[同步时限](README.md#生成模型同步超时)按模型区分，`Qwen3.5-9B-FP8-POA` 为 60 秒，`Qwen4-35B-A3B-Lite-EDL` 为 120 秒。客户端总超时还需留出上传、等待准入和传输时间。
+[同步时限](README.md#生成模型同步超时)按模型区分，`Qwen3.5-9B-FP8-POA` 为 60 秒，`Qwen4-35B-A3B-Lite-EDL` 为 300 秒。两款模型的流式首次正文和后续正文停顿分别限 30 秒和 120 秒。客户端总超时还需留出上传、等待准入和传输时间。
 
 ### 生成客户端时注意可选字段
 

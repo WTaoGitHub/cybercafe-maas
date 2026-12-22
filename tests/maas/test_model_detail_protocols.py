@@ -27,7 +27,7 @@ TASKS = '/maas/v1/tasks'
 OCR = '/maas/v1/ocr'
 PP, OVIS, DOCUMENT = 'ocr.default', 'ocr.ovisocr3', 'document.unlimited-ocr-2'
 PROFILES = {
-    TEXT_MODEL: ('gpustack.chat', 60), VISION_CHAT_MODEL: ('gpustack.responses', 120),
+    TEXT_MODEL: ('gpustack.chat', 60), VISION_CHAT_MODEL: ('gpustack.responses', 300),
     PP: ('gpustack.ocr', 25), OVIS: ('gpustack.ovisocr3', 60), DOCUMENT: ('gpustack.document_ocr', 600),
 }
 MIB = 1024**2
@@ -36,11 +36,13 @@ MIB = 1024**2
 def capabilities(name, *, meta=None, runtime=None, byte_limit=10 * MIB):
     driver, budget = PROFILES[name]
     model = {'driver': driver, 'max_runtime_s': runtime if runtime is not None else budget}
+    if name == VISION_CHAT_MODEL:
+        model['streaming'] = dict(first_output_timeout_s=120, idle_timeout_s=120)
     settings = SimpleNamespace(max_input_bytes=byte_limit)
     return build_capabilities(name, model, context_window(meta), settings).model_dump(exclude_none=True)
 
 
-@pytest.mark.parametrize('name,example,size', [(VISION_CHAT_MODEL, 'qwen4', 1025), (PP, 'pp-ocrv4', 1138)])
+@pytest.mark.parametrize('name,example,size', [(VISION_CHAT_MODEL, 'qwen4', 1163), (PP, 'pp-ocrv4', 1138)])
 def test_accepted_examples(name, example, size):
     expected = json.loads((EXAMPLES / (example + '.json')).read_text())
     snapshot = capabilities(name, meta={'n_ctx': 33792, 'private': 'hidden'})

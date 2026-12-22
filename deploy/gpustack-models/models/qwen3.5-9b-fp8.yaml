@@ -38,6 +38,9 @@ maas:
       upstream_model: qwen3.5-9b-fp8
       revision: qwen3.5-9b-fp8-vllm-0.34.0-r2
       max_runtime_s: 60
+      streaming:
+        first_output_timeout_s: 30
+        idle_timeout_s: 30
   pool:
     slots_per_replica: 1
     queue_limit: 1

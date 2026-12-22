@@ -163,6 +163,7 @@ notes = {
     },
     'ApiError': {'error': '结构化错误。'},
     'ApiErrorDetail': {
+        'timeout_phase': '超时阶段。connect 连接，first_output 首次输出，idle 输出停顿，total 总执行时限。',
         'code': '机器可读错误码，可能扩展。按接口、HTTP 状态码和错误码处理。同步推理遇到未知错误码时保留请求信息，避免自动重发。',
         'message': '错误说明，不作为程序分支依据。',
         'retryable': '服务端是否建议按当前接口的规则自动重试。false 表示不要自动重发。true 仍需核对 HTTP 状态、错误码、幂等要求和重试时限。',
@@ -179,7 +180,12 @@ notes['ModelDetail'] = {
     'endpoints': '键为完整的 POST 路径。每个入口有独立的字段约束。',
     'task_result': '仅异步模型提供，说明如何查询成功任务的结果。',
 }
+notes['StreamingTimeouts'] = {
+    'first_output_seconds': '从调用 GPUStack 起到首次非空正文的最长等待秒数。',
+    'idle_seconds': '首次输出后允许连续没有新正文的秒数。心跳和空事件不会重新计时。',
+}
 notes['ModelEndpoint'] = {
+    'streaming_timeouts': '仅 stream=true 生效，各阶段都受总执行时限约束。',
     'mode': 'sync 表示同步调用，async 表示提交异步任务。',
     'streaming': '是否支持 stream=true。默认不启用流式。',
     'required': '必填字段名。点号分隔嵌套的 JSON 属性。',
@@ -829,6 +835,7 @@ for status, description in (
     })
 
 S['ResponseStreamErrorEvent'] = obj({
+    'timeout_phase': S['ApiErrorDetail']['properties']['timeout_phase'],
     'type': {'const': 'error'},
     'code': string('MaaS 错误码，例如 UNKNOWN_BACKEND_ACTIVITY 或 OUTPUT_INVALID。'),
     'message': string('错误说明。'),
@@ -1109,16 +1116,17 @@ P = {}
 
 SYNC_RETRY_GUIDE = (
     '\n\n### 生成请求的同步超时与重试\n\n'
-    f'- MaaS 调用 GPUStack 的总时限为 `min(max_runtime_s, 120)` 秒，当前 {TEXT_MODEL} 为 60 秒，{VISION_CHAT_MODEL} 为 120 秒。'
-    '流式分片不会重置计时。客户端总超时应另留上传、等待准入和网络传输时间。长请求可减少输入或调低输出上限。\n'
-    '- 超时且无法确认推理结果时，非流式或开流前返回 HTTP 503 `UNKNOWN_BACKEND_ACTIVITY`。'
+    f'- MaaS 按模型设置调用 GPUStack 的总时限。{TEXT_MODEL} 为 60 秒，{VISION_CHAT_MODEL} 为 300 秒。'
+    '流式首段正文和后续正文停顿各限 30 秒（9B）或 120 秒（Qwen4），心跳与空事件不重置计时，持续输出也不延长总时限。客户端总超时应另留上传、等待准入和网络传输时间。长请求可减少输入或调低输出上限。\n'
+    '- 超时时可读取 `timeout_phase` 判断阶段。连接失败且明确未派发时返回 HTTP 503 `UPSTREAM_CONNECT_FAILED`。'
+    '超时且无法确认推理结果时，非流式或开流前返回 HTTP 503 `UNKNOWN_BACKEND_ACTIVITY`。'
     '开流后 HTTP 状态仍为 200，连接可写时发送错误事件。Chat 读取 `error.code`，Responses 读取 `type=error` 事件的 `code`，错误码相同。\n'
     '- 同步请求没有幂等去重。OpenAI Python SDK 默认可能对连接错误、408、409、429 和 5xx 自动重试两次。'
     '建议设置 `max_retries=0`，由业务端决定是否重试。重复提交可能重复执行并产生多笔用量。\n'
     '- 先检查 HTTP 状态码和 `Content-Type`。MaaS 的 HTTP 错误以 JSON 返回时，`error` 对象包含 `code`、`message`、`retryable` 和 `request_id`。'
     '入口可能返回 HTML 或空响应，`X-Request-ID` 也可能缺失。开流后请按 HTTP 200 下的 SSE 事件判断结果。\n'
     '- 仅当 `retryable=true` 且命中以下未派发错误时，建议自动重试。'
-    '429 限于 `SYNC_CAPACITY`、`SYNC_CONTROLLER_CAPACITY`，503 限于 `AUTH_UNAVAILABLE`、`CAPACITY_UNAVAILABLE`。'
+    '429 限于 `SYNC_CAPACITY`、`SYNC_CONTROLLER_CAPACITY`，503 限于 `AUTH_UNAVAILABLE`、`CAPACITY_UNAVAILABLE`、`UPSTREAM_CONNECT_FAILED`。'
     '在业务总时限内最多重试 3 次，例如依次等待 1、2、4 秒并加入随机抖动。若收到 `Retry-After`，至少等待指定时间。服务不保证返回该头。\n'
     '- 推理上游明确拒绝时，`UPSTREAM_REJECTED` 可保留 400、401、403、404、413、415、422。'
     '上游推理返回 429 或 5xx 时，MaaS 通常返回 503 `UNKNOWN_BACKEND_ACTIVITY`。\n'
@@ -1174,13 +1182,14 @@ SYNC_ERRORS = {
         ('OUTPUT_SIZE', '输出超限', 'Inference output exceeds limit'),
         ('OUTPUT_ENCODING', '上游使用压缩编码', 'Compressed responses are unsupported'),
     ]),
-    '503': ('ServiceUnavailable', '仅当 `error.retryable=true` 且错误码为 `AUTH_UNAVAILABLE` 或 `CAPACITY_UNAVAILABLE` 之一时，才可退避重试。'
-            '前者表示鉴权暂不可用，后者表示没有有效执行额度。两者均未派发推理。模型刚启动时，详情可能已可查，执行额度仍在更新。\n\n'
+    '503': ('ServiceUnavailable', '仅当 `error.retryable=true` 且错误码为 `AUTH_UNAVAILABLE`、`CAPACITY_UNAVAILABLE` 或 `UPSTREAM_CONNECT_FAILED` 之一时，才可退避重试。'
+            '分别表示鉴权暂不可用、没有有效执行额度或连接未建立，均未发送推理请求。模型刚启动时，详情可能已可查，执行额度仍在更新。\n\n'
             '维护暂停（`MAINTENANCE_PAUSED`）或后端隔离（`BACKEND_QUARANTINED`）时等待恢复。'
             '配置异常（`BINDING_INVALID`、`MODEL_CATALOG_INVALID`）或请求在执行前关闭（`EXECUTION_NOT_STARTED`）时请联系管理员。\n\n'
             '`UNKNOWN_BACKEND_ACTIVITY` 表示推理结果未知。`SERVICE_UNAVAILABLE` 表示内部异常，推理可能已经执行。'
             '两者均返回 `retryable=false`。请保留请求 ID、模型和时间，先核对收据。即使旧版服务提示可重试，也不要自动重发。', [
         ('AUTH_UNAVAILABLE', '鉴权服务暂不可用', 'Upstream authentication unavailable'),
+        ('UPSTREAM_CONNECT_FAILED', '连接未建立，未发送推理请求', 'Could not connect to GPUStack'),
         ('CAPACITY_UNAVAILABLE', '执行容量暂不可用', 'Model execution capacity is unavailable'),
         ('UNKNOWN_BACKEND_ACTIVITY', '推理结果未知，禁止自动重发', 'Upstream completion is unconfirmed'),
         ('SERVICE_UNAVAILABLE', '应用内部异常，禁止自动重发', 'Service temporarily unavailable'),
@@ -1200,7 +1209,7 @@ def sync_errors(*, responses):
         if examples:
             media = content['application/json'] = {'schema': ref('ApiError'), 'examples': {}}
             for code, summary, message in examples:
-                retryable = code in ('SYNC_CAPACITY', 'SYNC_CONTROLLER_CAPACITY', 'AUTH_UNAVAILABLE', 'CAPACITY_UNAVAILABLE')
+                retryable = code in ('SYNC_CAPACITY', 'SYNC_CONTROLLER_CAPACITY', 'AUTH_UNAVAILABLE', 'CAPACITY_UNAVAILABLE', 'UPSTREAM_CONNECT_FAILED')
                 error = {'code': code, 'message': message, 'retryable': retryable, 'request_id': 'req_example'}
                 if responses and code not in ('REQUEST_SIZE', 'SERVICE_UNAVAILABLE'):
                     kind = {'401': 'authentication_error', '403': 'permission_error', '429': 'rate_limit_error'}
@@ -2244,7 +2253,7 @@ doc = {
     'openapi': '3.1.0',
     'info': {
         'title': 'Cybercafe MaaS 推理 API',
-        'version': '2026-12-21',
+        'version': '2026-12-22',
         'description': (
             '## 按任务选择模型和示例\n\n'
             '先调用 `GET /maas/v1/models` 查看已授权的模型，再用 `GET /maas/v1/models/{model_id}` 查询可用入口、参数和限制。\n\n'

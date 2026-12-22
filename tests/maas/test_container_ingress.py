@@ -146,3 +146,13 @@ def test_shutdown_post_has_exact_path_small_body_and_no_upstream_retry(name):
     assert 'client_max_body_size 4k;' in location
     assert 'proxy_next_upstream off;' in location
     assert 'proxy_pass http://127.0.0.1:18830;' in location
+
+
+@pytest.mark.parametrize('name', ['edge.nginx.conf', 'edge.nginx.conf.example'])
+def test_only_generation_endpoints_get_longer_read_timeout(name):
+    conf = (Path(__file__).resolve().parents[2] / 'deploy/maas' / name).read_text()
+    marker = 'location ~ ^/maas/v1/(chat/completions|responses)$ {'
+    before, after = conf.split(marker)
+    generation, other = re.split(r'\n\s*}', after, maxsplit=1)
+    assert 'proxy_read_timeout 330s;' in generation and 'proxy_next_upstream off;' in generation
+    assert '330s' not in before + other and 'proxy_read_timeout 125s;' in before + other

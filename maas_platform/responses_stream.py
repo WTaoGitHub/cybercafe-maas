@@ -21,11 +21,11 @@ class ResponsesStreamResponse(SyncStreamResponse):
     async def events(self):
         records = sse_data(self.upstream, self.max_bytes)
         error = 'UNKNOWN_BACKEND_ACTIVITY'
+        detail = {}
         response_id = None
         try:
             while True:
-                async with asyncio.timeout_at(self.deadline):
-                    data = await anext(records, None)
+                data = await self.deadline.read(records)
                 if data is None or data == b'[DONE]':
                     break
                 frame = json.loads(data)
@@ -57,12 +57,16 @@ class ResponsesStreamResponse(SyncStreamResponse):
                         raise ServiceError('EXECUTION_NOT_STARTED', 'Request closed before dispatch', 503)
                     yield encoded
                     return
+                if kind == 'response.output_text.delta':
+                    self.deadline.progress(frame.get('delta'), asyncio.get_running_loop().time())
                 yield encode_event(frame)
         except ServiceError as exc:
             error = exc.code
-        except (httpx.HTTPError, TimeoutError, ValueError, TypeError, AttributeError, RecursionError):
+        except (TimeoutError, httpx.TimeoutException):
+            detail = self.timeout_detail()
+        except (httpx.HTTPError, ValueError, TypeError, AttributeError, RecursionError):
             pass
         finally:
             await records.aclose()
         yield encode_event({'type': 'error', 'code': error, 'param': None,
-                            'message': 'Response ended without confirmation', 'request_id': self.request_id})
+                            'message': 'Response ended without confirmation', 'request_id': self.request_id, **detail})

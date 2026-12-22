@@ -22,9 +22,15 @@ if TYPE_CHECKING:
 PP_OCR_IMAGE_BYTES = 10 * 1024**2
 
 
+class StreamingTimeouts(BaseModel):
+    first_output_seconds: PositiveInt
+    idle_seconds: PositiveInt
+
+
 class ModelEndpoint(BaseModel):
     mode: Literal['sync', 'async']
     streaming: bool
+    streaming_timeouts: StreamingTimeouts | None = None
     required: list[str] = Field(min_length=1)
     exactly_one_of: list[str] | None = None
     optional: list[str] | None = None
@@ -82,9 +88,18 @@ class ModelDetail(ListedModel, ModelCapabilities):
 
 def validate_protocol(name: str, model: dict) -> None:
     driver = model['driver']
+    sync = sync_protocol(name, driver)
+    if 'streaming' in model:
+        stages = model['streaming']
+        total = model.get('max_runtime_s')
+        if (not (sync.streaming_chat or sync.responses)
+                or not isinstance(stages, dict)
+                or stages.keys() != {'first_output_timeout_s', 'idle_timeout_s'}
+                or type(total) not in (int, float)
+                or not all(type(s) is int and 0 < s <= total for s in stages.values())):
+            raise ValueError(f'{name}: invalid streaming timeouts or unsupported streaming protocol')
     if not adapter_for(driver).requires_upstream:
         return
-    sync = sync_protocol(name, driver)
     if supports_async(driver):
         if driver not in ('gpustack.ocr', 'gpustack.ovisocr3', 'gpustack.document_ocr'):
             raise ValueError(f'{name}: missing task protocol')
@@ -231,7 +246,13 @@ def build_capabilities(name: str, model: dict, context_window_tokens: int | None
                       max_total_image_bytes=image_bytes, max_pixels_per_image=image_pixel_limit(name))
 
     runtime = model['max_runtime_s']
-    budgets = {path: sync_runtime(runtime) if ep.mode == 'sync' else runtime for path, ep in endpoints.items()}
+    if 'streaming' in model:
+        stages = model['streaming']
+        for endpoint in endpoints.values():
+            if endpoint.streaming:
+                endpoint.streaming_timeouts = StreamingTimeouts(
+                    first_output_seconds=stages['first_output_timeout_s'], idle_seconds=stages['idle_timeout_s'])
+    budgets = {path: sync_runtime(model) if ep.mode == 'sync' else runtime for path, ep in endpoints.items()}
     # Only integer seconds are part of the public contract. Never round a fractional budget up.
     if len(set(budgets.values())) == 1:
         seconds = next(iter(budgets.values()))

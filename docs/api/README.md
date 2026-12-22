@@ -60,12 +60,19 @@ Chat 指 `/maas/v1/chat/completions`，Responses 指 `/maas/v1/responses`。**�
 
 ### 生成模型同步超时
 
-| `model` | Chat 和 Responses 的同步时限 |
-|---|---|
-| `Qwen3.5-9B-FP8-POA` | 60 秒 |
-| `Qwen4-35B-A3B-Lite-EDL` | 120 秒 |
+下面是这版模型配置的时限。请以当前服务 `GET /maas/v1/models/{model_id}` 返回的模型详情为准。
 
-MaaS 调用 GPUStack 时开始计时，时限为 `min(max_runtime_s, 120)` 秒。`max_runtime_s` 由服务端为每个模型配置。流式请求从建立上游连接到读完响应共用这段时间，收到分片不会重新计时。
+| 模型 | 两种协议的总执行时限 | 流式首次正文 | 流式正文停顿 |
+|---|---:|---:|---:|
+| `Qwen3.5-9B-FP8-POA` | 60 秒 | 30 秒 | 30 秒 |
+| `Qwen4-35B-A3B-Lite-EDL` | 300 秒 | 120 秒 | 120 秒 |
+
+MaaS 调用 GPUStack 时开始计算总时限，包含建立连接、发送输入、等待和读取结果。非流式请求可以用完整段时间等待最终响应。流式请求还要满足两个条件。
+
+1. 在首次正文时限内收到第一段非空文本。等待响应头也计时。
+2. 此后，每段非空正文都会重新计算停顿时限，直到收到终态。心跳、角色声明和空文本都不能延长等待。总时限始终从原来的起点计算。
+
+例如，Qwen4 在第 260 秒收到正文后，最多再等 40 秒。客户端可读 `limits.execution_timeout_seconds` 获取总时限，在所用入口的 `streaming_timeouts` 中查看 `first_output_seconds` 和 `idle_seconds`。旧版目录可能省略分段时限。
 
 客户端设置总超时时，请在模型时限之外为上传、等待准入和网络传输留出余量。输入处理和生成都耗时。若请求经常接近时限，可减少图片或历史消息，或调低 Chat 的 `max_completion_tokens`、Responses 的 `max_output_tokens`。
 
@@ -74,7 +81,9 @@ MaaS 调用 GPUStack 时开始计时，时限为 `min(max_runtime_s, 120)` 秒�
 | 非流式，或流式尚未开流 | HTTP 503，`error.code=UNKNOWN_BACKEND_ACTIVITY` |
 | 已开流且连接仍可写 | HTTP 状态仍为 200。Chat 的事件包含 `error.code=UNKNOWN_BACKEND_ACTIVITY`，Responses 的事件包含 `type=error` 和 `code=UNKNOWN_BACKEND_ACTIVITY` |
 
-超时或未收到结束标记就断流时，请保留请求 ID 和时间，先[核对收据](#用量列表分页与对账)。同步请求没有幂等去重，自动重发可能重复执行。
+超时错误可带 `timeout_phase`，值为 `connect`、`first_output`、`idle` 或 `total`。Chat 从 `error` 对象读取，Responses 开流后从错误事件顶层读取。建连失败且明确未派发时，按[重试规则](#同步推理的-429-和-503)处理。
+
+结果未确认或未收到结束标记就断流时，请保留请求 ID 和时间，先[核对收据](#用量列表分页与对账)。同步请求没有幂等去重，自动重发可能重复执行。
 
 <a name="1-接入信息"></a>
 
@@ -174,7 +183,7 @@ print(detail.id, detail.model_extra["endpoints"], detail.model_extra["limits"])
 |---|---|
 | `input`、`output_formats` | 支持的输入类型和输出格式。 |
 | `limits` | 已确认的限制和默认值。`max_request_bytes` 限制完整 JSON 请求体，`max_total_image_bytes` 限制解码后图片的合计字节数。时间单位为秒。上下文长度 `context_window_tokens` 是输入与输出合计可用的 token 数。字段缺失时不能假设无限制。 |
-| `endpoints` | 每个键是可调用的完整 POST 路径。`mode` 表示同步或异步，`streaming` 表示是否允许 `stream=true`。各入口的 `required` 与 `optional` 分别列出必填字段和可调选项。点号表示嵌套字段，例如 `text.format` 写成 `{"text":{"format":{"type":"json_object"}}}`。 |
+| `endpoints` | 每个键是可调用的完整 POST 路径。`mode` 表示同步或异步，`streaming` 表示是否允许 `stream=true`。`streaming_timeouts` 见[生成模型同步超时](#生成模型同步超时)。各入口的 `required` 与 `optional` 分别列出必填字段和可调选项。点号表示嵌套字段，例如 `text.format` 写成 `{"text":{"format":{"type":"json_object"}}}`。 |
 | `exactly_one_of`、`at_most_one_of` | 在对应入口的必填条件之外，前者要求组内恰好传一个有效值，后者允许至多一个。 |
 | `task_result` | 仅异步模型提供。用提交返回的任务 ID 替换 `path` 中的 `{ident}`，通过 GET 查询。成功时按 `result_pointer` 读取内联结果，未内联时按[文件下载流程](#文件上传与下载)处理。 |
 
@@ -394,7 +403,7 @@ UNKNOWN不是任务查询的 status，而是内部远端活动状态；任务可
 
 Chat 和 Responses 没有幂等去重，重发可能重复执行并产生多笔用量。建议关闭 SDK 按状态码自动重试的功能（OpenAI Python SDK 设置 `max_retries=0`）。
 
-**可自动重试的情况**　非流式或开流前收到 MaaS 的 JSON 错误时，先检查 `error.retryable`。只有它为 `true`，且 HTTP 状态和 `error.code` 匹配下表中的同一行，才可自动重试。这四种情况均未向推理后端发送请求。
+**可自动重试的情况**　非流式或开流前收到 MaaS 的 JSON 错误时，先检查 `error.retryable`。只有它为 `true`，且 HTTP 状态和 `error.code` 匹配下表中的同一行，才可自动重试。下列情况均未向推理后端发送请求。
 
 | HTTP | `error.code` | 发生了什么 | 客户端处理 |
 |---|---|---|---|
@@ -402,6 +411,7 @@ Chat 和 Responses 没有幂等去重，重发可能重复执行并产生多笔�
 | 429 | `SYNC_CONTROLLER_CAPACITY` | MaaS 同步入口已满 | 降低并发，退避重试 |
 | 503 | `CAPACITY_UNAVAILABLE` | 当前没有有效执行额度，例如模型刚启动，额度尚未更新 | 退避重试，持续失败时联系管理员 |
 | 503 | `AUTH_UNAVAILABLE` | 鉴权服务暂不可用 | 退避重试 |
+| 503 | `UPSTREAM_CONNECT_FAILED` | MaaS 未能与 GPUStack 建立连接，确定未发出推理请求 | 退避重试 |
 
 **退避示例**　首次失败后，在业务总时限内最多重试 3 次，依次等待 1、2、4 秒，每次再加少量随机延迟，避免多个客户端同时重试。若收到 `Retry-After`，至少等到指定时间。服务不保证返回该响应头。每次失败都重新判断，超过时限或不再满足条件就停止。
 

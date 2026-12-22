@@ -24,12 +24,16 @@
     "max_images": 60,
     "max_total_image_bytes": 10485760,
     "max_pixels_per_image": 6000000,
-    "execution_timeout_seconds": 120
+    "execution_timeout_seconds": 300
   },
   "endpoints": {
     "/maas/v1/chat/completions": {
       "mode": "sync",
       "streaming": true,
+      "streaming_timeouts": {
+        "first_output_seconds": 120,
+        "idle_seconds": 120
+      },
       "required": [
         "model",
         "messages"
@@ -56,6 +60,10 @@
     "/maas/v1/responses": {
       "mode": "sync",
       "streaming": true,
+      "streaming_timeouts": {
+        "first_output_seconds": 120,
+        "idle_seconds": 120
+      },
       "required": [
         "model",
         "input"

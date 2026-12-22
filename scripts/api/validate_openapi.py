@@ -318,7 +318,7 @@ def validate_sync_errors(doc, path):
     assert 'max_retries=0' in op['description'], path
     retry_hints = {
         '429': {'SYNC_CAPACITY', 'SYNC_CONTROLLER_CAPACITY'},
-        '503': {'AUTH_UNAVAILABLE', 'CAPACITY_UNAVAILABLE'},
+        '503': {'AUTH_UNAVAILABLE', 'CAPACITY_UNAVAILABLE', 'UPSTREAM_CONNECT_FAILED'},
     }
     for status in ('400', '401', '403', '404', '408', '409', '413', '415', '422', '429', '502', '503', '504', 'default'):
         response = resolve(doc, op['responses'][status])

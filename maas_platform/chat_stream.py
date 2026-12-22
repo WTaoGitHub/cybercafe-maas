@@ -45,6 +45,40 @@ async def sse_data(response, byte_limit):
         del pending[:start]
 
 
+class StreamDeadline:
+    """One clock from opening the upstream request through its terminal event."""
+
+    def __init__(self, started, runtime, stages):
+        self.total = started + runtime
+        self.idle = stages['idle_timeout_s'] if stages else None
+        self.stage = started + stages['first_output_timeout_s'] if stages else self.total
+        self.has_output = False
+
+    @property
+    def cutoff(self):
+        return min(self.total, self.stage)
+
+    @property
+    def phase(self):
+        if self.total <= self.stage:
+            return 'total'
+        return 'idle' if self.has_output else 'first_output'
+
+    def progress(self, delta, now):
+        if self.idle is not None and isinstance(delta, str) and delta:
+            self.has_output = True
+            self.stage = now + self.idle
+
+    async def read(self, records):
+        # A buffered SSE event may be returned without yielding to the event loop.
+        cutoff = self.cutoff
+        async with asyncio.timeout_at(cutoff):
+            data = await anext(records, None)
+        if asyncio.get_running_loop().time() >= cutoff:
+            raise TimeoutError
+        return data
+
+
 class SyncStreamResponse(StreamingResponse):
     def __init__(self, upstream, stack, finish, token, name, revision, *, deadline,
                  max_bytes, include_usage, request_id):
@@ -58,9 +92,15 @@ class SyncStreamResponse(StreamingResponse):
         super().__init__(self.events(), media_type='text/event-stream',
                          headers={'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no'})
 
+    def timeout_detail(self):
+        phase = self.deadline.phase
+        LOG.warning('sync_timeout request=%s model=%s phase=%s code=UNKNOWN_BACKEND_ACTIVITY',
+                    self.request_id, self.external_name, phase)
+        return {'timeout_phase': phase}
+
     async def stream_response(self, send):
         async def send_before_deadline(message):
-            async with asyncio.timeout_at(self.deadline + 1):
+            async with asyncio.timeout_at(self.deadline.total + 1):
                 await send(message)
 
         await super().stream_response(send_before_deadline)
@@ -91,11 +131,11 @@ class ChatStreamResponse(SyncStreamResponse):
         terminal_choice = False
         usage_chunk = None
         error = 'UNKNOWN_BACKEND_ACTIVITY'
+        detail = {}
         records = sse_data(self.upstream, self.max_bytes)
         try:
             while True:
-                async with asyncio.timeout_at(self.deadline):
-                    data = await anext(records, None)
+                data = await self.deadline.read(records)
                 if data is None:
                     break
                 if data == b'[DONE]':
@@ -125,13 +165,16 @@ class ChatStreamResponse(SyncStreamResponse):
                 if (terminal_choice or not isinstance(choice.get('delta'), dict)
                         or choice.get('finish_reason') not in (None, 'stop', 'length')):
                     break
+                self.deadline.progress(choice['delta'].get('content'), asyncio.get_running_loop().time())
                 terminal_choice = choice.get('finish_reason') is not None
                 yield sse_event(frame)
         except ServiceError as exc:
             error = exc.code
-        except (httpx.HTTPError, TimeoutError, ValueError, TypeError, AttributeError):
+        except (TimeoutError, httpx.TimeoutException):
+            detail = self.timeout_detail()
+        except (httpx.HTTPError, ValueError, TypeError, AttributeError):
             pass
         finally:
             await records.aclose()
         yield sse_event({'error': {'code': error, 'message': 'The completion stream ended without confirmation',
-                                   'retryable': False, 'request_id': self.request_id}})
+                                   'retryable': False, 'request_id': self.request_id, **detail}})

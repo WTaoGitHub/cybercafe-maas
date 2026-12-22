@@ -244,3 +244,17 @@ def test_local_driver_cannot_take_over_an_active_or_retired_gpu_identity(tmp_pat
     publish(tmp_path, {}, None, '--retire', PP)
     with pytest.raises(ValueError, match='local adapter'):
         publish(tmp_path, local, None, '--restore', PP)
+
+
+def test_timeout_upgrade_reuses_verified_deployment_and_rebuilds_details(tmp_path):
+    publish(tmp_path, {QWEN: GEN}, {QWEN: record()}, '--add', QWEN)
+    original = load(tmp_path)
+    assert original.models[QWEN].limits.execution_timeout_seconds == 120
+    upgraded = dict(GEN, max_runtime_s=300, streaming=dict(first_output_timeout_s=120, idle_timeout_s=90))
+    publish(tmp_path, {QWEN: upgraded}, None, '--upgrade', QWEN)
+    current = load(tmp_path)
+    detail = current.models[QWEN]
+    assert current.sha256 != original.sha256 and detail.limits.context_window_tokens == 33792
+    assert detail.limits.execution_timeout_seconds == 300
+    for endpoint in detail.endpoints.values():
+        assert endpoint.streaming_timeouts.model_dump() == {'first_output_seconds': 120, 'idle_seconds': 90}

@@ -58,6 +58,15 @@ class DeploymentTest(unittest.TestCase):
     def apply(self):
         return deploy(self.api, self.backend, self.model, self.maas, apply=True)
 
+    def test_maas_generation_budgets_stay_out_of_gpustack(self):
+        for name, total, stage in (("qwen3.5-9b-fp8", 60, 30), ("qwen4-35b-a3b-ud-q4-k-xl", 300, 120)):
+            _, upstream, maas = render(ROOT / f"models/{name}.yaml", "registry.example", 47)
+            entry = maas["catalog"][name]
+            self.assertEqual(entry["max_runtime_s"], total)
+            self.assertEqual(entry["streaming"], {"first_output_timeout_s": stage, "idle_timeout_s": stage})
+            self.assertNotIn("streaming", upstream)
+            self.assertNotIn("max_runtime_s", upstream)
+
     def test_preview_create_and_repeat(self):
         self.assertEqual(deploy(self.api, self.backend, self.model, self.maas)["action"], "create")
         self.assertFalse(self.posts)

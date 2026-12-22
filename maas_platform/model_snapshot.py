@@ -14,7 +14,8 @@ from .model_ids import Catalog, UNLISTED_MODELS, digest, read_object
 def platform_signature(settings):
     modules = ('adapters', 'api', 'chat_connector', 'consumer_ocr', 'document_ocr', 'document_render',
                'documents', 'limits', 'model_detail', 'ocr_connector', 'ovis_ocr',
-               'responses_connector', 'schemas', 'service', 'sync_ingress', 'task_image_url')
+               'responses_connector', 'schemas', 'service', 'sync_ingress', 'chat_stream', 'responses_stream',
+               'task_image_url')
     files = {name: sha256(Path(__file__).with_name(name + '.py').read_bytes()).hexdigest()
              for name in modules}
     return {'version': __version__, 'protocol_sha256': digest(files),

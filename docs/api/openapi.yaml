@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Cybercafe MaaS 推理 API
-  version: '2026-12-21'
+  version: '2026-12-22'
   description: '## 按任务选择模型和示例
 
 
@@ -319,18 +319,19 @@ paths:
         ### 生成请求的同步超时与重试
 
 
-        - MaaS 调用 GPUStack 的总时限为 `min(max_runtime_s, 120)` 秒，当前 Qwen3.5-9B-FP8-POA 为 60 秒，Qwen4-35B-A3B-Lite-EDL
-        为 120 秒。流式分片不会重置计时。客户端总超时应另留上传、等待准入和网络传输时间。长请求可减少输入或调低输出上限。
+        - MaaS 按模型设置调用 GPUStack 的总时限。Qwen3.5-9B-FP8-POA 为 60 秒，Qwen4-35B-A3B-Lite-EDL 为 300 秒。流式首段正文和后续正文停顿各限 30
+        秒（9B）或 120 秒（Qwen4），心跳与空事件不重置计时，持续输出也不延长总时限。客户端总超时应另留上传、等待准入和网络传输时间。长请求可减少输入或调低输出上限。
 
-        - 超时且无法确认推理结果时，非流式或开流前返回 HTTP 503 `UNKNOWN_BACKEND_ACTIVITY`。开流后 HTTP 状态仍为 200，连接可写时发送错误事件。Chat 读取 `error.code`，Responses
-        读取 `type=error` 事件的 `code`，错误码相同。
+        - 超时时可读取 `timeout_phase` 判断阶段。连接失败且明确未派发时返回 HTTP 503 `UPSTREAM_CONNECT_FAILED`。超时且无法确认推理结果时，非流式或开流前返回 HTTP
+        503 `UNKNOWN_BACKEND_ACTIVITY`。开流后 HTTP 状态仍为 200，连接可写时发送错误事件。Chat 读取 `error.code`，Responses 读取 `type=error`
+        事件的 `code`，错误码相同。
 
         - 同步请求没有幂等去重。OpenAI Python SDK 默认可能对连接错误、408、409、429 和 5xx 自动重试两次。建议设置 `max_retries=0`，由业务端决定是否重试。重复提交可能重复执行并产生多笔用量。
 
         - 先检查 HTTP 状态码和 `Content-Type`。MaaS 的 HTTP 错误以 JSON 返回时，`error` 对象包含 `code`、`message`、`retryable` 和 `request_id`。入口可能返回
         HTML 或空响应，`X-Request-ID` 也可能缺失。开流后请按 HTTP 200 下的 SSE 事件判断结果。
 
-        - 仅当 `retryable=true` 且命中以下未派发错误时，建议自动重试。429 限于 `SYNC_CAPACITY`、`SYNC_CONTROLLER_CAPACITY`，503 限于 `AUTH_UNAVAILABLE`、`CAPACITY_UNAVAILABLE`。在业务总时限内最多重试
+        - 仅当 `retryable=true` 且命中以下未派发错误时，建议自动重试。429 限于 `SYNC_CAPACITY`、`SYNC_CONTROLLER_CAPACITY`，503 限于 `AUTH_UNAVAILABLE`、`CAPACITY_UNAVAILABLE`、`UPSTREAM_CONNECT_FAILED`。在业务总时限内最多重试
         3 次，例如依次等待 1、2、4 秒并加入随机抖动。若收到 `Retry-After`，至少等待指定时间。服务不保证返回该头。
 
         - 推理上游明确拒绝时，`UPSTREAM_REJECTED` 可保留 400、401、403、404、413、415、422。上游推理返回 429 或 5xx 时，MaaS 通常返回 503 `UNKNOWN_BACKEND_ACTIVITY`。
@@ -823,18 +824,19 @@ paths:
         ### 生成请求的同步超时与重试
 
 
-        - MaaS 调用 GPUStack 的总时限为 `min(max_runtime_s, 120)` 秒，当前 Qwen3.5-9B-FP8-POA 为 60 秒，Qwen4-35B-A3B-Lite-EDL
-        为 120 秒。流式分片不会重置计时。客户端总超时应另留上传、等待准入和网络传输时间。长请求可减少输入或调低输出上限。
+        - MaaS 按模型设置调用 GPUStack 的总时限。Qwen3.5-9B-FP8-POA 为 60 秒，Qwen4-35B-A3B-Lite-EDL 为 300 秒。流式首段正文和后续正文停顿各限 30
+        秒（9B）或 120 秒（Qwen4），心跳与空事件不重置计时，持续输出也不延长总时限。客户端总超时应另留上传、等待准入和网络传输时间。长请求可减少输入或调低输出上限。
 
-        - 超时且无法确认推理结果时，非流式或开流前返回 HTTP 503 `UNKNOWN_BACKEND_ACTIVITY`。开流后 HTTP 状态仍为 200，连接可写时发送错误事件。Chat 读取 `error.code`，Responses
-        读取 `type=error` 事件的 `code`，错误码相同。
+        - 超时时可读取 `timeout_phase` 判断阶段。连接失败且明确未派发时返回 HTTP 503 `UPSTREAM_CONNECT_FAILED`。超时且无法确认推理结果时，非流式或开流前返回 HTTP
+        503 `UNKNOWN_BACKEND_ACTIVITY`。开流后 HTTP 状态仍为 200，连接可写时发送错误事件。Chat 读取 `error.code`，Responses 读取 `type=error`
+        事件的 `code`，错误码相同。
 
         - 同步请求没有幂等去重。OpenAI Python SDK 默认可能对连接错误、408、409、429 和 5xx 自动重试两次。建议设置 `max_retries=0`，由业务端决定是否重试。重复提交可能重复执行并产生多笔用量。
 
         - 先检查 HTTP 状态码和 `Content-Type`。MaaS 的 HTTP 错误以 JSON 返回时，`error` 对象包含 `code`、`message`、`retryable` 和 `request_id`。入口可能返回
         HTML 或空响应，`X-Request-ID` 也可能缺失。开流后请按 HTTP 200 下的 SSE 事件判断结果。
 
-        - 仅当 `retryable=true` 且命中以下未派发错误时，建议自动重试。429 限于 `SYNC_CAPACITY`、`SYNC_CONTROLLER_CAPACITY`，503 限于 `AUTH_UNAVAILABLE`、`CAPACITY_UNAVAILABLE`。在业务总时限内最多重试
+        - 仅当 `retryable=true` 且命中以下未派发错误时，建议自动重试。429 限于 `SYNC_CAPACITY`、`SYNC_CONTROLLER_CAPACITY`，503 限于 `AUTH_UNAVAILABLE`、`CAPACITY_UNAVAILABLE`、`UPSTREAM_CONNECT_FAILED`。在业务总时限内最多重试
         3 次，例如依次等待 1、2、4 秒并加入随机抖动。若收到 `Retry-After`，至少等待指定时间。服务不保证返回该头。
 
         - 推理上游明确拒绝时，`UPSTREAM_REJECTED` 可保留 400、401、403、404、413、415、422。上游推理返回 429 或 5xx 时，MaaS 通常返回 503 `UNKNOWN_BACKEND_ACTIVITY`。
@@ -2455,11 +2457,14 @@ paths:
                       max_images: 60
                       max_total_image_bytes: 10485760
                       max_pixels_per_image: 6000000
-                      execution_timeout_seconds: 120
+                      execution_timeout_seconds: 300
                     endpoints:
                       /maas/v1/chat/completions:
                         mode: sync
                         streaming: true
+                        streaming_timeouts:
+                          first_output_seconds: 120
+                          idle_seconds: 120
                         required:
                         - model
                         - messages
@@ -2481,6 +2486,9 @@ paths:
                       /maas/v1/responses:
                         mode: sync
                         streaming: true
+                        streaming_timeouts:
+                          first_output_seconds: 120
+                          idle_seconds: 120
                         required:
                         - model
                         - input
@@ -3485,7 +3493,8 @@ components:
             type: string
           example: <html>Gateway error 502</html>
     SyncServiceUnavailable:
-      description: '仅当 `error.retryable=true` 且错误码为 `AUTH_UNAVAILABLE` 或 `CAPACITY_UNAVAILABLE` 之一时，才可退避重试。前者表示鉴权暂不可用，后者表示没有有效执行额度。两者均未派发推理。模型刚启动时，详情可能已可查，执行额度仍在更新。
+      description: '仅当 `error.retryable=true` 且错误码为 `AUTH_UNAVAILABLE`、`CAPACITY_UNAVAILABLE` 或 `UPSTREAM_CONNECT_FAILED`
+        之一时，才可退避重试。分别表示鉴权暂不可用、没有有效执行额度或连接未建立，均未发送推理请求。模型刚启动时，详情可能已可查，执行额度仍在更新。
 
 
         维护暂停（`MAINTENANCE_PAUSED`）或后端隔离（`BACKEND_QUARANTINED`）时等待恢复。配置异常（`BINDING_INVALID`、`MODEL_CATALOG_INVALID`）或请求在执行前关闭（`EXECUTION_NOT_STARTED`）时请联系管理员。
@@ -3507,6 +3516,14 @@ components:
                 error:
                   code: AUTH_UNAVAILABLE
                   message: Upstream authentication unavailable
+                  retryable: true
+                  request_id: req_example
+            UPSTREAM_CONNECT_FAILED:
+              summary: 连接未建立，未发送推理请求
+              value:
+                error:
+                  code: UPSTREAM_CONNECT_FAILED
+                  message: Could not connect to GPUStack
                   retryable: true
                   request_id: req_example
             CAPACITY_UNAVAILABLE:
@@ -3855,7 +3872,8 @@ components:
             type: string
           example: <html>Gateway error 502</html>
     ResponsesServiceUnavailable:
-      description: '仅当 `error.retryable=true` 且错误码为 `AUTH_UNAVAILABLE` 或 `CAPACITY_UNAVAILABLE` 之一时，才可退避重试。前者表示鉴权暂不可用，后者表示没有有效执行额度。两者均未派发推理。模型刚启动时，详情可能已可查，执行额度仍在更新。
+      description: '仅当 `error.retryable=true` 且错误码为 `AUTH_UNAVAILABLE`、`CAPACITY_UNAVAILABLE` 或 `UPSTREAM_CONNECT_FAILED`
+        之一时，才可退避重试。分别表示鉴权暂不可用、没有有效执行额度或连接未建立，均未发送推理请求。模型刚启动时，详情可能已可查，执行额度仍在更新。
 
 
         维护暂停（`MAINTENANCE_PAUSED`）或后端隔离（`BACKEND_QUARANTINED`）时等待恢复。配置异常（`BINDING_INVALID`、`MODEL_CATALOG_INVALID`）或请求在执行前关闭（`EXECUTION_NOT_STARTED`）时请联系管理员。
@@ -3877,6 +3895,16 @@ components:
                 error:
                   code: AUTH_UNAVAILABLE
                   message: Upstream authentication unavailable
+                  retryable: true
+                  request_id: req_example
+                  type: server_error
+                  param: null
+            UPSTREAM_CONNECT_FAILED:
+              summary: 连接未建立，未发送推理请求
+              value:
+                error:
+                  code: UPSTREAM_CONNECT_FAILED
+                  message: Could not connect to GPUStack
                   retryable: true
                   request_id: req_example
                   type: server_error
@@ -4331,6 +4359,12 @@ components:
           title: Streaming
           type: boolean
           description: 是否支持 stream=true。默认不启用流式。
+        streaming_timeouts:
+          anyOf:
+          - $ref: '#/components/schemas/StreamingTimeouts'
+          - type: 'null'
+          default: null
+          description: 仅 stream=true 生效，各阶段都受总执行时限约束。
         required:
           items:
             type: string
@@ -4504,6 +4538,24 @@ components:
       title: ModelLimits
       type: object
       description: ModelLimits（与当前实现一致）
+    StreamingTimeouts:
+      properties:
+        first_output_seconds:
+          exclusiveMinimum: 0
+          title: First Output Seconds
+          type: integer
+          description: 从调用 GPUStack 起到首次非空正文的最长等待秒数。
+        idle_seconds:
+          exclusiveMinimum: 0
+          title: Idle Seconds
+          type: integer
+          description: 首次输出后允许连续没有新正文的秒数。心跳和空事件不会重新计时。
+      required:
+      - first_output_seconds
+      - idle_seconds
+      title: StreamingTimeouts
+      type: object
+      description: StreamingTimeouts（与当前实现一致）
     TaskResultLocation:
       properties:
         path:
@@ -4870,6 +4922,18 @@ components:
           title: Request Id
           type: string
           description: 服务器生成的请求关联 ID，用于排查问题，不能用于去重。
+        timeout_phase:
+          anyOf:
+          - enum:
+            - connect
+            - first_output
+            - idle
+            - total
+            type: string
+          - type: 'null'
+          default: null
+          title: Timeout Phase
+          description: 超时阶段。connect 连接，first_output 首次输出，idle 输出停顿，total 总执行时限。
         type:
           type: string
           description: Responses 服务错误类别。401 为 authentication_error，403 为 permission_error，429 为 rate_limit_error，其余
@@ -7035,6 +7099,18 @@ components:
     ResponseStreamErrorEvent:
       type: object
       properties:
+        timeout_phase:
+          anyOf:
+          - enum:
+            - connect
+            - first_output
+            - idle
+            - total
+            type: string
+          - type: 'null'
+          default: null
+          title: Timeout Phase
+          description: 超时阶段。connect 连接，first_output 首次输出，idle 输出停顿，total 总执行时限。
         type:
           const: error
         code:

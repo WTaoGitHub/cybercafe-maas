@@ -145,7 +145,7 @@ SDK 传递扩展字段时使用 `extra_body`，例如 `extra_body={"seed": 42}`�
 | `failed` | `response.failed` | 本次失败，不产生成功收据 |
 | 超时且结果未确认时返回 `503 UNKNOWN_BACKEND_ACTIVITY` | 开流前同非流式，开流后收到 `error` 或断流 | 保留请求 ID 和时间，先核对已入账收据。服务端可能已完成，重发可能重复计量 |
 
-[同步时限](README.md#生成模型同步超时)按模型区分，`Qwen3.5-9B-FP8-POA` 为 60 秒，`Qwen4-35B-A3B-Lite-EDL` 为 120 秒。流式和非流式相同，收到分片不会延长时限。
+[同步时限](README.md#生成模型同步超时)按模型区分，`Qwen3.5-9B-FP8-POA` 为 60 秒，`Qwen4-35B-A3B-Lite-EDL` 为 300 秒。两款模型的流式首次正文和后续正文停顿分别限 30 秒和 120 秒。流式和非流式共用同一总时限，收到分片不会延长总时限。
 
 `Qwen3.5-9B-FP8-POA` 和 `Qwen4-35B-A3B-Lite-EDL` 达到输出上限时，Responses 与 Chat 的 `finish_reason=length` 一样按实际用量计量。响应仍为 `incomplete`，请勿把截断的正文当作完整 JSON 解析。上游用量缺失或无效时，收据标记 `tokens.status=unavailable`，不估算用量。
 

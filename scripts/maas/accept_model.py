@@ -19,7 +19,7 @@ def source_digest(name, model):
     # Reconfirm route/revision/adapter changes. MaaS execution budgets are
     # platform configuration and do not require a running GPU for publication.
     return digest([name, {k: v for k, v in model.items()
-                          if k not in ('max_runtime_s', 'runtime_recovery', 'execution_guard')}])
+                          if k not in ('max_runtime_s', 'streaming', 'runtime_recovery', 'execution_guard')}])
 
 
 def _check_context(parameters, observed):
