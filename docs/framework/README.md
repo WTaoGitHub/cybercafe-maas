@@ -6,6 +6,7 @@
 
 ## 当前有效
 
+- [同步推理超时设计与模型配置](SYNC-INFERENCE-TIMEOUT.md)记录 GPUStack 代理路径、时限选值依据、分阶段计时规则和新模型验收方法。
 - [HTML总览](ROADMAP.html)：设计、实施计划、路线图和组件架构图。
 - [详细设计](DESIGN.md)：固定GPUStack v2.2.3、复用边界和最小任务层。
 - [实施计划](PLAN.md)：工作包、代码组织、测试矩阵与发布步骤。
