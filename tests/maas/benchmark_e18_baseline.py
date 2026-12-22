@@ -94,6 +94,12 @@ def child(role, root, args):
     if args.isolated_socket:
         # Fix both roles at eight slots despite changing host memory.
         resource.setrlimit(resource.RLIMIT_NOFILE, (96, resource.getrlimit(resource.RLIMIT_NOFILE)[1]))
+    if args.recovery_probe:
+        import e18_recovery_probe as recovery
+        if args.candidate:
+            recovery.install_writer(root, role, args.recovery_probe)
+        if role == "api":
+            recovery.install_api(root, args.candidate)
     if args.bypass_events:
         from e18_attribution import bypass_events
         bypass_events()
@@ -183,7 +189,8 @@ def run(args):
                                      *(["--isolated-socket"] if args.isolated_socket else []),
                                      *(["--candidate"] if args.candidate else []),
                                      *(["--bypass-events"] if args.bypass_events else []),
-                                     *(["--profile-api"] if args.profile_api else [])],
+                                     *(["--profile-api"] if args.profile_api else []),
+                                     *(["--recovery-probe", args.recovery_probe] if args.recovery_probe else [])],
                                     stdout=out, stderr=out)
             procs[role] = proc
             stack.callback(stop, proc)
@@ -202,9 +209,14 @@ def run(args):
         wait_ready(procs, lambda: client.get("/healthz").is_success)
         launch("executor")
         wait_ready(procs, lambda: b"executor_started" in (root / "executor.log").read_bytes())
-        measure(args, root, client, db, procs, cfg)
+        client_rows = measure(args, root, client, db, procs, cfg)
+    if args.recovery_probe:
+        from e18_recovery_probe import join
+        join(root, client_rows)
     summary = json.loads((root / "summary.json").read_text())
     summary["candidate"] = args.candidate
+    if args.recovery_probe:
+        summary["probe"] = args.recovery_probe
     summary["bypass_events"] = args.bypass_events
     if args.profile_api and not (root/"timing.json").is_file():
         raise RuntimeError("Missing API timing sample")
@@ -264,6 +276,7 @@ def measure(args, root, client, db, procs, cfg):
         assets.append(upload.raise_for_status().json()["id"])
     bodies = [sync_ocr_body(model, image.getvalue()) for model in MODELS]
     calls, polls, completions, pending = [], [], [], []
+    client_rows = []
     # Single isolated database per run. Take one consistent snapshot for both projects.
     def snapshot():
         t = clock()
@@ -285,7 +298,10 @@ def measure(args, root, client, db, procs, cfg):
             time.sleep(.5)
             t = clock()
             result = client.get(path + "?include_result=false", headers=auth[project])
-            polls.append((t, clock() - t))
+            elapsed = clock() - t
+            polls.append((t, elapsed))
+            if args.recovery_probe:
+                client_rows.append((result.headers["x-request-id"], "poll", t, elapsed))
             data = result.raise_for_status().json()
             if data["status"] in ("CANCELLED", "FAILED"):
                 raise RuntimeError((data["status"], data["error"]["code"]))
@@ -317,6 +333,8 @@ def measure(args, root, client, db, procs, cfg):
                 resp = client.post("/maas/v1/chat/completions", headers=auth[project], json=bodies[model])
             row.update(status=resp.status_code, elapsed=clock()-row["start"])
             if resp.status_code == 202 and i % 2:
+                if args.recovery_probe:
+                    client_rows.append((resp.headers["x-request-id"], "submit", row["start"], row["elapsed"]))
                 pending.append(readers.submit(observe, resp.json()["id"], project, row))
             elif resp.status_code == 200 and not i % 2:
                 if not resp.headers.get("X-Usage-ID"):
@@ -342,7 +360,7 @@ def measure(args, root, client, db, procs, cfg):
         print("warmup passed", flush=True)
         # Separate clocks keep response times from shifting the next scheduled arrival.
         start = clock() + .2
-        if args.profile_api:
+        if args.profile_api or args.recovery_probe:
             summary["profile_start"] = start
         burst = start + args.seconds
         recovery = burst + 10
@@ -439,6 +457,7 @@ def measure(args, root, client, db, procs, cfg):
             ("capacity_published {", "capacity_transport {", "capacity_admission {", 'HTTP/1.1" ')}
     (root / "summary.json").write_text(json.dumps(summary, indent=2)+"\n")
     print(summary["steady_window"], summary["burst_window"], flush=True)
+    return client_rows
 
 
 if __name__ == "__main__":
@@ -458,7 +477,11 @@ if __name__ == "__main__":
     probe = parser.add_mutually_exclusive_group()
     probe.add_argument("--profile-api", action="store_true", help="instrument a separate candidate pass")
     probe.add_argument("--bypass-events", action="store_true", help="candidate negative control only")
+    probe.add_argument("--recovery-probe", choices=("base", "full", "drain", "noqueue"),
+                       help="match client, API and writer timing for the recovery experiment")
     args = parser.parse_args()
+    if args.recovery_probe and args.candidate == (args.recovery_probe == "base"):
+        parser.error("use base with the original, other recovery probes with --candidate")
     if (args.bypass_events or args.profile_api) and not args.candidate:
         parser.error("attribution requires --candidate")
     if args.child:
