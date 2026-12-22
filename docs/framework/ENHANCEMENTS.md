@@ -1310,3 +1310,9 @@ capabilities绑定具体服务revision，该revision在内部关联权重、引�
 ## E17：GPU 每日与每月在线时长
 
 按 GPU UUID 汇总北京时间自然日、自然月的在线时长，区分非 ready 和未知区间。E17 作为 MaaS 内置运维模块，复用现有入口、鉴权与 PostgreSQL。下一版采样只读 GPUStack worker 列表，模型部署时长已移出范围。详见[实施计划与当前状态](E17-GPU-TIME.md)及 [Issue #28](https://github.com/WTaoGitHub/cybercafe-maas/issues/28)。
+
+## E18 · MaaS 内部统一诊断日志
+
+2026-12-22 · [Issue #156](https://github.com/WTaoGitHub/cybercafe-maas/issues/156) · 已确认进程内统一日志的范围。[详细设计与实施计划](MAAS-LOGGING.md)待评审，未排期、未实现、未部署。
+
+先在 API、异步执行器和容量观察器统一结构化输出。按服务端请求号、任务号和执行摘要关联各阶段，分别记录上游终态、业务事务、收据和响应发送。提供按需只读查询、脱敏、有界输出及轮转。保留原业务账本、监控和 GPUStack 交互边界，不单独部署日志服务。
