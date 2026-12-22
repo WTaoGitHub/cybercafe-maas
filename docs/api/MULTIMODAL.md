@@ -18,13 +18,15 @@ MaaS 也接受内部 ID `qwen4-35b-a3b-ud-q4-k-xl`。模型列表、详情、推
 
 每个请求独立使用最多 **33,792 token**。token 是模型计量文字和图片的单位。两路并发时，每路各有 33,792 token，单个请求不能借用另一路的额度。
 
-Chat 的 `max_completion_tokens` 和 Responses 的 `max_output_tokens` 默认均为 512，最大可设为 8,192。输入包括图片、文字、历史消息和消息模板。要给输出留足 8,192 token，输入最多可占 `33,792 − 8,192 = 25,600` token。
+Chat 的 `max_completion_tokens`（兼容 `max_tokens`）和 Responses 的 `max_output_tokens` 都接受正整数，默认 512。MaaS 不为这款模型设置固定输出上限。当前 Basalt-Ada 引擎在套用消息模板、处理图片和文字后检查整笔请求，并预留 8 个位置。
+
+**可申请的输出上限 = 33,792 − 实际输入 token 数 − 8**。例如申请 8,192 时，输入最多可占 25,592。申请 30,960 时，输入最多可占 2,824。即使只需回答一个字母，引擎也会按申请值检查。超限时返回 `400 UPSTREAM_REJECTED`，提示上下文不足。请缩短输入或降低申请值后再提交。
 
 **60 张图能否生成 8,192 token，取决于实际输入量。** [同一请求的对照测试](../../results/qwen4-video-20261214/STRATA.md)中，Strata 将 JSON Schema 写入提示词，因此比当前部署使用的 Basalt-Ada 多计了 1,936 token。
 
 | 推理引擎 | 输入 token 数 | 剩余上下文 | 请求输出上限为 8,192 时 |
 |---|---:|---:|---|
-| Basalt-Ada（当前部署） | 24,884 | 8,908 | 上下文充足，最多输出 8,192 token |
+| Basalt-Ada（当前部署） | 24,884 | 8,908 | 扣除 8 个预留位置后可申请 8,900，本次上限为 8,192 |
 | Strata（对照测试） | 26,820 | 6,972 | 引擎另预留 8 个位置后，最多输出 6,964 token |
 
 两种接口的[同步总时限均为 300 秒](README.md#生成模型同步超时)。流式首次正文与后续正文停顿各限 120 秒。即使上下文充足，也可能在生成到上限前超时。
@@ -122,7 +124,7 @@ else:
 
 - `messages` 为 1–128 条消息，角色为 `system`、`user` 或 `assistant`，至少一条 `user`。纯文本可直接使用 `"content":"你好"`。数组中的内容项为 `text` 或 `image_url`，每条消息最多 128 项。
 - 为兼容 OpenAI Chat Completions 的消息格式，`Qwen4-35B-A3B-Lite-EDL` 的 Chat 只允许在 `user` 消息中放图片。如果 `assistant` 历史消息需要带图，请改用 [Responses](#responses)，将图片作为 `input_image` 传入。
-- `max_tokens` 或 `max_completion_tokens` 二选一，1–8,192，默认 512。实际可用空间见[单次请求的输出预算](#单次请求的输出预算)。`temperature` 为 0–2，`top_p` 大于 0 且不超过 1。思考固定关闭。`min_tokens` 仅适用于 [`Qwen3.5-9B-FP8-POA` 的 Chat](TEXT.md#请求参数)。
+- `max_tokens` 或 `max_completion_tokens` 最多指定一个正整数，默认 512。实际可用空间见[单次请求的输出预算](#单次请求的输出预算)。`temperature` 为 0–2，`top_p` 大于 0 且不超过 1。思考固定关闭。`min_tokens` 仅适用于 [`Qwen3.5-9B-FP8-POA` 的 Chat](TEXT.md#请求参数)。
 - `seed` 是可选的随机种子，取值为 0–2,147,483,647 的整数。流式和非流式均可在请求顶层传 `"seed": 42`。`0` 是有效种子，省略或传 `null` 时不指定种子。固定种子可提高输出一致性，但不保证逐字复现。
 - `response_format` 可省略或使用 `{"type":"text"}`。只要求 JSON 对象时传 `{"type":"json_object"}` 并在提示词中要求 JSON。需要指定字段时使用上例的 `json_schema`。两种结构化输出的正文都是字符串，解析后仍应检查业务字段。
 - `stream` 默认为 `false`。仅流式请求可传 `stream_options.include_usage`。非流式成功后用响应头 `X-Usage-ID` 查收据。两种协议均按输入和输出 token 计量，图片计入输入量。

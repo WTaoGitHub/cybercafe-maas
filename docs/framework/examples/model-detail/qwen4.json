@@ -14,7 +14,6 @@
   ],
   "limits": {
     "context_window_tokens": 33792,
-    "max_output_tokens": 8192,
     "default_output_tokens": 512,
     "max_request_bytes": 20971520,
     "image_types": [

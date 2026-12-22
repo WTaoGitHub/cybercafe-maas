@@ -34,11 +34,11 @@
 | `model` 完整名称 | 文本 | 多图与 Schema | 每个就绪实例的并发 | 每个请求的上下文（token） | `max_output_tokens` 请求参数最大值 |
 |---|---|---|---|---:|---:|
 | `Qwen3.5-9B-FP8-POA` | 支持 | 不支持 | 与 Chat 共用 20 路 | 2,048 | 2,048 |
-| `Qwen4-35B-A3B-Lite-EDL` | 支持 | 支持 | 与 Chat 共用 2 路 | 33,792 | 8,192 |
+| `Qwen4-35B-A3B-Lite-EDL` | 支持 | 支持 | 与 Chat 共用 2 路 | 33,792 | 由引擎按实际输入计算 |
 
 - 就绪实例是已加载模型、可以接单的推理服务。`Qwen4-35B-A3B-Lite-EDL` 有一个就绪实例时可同时处理两笔请求。同一模型的流式和非流式请求共享额度，满载时可能返回 `429 SYNC_CAPACITY`。
 - token 是模型处理文本和图片时使用的计量单位。每个请求的输入和输出共用上下文，并发请求各自计算。表中是当前部署参数，实际容量随实例就绪状态和运维设置变化。
-- `Qwen4-35B-A3B-Lite-EDL` 要留足 8,192 token 输出，图片、文字和消息模板合计最多可占 25,600 token。见[60 张图的预算示例](MULTIMODAL.md#单次请求的输出预算)。
+- `Qwen4-35B-A3B-Lite-EDL` 支持正整数，默认 512。引擎要求输入（含图片、文字和消息模板）与申请的输出之和不超过 33,784 token，另预留 8 个位置。收到提示上下文不足的 `400 UPSTREAM_REJECTED` 时，请缩短输入或降低申请值。见[60 张图的预算示例](MULTIMODAL.md#单次请求的输出预算)。
 - `Qwen3.5-9B-FP8-POA` 的输入包含指令、历史消息和聊天模板。输入不足 2048 token 时，引擎按 `min(请求上限, 2048 - 输入 token 数)` 限制输出。输入 1800 token 时，默认上限 512 会缩至 248。响应中的 `max_output_tokens` 可回显调整后的上限，实际输出量见 `usage.output_tokens`。输入达到或超过 2048 token 时返回 `400 UPSTREAM_REJECTED`，请求上限超过 2048 时返回 `422 SYNC_INPUT`。
 - 通过 `GET /maas/v1/models` 查看已授权的模型。也可使用 Chat，见 [`Qwen3.5-9B-FP8-POA` 的文本示例](TEXT.md#文本-chat)和 [`Qwen4-35B-A3B-Lite-EDL` 的多图示例](MULTIMODAL.md#chat-completions)。表中两款模型均不通过异步任务接口提交。
 

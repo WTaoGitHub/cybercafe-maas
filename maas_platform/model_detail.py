@@ -11,8 +11,8 @@ from .consumer_ocr import (IMAGE_TYPES, SHORTCUT_SOURCES, AsyncConsumerOCRReques
                            supports_shortcut)
 from .limits import EDGE_JSON_BYTES, json_body_limits
 from .responses_connector import (DEFAULT_OUTPUT_TOKENS, MAX_INLINE_IMAGES, RESPONSE_IMAGE_ROLES,
-                                  TEXT_MODEL, TEXT_OUTPUT_TOKENS, VISION_CHAT_MODEL, VISION_MODELS,
-                                  VISION_OUTPUT_TOKENS, ResponsesRequest, image_pixel_limit)
+                                  TEXT_MODEL, VISION_CHAT_MODEL, VISION_MODELS,
+                                  ResponsesRequest, fixed_output_limit, image_pixel_limit)
 from .schemas import TASK_DETAIL_PATH, ListedModel, TaskCreate, default_task_timeout
 
 if TYPE_CHECKING:
@@ -220,7 +220,7 @@ def build_capabilities(name: str, model: dict, context_window_tokens: int | None
     if sync.streaming_chat or sync.responses:
         inputs = ['text', 'image'] if vision else ['text']
         formats = ['text', 'json_object', 'json_schema'] if vision else ['text']
-        limits.update(max_output_tokens=VISION_OUTPUT_TOKENS if vision else TEXT_OUTPUT_TOKENS,
+        limits.update(max_output_tokens=fixed_output_limit(name),
                       default_output_tokens=DEFAULT_OUTPUT_TOKENS)
         if name in (TEXT_MODEL, VISION_CHAT_MODEL):
             limits['context_window_tokens'] = context_window_tokens

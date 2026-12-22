@@ -15,7 +15,7 @@ from .capacity_admission import Admission, follows_ready_capacity, unavailable
 from .capacity_trace import record_transport
 from .chat_connector import chat_input, chat_output, vision_chat_input
 from .chat_stream import ChatStreamResponse, StreamDeadline, SyncStreamResponse
-from .responses_connector import TEXT_MODEL, response_metering_success, response_output, responses_input
+from .responses_connector import TEXT_MODEL, VISION_CHAT_MODEL, response_metering_success, response_output, responses_input
 from .responses_stream import ResponsesStreamResponse
 from .controller_capacity import local_slots
 from .errors import ServiceError
@@ -26,7 +26,37 @@ from .quarantine import save_scope, blocks, unresolved
 
 SYNC_WAITER_LEASE_SECONDS = 2.0
 SYNC_WAITER_POLL_SECONDS = 0.05
+MAX_CONTEXT_ERROR_BYTES = 4096
 TERMINAL_HTTP_STATUSES = (200, 400, 401, 403, 404, 413, 415, 422)
+
+
+def _rejection(status, name, raw):
+    # Match Basalt's two error envelopes without exposing upstream configuration or user content.
+    if name == VISION_CHAT_MODEL and status == 400 and len(raw) <= MAX_CONTEXT_ERROR_BYTES:
+        try:
+            error = json.loads(raw)['error']
+        except (ValueError, TypeError, KeyError, RecursionError):
+            error = None
+        if isinstance(error, dict) and (error.get('code') == 'context_length_exceeded' or
+                str(error.get('message', '')).startswith('request exceeds the context window:')):
+            return ServiceError('UPSTREAM_REJECTED',
+                                'Context window exceeded. Shorten the input or lower the output token limit.', 400)
+    return ServiceError('UPSTREAM_REJECTED', 'Inference rejected by upstream', status)
+
+
+async def _stream_rejection(response, name):
+    raw = bytearray()
+    if (name == VISION_CHAT_MODEL and response.status_code == 400
+            and response.headers.get('content-encoding', 'identity') == 'identity'):
+        try:
+            async for chunk in response.aiter_bytes():
+                if len(raw) + len(chunk) > MAX_CONTEXT_ERROR_BYTES:
+                    return _rejection(response.status_code, name, b'')
+                raw.extend(chunk)
+        except httpx.HTTPError:
+            # A confirmed rejection stays terminal even if its optional explanation is lost.
+            raw.clear()
+    return _rejection(response.status_code, name, raw)
 
 
 def _transport_timeout(settings, runtime):
@@ -292,7 +322,7 @@ class SyncIngress:
                                 raise ServiceError('BACKEND_RESULT_UNAVAILABLE','GPU finished but its response was unavailable',502)
                             raise ServiceError('UNKNOWN_BACKEND_ACTIVITY','Upstream completion is unconfirmed',503)
                         if response.status_code!=200:
-                            raise ServiceError('UPSTREAM_REJECTED','Inference rejected by upstream',response.status_code)
+                            raise _rejection(response.status_code, name, raw)
                         if responses:
                             confirmed = False  # HTTP 200 alone does not establish a terminal status.
                         try:
@@ -359,7 +389,7 @@ class SyncIngress:
                 if upstream.status_code != 200:
                     confirmed = upstream.status_code in TERMINAL_HTTP_STATUSES
                     if confirmed:
-                        raise ServiceError('UPSTREAM_REJECTED', 'Inference rejected by upstream', upstream.status_code)
+                        raise await _stream_rejection(upstream, body['model'])
                     raise ServiceError('UNKNOWN_BACKEND_ACTIVITY', 'Upstream completion is unconfirmed', 503)
                 if (upstream.headers.get('content-encoding', 'identity') != 'identity'
                         or upstream.headers.get('content-type', '').split(';', 1)[0] != 'text/event-stream'):

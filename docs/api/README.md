@@ -182,7 +182,7 @@ print(detail.id, detail.model_extra["endpoints"], detail.model_extra["limits"])
 | 字段 | 读取方式 |
 |---|---|
 | `input`、`output_formats` | 支持的输入类型和输出格式。 |
-| `limits` | 已确认的限制和默认值。`max_request_bytes` 限制完整 JSON 请求体，`max_total_image_bytes` 限制解码后图片的合计字节数。时间单位为秒。上下文长度 `context_window_tokens` 是输入与输出合计可用的 token 数。字段缺失时不能假设无限制。 |
+| `limits` | 已确认的限制和默认值。`max_request_bytes` 限制完整 JSON 请求体，`max_total_image_bytes` 限制解码后图片的合计字节数。时间单位为秒。上下文长度 `context_window_tokens` 是输入与输出合计可用的 token 数。字段缺失时不能假设无限制。Qwen4 的详情省略 `limits.max_output_tokens`，仍可在请求中指定输出上限。引擎按[剩余上下文](MULTIMODAL.md#单次请求的输出预算)校验。 |
 | `endpoints` | 每个键是可调用的完整 POST 路径。`mode` 表示同步或异步，`streaming` 表示是否允许 `stream=true`。`streaming_timeouts` 见[生成模型同步超时](#生成模型同步超时)。各入口的 `required` 与 `optional` 分别列出必填字段和可调选项。点号表示嵌套字段，例如 `text.format` 写成 `{"text":{"format":{"type":"json_object"}}}`。 |
 | `exactly_one_of`、`at_most_one_of` | 在对应入口的必填条件之外，前者要求组内恰好传一个有效值，后者允许至多一个。 |
 | `task_result` | 仅异步模型提供。用提交返回的任务 ID 替换 `path` 中的 `{ident}`，通过 GET 查询。成功时按 `result_pointer` 读取内联结果，未内联时按[文件下载流程](#文件上传与下载)处理。 |

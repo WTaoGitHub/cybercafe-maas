@@ -18,7 +18,7 @@ from maas_platform.model_detail import ModelDetail
 from maas_platform.model_ids import MODEL_ID_PATTERN, UNLISTED_MODELS, external_model_id
 from maas_platform.responses_connector import (
     DEFAULT_OUTPUT_TOKENS, MAX_INLINE_IMAGES, RESPONSE_IMAGE_ROLES, TEXT_MODEL as TEXT_KEY, TEXT_OUTPUT_TOKENS,
-    Q4_K_XL_MAX_PIXELS, VISION_MODELS, VISION_OUTPUT_TOKENS, ResponsesRequest, SchemaNode,
+    Q4_K_XL_MAX_PIXELS, VISION_MODELS, ResponsesRequest, SchemaNode,
 )
 from maas_platform.ocr_connector import OCRInput, OCRParameters, OCRResult
 from maas_platform.schemas import (
@@ -465,12 +465,12 @@ for request in (text_chat, vision_chat, S['ResponsesRequest']):
                     temperature='采样温度，范围 0–2。越低越倾向选择高概率词。省略或传 null 时由上游决定。',
                     top_p='按累计概率筛选候选词，必须大于 0 且不超过 1。省略或传 null 时由上游决定。',
                     stream='默认 false，返回一个 JSON 对象。设为 true 时以 SSE 事件流返回。')
-for request, limit in ((text_chat, TEXT_OUTPUT_TOKENS), (vision_chat, VISION_OUTPUT_TOKENS)):
+for request, budget in ((text_chat, f' 1–{TEXT_OUTPUT_TOKENS} 个 token'), (vision_chat, '正整数')):
     request['properties']['messages']['contains'] = role_is('user')
     request['properties']['max_tokens']['deprecated'] = True
     describe_fields(request,
         messages='按对话顺序提交，至少包含一条 user 消息。缺少 user 时 MaaS 返回 422。',
-        max_completion_tokens=f'输出上限为 1–{limit} 个 token。和 max_tokens 最多指定一个非空整数，均未指定时使用 512。',
+        max_completion_tokens=f'输出上限为{budget}。和 max_tokens 最多指定一个非空整数，均未指定时使用 512。',
         max_tokens='OpenAI 已弃用此名称，MaaS 仍兼容。新请求建议使用 max_completion_tokens，两者共用默认上限 512。',
         stream_options='仅 stream=true 时可传对象，只支持 include_usage。',
         chat_template_kwargs='MaaS 扩展。默认关闭思考，可省略或指定 enable_thinking=false。')
@@ -496,13 +496,13 @@ TEXT_LIMITS = (
     '已无生成空间，返回 `400 UPSTREAM_REJECTED`，请缩短输入。\n'
 )
 VISION_BUDGET = (
-    f'{VISION_CHAT_MODEL} 的上下文上限为 33,792 token，输入（含图片和消息模板）与输出合计不能超过此值。'
+    f'{VISION_CHAT_MODEL} 的上下文上限为 33,792 token。MaaS 接受正整数，由引擎检查输入（含图片和消息模板）与申请的输出之和，另预留 8 个位置。超出时返回 400 UPSTREAM_REJECTED，请缩短输入或调低输出上限。'
 )
 VISION_LIMITS = (
     '- Chat 与 Responses 在每个就绪实例上共享 2 路并发。\n'
     f'- {VISION_BUDGET}\n'
-    '- 输出上限默认为 512，最多可设为 8,192。要留足 8,192 token，输入最多可占 25,600。'
-    '例如，若 60 张图连同文字和模板共占 26,820 token，最多还剩 6,972。图片张数相同，输入量也可能不同。\n'
+    '- 输出上限默认为 512。申请 8,192 token 时，输入最多可占 25,592。'
+    '例如，若 60 张图连同文字和模板共占 24,884 token，最多可申请 8,900。图片张数相同，输入量也可能不同。\n'
 )
 for field in CHAT_TOKEN_LIMITS:
     text_chat['properties'][field]['description'] += TEXT_BUDGET
@@ -529,8 +529,7 @@ describe_fields(responses_request,
           f'{VISION_CHAT_MODEL} 的消息数组可省略 user 消息，仅 user 和 assistant 消息可含图片，'
           '每次请求合计最多 60 张。违反角色限制时 MaaS 在派发前返回 422 SYNC_INPUT，param 为 input。',
     instructions='可选的非空指令字符串，用于指定本次回复的要求。',
-    max_output_tokens='请求上限为正整数，默认 512。'
-                      f'{TEXT_MODEL} 最多输出 2048 token，{VISION_CHAT_MODEL} 最多输出 8192 token。' + TEXT_BUDGET + VISION_BUDGET,
+    max_output_tokens='请求上限为正整数，默认 512。' + TEXT_BUDGET + VISION_BUDGET,
     store='仅允许 false（默认值），不保存响应，不支持按 ID 续聊。',
     text=f'默认普通文本。{TEXT_MODEL} 仅支持 text.format.type=text，{VISION_CHAT_MODEL} 还支持 json_object 和 json_schema。',
     reasoning='默认关闭思考，仅支持 effort=none。不能与 chat_template_kwargs 同时传入对象，空对象也算已传入。',

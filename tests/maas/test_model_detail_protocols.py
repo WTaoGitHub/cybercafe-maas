@@ -42,7 +42,7 @@ def capabilities(name, *, meta=None, runtime=None, byte_limit=10 * MIB):
     return build_capabilities(name, model, context_window(meta), settings).model_dump(exclude_none=True)
 
 
-@pytest.mark.parametrize('name,example,size', [(VISION_CHAT_MODEL, 'qwen4', 1163), (PP, 'pp-ocrv4', 1138)])
+@pytest.mark.parametrize('name,example,size', [(VISION_CHAT_MODEL, 'qwen4', 1138), (PP, 'pp-ocrv4', 1138)])
 def test_accepted_examples(name, example, size):
     expected = json.loads((EXAMPLES / (example + '.json')).read_text())
     snapshot = capabilities(name, meta={'n_ctx': 33792, 'private': 'hidden'})
@@ -88,7 +88,12 @@ def test_text_capabilities():
 @pytest.mark.parametrize('name', [TEXT_MODEL, VISION_CHAT_MODEL])
 def test_generation_limits_match_both_protocols(name):
     result = capabilities(name)
-    high = result['limits']['max_output_tokens']
+    if name == VISION_CHAT_MODEL:
+        assert 'max_output_tokens' not in result['limits']
+        high, invalid = 30960, 0
+    else:
+        high = result['limits']['max_output_tokens']
+        invalid = high + 1
     default = result['limits']['default_output_tokens']
     chat = chat_input if name == TEXT_MODEL else lambda body: vision_chat_input(body, 10 * MIB)
     request = dict(model=name, messages=[{'role': 'user', 'content': 'Hello'}])
@@ -96,14 +101,14 @@ def test_generation_limits_match_both_protocols(name):
     for field in result['endpoints'][CHAT]['at_most_one_of']:
         assert chat({**request, field: high})['max_tokens'] == high
         with pytest.raises(ServiceError):
-            chat({**request, field: high + 1})
+            chat({**request, field: invalid})
     with pytest.raises(ServiceError):
         chat(dict(request, max_tokens=1, max_completion_tokens=1))
     response = dict(model=name, input='Hello')
     assert responses_input(response, 1024)['max_output_tokens'] == default
     assert responses_input(dict(response, max_output_tokens=high), 1024)['max_output_tokens'] == high
     with pytest.raises(ServiceError):
-        responses_input(dict(response, max_output_tokens=high + 1), 1024)
+        responses_input(dict(response, max_output_tokens=invalid), 1024)
 
 
 @pytest.mark.parametrize('name', [TEXT_MODEL, VISION_CHAT_MODEL])

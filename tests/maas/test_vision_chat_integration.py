@@ -40,7 +40,7 @@ def test_native_multimodal_and_metering(models, stream, include_usage, name, fmt
     photos = [photo(), photo()]
     photos[1]['image_url']['detail'] = 'auto'
     parts = [{'type': 'text', 'text': 'Return JSON.'}, *photos]
-    body = {**BODY, 'model': name, 'messages': [message(parts)], 'stream': stream, 'max_completion_tokens': 8192}
+    body = {**BODY, 'model': name, 'messages': [message(parts)], 'stream': stream, 'max_completion_tokens': 30960}
     if include_usage:
         body['stream_options'] = {'include_usage': True}
     if fmt:
@@ -53,7 +53,7 @@ def test_native_multimodal_and_metering(models, stream, include_usage, name, fmt
         value = json.loads(req.content)
         assert value['model'] == service.model(MODEL)['upstream_model']
         assert value['messages'] == body['messages'] and value.get('response_format') == fmt
-        assert value['max_tokens'] == 8192 and 'max_completion_tokens' not in value
+        assert value['max_tokens'] == 30960 and 'max_completion_tokens' not in value
         assert value['chat_template_kwargs'] == {'enable_thinking': False}
         assert 'min_tokens' not in value and 'input' not in value
         if stream:
@@ -144,7 +144,7 @@ def test_reject_before_dispatch(models):
     assert client.post('/gpustack/v1/chat/completions', headers=headers(), json=BODY).status_code == 422
     img = photo()
     for extra in [
-        {'min_tokens': 0}, {'max_tokens': 8193}, {'max_completion_tokens': 1, 'max_tokens': 2},
+        {'min_tokens': 0}, {'max_tokens': 0}, {'max_tokens': True}, {'max_completion_tokens': 1.5}, {'max_completion_tokens': 1, 'max_tokens': 2},
         {'seed': -1}, {'seed': 2147483648, 'stream': True},
         {'seed': True}, {'seed': '42'}, {'seed': 1.0},
         {'stream_options': {'include_usage': True}}, {'chat_template_kwargs': {'enable_thinking': True}},

@@ -576,7 +576,7 @@ def test_9b_context_budget_documentation():
     assert formula not in schemas['VisionChatRequest']['properties']['max_completion_tokens']['description']
 
 
-@pytest.mark.parametrize('model,limit', [(TEXT_MODEL, 2048), (VISION_CHAT_MODEL, 8192)])
+@pytest.mark.parametrize('model,limit', [(TEXT_MODEL, 2048), (VISION_CHAT_MODEL, 30960)])
 @pytest.mark.parametrize('path', [CHAT, RESPONSES])
 @pytest.mark.parametrize('external', [False, True])
 def test_qwen_request_options(qwen_requests, path, model, limit, external):
@@ -598,13 +598,13 @@ def test_qwen_request_options(qwen_requests, path, model, limit, external):
     for value in (1, limit):
         forwarded = check_request(validator, path, {**base, length: value, 'temperature': 0, 'top_p': 1})
         assert forwarded[forwarded_length] == value and 'max_completion_tokens' not in forwarded
-    invalid = [{length: 0}, {length: limit + 1}, {'temperature': 2.1}, {'top_p': 0}, {'stream': 'true'},
+    invalid = [{length: 0}, {length: True}, {length: 1.5}, {'temperature': 2.1}, {'top_p': 0}, {'stream': 'true'},
                {'chat_template_kwargs': {'enable_thinking': True}}, {'reasoning_effort': 'none'},
                {'n': 1}, {'stop': '.'}, {'tools': []}, {'unknown': None}]
     if chat:
         valid = [{'max_tokens': limit}, {'max_tokens': None, 'max_completion_tokens': 64},
                  {'stream': True, 'stream_options': {'include_usage': True}}]
-        invalid += [{'max_tokens': 1, 'max_completion_tokens': 1}, {'max_tokens': limit + 1},
+        invalid += [{'max_tokens': 1, 'max_completion_tokens': 1}, {'max_tokens': -1},
                     {'stream_options': {}}, {'stream': True, 'stream_options': {'include_obfuscation': False}},
                     {'store': False}, {'reasoning': {'effort': 'none'}}, {'max_output_tokens': 1}]
         if model == TEXT_MODEL:
@@ -632,7 +632,9 @@ def test_qwen_request_options(qwen_requests, path, model, limit, external):
                 invalid.append({'text': {'format': {'type': 'json_object', **extra}}})
     assert 'seed' not in defaults
     if model == TEXT_MODEL:
-        invalid += [{'seed': 0}, {'seed': 42}]
+        invalid += [{length: limit + 1}, {'seed': 0}, {'seed': 42}]
+        if chat:
+            invalid.append({'max_tokens': limit + 1})
     else:
         for seed in (None, 0, 42, 2147483647):
             request = {**base, 'seed': seed}
