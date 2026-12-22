@@ -2,6 +2,8 @@
 
 2026-12-22 · [#154](https://github.com/WTaoGitHub/cybercafe-maas/issues/154) · [计时规则](../../docs/api/README.md#生成模型同步超时) · [复测脚本和步骤](../../tests/maas/fixtures/README.md#qwen4-同步长输出)
 
+本文记录切换前的隔离实验。同日完成的[现役部署与长输出验收](LIVE.md)单独记录。
+
 ## 验收范围
 
 在新 PC 上，客户端经仅监听回环地址的候选 Nginx 和 MaaS API 调用现役 GPUStack 2.2.3 的逻辑模型入口。模型为 `Qwen4-35B-A3B-Lite-EDL`。测试项目、数据库和模型发布目录独立，每组两笔请求，使用两个静态名额。实际推理通过 GPUStack 调度。未切换现役入口，未验证动态容量调节或下游网关。

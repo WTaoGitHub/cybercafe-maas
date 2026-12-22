@@ -1,10 +1,10 @@
 # 同步推理超时设计与模型配置
 
-2026-12-22 · [决议 #154](https://github.com/WTaoGitHub/cybercafe-maas/issues/154) · [实现 adbd9692](https://github.com/WTaoGitHub/cybercafe-maas/commit/adbd9692e00dd339bc6e0c2c6eb8916d386ff7b5) · [新 PC 验收](../../results/sync-timeouts-20261222/REPORT.md)
+2026-12-22 · [决议 #154](https://github.com/WTaoGitHub/cybercafe-maas/issues/154) · [实现 adbd9692](https://github.com/WTaoGitHub/cybercafe-maas/commit/adbd9692e00dd339bc6e0c2c6eb8916d386ff7b5) · [隔离验收](../../results/sync-timeouts-20261222/REPORT.md) · [新 PC 现役验收](../../results/sync-timeouts-20261222/LIVE.md)
 
 **按模型设置一次同步推理的总时限。流式请求再限制首次正文等待和两段正文之间的停顿。** 同一模型的 Chat Completions 与 Responses 共用这些配置。非流式请求可以用完整的执行预算等待最终响应。异步 OCR 继续分别管理单次执行和整项任务的期限。
 
-本文区分三类数值。**仓库配置**是代码和清单的行为，**现场值**是指定时间的运行快照，**规划值**用于评估未来变更。2026-12-22 在新 PC 完成了隔离验收，未切换现役服务。当时现役 Qwen4 总时限仍为 120 秒，客户入口读取时限仍为 125 秒。调用方应查询目标环境的 [模型详情](MODEL-DETAIL.md) 确认实际版本。
+本文区分三类数值。**仓库配置**是代码和清单的行为，**现场值**是指定时间的运行快照，**规划值**用于评估未来变更。2026-12-22 在新 PC 完成隔离验收后，已切换现役 MaaS 服务。Qwen4 总时限从 120 秒调整为 300 秒，两个生成入口的 Nginx 读取时限从 125 秒调整为 330 秒。调用方应查询目标环境的 [模型详情](MODEL-DETAIL.md) 确认实际版本。
 
 - 需要接入模型时，直接看[配置示例](#configure)和[发布检查](#rollout)。
 - 需要排查中断时，先看[请求经过的代理](#gateway)、[计时规则](#clocks)和[错误处理](#errors)。
@@ -267,7 +267,9 @@ curl --fail --silent --show-error \
 <a id="verification"></a>
 ## 8. 已验证的结论与复测范围
 
-2026-12-22 在新 PC 上使用回环地址的候选 Nginx、独立 MaaS API、独立数据库和两个静态并发名额，通过现役 GPUStack 路由调用真实 Qwen4。每笔申请 8,192 个输出 token。以下摘录自[十笔验收明细](../../results/sync-timeouts-20261222/REPORT.md)。
+**现役验收。** 通过新 PC 客户入口验证了 Qwen4 的 Chat 和 Responses 流式、非流式长输出。四种组合均有达到 8,192 个输出 token 的样本。实测均在 120 秒内结束，超过旧时限的验证来自下方隔离实验。详见[现役发布和逐笔结果](../../results/sync-timeouts-20261222/LIVE.md)。
+
+**隔离验收。** 2026-12-22 在新 PC 上使用回环地址的候选 Nginx、独立 MaaS API、独立数据库和两个静态并发名额，通过现役 GPUStack 路由调用真实 Qwen4。每笔申请 8,192 个输出 token。以下摘录自[十笔验收明细](../../results/sync-timeouts-20261222/REPORT.md)。
 
 | 条件 | 流式结果 | 非流式结果 |
 |---|---|---|
