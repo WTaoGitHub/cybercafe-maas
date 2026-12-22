@@ -6,7 +6,7 @@
 
 ## 当前有效
 
-- [E18 · MaaS 内部统一诊断日志](MAAS-LOGGING.md)说明按请求号、任务号和执行摘要排障的方法、字段与脱敏规则、分阶段实施和验收计划。[#156](https://github.com/WTaoGitHub/cybercafe-maas/issues/156) 仅完成设计，未实现。
+- [E18 · MaaS 内部统一诊断日志](MAAS-LOGGING.md)已按评审收窄首版。保留关键业务关联和按 ID 查询，规定锁外投递、流式结算保护及[性能与故障验收](MAAS-LOGGING.md#8-验收与回退)。[#156](https://github.com/WTaoGitHub/cybercafe-maas/issues/156) 仅更新设计，未实现。
 - [同步推理超时设计与模型配置](SYNC-INFERENCE-TIMEOUT.md)记录 GPUStack 代理路径、时限选值依据、分阶段计时规则和新模型验收方法。
 - [HTML总览](ROADMAP.html)：设计、实施计划、路线图和组件架构图。
 - [详细设计](DESIGN.md)：固定GPUStack v2.2.3、复用边界和最小任务层。

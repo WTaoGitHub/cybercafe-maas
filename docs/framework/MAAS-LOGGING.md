@@ -1,260 +1,176 @@
 # E18 · MaaS 内部统一诊断日志
 
-2026-12-22 · [Issue #156](https://github.com/WTaoGitHub/cybercafe-maas/issues/156) · **已确认范围，详细设计待评审。未实现、未部署，未调整排期。** 现状依据仓库 `f461e1d3` 和已归档的环境验收。下文的模块、字段、命令、参数和验收数字都是拟议方案。
+2026-12-22 · [Issue #156](https://github.com/WTaoGitHub/cybercafe-maas/issues/156) · **首版范围已按评审收敛。仅设计，未实现、未部署、未做性能验收。** 本文替代原方案，未调整其他任务排期。
 
-**运维拿到 MaaS 响应头中的 `X-Request-ID`，应能查出这次请求最后走到了哪一步、哪一步失败、哪些结论还缺证据。** 异步请求也可从任务号反查多次提交和执行尝试。复用现有 Python 进程、标准库 `logging` 和容器日志，不增加常驻服务、日志表、网络端口或客户接口。
+**首版只需让运维用 MaaS 请求号或任务号查到派发尝试、失败阶段和已确认的结算结果。** 日志拥塞时允许缺记录，不能拖住推理、改变任务状态或影响计量。性能和稳定性需按[第 8 节](#8-验收与回退)验证，证据不足时不发布。
 
-[事件与字段](#3-事件契约) · [日志保护](#5-输出脱敏与资源限制) · [排障示例](#6-只读排障工具) · [实施计划](#7-实施计划) · [验收与回退](#8-验收与回退)
+[范围](#1-首版取舍) · [事件](#3-事件与字段) · [关键路径](#4-推理与结算保护) · [输出保护](#5-输出与故障隔离) · [查询](#6-按标识分步排障) · [实施计划](#7-实施计划)
 
-## 1. 先看一个容易误判的请求
+## 1. 首版取舍
 
-[12 月 22 日客户入口复测](../../results/qwen4-output-20261222/KC.md)中，客户在 30.186 秒收到 502，MaaS 在 201.05 秒完成同一次 Chat 生成并保存收据。另一次 Chat 已返回 200，流中途断开，MaaS 无法确认推理结束，记录 `UNKNOWN`，没有成功收据。两次都要保留各层各自的事实。
+[客户入口复测](../../results/qwen4-output-20261222/KC.md#计量与复核)中，四笔非流式调用在客户端返回 5xx，MaaS 均成功生成并保存收据。另一次流式 Chat 已返回 200，断开后推理结果无法确认，MaaS 记为 `UNKNOWN`。因此要分开记录上游协议终态、业务库的执行结果和收据写入情况。客户实际收到了什么，需由调用方核对。
 
-| 运维要问什么 | 由谁回答 | 不能据此推出什么 |
-|---|---|---|
-| 请求是否进入 MaaS，应用发送了什么 | API 记录入口、响应头状态、最后一次响应发送或异常 | 应用发送返回不能证明客户收到了结果，查无记录也不能证明请求没来 |
-| 是否允许派发，何时开始调用 GPUStack | 额度决策、派发事务和 HTTP 客户端调用起点 | 获得额度不保证事务提交，发起调用不保证 GPUStack 收到 |
-| 是否收到了有效终态 | Chat、Responses、OCR 各自的校验逻辑 | HTTP 200、首段正文、连接关闭均不能单独证明成功 |
-| 是否写入结果和收据 | 原业务事务的实际更新结果和提交确认 | MaaS 的收据不能证明下游已扣费。提交未确认时不能断言未写入 |
+| 首版保留 | 本次削减 |
+|---|---|
+| API、异步执行器、容量观察器共用字段白名单、有界队列和后台输出 | 不新增服务、日志表、端口、外部依赖或独立 HTTP 中间件 |
+| 请求号与任务号映射、已有额度和发送记录、一次结算摘要、必要失败记录 | 取消常规请求开始与结束两条通用事件。不逐笔记录成功轮询、下载、用量查询或健康检查 |
+| 使用原解析器已有的终态和超时判断 | 推迟 HTTP 全程收发状态机、逐段计时扩展和发送完成判定。不上报每个输出片段 |
+| 单队列满时丢弃并计数、单条大小限制、容器轮转 | 推迟优先级、预留队列位置、按字节动态分配及复杂重试策略 |
+| 只读工具按一个标识过滤，按需再次读取。旧格式只覆盖已确认的排障依赖 | 推迟全窗口索引、进程序号和去重冲突检测 |
+| 保留现有告警及关键任务状态变化 | 不增加批量过期逐条追踪、恢复快照或全局异常接管。不扩到采样、日报、调节器 |
 
-### 取舍依据
+[原设计](DESIGN.md#L123)已要求关联请求、任务与尝试，[1,562 笔实测](../../results/qwen4-lan-20261216/README.md#对账)证明现有执行摘要可复用。按[耐久测试第 6 小时](../../results/maas-endurance-20261127/REPORT.md#L16)的 15,272 笔同步、6,134 笔异步，原方案按每笔 6 条和 9 条估算，合计 146,838 条。原查询上限 5 万条约覆盖 20 分钟，还没计入[每 120 或 500 毫秒一次的测试轮询](../../scripts/maas/runtime/endurance_24h.py#L157)。这是原方案的量级估算，不代表现役日志产量。
 
-- [原始设计](DESIGN.md#L123)已要求按请求、任务和尝试关联。[1,562 笔实测](../../results/qwen4-lan-20261216/README.md#对账)验证了现有同步关联方法。[异步提交](../../maas_platform/api.py#L209)目前返回任务号，[执行器](../../maas_platform/worker.py#L99)按任务号工作，缺少将请求号和任务号一起保存的诊断事件。
-- [通用 503](../api/README.md#同步推理的-429-和-503)可能出现在派发前或保存结果时。[异常处理](../../maas_platform/api.py#L130)只记请求号。补充失败阶段和提交结果能缩小排查范围。只打开访问日志无法补全这些信息。
-- 当前[一套 MaaS 共用一个任务库](../../deploy/maas/MODEL-ONBOARDING.md#长期架构决策)。[控制平面清单](../../deploy/maas/control-plane/README.md)记录了多个独立进程，[装机预检](../../deploy/maas/NEW-PC-ROLLOUT.md#执行阶段与验收门槛)为 8 逻辑 CPU、约 15 GiB 内存。这些数据不代表当前余量。尚无生产日志量、日常排障工时或集中检索收益的实测数据，先用按需读取和有界轮转。
-- [GPUStack 2.2.3 的原生网关和实例日志](../../results/ovisocr3/20261218-cold-start/REPORT.md)可供独立核对。遵守 [E8 交互边界](ENHANCEMENTS.md#e8-231-interaction-boundary)，不新增请求头、worker 回调、私有状态读取、引擎直连或网关改写。KC、KeyCompute 的日志不纳入采集。上游或下游未提供统一标识时，按时间得到的匹配只能标为候选。
+继续遵守 [E8 交互边界](ENHANCEMENTS.md#e8-231-interaction-boundary)。只记录 MaaS 已有事实。不增加 GPUStack 请求、修改路由、直连引擎、收集 worker 私有状态或接入 KC、KeyCompute 日志。缺少共同 ID 时不按时间猜测归属。
 
-### 覆盖范围
-
-首批覆盖 `maas-core` 的 API、异步执行器和容量观察器。API 覆盖 Chat、兼容 Chat、Responses、任务和快捷 OCR。查询、文件、用量、模型和运维接口只记通用 HTTP 摘要，取消任务额外记状态变更。健康检查仅记失败。[恢复探针](../../maas_platform/cli.py#L44)由独立的 `resume` 命令运行，保持原输出。复用路径如产生诊断事件，应标记为探针，三个常驻容器的日志不保证包含它们。
-
-采样、日报和副本调节进程可在验证首批效果后复用输出模块，首批不迁移其业务事件。保持[运维写前日志](../../deploy/maas/control-plane/stacks/maas-ops/README.md)、审计记录、[指标和告警文件](../../maas_platform/observe.py)、命令行标准输出各自的格式和留存规则。写前日志用于崩溃后核对操作是否已执行，不能随诊断日志轮转。
-
-## 2. 模块与数据流
+## 2. 组件边界
 
 ```text
-MaaS API                      异步执行器                  容量观察器
-请求、派发、结算、响应          领取、派发、完成、恢复        额度发布、告警变化
-   │                              │                           │
-   └──────────── 每个进程各自调用同一份诊断模块 ───────────────┘
-                       字段校验 → 有界队列 → 单行 JSON
-                                      ↓
-                         本进程标准错误 → Docker 轮转
-                                      ↓
-                    运维按需读取时间窗 → 本地只读查询工具
+现有业务逻辑 → 暂存必要标量 → 释放相关业务锁 → 尝试入队
+                                                  ↓
+                              进程内写线程 → 标准错误 → Docker 轮转
+                                                          ↓
+                                             运维按时间窗和 ID 查询
 ```
 
-| 拟新增位置 | 职责 | 边界 |
-|---|---|---|
-| `maas_platform/diagnostics.py` | 提供 `configure(role)`、`emit(event, …)`、`shutdown()`，统一事件白名单、级别、编码、丢失计数和输出 | 只依赖标准库与纯函数。禁止反向导入 API、任务服务、数据库或读取请求正文 |
-| `maas_platform/http_diagnostics.py` | 观察 HTTP 开始、发送与断开，保存请求范围内的时间点和已知错误 | 没有鉴权、计量、状态判定或重试职责 |
-| 现有 API、执行器、观察器与业务函数 | 在业务已经作出判断的位置提供字段，沿用 [`attempt_ref`](../../maas_platform/capacity_trace.py) | 不因日志额外查库、读文件、调用 GPUStack 或改变原函数的返回值 |
-| `scripts/maas/log_trace.py` | 接收有界时间窗的日志流，按标识输出脱敏时间线和证据缺口 | 不持有服务密钥，不打开数据库、Docker 套接字或远程连接 |
-
-### 请求上下文与进程隔离
-
-1. HTTP 入口在请求范围内保存一个小对象，包含服务端生成的请求号、固定路由名、当前阶段、时间点和已确认的关联号。沿用 [`api.py`](../../maas_platform/api.py#L104) 的 `req_` 加 32 位小写十六进制格式，生成一次，响应头和错误体复用。保持原接口在异常路径上已有的响应头、状态码和正文行为。
-2. 用显式参数把同一个对象传给同步派发、流式响应和提交逻辑。线程池调用只传所需引用，返回时合并结果。并发请求不共享可变上下文。请求结束即释放，不把请求、异常对象或正文放进输出队列。
-3. 执行器从已领取的任务新建尝试上下文。异步请求可能早已返回，多个请求也可能复用同一任务，禁止把最后一次提交的请求号当作任务唯一来源。观察器独立记录预算代次，即一次额度快照的版本号。
-4. 每个进程启动时初始化一次，导入模块不修改根日志器。嵌入式 `create_app()`、单元测试和 CLI 保留宿主日志所有权。进程退出有界清空队列，容器替换后产生新的进程标识。
-
-## 3. 事件契约
-
-每条事件独占一行 UTF-8 JSON。字段名和枚举用英文。除原容量事件已定义的可空字段外，缺少证据就省略字段，不能把缺失值填成 `0`、`false` 或 `SUCCEEDED`。新增可选字段兼容同版本，改名、改类型或改含义时升级 `v`。下表和后续事件表构成 v1 的允许字段集合，按事件分别校验。
-
-| 字段 | 类型与来源 |
+| 位置 | 拟承担的职责 |
 |---|---|
-| `v, ts, level, role, event` | 必填。整数 `1`，UTC 毫秒时间，`INFO/WARNING/ERROR`，`api/executor/observer`，固定事件名 |
-| `run, seq` | 必填。进程启动时随机生成的 16 位十六进制串、进程内从 1 递增的整数。按产生顺序编号，重启后分开排序。跨进程不可据此比较先后 |
-| `request_id, task_id` | 分别为服务端请求号和库内 `task_` 加 32 位小写十六进制的任务号。只信任服务端生成或授权读取的值。入参路径里形似任务号的字符串不直接采用 |
-| `attempt_ref, attempt` | 执行令牌的 SHA-256 小写十六进制摘要，固定 64 位。同步和异步复用同一算法。`attempt` 是异步领取序号，正整数，不能充当消耗的重试次数 |
-| `route, model, stream, probe` | 路由用代码注册的固定模板或 `unmatched`。模型用校验后的内部逻辑名。后两项为布尔值。探针用 `probe=true` 区分，禁止捏造客户请求号或任务号 |
-| `stage, code, timeout_phase` | 失败位置、已登记错误码和[现有超时阶段](SYNC-INFERENCE-TIMEOUT.md)。未知异常统一归入 `internal`，不插入异常文本。超时阶段仅允许 `connect/first_output/idle/total` |
-| `commit, receipt` | `commit` 为 `ack/no_change/unconfirmed`，分别表示提交已确认、此次无变更、未确认。`receipt` 为 `written/not_written/unknown`，仅描述本次操作是否写入最终收据，禁止用其断言历史收据不存在 |
-| `*_ms` | 非负整数毫秒。除 `task_age_ms` 用同一数据库时钟，其余均用同一进程的单调时钟，不受系统时间校准影响。禁止跨进程相减 |
+| `maas_platform/diagnostics.py`（新增） | 复用 Python 标准库 `logging`。进程启动时配置一次，提供安全投递、后台编码和有时限的退出。不反向导入业务模块 |
+| [API](../../maas_platform/api.py#L104)、[同步入口](../../maas_platform/sync_ingress.py#L230)、流式解析器 | 复用服务端请求号，按请求暂存事实。同步入口对象由多个请求共享，不能在对象上存当前请求信息 |
+| [任务服务](../../maas_platform/service.py)、[执行器](../../maas_platform/worker.py#L93) | 受理后关联任务，每次领取独立关联尝试。业务函数保留原返回值和异常，日志不额外查库 |
+| [容量观察器](../../maas_platform/capacity_observe.py#L268)与[准入逻辑](../../maas_platform/capacity_admission.py#L210) | 迁移已有事件，保留额度版本、决策时间与计数，不改变发布周期和准入算法 |
+| `scripts/maas/log_trace.py`（新增） | 只读标准输入，输出匹配的脱敏摘要，不访问数据库、远端或 Docker 套接字 |
 
-`stage` 选用 `receive/auth/validate/prepare/admission/queue/dispatch/upstream/decode/persist/respond/recover/internal`。进入高风险操作前更新阶段，首次失败立即冻结。若后续清理或提交也失败，各记对应阶段，不用最后发生的错误覆盖原故障。鉴权拒绝、校验拒绝、正常完成和额度变化用 INFO，超时、断连、未确认执行及观察告警用 WARNING，内部异常、写入失败用 ERROR。正常路径不按请求抽样，不逐字、逐帧、逐页或逐次心跳打印。
+只在[三个部署进程](../../deploy/maas/control-plane/stacks/maas-core/compose.yaml)的启动入口启用。模块导入、嵌入式应用和单元测试不改宿主的日志配置。保留 [CLI 恢复探针](../../maas_platform/cli.py#L44)的原输出和计量排除规则，常驻容器日志不保证包含独立命令的探针。保持[监控文件](../../maas_platform/observe.py)、业务账本、审计记录和[副本调节写前日志](../../deploy/maas/control-plane/stacks/maas-ops/README.md)的格式及留存规则。
 
-请求开始时仅有固定路径的推理和提交端点可按白名单识别。未匹配的路径、方法名和非法模型名都归入固定类别。通过鉴权的任务详情与取消处理可从已读取的任务行取得 `task_id`，写入 `request_ended`。异步未领取时没有尝试号，领取后每条尝试事件都带 `task_id + attempt_ref`。同步客户请求通过准入后同时带 `request_id + attempt_ref`。
+## 3. 事件与字段
 
-### 关联关系
+每条新事件为一行 UTF-8 JSON。必填 `v=1`、`ts`（事件发生时的 UTC 毫秒时间）、`role`（`api/executor/observer`）、`level` 和固定 `event`。正常结果和业务拒绝用 INFO，超时与结果未知用 WARNING，内部故障用 ERROR。缺失事实省略，原容量字段已有的空值保留。字段按事件放行。
 
-```text
-同步    request_id ──────────→ attempt_ref ──→ 上游观测、同步写入
-异步    多个 request_id ────→ 一个 task_id ──→ 零至多个 attempt_ref
-额度    generation + pool ──→ 同一预算下的多个派发决定
-```
-
-一个请求可能在授权前失败，此时没有尝试号。额度代次和时间都不能代替请求号。`X-Request-ID` 的请求头与返回头含义不同，[快捷 OCR](../api/CONSUMER-OCR.md#L47) 可把客户传号用作备用幂等键。保留原查找顺序和指纹规则，替换[当前明文输出](../../maas_platform/api.py#L221)。首版以返回的服务端请求号关联任务。请求体 `request_id` 仅记 `consumer_id_present` 布尔值。原先依赖客户号明文搜索的运维流程须在切换前迁移，并同步更新快捷入口说明。客户接口字段保持不变。
-
-### 事件与触发点
-
-| 事件 | 发生条件和专有字段 |
+| 事件 | 何时记、记录什么 |
 |---|---|
-| `request_started` | HTTP 请求进入应用，给出 `request_id` 和白名单 `method`。尚未匹配路由时不记录原路径。推理和任务提交记开始，普通查询只记结束 |
-| `request_ended` | 一个 HTTP 请求最多一条。含 `request_id/method/route`、已观察到的 `http_status`、`send_state`、`disconnect_seen`、`request_ms` 及已知失败信息。不得推断客户收到的字节或 HTTP 状态 |
-| `task_submitted` | `service.submit` 正常返回后、构造响应前，记录 `request_id/task_id/created` 和当时的 `task_state`。`created=false` 表示同一幂等键命中了旧任务，不重记执行或收据 |
-| `capacity_published` | [观察器发布](../../maas_platform/capacity_observe.py#L271)确认。保留 `generation/observed_at/detected_at/commit_ack_at/global/pools` 和原有秒单位、各池数量字段 |
-| `capacity_admission` | [准入决定](../../maas_platform/capacity_admission.py#L210)保留 `gate/decision/decision_at/generation/pool`、占用与上限数组、等待数和原关联字段。门控点为 `sync/async_claim/async_dispatch`。原有可空字段保持可空。事务内决策不写 `commit=ack` |
-| `task_claimed / task_deferred / task_cancel_updated / task_recovered` | 领取、发送前归还、处理取消、租约恢复的事务退出后。记录可证明的 `task_state/attempt_state/backend_state` 和原因。取消事件只表示已处理请求，`CANCEL_REQUESTED` 仍可能在运行 |
-| `capacity_transport` | 紧邻 [同步](../../maas_platform/sync_ingress.py#L302)或[异步](../../maas_platform/ocr_connector.py#L168) HTTP 调用前，保留 `gate/attempt_ref/start_at` 和原秒单位，增加已有请求号或任务号。无动态额度配置时也记录调用起点，不伪造额度事件 |
-| `upstream_ended` | 一次调用完成、被拒绝或中止时汇总。含 `upstream_status`、`terminal`、`reason`、可用耗时和错误码。`terminal` 区分 `chat_done/response_completed/response_incomplete/response_failed/nonstream_validated/http_rejected/unconfirmed`，按已校验事实赋值 |
-| `sync_settled / task_settled` | 从原业务事务取得 `commit/receipt`。同步另记 `sync_state/outcome`，异步分别记任务、尝试和后端活动状态。事件名表示一次结算操作结束，未确认和无变更也要明确标注 |
-| `batch_summary` | 恢复或过期处理有变更时，记 `kind=recover/expire_sync/expire_queued`、受影响行数 `count` 和未逐条输出的行数 `omitted`，均为非负整数。实际提交前不宣告完成 |
-| `operation_failed` | 未被上述事件解释的异常、任务提交未确认、流收尾异常等。记录具体阶段和固定 `code`。同一异常不在每层重复打印 |
-| `alert_open / alert_resolved / process_started / process_stopped / log_dropped` | 告警只记变化，进程只记生命周期和输出版本。丢失摘要仅附固定 `reason` 和正整数 `count`，禁止回显被丢弃的内容 |
+| `capacity_published / capacity_admission / capacity_transport` | 复用[额度取证字段](DYNAMIC-CONCURRENCY-IMPLEMENTATION.md#降额验收的逐笔取证2026-12-01)，保留 `generation`、池、额度、占用、等待数、`gate/decision`、原时间戳及秒单位。决定、开始调用、GPUStack 实际收到是三件事。只记录前两件 |
+| `task_submitted` | 任务和快捷 OCR 共用。记录 `request_id/task_id/created/task_state`，`created=false` 指同一幂等键复用已有任务，不新增一次执行 |
+| `task_claimed / task_deferred` | 任务领取或未发送归还得到确认时，记 `task_id/attempt/attempt_ref` 和已知状态、原因。领取序号不能代替重试预算 |
+| `sync_settled / task_settled` | 合并一次上游观测和本次结算，不另发上游结束事件。同步记 `sync_state/outcome`，异步分别记 `task_state/attempt_state/backend_state`。两者都带已知的 `commit/receipt` 和关联标识 |
+| `operation_failed` | 没有结算摘要能说明的错误，如受理前拒绝、入口校验、结果组装或提交异常。仅记已知的阶段、固定错误码、已取得的标识及应用已知状态码。同一失败只由一处报告 |
+| `log_dropped` | 恢复输出后汇总原因和丢失条数，不能回显原文。原有进程启动、告警变化和运行错误保留安全字段，不扩成新的事件体系 |
 
-[容量日志](DYNAMIC-CONCURRENCY-IMPLEMENTATION.md#降额验收的逐笔取证2026-12-01)保留原字段含义，包括 `global_async/pool_total/pool_async/pool_sync_waiting/project_total`。容量发布事件的 `global` 是对象，准入事件的 `global` 是二元数组，按事件名分开验证。其他进程错误、额度变化和现有执行器运行日志逐条登记固定事件与允许字段。未登记内容禁止自动透传。
+**关联方式。** 同步客户请求用 `request_id → attempt_ref`，异步用 `request_id → task_id → attempt_ref`。`request_id` 来自服务端返回的 `X-Request-ID`，`task_id` 取自业务库。`attempt_ref` 复用[执行令牌摘要](../../maas_platform/capacity_trace.py#L11)，关联同一次执行。多个请求可复用一个任务，一个任务可有多次尝试。未获得的标识不能补造。
 
-## 4. 各路径如何记录
+**结算含义。** `commit=ack/no_change/unconfirmed` 分别表示已确认变更、此次未变更、无法确认。`receipt=written/not_written/unknown` 仅描述本次写入。成功事件和收据可能不同，必须依据实际写入分支和提交确认。未确认时不能断言没有收据。任务、同步活动和计量仍以原库为准。
 
-### 4.1 HTTP 与流式响应
+**可选字段。** 仅从原逻辑取已校验的 `model`、`stream`、`probe`、`upstream_status`、`terminal`、`stage`、`code`、`timeout_phase`。失败阶段区分鉴权、校验、准备、准入、派发、上游、解析、保存和返回，不能确定时记 `internal`。超时阶段沿用[现有规则](SYNC-INFERENCE-TIMEOUT.md)。耗时只用已有的同一单调时钟起止点，缺一端就省略。禁止把代理耗时当作引擎生成耗时。
 
-ASGI 是应用和 Python HTTP 服务器交换请求与响应消息的接口。给 [`create_app`](../../maas_platform/api.py#L72) 使用的 FastAPI 应用加一层最外侧的 ASGI 观察逻辑，可用薄子类包装 `super().__call__`，保留 `.state/.routes/.openapi()` 和生命周期。现有 `call_next` 返回时正文可能还在发送，不能在此时结束计时。
+## 4. 推理与结算保护
 
-- 仅处理 HTTP。原请求 ID 中间件复用入口生成的 ID，保留缓存控制。被动包装原 `receive/send`，只看消息类型、状态、`more_body` 和时间。绝不主动多读一次、缓存响应、修改正文或改变取消传播。
-- `http.response.start` 的 `send` 返回后记应用状态码。`send_state` 从 `not_started` 到 `headers`，最后一个正文消息的 `send` 正常返回后为 `body_returned`。发送抛错为 `send_failed`，中途取消且未发完为 `cancelled`。最后一次发送已返回后发生的内部异常另记，禁止倒推客户断开。
-- 仅在最后一段返回前实际观察到外层 `http.disconnect` 或明确的断连异常时设置 `disconnect_seen=true`。未观察到不证明连接正常，取消、超时、缺终帧也不能直接归因客户。请求退出的 `finally` 只发一次摘要，不吞业务异常。
-- [请求大小限制](../../maas_platform/limits.py#L18)直接返回 413，校验失败走 422，鉴权失败可能没有模型。各处理点只补充错误码和阶段，不解析响应正文。通用异常处理器可能已发送 503 又向上抛出异常，仍按实际发送记录。入口代理在请求到应用前拒绝的流量不在记录范围。
+### 4.1 释放数据库锁和文件锁后再投递
 
-### 4.2 同步派发和收尾
+[同步准入](../../maas_platform/sync_ingress.py#L106)、[异步领取](../../maas_platform/service.py#L350)、[发送前检查](../../maas_platform/service.py#L413)和[额度发布](../../maas_platform/capacity_observe.py#L28)都要取得 `maintenance` 同一行的锁。持锁者多做一步，其余请求就可能多等一步。
 
-1. [`SyncIngress`](../../maas_platform/sync_ingress.py) 在校验、准备输入、等待准入、调用 GPUStack、校验输出、保存结果的实际位置更新阶段。准入成功返回后绑定 `attempt_ref`。若在调用前失败，保留原始阶段，不能补造 `capacity_transport`。
-2. 非流式调用在读完并校验响应后记录上游观测，仍由 `_infer` 的 `finally` 完成结算。开流失败走 `_open_stream` 的清理路径。已开流时由现有解析器汇总终态，不另起读取者。
-3. [流式 Chat](../../maas_platform/chat_stream.py#L129) 必须先收到合法的 `stop/length` 再收到 `[DONE]`。[Responses](../../maas_platform/responses_stream.py#L20) 按同一响应的已验证终态事件记录，单独 `[DONE]` 不算完成。`response.incomplete` 的计量取决于[已有模型和截断规则](../../maas_platform/responses_connector.py#L230)，不在日志层重新判定。
-4. 正常流在发出终帧前可能已经完成结算。若发送失败，保留已提交的结果和响应发送失败两个事实。未结算的流仍走 [`SyncStreamResponse.__call__`](../../maas_platform/chat_stream.py#L108) 原有的关闭和释放逻辑。日志不得再调用 `finish`、再释放执行名额或延长超时。
-5. [`SyncIngress.finish`](../../maas_platform/sync_ingress.py#L212) 的返回值表示本次执行是否已被阻止。取 `UPDATE … RETURNING` 实际行的 `state/outcome` 和本次是否调用 `persist`，正常退出事务后才发 `commit=ack` 的 `sync_settled`。`COMPLETED` 可能对应 `REJECTED`，探针可能成功且无收据。无更新时不宣称新结算，保留[受保护的 UNKNOWN](../../maas_platform/migrations/024_record_only_unknown.sql)。
+1. 在决定发生时仅暂存时间、数字、状态和关联所需的标量。禁止在锁内做日志专用的摘要计算、格式化、JSON 编码、队列操作或 I/O。把[当前准入编码](../../maas_platform/capacity_admission.py#L210)迁出锁，不能把已编码字符串再交给后台编码一次。执行令牌仅在原调用范围内用于计算摘要，不能进入队列。
+2. 原事务正常或异常退出、外层业务锁释放后，按原决策时刻尽力投递。拒绝路径即使回滚也保留决定，`authorized` 只说明当时允许派发。原本因提交未确认而禁止发送的路径继续禁止发送。不要为了日志新增 SQL、重读状态、改变锁顺序或缩小锁范围。
+3. [异步结果保存](../../maas_platform/service.py#L607)外层有[跨进程文件锁](../../maas_platform/artifacts.py#L20)，数据库提交后仍可能持锁。由调用方在装饰器返回或抛出、文件锁已释放后投递。上传与内联提交也遵循相同原则。沿用[共享写锁观察结论](../issues/OBS-20261030-001.md)，不改锁实现。
 
-### 4.3 异步提交、重试和恢复
+一次[异步领取](../../maas_platform/service.py#L369)可能遍历多个项目和模型。为单次领取暂存的拒绝记录设固定条数上限，按有效配置中的项目与模型组合数核验。超限仅计丢失数，继续原筛选，不得提前结束领取或漏掉后续准入决定。
 
-| 位置 | 记录规则 |
+### 4.2 同步与流式
+
+- 复用[服务端请求号和异常处理](../../maas_platform/api.py#L104)。鉴权、校验、准入失败只记录已知错误。入口代理在到达应用前产生的拒绝不在覆盖范围。禁止额外读取或缓存请求、响应，禁止在 `call_next` 返回时认定流已完成。
+- [`finish`](../../maas_platform/sync_ingress.py#L212)仅暂存 `UPDATE … RETURNING` 的真实状态和本次是否执行收据写入。事务正常退出后才能确认。保留原返回值和异常，不能把返回值当作成功标志。`COMPLETED` 可伴随 `REJECTED`。提交确认丢失后，清理路径的空更新不能覆盖原来的未知结果。
+- 非流式或开流失败，在原收尾、释放已取得的并发名额后记录摘要，也覆盖未启用本地名额限制的路径。正常开流时把记录责任交给该流的响应对象，入口不重复记录。
+- [Chat](../../maas_platform/chat_stream.py#L141)沿用合法结束原因加 `[DONE]` 的判断。[Responses](../../maas_platform/responses_stream.py#L43)沿用类型化终态及[截断计量规则](../../maas_platform/responses_connector.py#L230)。直接复用解析结果和超时阶段，不增加逐片回调、计时、编码或日志。**从 `finish` 返回到设置 `settled` 再到发出终帧之间，不插入日志调用。**
+- 最外层清理完成后再尝试发一条摘要，保持[关闭流、必要时补结算、释放名额](../../maas_platform/chat_stream.py#L108)的顺序。断开、超时或取消只记录实际观察到的事实。日志不再次调用 `finish`、发送响应、修改超时或释放名额。已写入收据也不能证明客户收到了终帧。
+
+### 4.3 异步
+
+| 路径 | 首版记录边界 |
 |---|---|
-| [`submit_task`](../../maas_platform/api.py#L209) | 两个入口共用。新建和幂等复用都记录映射。准备输入失败、同键异体冲突、提交确认丢失时不声称创建了新任务。提交已确认后即使组装响应失败，仍可查到任务号 |
-| [`claim`](../../maas_platform/service.py#L350) 和 [`begin_backend`](../../maas_platform/service.py#L413) | 每次领取产生新尝试号。领取时的额度决策与发送前的二次检查分开。派发意图写入未确认时保留原禁止发送行为。事务内出现 `authorized` 仍不能证明已发送 |
-| [`_defer`](../../maas_platform/service.py#L501) 和 [`cancel`](../../maas_platform/service.py#L313) | 发送前归还记 `attempt_state=DEFERRED`，任务可能是 `QUEUED/CANCELLED/FAILED`。运行中取消只记录实际返回的 `CANCEL_REQUESTED`。取消和归还分别取各自事务提交后的状态 |
-| [OCR 传输](../../maas_platform/ocr_connector.py#L150) | 复用一次传输的原判断。后端活动 `COMPLETED` 仍可能是上游拒绝，或随后解析、结果写入失败。文档和 Ovis 的[恢复探针](../../maas_platform/recovery.py#L16)复用适配器时按 `probe=true` 和同步尝试处理 |
-| [`TaskService.finish`](../../maas_platform/service.py#L608) | 返回真只表示已提交状态变更，也可能是 `RETRY_WAIT/FAILED/CANCELLED`。用事务内已算出的实际状态、错误码和收据写入事实替代执行器的固定 `outcome=success`。失去任务所有权返回假，记 `no_change`，不覆盖新尝试 |
-| [`recover`](../../maas_platform/service.py#L689) | 领取任务的临时执行权到期后，旧尝试可能为 `LEASE_EXPIRED`，任务另进 `RETRY_WAIT`。保留各自状态。原生路由的旧活动可一直 `UNKNOWN`，后续新尝试成功不能改判旧活动 |
+| [任务与快捷 OCR](../../maas_platform/api.py#L209) | 在 `service.submit` 返回后、组装响应前记映射，覆盖[URL 预检复用](../../maas_platform/task_image_url.py#L51)。冲突、准备失败或提交未确认时不猜测任务号 |
+| [领取和发送前归还](../../maas_platform/service.py#L458) | 每次领取用独立摘要。`DISPATCH_DEFERRED` 可能是正常提交后主动抛出的控制信号，不能一律算提交失败。未发送归还不消耗重试预算 |
+| [成功和错误收尾](../../maas_platform/worker.py#L108) | 两条调用路径都只取本次真实变更。`finish=True` 可能对应重试、失败或取消，替换现有固定的 `outcome=success`。失去执行权时记 `no_change`。写结果回滚后可能另走错误收尾，不按摘要丢弃后一次记录 |
+| [取消](../../maas_platform/service.py#L313)与[恢复](../../maas_platform/service.py#L689) | 保留必要状态变化与异常，不增加批量逐行取证。`CANCEL_REQUESTED` 仍可能在执行。旧尝试 `UNKNOWN` 与新尝试成功分列。缺少终态时提示查原任务记录 |
 
-**事务与日志分离。** [数据库上下文](../../maas_platform/db.py#L21)退出时才确认提交。事务内只保存有界的待发字段，退出后投递。嵌套调用由最外层事务拥有者发一次结果。原有事务内的准入观测保持原时间点，禁止等待磁盘。`created=false` 的提交按 `commit=no_change` 标记。明确回滚且本次未写入时用 `no_change` 和错误码区分正常复用。若提交结果不明，记录 `commit=unconfirmed, receipt=unknown`，原异常照常传播。即使提交成功，进程也可能在写日志前退出。排障时以业务库和收据为准，禁止依日志补账、重试、释放配额或隔离 GPU。
+日志丢失或乱序永远不能触发重试、补账或隔离 GPU。不改[未知执行保护](../../maas_platform/migrations/024_record_only_unknown.sql)、幂等、租约和结果发布规则。
 
-批量恢复只暂存前 100 条变更摘要，超出时记省略数量。[批量过期](../../maas_platform/service.py)这类当前只返回影响行数的操作只记数量，禁止为追求覆盖率新增逐行查询。缺少单笔结算时查询工具必须提示核对任务或活动记录。
+## 5. 输出与故障隔离
 
-### 4.4 耗时口径
+**异常隔离从字段提取开始。** 日志所需的取值、上下文更新、校验、摘要、入队和输出都可能失败。只隔离诊断操作自身的普通异常，禁止用大范围异常捕获包住业务函数。原始返回值、业务异常、取消和退出信号照常传播。初始化失败时禁用新增输出，保持安全过滤，不回退到打印原文。
 
-| 字段 | 起止点 |
-|---|---|
-| `request_ms` | API 收到请求至本次请求处理退出，含应用内等待与发送 |
-| `admission_ms` | 同步进入 `_admit` 至允许或拒绝，含等待额度 |
-| `task_age_ms` | 异步从任务创建到本次领取的近似时长。取领取操作已返回的 `updated_at − created_at`，两者是 PostgreSQL 事务时间，负值省略。重试时包含之前的执行，不能叫纯排队耗时 |
-| `upstream_ms` | 本次开始调用 GPUStack 至读到终态、失败或中止，包含传输和上游排队，流式还可能受下游读取速度影响 |
-| `first_output_ms / max_idle_ms` | 同一起点至首段有效正文、相邻有效正文的最大间隔。沿用 [`StreamDeadline`](../../maas_platform/chat_stream.py#L48) 的正文判据，心跳和空片段不算。缺两段正文不填间隔 |
-| `persist_ms` | 本次进入结果保存逻辑至事务提交返回或报错，包括写文件、等待锁与提交时间 |
+- **前台。** 只接受长度受限的标量与已登记容量字段。锁外、非阻塞投递到每进程一个固定长度队列。满时立即丢弃并计数，不等待、不重试、不改用同步打印。队列不持有请求、响应、异常对象、整行数据库记录或可变业务对象。
+- **后台。** 每进程一个写线程负责一次 JSON 编码和标准错误输出。写入时不得持有前台依赖的队列锁、日志处理器锁或业务锁。编码或写入失败只累计丢失数，恢复后限频汇总。禁止递归告警、忙循环或默认 `handleError` 回显。退出在原排空后限时尝试清空，超时可丢尾部，不无限等待写线程或刷新输出。
+- **资源。** 隔离测试起点为每进程 1,024 条、普通事件 4 KiB、容量发布 32 KiB、退出额外等待上限 1 秒。入队前限制字段长度与池数，编码超限丢整条并计数。用最大有效清单核对容量事件不会截断，测实际内存峰值。无预留位和动态字节预算。
+- **脱敏。** 模型取登记名，错误只取固定类别。禁止凭据、客户自填 ID、幂等键、原始令牌、URL、路径参数、提示词、媒体、模型输出、异常原文和堆栈。[同步收据 ID](../../maas_platform/metering.py#L118)含原令牌，禁止输出 `X-Usage-ID/usage_id/source_id` 和完整收据。替换[快捷 OCR 明文日志](../../maas_platform/api.py#L221)，保留[备用幂等键顺序](../api/CONSUMER-OCR.md#L47)，运维改查服务端请求号。
+- **配置。** 限于三个进程。处理已知泄露路径，包括 Uvicorn 默认访问日志的查询串、异常堆栈及 HTTP 客户端的完整 URL。保留安全的故障类别，不批量改第三方异常钩子。迁移日志器时检查父子重复输出及同步备用处理器。监控、CLI 标准输出不变。
+- **留存。** 先核实实际日志驱动、现有上限和故障排查所需时间窗。[清单中显式轮转的是运维代理](../../deploy/maas/control-plane/stacks/maas-core/compose.yaml#L166)，不能据此判断其他容器。只对确有需要的角色试验每文件 20 MiB、最多 3 份。按实际副本数和峰值增长量核对磁盘预算与可查时间，不放宽已有严格限制，不改宿主全局配置。轮转、容器删除或持续故障都可能造成缺口。
 
-`request_ended` 汇总 `request_ms/admission_ms`，`task_claimed` 记录 `task_age_ms`，`upstream_ended` 汇总上游与正文时间，结算事件记录 `persist_ms`。计时对象在开流时交给流响应使用，原请求函数返回时不提前结算。
+## 6. 按标识分步排障
 
-这些时段会重叠，不相加计算总耗时。内存中累计时间点，事件产生时取值。无法取得起止点时留空。视频生成耗时只认进入推理引擎至生成完毕，MaaS 侧时长不能替代，缺引擎证据时为未知。
+拟议工具 `scripts/maas/log_trace.py` 每次只读一个时间窗和一个精确 ID。逐行限长，按事件结构校验后立即丢弃无关行。只保留有限的匹配输出，达到上限时报告截断并建议缩小时间窗。不缓存全量原文、不建全局索引、不落临时文件。首版仅读取 v1 和已核实有消费者的旧容量三类事件及超时记录，旧行缺少的字段保留未知。
 
-## 5. 输出、脱敏与资源限制
-
-### 只允许经过校验的字段
-
-- 事件按固定字段构造，枚举核对取值，ID 核对来源、格式和长度，模型及容量池只取注册配置。时间和数量必须为有限非负数。嵌套对象仅允许容量事件已登记的键。未知可选字段丢弃，必填字段不合法则丢弃该事件并计数。禁止把任意字典、字符串、异常或原始日志消息直接放入 JSON。
-- 不记录凭据、项目和用户身份、幂等键、原始执行令牌、客户自填 ID、地址、URL、查询参数、任意路径、请求与响应内容、图片、提示词、模型输出、连接串、异常堆栈。特别是[同步收据 ID](../../maas_platform/metering.py#L118)包含执行令牌，`X-Usage-ID`、`usage_id`、`source_id`、完整收据和用量详情路径也禁止输出。
-- 按[锁定依赖](../../requirements-maas-tested-lock.txt)测试真实进程。API 启动时关闭 Uvicorn 默认访问日志，用经过脱敏的请求摘要替代。给 `uvicorn.error` 单独配置安全输出，保留已登记的启动、停止与故障类别，禁止输出异常文本和参数。执行器与观察器不再依赖根日志器放行全部 INFO。对 `httpx/httpcore`、数据库驱动及异步事件循环的错误也只放行固定类别，捕获进程和线程未处理异常时保留原退出行为。
-- 显式接管旧 `uvicorn.error.capacity_admission` 和 `maas.* / maas_platform.*` 的部署输出，避免父子日志器重复打印。对未迁移的调用点建立固定事件映射，将 `sync_timeout` 的请求号和超时阶段并入现有请求或上游事件，将 `attempt_failed` 的任务号和固定异常类别映射至 `operation_failed`，用 `model_context_omitted` 和固定 `reason` 保留模型详情告警。禁止记录器自身出错时由默认 `handleError` 把原消息、参数或堆栈写回标准错误。防护范围为接入的 MaaS 应用进程，不能据此保证 Nginx、Docker、GPUStack 或下游日志已脱敏。
-
-### 慢输出与丢失
-
-**推理路径不等待写盘。** 生产者只校验允许的原始类型，复制有界字段、赋时间和序号，非阻塞投递给进程内一个后台写线程。写线程负责 JSON 编码和标准错误输出。禁止在持有业务锁时等待线程、队列空间或外部服务，不使用远程日志客户端。
-
-| 项目 | 首轮试验值与行为 |
-|---|---|
-| 每进程队列 | 1,024 条，最后 128 个位置留给异常、结算和请求结束。按计数限制普通事件入队，不等待空位。完全满时连重要事件也可丢弃，不能阻塞请求 |
-| 单条上限 | 一般事件 4 KiB，容量发布最多 32 KiB。投递前限制字符串长度、键数及池数，队列中字段预估总量上限 4 MiB，另测 Python 对象开销。超出时整条丢弃，禁止把截断内容当作完整预算。发布预检须验证现有全量池清单可输出 |
-| 故障 | 按 `invalid/oversize/queue_full/write_failed` 计数。写失败做有界退避，不重放原事件。输出恢复时写 `log_dropped`，持续异常时至多每 60 秒汇总一次，失败继续累计，不递归写日志 |
-| 启停 | 写线程为后台线程。初始化失败时禁用该输出并尝试一次固定告警，不让诊断故障改变业务结果。退出最多等待 1 秒，不延长业务排空时限。强杀和持续堵塞可能丢失队尾及丢失摘要 |
-
-轮转指日志达到大小上限后换新文件并淘汰最旧文件。[现有 Compose](../../deploy/maas/control-plane/stacks/maas-core/compose.yaml#L166)只给运维代理显式配置轮转，核心三角色的有效设置须先核对部署现场。建议仅对这三个服务试用 `json-file`，每容器 `max-size=20m`、`max-file=3`。一套各一个容器的名义文件预算约 180 MiB。按实际实例数、轮转开销和保留的旧容器另计，不改 Docker 全局默认。若已有更严格的空间限制，保留并复测。
-
-每角色实测每分钟日志增长量，用可用日志字节数除以峰值每分钟增长量估算可检索分钟数，再用实际轮转核对。容器删除后不能承诺历史仍可查。故障窗口如需保留，只归档脱敏后的必要证据。尚未确定保留天数，不承诺固定期限。
-
-## 6. 只读排障工具
-
-以下为拟议用法。运维先按 [maas-core 运行手册](../../deploy/maas/control-plane/stacks/maas-core/README.md#运行与依赖)加载原有的两个有序环境文件，使用手册定义的 `core` 函数。`REPO` 指向含工具的受控代码目录，`START/END` 为带时区的起止时间。工具只读标准输入，参数 `--request-id`、`--task-id`、`--attempt-ref` 三选一。仅允许规范的服务端 ID，禁止传原始执行令牌和收据 ID。
+以下是未来用法。受权运维按[运行手册](../../deploy/maas/control-plane/stacks/maas-core/README.md#运行与依赖)核对 API、执行器和观察器的实际容器。对相关容器逐个读取。`START/END` 是带时区的固定起止时间，`REPO` 是含工具的受控代码目录。
 
 ```bash
+# 第一遍用服务端请求号查任务号或同步执行摘要
 ( set -o pipefail
-  core logs --no-color --no-log-prefix --since "$START" --until "$END" api executor capacity-observer 2>&1 |
+  docker logs --since "$START" --until "$END" "$API_CONTAINER" 2>&1 |
     python3 "$REPO/scripts/maas/log_trace.py" --request-id "$REQUEST_ID"
+)
+# 异步示例。取上一步已确认的任务号，重新读取相同窗口
+( set -o pipefail
+  docker logs --since "$START" --until "$END" "$EXECUTOR_CONTAINER" 2>&1 |
+    python3 "$REPO/scripts/maas/log_trace.py" --task-id "$TASK_ID"
 )
 ```
 
-采集前确认目标角色和副本数。将两路输出送入同一解析器，禁止原样回显 Compose 的错误。仅当采集和解析均正常退出时采信结果。管道失败、缺少预期容器或窗口不完整，均需标为采集不全，不能解释为查无记录。
+每一步都要检查管道退出状态。手上已有任务号可直接查执行器，再查 API 中的历次提交。有执行摘要可用 `--attempt-ref` 查单次尝试。读取失败、缺相关容器、两次读取间轮转、缺映射、格式未知、坏行或发生丢失时，提示证据不全，禁止回显原文。相同尝试上的不同结算操作分别展示。没查到不能推断未执行。
 
-1. 对输入先限长再解析，默认最多读取 64 MiB、保留 50,000 条脱敏事件。兼容 v1 JSON 和已知旧格式的 `capacity_published`、`capacity_admission`、`capacity_transport`、`sync_timeout`、任务领取与释放行。旧格式只提取已校验字段，忽略原文。遇到超限、未知版本、坏行或丢失摘要，显式标明窗口证据可能不全。工具不落临时文件。
-2. 在内存里先建立请求、任务、尝试的确定映射，再回查所有关联事件，允许日志乱序。请求查到复用任务时展示原任务的尝试，标明共享来源。仅把同代次同池的发布作为背景，禁止通过共享预算把其他请求并进来。查询任务详情和取消操作与提交分列。
-3. 按 `run + seq` 去除 v1 同一事件的重复输入。旧格式缺少序号，保留原行次序，不按时间去重。v1 同键异内容提示冲突。进程内按序号排序，跨进程以关联关系分组、时间辅助排序。输出列出已确认步骤、时长、失败位置、提交证据和缺口，默认不回显原始行。查无结果应报告“该窗口未找到证据”，禁止推断没有执行。
-
-### 示例
-
-以下为虚构的 v1 事件节选。第一条是提交请求，后两条来自执行器。它们通过 `task_id` 相连，不需要把 HTTP 请求上下文传给执行器。
+下面三条虚构日志只证明已受理、领取及成功提交，不能确认客户收到结果。
 
 ```jsonl
-{"v":1,"ts":"2026-12-22T01:02:03.010Z","level":"INFO","role":"api","event":"task_submitted","run":"aaaaaaaaaaaaaaaa","seq":11,"request_id":"req_11111111111111111111111111111111","task_id":"task_22222222222222222222222222222222","created":true,"task_state":"QUEUED","commit":"ack"}
-{"v":1,"ts":"2026-12-22T01:02:03.120Z","level":"INFO","role":"executor","event":"task_claimed","run":"bbbbbbbbbbbbbbbb","seq":23,"task_id":"task_22222222222222222222222222222222","attempt":1,"attempt_ref":"3333333333333333333333333333333333333333333333333333333333333333","task_state":"RUNNING","commit":"ack"}
-{"v":1,"ts":"2026-12-22T01:02:05.670Z","level":"INFO","role":"executor","event":"task_settled","run":"bbbbbbbbbbbbbbbb","seq":27,"task_id":"task_22222222222222222222222222222222","attempt":1,"attempt_ref":"3333333333333333333333333333333333333333333333333333333333333333","task_state":"SUCCEEDED","attempt_state":"SUCCEEDED","commit":"ack","receipt":"written","persist_ms":12}
-```
-
-仅输入上述三行时，可确认新建、领取和成功提交。有收据写入确认。缺少响应发送和上游传输行，不能还原客户接收情况或上游耗时。同步流式故障的预期查询摘要如下。
-
-```text
-请求       Chat 流式，应用已发送响应头 200
-上游       读到正文，等待下一段超时，未确认终态
-结算       sync_state=UNKNOWN  outcome=UNKNOWN  commit=ack  receipt=not_written
-响应       未观察到最后一段发送返回，客户接收情况未知
-下一步     按原业务记录核对，不能据日志自动重发
+{"v":1,"ts":"2026-12-22T01:02:03.010Z","level":"INFO","role":"api","event":"task_submitted","request_id":"req_11111111111111111111111111111111","task_id":"task_22222222222222222222222222222222","created":true,"task_state":"QUEUED"}
+{"v":1,"ts":"2026-12-22T01:02:03.120Z","level":"INFO","role":"executor","event":"task_claimed","task_id":"task_22222222222222222222222222222222","attempt":1,"attempt_ref":"3333333333333333333333333333333333333333333333333333333333333333"}
+{"v":1,"ts":"2026-12-22T01:02:05.670Z","level":"INFO","role":"executor","event":"task_settled","task_id":"task_22222222222222222222222222222222","attempt":1,"attempt_ref":"3333333333333333333333333333333333333333333333333333333333333333","task_state":"SUCCEEDED","attempt_state":"SUCCEEDED","commit":"ack","receipt":"written"}
 ```
 
 ## 7. 实施计划
 
-以下是后续开发顺序，本轮只提交设计文档。每一阶段独立审查、测试和提交，先让读取工具兼容，再切换写入。第 5 阶段通过前不改变现役日志格式。
+首版估算 **3–5 人日**，按一名熟悉项目的工程师计算，不含等待环境、外部调用方迁移或现役发布窗口。原 5–8 人日方案中的通用 HTTP 观察、复杂队列和全量检索均已移出。若验证成本超出预期，调整估算，不压缩稳定性验证。
 
-| 阶段 | 改动与产物 | 通过条件 | 人日粗估 |
-|---|---|---|---:|
-| 1. 固定基线 | 盘点三个进程的实际启动命令、日志驱动、轮转设置、验收脚本和外部运维解析方式。用合成数据固定旧格式与 v1 字段样例、脱敏规则和性能基线 | 确认每个旧字段的去向，尤其是 OCR 客户号查法、各池额度和时间戳。未知消费者列出负责人和迁移方式 | 0.5 |
-| 2. 公共模块与读取工具 | 新建 `diagnostics.py` 和 `log_trace.py`。实现白名单、进程隔离、有界输出、旧日志读取和新旧混查 | 未改线上写入。并发、写入堵塞、异常输入、敏感字段、乱序与丢失用例通过 | 1–1.5 |
-| 3. API 和同步推理 | 引入 `http_diagnostics.py`，接入 [API](../../maas_platform/api.py)、[限制器](../../maas_platform/limits.py)、同步入口和两种流解析器。复用准入及发送事件 | 终态与响应发送可分开查询，异常和断连不多结算、不漏释放。对照原有 API 响应和超时行为 | 1–2 |
-| 4. 异步与观察器 | 在 [任务服务](../../maas_platform/service.py)、执行器、OCR 适配器、[准入](../../maas_platform/capacity_admission.py)、[发送](../../maas_platform/capacity_trace.py)和观察器接入。迁移消费日志的测试和运维说明 | 从重复提交查到同一任务和各次尝试，丢失提交确认不误报，原额度判断、收据和文件内容不变 | 1–2 |
-| 5. 隔离验证与发布准备 | 核对[业务镜像构建](../../deploy/maas/control-plane/config/maas-core/Dockerfile)包含所有新增文件，更新候选启动配置、轮转、运维查询与回退手册 | 本地和隔离验收分别留证，混合版本可查，完成一次回退演练后再决定发布 | 1.5–2 |
+| 顺序 | 内容与交付条件 | 人日 |
+|---|---|---:|
+| 1. 固定基线 | 记录三进程实际配置、并发上限、负载、原输出及外部解析依赖，冻结对照方法。核实快捷 OCR 客户号明文查法的替代方式 | 0.5 |
+| 2. 公共模块和工具 | 先完成安全投递和按 ID 读取，用脱敏样例验证新旧格式和缺证据提示。注入日志异常、慢写和队列满，确认不影响调用者 | 0.5–1 |
+| 3. 最少业务改动 | 先提交请求与任务关联，再分别迁移同步结算、异步结算及容量输出。各自独立回归并审查。已有消费者验证通过后才换写入格式，禁止双写 | 1–1.5 |
+| 4. 隔离验收与回退演练 | 核实[候选镜像](../../deploy/maas/control-plane/config/maas-core/Dockerfile)包含公共模块和接入文件。完成下表性能、故障和真实链路验证，更新[运维手册](../handbooks/OPERATIONS.md)与[快捷 OCR 说明](../api/CONSUMER-OCR.md) | 1–2 |
 
-按一名熟悉代码的工程师估算，**完整交付约 5–8 人日**，不含排期、现役变更窗口和跨团队迁移。初评的 2–4 人日只覆盖基本日志统一和主要调用点。细查后增加了真实进程脱敏、混合格式读取、事务异常与慢输出验证。没有历史数据库迁移、日志回填或新服务运维成本。
-
-### 兼容性策略
-
-- [现有容量测试](../../tests/maas/test_automatic_capacity_integration.py#L192)会按旧日志器名称和字符串前缀解析 JSON。[超时](../../tests/maas/test_sync_timeouts.py#L82)、[执行器排空](../../tests/maas/test_executor_drain.py#L86)和[模型详情](../../tests/maas/test_model_detail_protocols.py#L67)测试也有文本断言。先增加同一组事实的新旧格式对照，再迁移为断言事件字段。保留授权次数、预算代次、占用与上限、尝试对应、时序、异常脱敏等原断言。
-- 每个进程一次只写一种格式。工具先支持旧格式，隔离通过后逐个角色切换为 v1。旧格式没有的事实保持未知。运行时不复制两份事件、不从任意旧字符串自动生成新事件。不能同步升级的消费者先保留其原角色版本。
-- 同步更新 [OCR 接入说明](../api/CONSUMER-OCR.md)、[容量取证](DYNAMIC-CONCURRENCY-IMPLEMENTATION.md#降额验收的逐笔取证2026-12-01)和[运维手册](../handbooks/OPERATIONS.md)。不改变 OpenAPI、HTTP 错误和重试规则，不依赖[尚未上线的调用号方案](USAGE-METERING.md)。
+各阶段均为后续工作。本轮不创建上述模块或工具，不改入口、镜像、部署和测试。未迁移的旧消费者继续使用原版本。不依赖[拟议的用量调用号](USAGE-METERING.md)。
 
 ## 8. 验收与回退
 
-### 本地回归
+### 先核对行为，再比较速度
 
-| 场景 | 必须能证实的结果 |
+| 验证 | 阻止发布的情况 |
 |---|---|
-| 多请求并发、跨线程、多个执行器与进程重启 | 记录无串号，单个事件只输出一次。按请求号、任务号和尝试号查询得到一致的关联关系。相同时间、模型、用量的请求不靠顺序配对 |
-| 401、413、422、429、503 | 应用内拒绝可定位到失败阶段，派发前拒绝无虚构上游事件。分别模拟推理前异常和成功后保存失败，保留原 `retryable` 语义。扩展 [API 例子测试](../../tests/maas/test_openapi_examples.py) |
-| [Chat](../../tests/maas/test_chat_stream_integration.py)、[Responses](../../tests/maas/test_responses_integration.py)、[超时](../../tests/maas/test_sync_timeouts.py) | 正常、截断、上游拒绝、错误终帧、缺终帧、首段/停顿/总超时、结算前后断连。HTTP 200 可与未知结果并存。断连不重复提交，执行名额释放一次 |
-| [幂等复用](../../tests/maas/test_inline_tasks_integration.py#L98)、[快捷 OCR](../../tests/maas/test_consumer_ocr_integration.py)、[文档任务](../../tests/maas/test_document_tasks_integration.py) | 新建和复用分开，提交确认丢失、失去执行权、取消、归还、重试、恢复、迟到响应均与原库一致。旧尝试未知、新尝试成功时只出现一次真实成功计量 |
-| [容量发布](../../tests/maas/test_capacity.py)、[单槽优先级](../../tests/maas/test_single_slot_sync_priority_integration.py)、[计量集成](../../tests/maas/test_metering_integration.py) | 三类容量事件字段和时序一致。按 [#128](https://github.com/WTaoGitHub/cybercafe-maas/issues/128) 的顺序在同一测试进程先跑计量再跑优先级，并单独跑一次，结果一致 |
-| 真实 API、执行器、观察器和[原脱敏用例](../../tests/maas/test_integration.py#L859) | 在请求头、客户 ID、URL、路径、收据、换行、SQL 异常和线程异常放不同的合成标记，检查 stdout、stderr、容器日志及查询输出。原值、原始令牌、堆栈出现次数为零，健康与 CLI 输出不变 |
-| 故障注入 | 卡住写线程、队列满、编码异常、标准错误关闭、进程中止和轮转。比较开启前后的任务、计量、重试和释放行为。输出恢复后能看到丢失摘要，工具能识别损坏、冲突与不完整窗口 |
+| [Chat](../../tests/maas/test_chat_stream_integration.py)、[Responses](../../tests/maas/test_responses_integration.py)、[超时](../../tests/maas/test_sync_timeouts.py) | 正常、截断、拒绝、缺终帧、超时或结算前后断连时，响应、协议终态、原异常、取消传播、提交次数或名额释放与原版不一致 |
+| [幂等复用](../../tests/maas/test_inline_tasks_integration.py#L98)、[文档任务](../../tests/maas/test_document_tasks_integration.py)、[执行器排空](../../tests/maas/test_executor_drain.py) | 回滚、丢失提交确认、归还、取消、失去执行权、旧尝试未知和新尝试成功时，出现多发、重复计量、状态误报或结果不一致 |
+| [容量取证](../../tests/maas/test_automatic_capacity_integration.py#L192)与日志兼容 | 额度版本、占用、上限、派发对应或原始时序丢失。按 [#128](https://github.com/WTaoGitHub/cybercafe-maas/issues/128) 顺序连续运行计量和优先级测试与单跑结果不同 |
+| 真实进程脱敏和异常隔离 | 合成敏感标记出现在标准输出、标准错误、容器日志或查询结果。分别在提取、校验、摘要、入队、编码、写入处触发异常，包括业务提交刚成功的场景，任一改变业务行为即失败 |
 
-### 隔离环境和发布
+### 性能对照与故障试验
 
-1. **性能对照。** 同一机器、同一业务版本和额度，使用受控上游固定响应，先预热。同步非流式、流式、异步各跑原版和候选版，交替至少三轮，每轮每类至少 1,000 笔。记录吞吐、应用请求耗时、首段时间、异步提交与结算时间的 P95（95% 的样本不超过该值）、CPU、进程内存、日志字节数和丢失量。对照各轮中位数。建议正常负载下吞吐下降不超过 5%，P95 增量不超过原值 5% 与 2 毫秒中的较大值，丢失数为零。若基线本身波动超过阈值，扩大样本再判断。堵塞试验单列，允许丢日志，业务不得因等待日志停顿。
-2. **真实链路。** 在隔离环境通过 GPUStack 逻辑入口验证流式与非流式各一次成功和拒绝、异步新建与复用、恢复探针。逐笔核对客户端、诊断输出、原任务或同步活动、收据和监控。断流与提交异常在受控环境制造，不能给下游注入故障。未取得真实上游证据的部分明确标为未验收。
-3. **发布。** 保存原镜像摘要、启动参数、轮转配置和回退材料。按[现有维护流程](../../deploy/maas/control-plane/stacks/maas-core/README.md#原机回退)暂停派发、核对在途任务，先观察器，再执行器，最后 API。同一镜像的角色需分别核对实际切换范围。确认额度刷新、健康检查与维护所有权，按现有流程运行恢复探针并核对未计量。仅恢复本次维护持有的暂停，接单后再用受控身份验证新任务和查询。禁止因缺日志重复提交客户请求。
-4. **回退。** 出现敏感信息、错误关联、业务结果变化、正常负载丢失或性能超限即停止扩大范围。按原流程排空候选进程，恢复上一版镜像、启动命令与轮转配置，保留业务库、结果卷和调节器写前日志。若发现泄露，停止有问题的输出并按受控流程处置已有日志，不能只回退镜像。复核计量、在途、未知记录、额度和旧日志读取，再恢复服务。
+1. **统一条件。** 原版与候选版只差 E18。在同机、相同镜像依赖和额度下预热，使用相同输入与受控上游。记录 CPU、内存峰值、文件描述符上限和 [API](../../maas_platform/sync_ingress.py#L89)、[执行器](../../maas_platform/worker.py#L191)实际生效的[本地并发上限](../../maas_platform/controller_capacity.py#L26)。上限不同须解释并重测，不能用少接请求换取低延迟。
+2. **混合负载。** 参照[队列试验](E3-QUEUE-QOS-V2.md#实验默认目标)按原版稳定吞吐的 50%、80% 固定到达率，再做饱和及突发。同步与异步同时竞争额度，叠加高频状态轮询、结果下载和计量查询。多项目、多模型同时受限时检查领取结果、持锁时间和暂存峰值。可参考[历史 27 路混合场景](../../results/maas-capacity-peak27-20261124/REPORT.md#压测结果)，按实测容量定并发。各档交替至少三轮，受控场景每轮每类至少 1,000 笔。
+3. **长流与慢读。** 两种协议分别覆盖大量小片段、主动慢读和接近时限的请求。由独立客户端记录首段时间、最大正文间隔、终帧和总时长，不能只看总耗时。[130 秒流式样本](../../results/qwen4-output-20261222/LIVE.md#L28)可作为回放尺度。统计 429、超时、断流、`UNKNOWN` 和最终成功率。
+4. **阻塞输出。** 在隔离环境让标准错误的接收端停止读取至少 60 秒，持续产生事件直至队列填满。分两次验证，一次恢复读取，另一次在仍堵塞时向进程发送停止信号。覆盖[额度快照 30 秒有效期](../../maas_platform/capacity_observe.py#L24)及[每 5 秒续租、30 秒租约](../../deploy/maas/control-plane/stacks/maas-core/compose.yaml#L23)。观察额度持续刷新、任务续租、领取等待、事务提交、推理时限、排空和退出。容许丢诊断事件，恢复后应报告丢失。日志不得导致额度失效、租约丢失、业务线程等待写出或进程无法退出。
+5. **真实链路。** 再在独立环境经 GPUStack 逻辑入口验证流式与非流式成功和拒绝、异步新建与复用、恢复探针不计量。比对客户端、日志、原任务或同步活动、收据及监控。故障注入只用受控环境，不改下游。
 
-只有现有进程的日志已能表达必要事实，且多机检索、轮转丢失或保留期限仍持续阻碍排障时，才重新评估集中式服务。届时需带上实际日增量、目标时间窗、丢失案例和检索工时。
+**判定。** 按场景记录每轮数据与中位数，分别列出成功吞吐、拒绝数、排队、提交、首段和端到端的 P95、P99（分别有 95%、99% 样本不超过该值），另列最大等待、最大正文间隔、资源峰值、日志增长和丢失。正常负载要求零丢失。保留初筛线，成功吞吐下降不超过 5%，P95 增量不超过原值 5% 与 2 毫秒中的较大值。
+
+初筛通过仍需核对尾部。先以重复原版确定波动范围。若候选 P99、最大停顿或拒绝率持续超出原版波动范围，出现新增超时、断流、未知结果或资源持续增长，停止发布并复查。区分计划内故障与新增异常。样本不足、基线不稳或未完成故障验证均标待验证，不能宣称性能不受影响。
+
+### 发布和回退
+
+本地回归、隔离对照和真实链路分别留证，全部通过后再安排现役窗口。按[维护手册](../../deploy/maas/control-plane/stacks/maas-core/README.md#原机回退)保存镜像摘要、启动命令和轮转配置，核对暂停所有权和在途任务。逐角色切换，每次验证健康、额度刷新、续租和旧新日志可查。不要并行启动两个额度发布者。按原流程用探针恢复，仅解除本次持有的暂停，再核验新请求和收据。
+
+发现泄露、错误关联、业务差异、正常负载丢失或性能退化时停止扩大范围。按原流程排空并恢复上一版镜像、启动命令和轮转配置，保持任务库、结果卷、历史未知记录和调节器写前日志不变。泄露另行受控处置。复核接单、计量、恢复探针与旧格式查询，不重放客户请求。
