@@ -271,7 +271,7 @@ def measure(args, root, client, db, procs, cfg):
             time.sleep(.5)
             t = clock()
             result = client.get(path + "?include_result=false", headers=auth[project])
-            polls.append(clock() - t)
+            polls.append((t, clock() - t))
             data = result.raise_for_status().json()
             if data["status"] in ("CANCELLED", "FAILED"):
                 raise RuntimeError((data["status"], data["error"]["code"]))
@@ -400,7 +400,11 @@ def measure(args, root, client, db, procs, cfg):
                    drain_ready_s=next((round(r["target"]-recovery,1) for r in samples if r["target"]>=recovery and not r["ready"]),None),
                    burst_window=window(args.seconds+4, args.seconds+9),
                    recovery_window=window(args.seconds+10, args.seconds+40),
-                   polling_ms=distribution(polls), polls=len(polls),
+                   polling_ms=distribution(t for _, t in polls), polls=len(polls),
+                   polling_by_start={name: distribution(t for at, t in polls if left <= at < right)
+                                     for name, left, right in (('steady', start, burst),
+                                                               ('burst', burst, recovery),
+                                                               ('recovery', recovery, recovery+30))},
                    all_fresh=all(r["fresh"] for r in samples), generations=final["generation"],
                    total_sync=final["sync"], total_async=len(final["ids"]),
                    usage=db.execute("SELECT count(*) FROM ocr_usage_records").fetchone()[0],
