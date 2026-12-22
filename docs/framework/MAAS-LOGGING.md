@@ -1,6 +1,6 @@
 # E18 · MaaS 内部统一诊断日志
 
-2026-12-22 · [Issue #156](https://github.com/WTaoGitHub/cybercafe-maas/issues/156) · **首版设计已冻结。[阶段 1 原版基线](../../results/e18-phase1/README.md)已记录，[阶段 2 独立验证](../../results/e18-phase2/README.md)通过。[阶段 3 业务接入与回归](../../results/e18-phase3/README.md)已完成，[阶段 4 隔离验收与回退](../../results/e18-phase4/README.md)已执行，回退通过。[定向复测](../../results/e18-phase4/ATTRIBUTION.md)中轮询及恢复期提交仍有超线，暂缓发布。**
+2026-12-22 · [Issue #156](https://github.com/WTaoGitHub/cybercafe-maas/issues/156) · **首版设计已冻结。[阶段 1 原版基线](../../results/e18-phase1/README.md)已记录，[阶段 2 独立验证](../../results/e18-phase2/README.md)通过。[阶段 3 业务接入与回归](../../results/e18-phase3/README.md)已完成，[阶段 4 隔离验收与回退](../../results/e18-phase4/README.md)已执行，回退通过。[定向复测](../../results/e18-phase4/ATTRIBUTION.md)后完成[恢复期归因](../../results/e18-phase4/RECOVERY.md)，后台输出可能放大积压消退前的尾延迟，暂缓发布。**
 
 本版冻结功能范围、推理保护约束、实施顺序和发布标准。新增能力留待后续版本评估。实施中若发现影响正确性或稳定性的阻碍，在原 Issue 记录证据并复核受影响的设计，不降低验收标准。
 

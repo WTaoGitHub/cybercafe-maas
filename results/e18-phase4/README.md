@@ -6,6 +6,8 @@
 
 **后续[定向复测与性能归因](ATTRIBUTION.md)** 在相同候选代码上比较启用与跳过业务事件的差异。固定背景负载后流式 P95 未再超线，MyMacbook 的轮询与恢复期提交仍有超线。未发现足以解释差值的前台日志耗时，间接影响未排除。以下保留首次验收结果。
 
+[后续恢复期细粒度归因](RECOVERY.md)在 MyMacbook 完成 16 次隔离运行。保留入队、跳过后台编码和输出后，四轮恢复期轮询 P95 和 P99 均下降。完整候选相对原版未复现本场景 P95 超线，间接影响仍需关注，暂缓发布。
+
 ## 1. 版本和隔离边界
 
 - 准生产主机只运行独立测试容器。原版 [8fea9567](https://github.com/WTaoGitHub/cybercafe-maas/tree/8fea9567a410fa04d878d74d8aa5e9277bfe5b08) 和候选 [8e13c179](https://github.com/WTaoGitHub/cybercafe-maas/tree/8e13c17958a2f792c1b6be83d3e105c703cd8670) 使用同一依赖，Python 3.11.17、Uvicorn 0.34.2、PostgreSQL 16.15。隔离原版镜像 ID 前缀 `d8c1cb226a3a`，候选 `191333e90f16`。构建时先补齐原版全包，排除现役 API 与仓库原版的已有差异。
