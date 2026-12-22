@@ -6,7 +6,7 @@
 
 ## 当前有效
 
-- [E18 · MaaS 内部统一诊断日志](MAAS-LOGGING.md)首版设计已冻结，公共模块和查询工具已通过[阶段 2 独立验证](../../results/e18-phase2/README.md)，尚未接入业务。[实施计划](MAAS-LOGGING.md#7-实施计划)要求先验证满队列阻塞和真实进程退出，再接入推理业务。[验收与回退](MAAS-LOGGING.md#8-验收与回退)覆盖续租、跨线程结算、稳态延迟和突发吞吐。进度见 [#156](https://github.com/WTaoGitHub/cybercafe-maas/issues/156)。
+- [E18 · MaaS 内部统一诊断日志](MAAS-LOGGING.md)首版设计已冻结，公共模块和查询工具已通过[阶段 2 独立验证](../../results/e18-phase2/README.md)。[阶段 3 业务接入与回归](../../results/e18-phase3/README.md)已完成，尚未部署。[实施计划](MAAS-LOGGING.md#7-实施计划)要求先验证满队列阻塞和真实进程退出，再接入推理业务。[验收与回退](MAAS-LOGGING.md#8-验收与回退)覆盖续租、跨线程结算、稳态延迟和突发吞吐。进度见 [#156](https://github.com/WTaoGitHub/cybercafe-maas/issues/156)。
 - [同步推理超时设计与模型配置](SYNC-INFERENCE-TIMEOUT.md)记录 GPUStack 代理路径、时限选值依据、分阶段计时规则和新模型验收方法。
 - [HTML总览](ROADMAP.html)：设计、实施计划、路线图和组件架构图。
 - [详细设计](DESIGN.md)：固定GPUStack v2.2.3、复用边界和最小任务层。
