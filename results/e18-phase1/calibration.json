@@ -1,0 +1,326 @@
+{
+  "python": "3.12.16",
+  "uvicorn": "0.34.2",
+  "nofile": [
+    1048575,
+    9223372036854775807
+  ],
+  "slots": [
+    [
+      8,
+      "unmeasured_memory"
+    ],
+    [
+      8,
+      "unmeasured_memory"
+    ]
+  ],
+  "phases": {
+    "steady": {
+      "rate": 12.0,
+      "seconds": 40,
+      "count": 480,
+      "offset_ms": 4.42,
+      "late_ms": {
+        "p50": 5.07,
+        "p95": 5.14,
+        "p99": 5.19,
+        "max": 7.14
+      },
+      "sync": {
+        "status": {
+          "200": 240
+        },
+        "errors": {},
+        "elapsed": {
+          "p50": 323.86,
+          "p95": 327.65,
+          "p99": 329.77,
+          "max": 330.59
+        },
+        "observed": {},
+        "download": {},
+        "usage": {}
+      },
+      "async": {
+        "status": {
+          "202": 240
+        },
+        "errors": {},
+        "elapsed": {
+          "p50": 11.83,
+          "p95": 13.83,
+          "p99": 16.72,
+          "max": 22.56
+        },
+        "observed": {
+          "p50": 1028.05,
+          "p95": 1036.91,
+          "p99": 1038.62,
+          "max": 1047.29
+        },
+        "download": {
+          "p50": 4.58,
+          "p95": 5.73,
+          "p99": 6.19,
+          "max": 6.4
+        },
+        "usage": {
+          "p50": 4.45,
+          "p95": 5.72,
+          "p99": 6.0,
+          "max": 6.07
+        }
+      },
+      "queue_ms": {
+        "p50": 253.81,
+        "p95": 479.71,
+        "p99": 503.86,
+        "max": 508.64
+      }
+    },
+    "burst": {
+      "rate": 30,
+      "seconds": 10,
+      "count": 300,
+      "offset_ms": 2.75,
+      "late_ms": {
+        "p50": 5.05,
+        "p95": 5.13,
+        "p99": 15.59,
+        "max": 38.58
+      },
+      "sync": {
+        "status": {
+          "200": 126,
+          "429": 24
+        },
+        "errors": {
+          "SYNC_CAPACITY": 24
+        },
+        "elapsed": {
+          "p50": 323.87,
+          "p95": 400.82,
+          "p99": 545.2,
+          "max": 578.83
+        },
+        "observed": {},
+        "download": {},
+        "usage": {}
+      },
+      "async": {
+        "status": {
+          "202": 150
+        },
+        "errors": {},
+        "elapsed": {
+          "p50": 9.54,
+          "p95": 43.97,
+          "p99": 204.53,
+          "max": 246.12
+        },
+        "observed": {
+          "p50": 7626.39,
+          "p95": 9608.84,
+          "p99": 9858.39,
+          "max": 9993.47
+        },
+        "download": {
+          "p50": 7.39,
+          "p95": 25.43,
+          "p99": 53.93,
+          "max": 57.0
+        },
+        "usage": {
+          "p50": 6.52,
+          "p95": 16.8,
+          "p99": 35.04,
+          "max": 39.4
+        }
+      },
+      "queue_ms": {
+        "p50": 6952.17,
+        "p95": 8891.92,
+        "p99": 9181.02,
+        "max": 9316.81
+      }
+    },
+    "recovery": {
+      "rate": 12.0,
+      "seconds": 30,
+      "count": 360,
+      "offset_ms": 2.53,
+      "late_ms": {
+        "p50": 5.06,
+        "p95": 5.19,
+        "p99": 5.63,
+        "max": 29.99
+      },
+      "sync": {
+        "status": {
+          "200": 179,
+          "429": 1
+        },
+        "errors": {
+          "SYNC_CAPACITY": 1
+        },
+        "elapsed": {
+          "p50": 325.46,
+          "p95": 347.59,
+          "p99": 509.6,
+          "max": 627.41
+        },
+        "observed": {},
+        "download": {},
+        "usage": {}
+      },
+      "async": {
+        "status": {
+          "202": 180
+        },
+        "errors": {},
+        "elapsed": {
+          "p50": 9.75,
+          "p95": 22.34,
+          "p99": 252.81,
+          "max": 267.43
+        },
+        "observed": {
+          "p50": 3150.88,
+          "p95": 8852.6,
+          "p99": 9694.5,
+          "max": 9809.68
+        },
+        "download": {
+          "p50": 5.17,
+          "p95": 20.53,
+          "p99": 37.16,
+          "max": 122.75
+        },
+        "usage": {
+          "p50": 5.06,
+          "p95": 15.58,
+          "p99": 30.68,
+          "max": 37.05
+        }
+      },
+      "queue_ms": {
+        "p50": 2681.05,
+        "p95": 8367.95,
+        "p99": 9110.38,
+        "max": 9444.67
+      }
+    }
+  },
+  "max_sample_offset_ms": 13.32,
+  "input": {
+    "mock_ms": 300.0,
+    "models": 2,
+    "projects": 2,
+    "image_bytes": 76,
+    "poll_delay_ms": 500
+  },
+  "resources": {
+    "gateway": {
+      "peak_rss_kib": 53952,
+      "cpu_time": "0:02.96"
+    },
+    "observer": {
+      "peak_rss_kib": 58144,
+      "cpu_time": "0:00.44"
+    },
+    "api": {
+      "peak_rss_kib": 72096,
+      "cpu_time": "0:17.65"
+    },
+    "executor": {
+      "peak_rss_kib": 64256,
+      "cpu_time": "0:07.41"
+    }
+  },
+  "steady_window": {
+    "sync": 228,
+    "db_sync": 228,
+    "async_count": 228,
+    "success_rps": 12.0,
+    "ready_min": 0,
+    "ready_max": 4,
+    "ready_end": 2,
+    "both_pools": 97,
+    "samples": 191,
+    "boundary_ms": [
+      3.32,
+      3.77
+    ]
+  },
+  "drain_ready_s": 23.2,
+  "burst_window": {
+    "sync": 61,
+    "db_sync": 61,
+    "async_count": 27,
+    "success_rps": 17.6,
+    "ready_min": 37,
+    "ready_max": 85,
+    "ready_end": 85,
+    "both_pools": 26,
+    "samples": 26,
+    "boundary_ms": [
+      3.6,
+      3.11
+    ]
+  },
+  "recovery_window": {
+    "sync": 182,
+    "db_sync": 182,
+    "async_count": 275,
+    "success_rps": 15.233,
+    "ready_min": 0,
+    "ready_max": 96,
+    "ready_end": 2,
+    "both_pools": 128,
+    "samples": 151,
+    "boundary_ms": [
+      6.04,
+      2.72
+    ]
+  },
+  "polling_ms": {
+    "p50": 8.5,
+    "p95": 28.19,
+    "p99": 147.51,
+    "max": 232.8
+  },
+  "polls": 2206,
+  "all_fresh": true,
+  "generations": 9,
+  "total_sync": 553,
+  "total_async": 578,
+  "usage": 1131,
+  "unknown": 0,
+  "logs": {
+    "gateway": 199,
+    "observer": 6307,
+    "api": 811408,
+    "executor": 1239721
+  },
+  "log_counts": {
+    "api": {
+      "capacity_published {": 0,
+      "capacity_transport {": 553,
+      "capacity_admission {": 578,
+      "HTTP/1.1\" ": 4521
+    },
+    "observer": {
+      "capacity_published {": 9,
+      "capacity_transport {": 0,
+      "capacity_admission {": 0,
+      "HTTP/1.1\" ": 0
+    },
+    "executor": {
+      "capacity_published {": 0,
+      "capacity_transport {": 578,
+      "capacity_admission {": 1646,
+      "HTTP/1.1\" ": 0
+    }
+  }
+}

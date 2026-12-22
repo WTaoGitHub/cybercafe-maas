@@ -1313,7 +1313,7 @@ capabilities绑定具体服务revision，该revision在内部关联权重、引�
 
 ## E18 · MaaS 内部统一诊断日志
 
-2026-12-22 · [Issue #156](https://github.com/WTaoGitHub/cybercafe-maas/issues/156) · **[首版设计已冻结](MAAS-LOGGING.md)**。未排期、未实现、未部署、未验收。
+2026-12-22 · [Issue #156](https://github.com/WTaoGitHub/cybercafe-maas/issues/156) · **[首版设计已冻结](MAAS-LOGGING.md)**。[阶段 1 原版基线与工期复核](../../results/e18-phase1/README.md)已记录，阶段 2 未开始。日志模块未实现、未部署、未验收。
 
 API、异步执行器和容量观察器复用进程内日志模块。首版记录请求与任务的对应关系、已有额度和派发事实、结算结果与必要异常。按 ID 逐步查询，不建全量索引，不跟踪完整 HTTP 收发，不记录常规成功轮询，不单独部署日志服务。
 
