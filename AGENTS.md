@@ -8,7 +8,12 @@
 
 本节的跳板、连接信息、SSH 凭据和隧道仅限 cybercafe-maas 项目使用。其他项目按各自的访问说明连接。
 
-在本项目中，用户用“本机”或“本地”指代设备时，均指 MyMacMini。
+用户点名时以指定设备为准。“本机”和“本地”指运行当前 Codex 的设备，登录 SSH 远端后仍沿用这一指代。
+
+- MacBook Pro 环境的本机是 MyMacbook。
+- Mac mini M4 环境的本机是 MyMacMini。
+
+设备不明确时，先在 Codex 所在设备核对机型，仍无法判断再询问用户。测试报告写明实际执行设备。
 
 访问 E8 局域网测试环境的 Windows 宿主机 MyDesktop（又名 myWindowsPC）前，先读取[局域网访问说明](.maas/lan-access.md)。
 
