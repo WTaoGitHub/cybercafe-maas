@@ -55,7 +55,7 @@ Issue正文包含当前状态、既有优先级/排期、待办、验收条件�
 | E16 成功计量 | [#140 评审并收敛 MaaS 成功计量，复用 GPUStack 原生推理消耗统计](https://github.com/WTaoGitHub/cybercafe-maas/issues/140) | OPEN（[Next Release](https://github.com/WTaoGitHub/cybercafe-maas/milestone/1)，[单项目计量提案](../framework/USAGE-METERING.md)将[增量对账并入用量列表](../framework/USAGE-METERING.md#5-连续对账)，未实施，[事件表方案](../framework/ENHANCEMENTS.md#e16-success-metering)待评审） |
 | Qwen4 多图长稳 | [#142 Q4_K_XL 双路多图视频标注 12 小时压测](https://github.com/WTaoGitHub/cybercafe-maas/issues/142) | OPEN（[局域网首轮报告](../../results/qwen4-lan-20261216/README.md)，Q4LAN-INC-001 标注顺序校验曾中断首轮，[独立压测包](../../tests/deploy/qwen4_video/LAN-12H.md)支持公网网关与 MaaS 入口，可调并发与时长，按协议完成情况生成 HTML 报告） |
 | E14 模型详情与名称唯一性 | [#146 精简模型详情与 ID 校验](https://github.com/WTaoGitHub/cybercafe-maas/issues/146) | CLOSED（[测试环境部署与验收](../framework/MODEL-DETAIL.md#live-acceptance)，五款详情、兼容名、实际任务结果及独立密钥撤权通过） |
-| 同步推理超时 | [#154 按模型设置同步总时限与流式首段、停顿时限](https://github.com/WTaoGitHub/cybercafe-maas/issues/154) | OPEN（[计时与重试规则](../api/README.md#生成模型同步超时)，[发布步骤](../../deploy/maas/MODEL-ONBOARDING.md#设置同步生成时限)） |
+| 同步推理超时 | [#154 按模型设置同步总时限与流式首段、停顿时限](https://github.com/WTaoGitHub/cybercafe-maas/issues/154) | OPEN（[新 PC 隔离验收通过，现役未切换](../../results/sync-timeouts-20261222/REPORT.md)，[计时与重试规则](../api/README.md#生成模型同步超时)，[发布步骤](../../deploy/maas/MODEL-ONBOARDING.md#设置同步生成时限)） |
 
 ## 状态和职责
 
