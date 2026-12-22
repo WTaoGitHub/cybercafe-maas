@@ -11,6 +11,7 @@ import psycopg
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
+from . import diagnostics as diag
 from .capacity import (Capacity, bind_capacity_catalog, catalog_routes, limits, policy_hash,
                        ready_candidates, ready_replica_budget)
 from .config import private_text, read_capacity_policy
@@ -268,7 +269,7 @@ async def sample(client, conn, catalog_file, source, policy, changed, stop, repo
             published = await publish(conn, revision, observed, budget)
             code = None if published else 'capacity_observation_stale'
             if published:
-                LOG.info('capacity_published %s', json.dumps({
+                diag.emit(diag.PUBLISHED, lambda: {
                     'generation': published['generation'], 'observed_at': observed.timestamp(),
                     'detected_at': detected_at, 'commit_ack_at': time.time(),
                     'global': budget['global'],
@@ -276,7 +277,7 @@ async def sample(client, conn, catalog_file, source, policy, changed, stop, repo
                         'total', 'async_limit', 'ready_replicas', 'ready_slots_per_replica', 'raw_total', 'sync_priority')
                                      if key in pool}
                               for name, pool in budget['pools'].items()},
-                }, separators=(',', ':')))
+                })
         if code != reported and code:
             LOG.warning(code)
         reported = code

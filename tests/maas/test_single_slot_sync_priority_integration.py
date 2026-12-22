@@ -2,7 +2,6 @@
 import asyncio
 from concurrent.futures import ThreadPoolExecutor
 import json
-import logging
 from threading import Event
 import time
 
@@ -11,12 +10,18 @@ import psycopg
 import pytest
 
 from maas_platform.capacity import ready_replica_budget
+from maas_platform.capacity_trace import Decisions
 from maas_platform.capacity_admission import configuration
 from maas_platform.capacity_observe import publish, status
 from maas_platform.errors import ServiceError
 from maas_platform.sync_ingress import SyncIngress
 from maas_platform.worker import Worker
 from test_integration import env, headers, submit
+
+
+def assert_empty_claim(service):
+    with Decisions() as decisions:
+        assert service.claim(decisions=decisions) is None
 
 
 def setup_single_slot_env(env, tmp_path, monkeypatch, *, wait_seconds=3.0, wait_lease=2.0, wait_poll=0.02):
@@ -141,8 +146,7 @@ def ok_reply(node='test_agent_backend'):
         {'lines': [], 'text': 'ok', 'elapsed_ms': 1, 'node': node})}}]})
 
 
-def test_single_slot_async_runs_when_sync_idle_and_yields_next_slot_to_sync(env, tmp_path, monkeypatch, caplog):
-    caplog.set_level(logging.INFO, logger='uvicorn.error.capacity_admission')
+def test_single_slot_async_runs_when_sync_idle_and_yields_next_slot_to_sync(env, tmp_path, monkeypatch, trace_rows):
     client, service, _, _, _, install_transport, enqueue, sync_call = setup_single_slot_env(
         env, tmp_path, monkeypatch, wait_poll=0.25)
     calls = []
@@ -178,15 +182,14 @@ def test_single_slot_async_runs_when_sync_idle_and_yields_next_slot_to_sync(env,
 
             f_sync = pool.submit(sync_call)
             wait_for(lambda: waiter_count(service) == 1)
-            assert service.claim() is None
+            assert_empty_claim(service)
         finally:
             async_release.set()
 
         # Once t3 completes, the slot is free; before sync wakes up, claim() yields the free slot with SYNC_PRIORITY.
         assert f_async.result()
-        assert service.claim() is None
-        gates = [json.loads(r.getMessage().removeprefix('capacity_admission '))
-                 for r in caplog.records if r.getMessage().startswith('capacity_admission ')]
+        assert_empty_claim(service)
+        gates = trace_rows('capacity_admission')
         assert any(e['gate'] == 'async_claim' and e['decision'] == 'SYNC_PRIORITY'
                    and e['pool_sync_waiting'] == 1 and e['task_id'] == t4 for e in gates)
 
@@ -199,8 +202,7 @@ def test_single_slot_async_runs_when_sync_idle_and_yields_next_slot_to_sync(env,
         assert service.get(service.auth.authenticate('gpustack_registered_a'), t3)['state'] == 'SUCCEEDED'
 
 
-def test_single_slot_preparing_async_task_defers_for_waiting_sync(env, tmp_path, monkeypatch, caplog):
-    caplog.set_level(logging.INFO, logger='uvicorn.error.capacity_admission')
+def test_single_slot_preparing_async_task_defers_for_waiting_sync(env, tmp_path, monkeypatch, trace_rows):
     _, service, _, _, _, install_transport, enqueue, sync_call = setup_single_slot_env(env, tmp_path, monkeypatch)
 
     async def upstream(request):
@@ -230,8 +232,7 @@ def test_single_slot_preparing_async_task_defers_for_waiting_sync(env, tmp_path,
         assert not c.execute('SELECT 1 FROM backend_activity WHERE token=%s', (claimed['token'],)).fetchone()
 
 
-def test_single_slot_sync_wait_timeout_returns_retryable_429_and_cleans_waiter(env, tmp_path, monkeypatch, caplog):
-    caplog.set_level(logging.INFO, logger='uvicorn.error.capacity_admission')
+def test_single_slot_sync_wait_timeout_returns_retryable_429_and_cleans_waiter(env, tmp_path, monkeypatch, trace_rows):
     _, service, _, _, _, install_transport, enqueue, sync_call = setup_single_slot_env(
         env, tmp_path, monkeypatch, wait_seconds=0.3)
     async_started, async_release = Event(), Event()
@@ -257,8 +258,7 @@ def test_single_slot_sync_wait_timeout_returns_retryable_429_and_cleans_waiter(e
         async_release.set()
         assert f_async.result()
     assert service.get(service.auth.authenticate('gpustack_registered_a'), task_id)['state'] == 'SUCCEEDED'
-    gates = [json.loads(r.getMessage().removeprefix('capacity_admission '))
-             for r in caplog.records if r.getMessage().startswith('capacity_admission ')]
+    gates = trace_rows('capacity_admission')
     assert any(e['gate'] == 'sync' and e['decision'] == 'SYNC_CAPACITY'
                and e['request_id'] == resp.headers['X-Request-ID'] for e in gates)
 
@@ -275,7 +275,7 @@ def test_single_slot_crashed_waiter_lease_expires_and_unblocks_async(env, tmp_pa
         c.execute("""INSERT INTO sync_waiters(id, pool, model, project, lease_until)
             VALUES('00000000-0000-0000-0000-0000000000aa', 'pp', 'pp', 'a',
                    clock_timestamp() + interval '0.2 seconds')""")
-    assert service.claim() is None
+    assert_empty_claim(service)
     time.sleep(0.25)
     assert Worker(service).run_once()
     assert service.get(service.auth.authenticate('gpustack_registered_a'), task_id)['state'] == 'SUCCEEDED'
@@ -283,8 +283,7 @@ def test_single_slot_crashed_waiter_lease_expires_and_unblocks_async(env, tmp_pa
         assert c.execute('SELECT count(*) AS n FROM sync_waiters').fetchone()['n'] == 0
 
 
-def test_single_slot_sync_waiters_are_admitted_in_fifo_order(env, tmp_path, monkeypatch, caplog):
-    caplog.set_level(logging.INFO, logger='uvicorn.error.capacity_admission')
+def test_single_slot_sync_waiters_are_admitted_in_fifo_order(env, tmp_path, monkeypatch, trace_rows):
     _, service, _, _, _, install_transport, enqueue, sync_call = setup_single_slot_env(
         env, tmp_path, monkeypatch, wait_seconds=3.0)
     async_started, async_release = Event(), Event()
@@ -320,7 +319,7 @@ def test_single_slot_sync_waiters_are_admitted_in_fifo_order(env, tmp_path, monk
         assert f_async.result()
         assert sync_started[0].wait(5)
         # S2 is still waiting and blocks queued async.
-        assert service.claim() is None
+        assert_empty_claim(service)
         sync_release[0].set()
         r_s1 = f_s1.result()
         assert r_s1.status_code == 200
@@ -331,8 +330,7 @@ def test_single_slot_sync_waiters_are_admitted_in_fifo_order(env, tmp_path, monk
         assert r_s2.status_code == 200
         assert waiter_count(service) == 0
 
-    gates = [json.loads(r.getMessage().removeprefix('capacity_admission '))
-             for r in caplog.records if r.getMessage().startswith('capacity_admission ')]
+    gates = trace_rows('capacity_admission')
     authorized_ids = [e['request_id'] for e in gates if e['gate'] == 'sync' and e['decision'] == 'authorized']
     assert authorized_ids == [r_s1.headers['X-Request-ID'], r_s2.headers['X-Request-ID']]
 

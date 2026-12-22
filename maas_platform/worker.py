@@ -9,7 +9,7 @@ import threading
 import time
 import uuid
 from . import diagnostics
-from .capacity_trace import start_diagnostics
+from .capacity_trace import Decisions, start_diagnostics, task_fields
 from .auth import AuthConnector
 from .adapters import adapter_for, ExecutionContext
 from .capacity_admission import follows_ready_capacity
@@ -50,14 +50,20 @@ class Worker:
         await asyncio.to_thread(self.service.recover)
         if self.draining():
             return False
-        task = await asyncio.to_thread(self.service.claim)
+        decisions = Decisions()
+        try:
+            task = await asyncio.to_thread(self.service.claim, decisions=decisions)
+        except Exception:
+            decisions.publish()
+            raise
         if not task:
+            decisions.publish()
             return False
         done = asyncio.Event()
         async with asyncio.TaskGroup() as background:
             background.create_task(self._renew(done))
             try:
-                await self._execute(task, None)
+                await self._execute(task, None, decisions)
             finally:
                 done.set()
         return True
@@ -84,23 +90,28 @@ class Worker:
             deadline = min(started + model['max_runtime_s'], now + remaining)
         return ExecutionContext(task, self.service, threading.Event(), deadline, model, identity)
 
-    async def _execute(self, task, client):
+    async def _execute(self, task, client, decisions=None):
         try:
-            await self._attempt(task, client)
+            await self._attempt(task, client, decisions)
         except Exception as exc:
             # Leave an unconfirmed write to lease recovery. Cancellation still propagates.
             log.error('attempt_failed executor=%s task=%s attempt=%s error=%s',
                       self.executor_id, task['id'], task['attempts'], type(exc).__name__)
 
-    async def _attempt(self, task, client):
+    async def _attempt(self, task, client, decisions):
         if self.draining():
-            await asyncio.to_thread(self.service.defer_dispatch, task, reason='EXECUTOR_DRAINING')
-            log.info('task_deferred executor=%s task=%s reason=EXECUTOR_DRAINING', self.executor_id, task['id'])
+            try:
+                await asyncio.to_thread(self.service.defer_dispatch, task, reason='EXECUTOR_DRAINING')
+            finally:
+                if decisions is not None:
+                    decisions.publish()
             return
         started = time.monotonic()
-        log.info('task_claimed executor=%s task=%s attempt=%s', self.executor_id, task['id'], task['attempts'])
         self.active[task['token']] = task
         try:
+            diagnostics.emit('task_claimed', lambda: dict(task_fields(task), task_state='RUNNING'))
+            if decisions is not None:
+                decisions.publish()
             ctx = await asyncio.to_thread(self._context, task, started)
             adapter = adapter_for(ctx.model['driver'])
             if adapter.requires_upstream:
@@ -152,18 +163,21 @@ class Worker:
                 if not (legacy_room or automatic_room):
                     await asyncio.wait(pending, timeout=.5, return_when=asyncio.FIRST_COMPLETED)
                     continue
+                decisions = Decisions()
                 try:
-                    task = await asyncio.to_thread(self.service.claim, legacy_slot=legacy_room,
+                    task = await asyncio.to_thread(self.service.claim, decisions=decisions, legacy_slot=legacy_room,
                                                    automatic_slot=automatic_room or automatic_limit is None)
                 except Exception:
+                    decisions.publish()
                     log.error('worker_loop_unavailable executor=%s', self.executor_id)
                     await asyncio.sleep(2)
                     continue
                 if task:
-                    request = requests.create_task(self._execute(task, client))
+                    request = requests.create_task(self._execute(task, client, decisions))
                     pending.add(request)
                     request.add_done_callback(pending.discard)
                 else:
+                    decisions.publish()
                     await asyncio.sleep(.5)
 
     async def _maintain(self, done):

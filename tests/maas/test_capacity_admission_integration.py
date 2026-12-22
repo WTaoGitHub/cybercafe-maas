@@ -2,7 +2,6 @@
 import asyncio
 from concurrent.futures import ThreadPoolExecutor
 import json
-import logging
 
 import httpx
 import psycopg
@@ -162,8 +161,7 @@ def test_confirmed_shrink_stops_new_grants_while_unknowns_keep_occupancy(dynamic
     assert all(service.get(identity, attempt['id'])['state'] == 'FAILED' for attempt in unknown)
 
 
-def test_downgrade_revalidates_preparing_tasks_without_replaying_intents(dynamic, caplog):
-    caplog.set_level(logging.INFO, logger="uvicorn.error.capacity_admission")
+def test_downgrade_revalidates_preparing_tasks_without_replaying_intents(dynamic, trace_rows):
     client, service, _, identity, set_capacity = dynamic
     for i in range(6):
         assert submit(client, f'task-{i}', max_attempts=1).status_code == 202
@@ -189,8 +187,7 @@ def test_downgrade_revalidates_preparing_tasks_without_replaying_intents(dynamic
         generation = c.execute('SELECT generation FROM capacity_snapshot').fetchone()['generation']
         assert c.execute('SELECT count(*) AS n FROM backend_activity WHERE task_id=ANY(%s)',
                          (list(denied),)).fetchone()['n'] == 0
-    trace = [json.loads(r.getMessage().removeprefix('capacity_admission '))
-             for r in caplog.records if r.getMessage().startswith('capacity_admission ')]
+    trace = trace_rows('capacity_admission')
     rejected = [e for e in trace if e['gate'] == 'async_dispatch' and e['decision'] == 'CAPACITY_REDUCED']
     assert {e['task_id'] for e in rejected} == denied
     assert all(e['generation'] == generation and e['global'] == [4, 4] and e['attempt_ref'] for e in rejected)

@@ -54,7 +54,7 @@ _WARNINGS = {'lease_heartbeat_unavailable', 'worker_loop_unavailable', 'worker_m
              'shutdown_event_cleanup_unavailable', 'document_cleanup_failed', 'model_context_omitted'}
 _FIELDS.update(_NOTICES)
 _FIELDS.update({event: set() for event in _WARNINGS})
-_DENIALS = {'CAPACITY_REDUCED', 'SYNC_PRIORITY', 'BACKEND_QUARANTINED', 'CAPACITY_UNAVAILABLE', 'SYNC_CAPACITY'}
+_DENIALS = {'EXECUTOR_DRAINING', 'MAINTENANCE_PAUSED', 'CAPACITY_REDUCED', 'SYNC_PRIORITY', 'BACKEND_QUARANTINED', 'CAPACITY_UNAVAILABLE', 'SYNC_CAPACITY'}
 _INTERNAL = {'internal', 'framework', 'startup', 'cleanup'}
 _DROPS = {'full', 'invalid', 'enqueue', 'encode', 'oversize', 'write', 'overflow'}
 _ERRORS = (KeyError, ValueError, TypeError, RuntimeError, AttributeError, IndexError, OSError, AssertionError)
@@ -315,6 +315,11 @@ def stop():
         writer.thread.join(timeout=0.75)
     except Exception:
         pass
+
+
+def enabled():
+    writer = _writer
+    return writer is not None and not writer.done.is_set()
 
 
 def emit(event, fields, *, at=None):

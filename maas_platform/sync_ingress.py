@@ -12,7 +12,7 @@ from fastapi.responses import Response
 from starlette.concurrency import run_in_threadpool
 from .adapters import sync_protocol, sync_runtime
 from .capacity_admission import Admission, follows_ready_capacity, unavailable
-from .capacity_trace import record_transport
+from .capacity_trace import Decisions, record_transport
 from .chat_connector import chat_input, chat_output, vision_chat_input
 from .chat_stream import ChatStreamResponse, StreamDeadline, SyncStreamResponse
 from .responses_connector import TEXT_MODEL, VISION_CHAT_MODEL, response_metering_success, response_output, responses_input
@@ -103,7 +103,7 @@ class SyncIngress:
 
     def _try_begin_dispatch(self, who, name, runtime, probe=False, expected_model=None, request_id=None, *,
                             validate_route=None, waiter_id=None, register_waiter=False):
-        with self.service.db.transaction() as c:
+        with Decisions() as decisions, self.service.db.transaction() as c:
             maintenance=c.execute('SELECT * FROM maintenance WHERE id=1 FOR UPDATE').fetchone()
             self.service.expire_sync(c)
             if (maintenance['paused'] and not probe) or (probe and not maintenance['paused']):
@@ -125,7 +125,7 @@ class SyncIngress:
                 pool_key = None
                 if admission:
                     if not admission.pool(name).get('total') or not admission.fresh(c):
-                        admission.record('sync', name, who.project, 'CAPACITY_UNAVAILABLE', request_id=request_id)
+                        decisions.record(admission, 'sync', name, who.project, 'CAPACITY_UNAVAILABLE', request_id=request_id)
                         raise unavailable()
                     pool_key = admission.aliases.get(name)
                     sync_priority = bool(admission.gpustack_routed and admission.pool(name).get('sync_priority'))
@@ -148,7 +148,7 @@ class SyncIngress:
                     if waiter_id is not None:
                         c.execute('DELETE FROM sync_waiters WHERE id=%s', (waiter_id,))
                     if admission:
-                        admission.record('sync', name, who.project, 'SYNC_CAPACITY', request_id=request_id)
+                        decisions.record(admission, 'sync', name, who.project, 'SYNC_CAPACITY', request_id=request_id)
                     raise ServiceError('SYNC_CAPACITY','Synchronous admission capacity reached',429,True)
                 if validate_route is not None:
                     validate_route(route)
@@ -164,7 +164,7 @@ class SyncIngress:
                     VALUES(%s,%s,%s,'DISPATCHING',clock_timestamp()+%s*interval '1 second',%s,%s,%s,%s,%s,%s,%s)""",
                     (token,who.project,name,runtime,probe,route,pool_id,model.get('execution_guard',False),gpu,scope,routed))
                 if admission:
-                    admission.record('sync', name, who.project, 'authorized', request_id=request_id, token=token)
+                    decisions.record(admission, 'sync', name, who.project, 'authorized', request_id=request_id, token=token)
                 return 'admitted', token, route
         raise ServiceError('BACKEND_QUARANTINED','Unresolved backend activity blocks this inference scope',503)
 

@@ -1,11 +1,8 @@
 """Shared PostgreSQL admission accounting, called under the maintenance row lock."""
 from collections import Counter
-import json
-import logging
 import time
 
 from .capacity import bind_capacity_catalog, global_pool_limits, limits, policy_hash
-from .capacity_trace import LOG, attempt_ref
 from .config import read_capacity_policy
 from .model_ids import load_catalog
 from .errors import ServiceError
@@ -207,17 +204,14 @@ class Admission:
                 return name, gpu, None
         return None, None, 'BACKEND_QUARANTINED' if candidates and not free else 'CAPACITY_REDUCED'
 
-    def record(self, gate, model, project, decision, *, request_id=None, task_id=None, token=None):
-        if not LOG.isEnabledFor(logging.INFO):
-            return
+    def decision_fields(self, gate, model, project, decision, request_id, task_id):
         pool_key = self.aliases.get(model)
         pool = self.pool(model)
         total = self.budget['global'] if self.budget else {}
-        event = {
+        return {
             'gate': gate, 'decision': decision, 'decision_at': time.time(),
             'generation': self.generation, 'model': model, 'pool': pool_key,
             'request_id': request_id, 'task_id': task_id,
-            'attempt_ref': attempt_ref(token) if token else None,
             'global': [getattr(self, 'total', 0), total.get('total')],
             'global_async': [getattr(self, 'async_total', 0), total.get('async_limit')],
             'pool_total': [self.claimed[pool_key], pool.get('total')],
@@ -225,7 +219,6 @@ class Admission:
             'pool_sync_waiting': self.waiting[pool_key],
             'project_total': [self.project[project], self.project_limit],
         }
-        LOG.info('capacity_admission %s', json.dumps(event, separators=(',', ':')))
 
     def sync_priority_blocks(self, model):
         return bool(self.pool(model).get('sync_priority') and self.waiting[self.aliases.get(model)] > 0)
