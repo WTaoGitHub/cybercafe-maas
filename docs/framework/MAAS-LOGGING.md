@@ -1,6 +1,6 @@
 # E18 · MaaS 内部统一诊断日志
 
-2026-12-22 · [Issue #156](https://github.com/WTaoGitHub/cybercafe-maas/issues/156) · **首版设计已冻结。[阶段 1 原版基线](../../results/e18-phase1/README.md)已记录，阶段 2 未开始。日志模块未实现、未部署、未做性能验收。**
+2026-12-22 · [Issue #156](https://github.com/WTaoGitHub/cybercafe-maas/issues/156) · **首版设计已冻结。[阶段 1 原版基线](../../results/e18-phase1/README.md)已记录，[阶段 2 独立验证](../../results/e18-phase2/README.md)通过。阶段 3 未开始，未接入业务、未部署、未做推理性能验收。**
 
 本版冻结功能范围、推理保护约束、实施顺序和发布标准。新增能力留待后续版本评估。实施中若发现影响正确性或稳定性的阻碍，在原 Issue 记录证据并复核受影响的设计，不降低验收标准。
 
@@ -38,11 +38,11 @@
 | 位置 | 拟承担的职责 |
 |---|---|
 | `maas_platform/api_entry.py`（阶段 3 拟新增） | 仅提供部署工厂 `create_deployed_app()`，保护业务模块导入和工厂调用，显式启用当前应用实例的诊断 |
-| `maas_platform/diagnostics.py`（新增） | 复用 Python 标准库 `logging`。每进程只启动一个写线程，提供安全投递、后台编码和有时限的退出。不反向导入业务模块 |
+| [公共日志模块](../../maas_platform/diagnostics.py)（阶段 2） | 复用 Python 标准库 `logging`。每进程只启动一个写线程，提供安全投递、后台编码和有时限的退出。不反向导入业务模块 |
 | [API](../../maas_platform/api.py#L104)、[同步入口](../../maas_platform/sync_ingress.py#L230)、流式解析器 | 复用服务端请求号，按请求暂存事实。同步入口对象由多个请求共享，不能在对象上存当前请求信息 |
 | [任务服务](../../maas_platform/service.py)、[执行器](../../maas_platform/worker.py#L93) | 受理后关联任务，每次领取独立关联尝试。业务函数保留原返回值和异常，日志不额外查库 |
 | [容量观察器](../../maas_platform/capacity_observe.py#L268)与[准入逻辑](../../maas_platform/capacity_admission.py#L210) | 迁移已有事件，保留额度版本、决策时间与计数，不改变发布周期和准入算法 |
-| `scripts/maas/log_trace.py`（新增） | 只读标准输入，输出匹配的脱敏摘要，不访问数据库、远端或 Docker 套接字 |
+| [查询工具](../../scripts/maas/log_trace.py)（阶段 2） | 只读标准输入，输出匹配的脱敏摘要，不访问数据库、远端或 Docker 套接字 |
 
 只在[三个部署进程](../../deploy/maas/control-plane/stacks/maas-core/compose.yaml)的启动入口启用。模块导入、嵌入式应用和单元测试不改宿主的日志配置。保留 [CLI 恢复探针](../../maas_platform/cli.py#L44)的原输出和计量排除规则，常驻容器日志不保证包含独立命令的探针。保持[监控文件](../../maas_platform/observe.py)、业务账本、审计记录和[副本调节写前日志](../../deploy/maas/control-plane/stacks/maas-ops/README.md)的格式及留存规则。
 
@@ -174,9 +174,11 @@
 
 ## 6. 按标识分步排障
 
-拟议工具 `scripts/maas/log_trace.py` 每次只读一个时间窗和一个精确 ID。逐行限长，按事件结构校验后立即丢弃无关行。只保留有限的匹配输出，达到上限时报告截断并建议缩小时间窗。不缓存全量原文、不建全局索引、不落临时文件。首版仅读取 v1 和已核实有消费者的旧容量三类事件及超时记录，旧行缺少的字段保留未知。
+[查询工具](../../scripts/maas/log_trace.py)每次只读一个时间窗和一个精确 ID。逐行限长，按事件结构校验后立即丢弃无关行。只保留有限的匹配输出，达到上限时报告截断并建议缩小时间窗。不缓存全量原文、不建全局索引、不落临时文件。首版仅读取 v1 和已核实有消费者的旧容量三类事件及超时记录，旧行缺少的字段保留未知。
 
-以下是未来用法。受权运维按[运行手册](../../deploy/maas/control-plane/stacks/maas-core/README.md#运行与依赖)核对 API、执行器和观察器的实际容器。对相关容器逐个读取。`START/END` 是带时区的固定起止时间，`REPO` 是含工具的受控代码目录。
+单行含换行最多 32 KiB，v1 普通事件最多 4 KiB。每次最多输出 200 条匹配摘要，保留输入顺序。离线无法核对部署登记名，摘要省略模型名和池名。发现坏行、丢失、截断或没有找到关联标识时返回 1，参数错误返回 2。返回 0 仅说明在输入中找到关联且未发现上述缺口。缺容器或轮转造成的缺口还需运维核对。
+
+以下命令适用于已有日志，业务接入前只能查到兼容的旧记录。受权运维按[运行手册](../../deploy/maas/control-plane/stacks/maas-core/README.md#运行与依赖)核对 API、执行器和观察器的实际容器。对相关容器逐个读取。`START/END` 是带时区的固定起止时间，`REPO` 是含工具的受控代码目录。
 
 ```bash
 # 第一遍用服务端请求号查任务号或同步执行摘要
@@ -231,7 +233,7 @@
 - 核对[增量构建清单](../../deploy/maas/control-plane/config/maas-core/Dockerfile#L4)将 `api_entry.py`、`diagnostics.py` 和配套的 `api.py` 一起打入候选镜像。回退时按原流程一并恢复镜像和启动命令。
 - 复用第 8 节启停与[嵌入测试](../../tests/maas/test_integration.py#L41)，分别验证业务导入失败和工厂校验失败均不回显原文、不接单，直接构造测试应用不改宿主日志、不启动诊断线程。
 
-阶段 1 新增[隔离基线测试](../../tests/maas/benchmark_e18_baseline.py)，未改业务入口、镜像或部署。阶段 2–4 均为后续工作。未迁移的旧消费者继续使用原版本。不依赖[拟议的用量调用号](USAGE-METERING.md)。
+阶段 1 新增[隔离基线测试](../../tests/maas/benchmark_e18_baseline.py)，未改业务入口、镜像或部署。阶段 2 已完成公共模块与查询工具，见[阶段 2 独立验证](../../results/e18-phase2/README.md)。阶段 3、4 尚未开始。未迁移的旧消费者继续使用原版本。不依赖[拟议的用量调用号](USAGE-METERING.md)。
 
 ## 8. 验收与回退
 
