@@ -22,8 +22,15 @@ PROMPT = (
 )
 
 
-def measure(client, endpoint, stream, setting, temperature, long_input):
-    prompt = PROMPT + setting
+TOWNS = (
+    'Write 500 original fictional town records in JSON lines, one record per line, each containing a unique '
+    'name, country, history of at least three detailed sentences and local cuisine. Start with record 1, '
+    'no introduction, continue consecutively without stopping, no ellipses. Begin in '
+)
+
+
+def measure(client, endpoint, stream, setting, temperature, long_input, tokens=8192, towns=False):
+    prompt = (TOWNS if towns else PROMPT) + setting
     if long_input:
         words = 'red green blue black white gold cold hot light day night sun rain glass air sea water wind'
         notes = random.Random(setting).choices(words.split(), k=23000)
@@ -31,11 +38,11 @@ def measure(client, endpoint, stream, setting, temperature, long_input):
     chat = endpoint == 'chat/completions'
     body = dict(model=MODEL, stream=stream, temperature=temperature)
     if chat:
-        body.update(messages=[dict(role='user', content=prompt)], max_completion_tokens=8192)
+        body.update(messages=[dict(role='user', content=prompt)], max_completion_tokens=tokens)
         if stream:
             body['stream_options'] = {'include_usage': True}
     else:
-        body.update(input=prompt, max_output_tokens=8192)
+        body.update(input=prompt, max_output_tokens=tokens)
     start = time.monotonic()
     first = last = None
     gap = chunks = 0
@@ -101,6 +108,8 @@ def measure(client, endpoint, stream, setting, temperature, long_input):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('endpoint', choices=['chat/completions', 'responses'])
+    parser.add_argument('--towns', action='store_true', help='Generate fictional town records instead of a novel')
+    parser.add_argument('--tokens', type=int, default=8192, help='Requested output token budget')
     parser.add_argument('--stream', action='store_true')
     parser.add_argument('--long-input', action='store_true', help='Prefix 23,000 synthetic words')
     parser.add_argument('--setting', default='a coastal clockmaker workshop')

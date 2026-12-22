@@ -27,16 +27,16 @@ python3 tests/maas/fixtures/verify_ocr_result.py document.unlimited-ocr-2 result
 
 ## Qwen4 同步长输出
 
-[verify_long_output.py](verify_long_output.py) 需要 Python、httpx、已授权的测试凭据和独立的 MaaS 测试项目。设置 `MAAS_BASE_URL` 为不含路径的入口根地址，`INFERENCE_KEY_FILE` 为只读凭据文件。脚本每次调用一次真实推理，申请 8,192 个输出 token，只输出时长、终态和用量统计。确认测试容量可用后运行。
+[verify_long_output.py](verify_long_output.py) 需要 Python、httpx、已授权的测试凭据和独立的 MaaS 测试项目。设置 `MAAS_BASE_URL` 为不含路径的入口根地址，`INFERENCE_KEY_FILE` 为只读凭据文件。脚本每次调用一次真实推理，默认申请 8,192 个输出 token，可用 `--tokens` 指定正整数。脚本只输出时长、终态和用量统计。确认测试容量可用后运行。
 
 ```bash
-python -B tests/maas/fixtures/verify_long_output.py chat/completions --stream
+python -B tests/maas/fixtures/verify_long_output.py chat/completions --stream --tokens 16384 --towns --temperature 0.8 --setting "a volcanic valley"
 python -B tests/maas/fixtures/verify_long_output.py responses
 python -B tests/maas/fixtures/verify_long_output.py chat/completions --long-input
 python -B tests/maas/fixtures/verify_long_output.py responses --stream --long-input
 ```
 
-`--long-input` 增加 23,000 个合成英文词，`--setting` 改变故事场景和输入样本。并行跑两笔需要两个可用名额。模型可能自然结束。以 `tokens` 和收据核对实际输出，流式 `chunks` 只表示非空文本分片数。Chat 的 `length` 和 Responses 的 `max_output_tokens` 表示达到长度限制。异常或没有终态时先查收据和活动状态，不自动重发。
+`--towns` 生成虚构城镇记录，适合复测长输出。`--long-input` 增加 23,000 个合成英文词，`--setting` 改变故事场景和输入样本。并行跑两笔需要两个可用名额。模型可能自然结束。以 `tokens` 和收据核对实际输出，流式 `chunks` 只表示非空文本分片数。Chat 的 `length` 和 Responses 的 `max_output_tokens` 表示达到长度限制。异常或没有终态时先查收据和活动状态，不自动重发。
 
 ### 在隔离实例复测旧时限
 
