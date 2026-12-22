@@ -8,6 +8,8 @@
 
 [后续恢复期细粒度归因](RECOVERY.md)在 MyMacbook 完成 16 次隔离运行。保留入队、跳过后台编码和输出后，四轮恢复期轮询 P95 和 P99 均下降。完整候选相对原版未复现本场景 P95 超线，间接影响仍需关注，暂缓发布。
 
+[关闭细粒度计时后的最终对照](OUTPUT-MODES.md)在 MyMacbook 完成 18 次运行。完整输出相对仅取件未复现整段 P95 持续退化。增加写出后恢复前 10 秒提交 P95 六轮均升高，增加编码后轮询 P99 六轮均升高，维持暂缓发布。以下保留当时的结果。
+
 ## 1. 版本和隔离边界
 
 - 准生产主机只运行独立测试容器。原版 [8fea9567](https://github.com/WTaoGitHub/cybercafe-maas/tree/8fea9567a410fa04d878d74d8aa5e9277bfe5b08) 和候选 [8e13c179](https://github.com/WTaoGitHub/cybercafe-maas/tree/8e13c17958a2f792c1b6be83d3e105c703cd8670) 使用同一依赖，Python 3.11.17、Uvicorn 0.34.2、PostgreSQL 16.15。隔离原版镜像 ID 前缀 `d8c1cb226a3a`，候选 `191333e90f16`。构建时先补齐原版全包，排除现役 API 与仓库原版的已有差异。
