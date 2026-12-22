@@ -47,7 +47,7 @@ def test_no_streaming_configuration_for_ocr():
 
 @pytest.mark.parametrize('path,body', [(CHAT, BODY), (PATH, REQUEST)])
 @pytest.mark.parametrize('scenario', ['headers', 'first_output', 'idle', 'total'])
-def test_stream_timeout_stages_and_settlement(chat_env, path, body, scenario, caplog):
+def test_stream_timeout_stages_and_settlement(chat_env, path, body, scenario, trace_rows):
     client, service = chat_env
     configure(service, runtime=2 if scenario == 'total' else 300)
     delta = WORD if path == CHAT else event('response.output_text.delta', delta='word')
@@ -79,7 +79,9 @@ def test_stream_timeout_stages_and_settlement(chat_env, path, body, scenario, ca
         error = last['error'] if path == CHAT else last
     assert error['code'] == 'UNKNOWN_BACKEND_ACTIVITY'
     assert error['timeout_phase'] == ('first_output' if scenario == 'headers' else scenario)
-    assert f"phase={error['timeout_phase']}" in caplog.text and error['request_id'] in caplog.text
+    summary, = trace_rows('sync_settled')
+    assert summary['timeout_phase'] == error['timeout_phase'] and summary['request_id'] == error['request_id']
+    assert summary['receipt'] == 'not_written' and not trace_rows('operation_failed')
     with service.db.transaction() as db:
         assert db.execute('SELECT state FROM sync_activity').fetchone()['state'] == 'UNKNOWN'
     assert not client.get('/maas/v1/usages', headers=headers()).json()['items']

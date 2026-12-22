@@ -7,7 +7,7 @@ import pytest
 def trace_rows(monkeypatch):
     from maas_platform import diagnostics as diag
 
-    names = ['pp', 'mock.echo', 'mock.alias', 'mock.other'] + [f'arbitrary-model-{i}' for i in range(1, 11)]
+    names = ['pp', 'qwen3.5-9b-fp8', 'mock.echo', 'mock.alias', 'mock.other'] + [f'arbitrary-model-{i}' for i in range(1, 11)]
     writer = diag._Writer('api', names, names + ['a', 'b'])
     monkeypatch.setattr(diag, '_writer', writer)
     rows = []

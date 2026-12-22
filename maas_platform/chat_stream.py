@@ -2,7 +2,6 @@
 
 import asyncio
 import json
-import logging
 
 from anyio import CancelScope
 import httpx
@@ -15,7 +14,6 @@ from .metering import receipt, tokens_from_response
 from .model_ids import external_model_id
 
 
-LOG = logging.getLogger(__name__)
 DONE = b'data: [DONE]\n\n'
 
 
@@ -81,7 +79,8 @@ class StreamDeadline:
 
 class SyncStreamResponse(StreamingResponse):
     def __init__(self, upstream, stack, finish, token, name, revision, *, deadline,
-                 max_bytes, include_usage, request_id):
+                 max_bytes, include_usage, request_id, trace=None):
+        self.trace = trace
         self.upstream, self.stack, self.finish = upstream, stack, finish
         self.token, self.name, self.revision = token, name, revision
         self.external_name = external_model_id(name)
@@ -94,8 +93,8 @@ class SyncStreamResponse(StreamingResponse):
 
     def timeout_detail(self):
         phase = self.deadline.phase
-        LOG.warning('sync_timeout request=%s model=%s phase=%s code=UNKNOWN_BACKEND_ACTIVITY',
-                    self.request_id, self.external_name, phase)
+        if self.trace is not None:
+            self.trace.fields['timeout_phase'] = phase
         return {'timeout_phase': phase}
 
     async def stream_response(self, send):
@@ -107,23 +106,30 @@ class SyncStreamResponse(StreamingResponse):
 
     async def __call__(self, scope, receive, send):
         try:
-            await super().__call__(scope, receive, send)
-        except (ClientDisconnect, TimeoutError):
-            pass
-        finally:
-            with CancelScope(shield=True):
-                try:
+            try:
+                await super().__call__(scope, receive, send)
+            except (ClientDisconnect, TimeoutError):
+                pass
+            finally:
+                with CancelScope(shield=True):
                     try:
-                        await self.body_iterator.aclose()
+                        try:
+                            await self.body_iterator.aclose()
+                        finally:
+                            await self.stack.aclose()
                     finally:
-                        await self.stack.aclose()
-                finally:
-                    try:
-                        if not self.settled:
-                            await run_in_threadpool(self.finish, self.token, False)
-                    finally:
-                        if self.release_slot is not None:
-                            self.release_slot()
+                        try:
+                            if not self.settled:
+                                await run_in_threadpool(self.finish, self.token, False)
+                        finally:
+                            if self.release_slot is not None:
+                                self.release_slot()
+        except BaseException as exc:
+            if self.trace is not None:
+                self.trace.publish(exc)
+            raise
+        if self.trace is not None:
+            self.trace.publish()
 
 
 class ChatStreamResponse(SyncStreamResponse):
@@ -143,6 +149,8 @@ class ChatStreamResponse(SyncStreamResponse):
                         break
                     metering = receipt('sync', self.token, self.name, self.revision,
                                        tokens_from_response(usage_chunk), tokens_only=True)
+                    if self.trace is not None:
+                        self.trace.fields['terminal'] = True
                     with CancelScope(shield=True):
                         fenced = await run_in_threadpool(self.finish, self.token, True, True, metering)
                         self.settled = True
@@ -176,5 +184,7 @@ class ChatStreamResponse(SyncStreamResponse):
             pass
         finally:
             await records.aclose()
+        if self.trace is not None:
+            self.trace.stream_error(error)
         yield sse_event({'error': {'code': error, 'message': 'The completion stream ended without confirmation',
                                    'retryable': False, 'request_id': self.request_id, **detail}})

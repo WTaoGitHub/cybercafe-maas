@@ -8,6 +8,7 @@ import re
 import sys
 import threading
 import time
+from contextvars import ContextVar
 from datetime import datetime, timezone
 
 QUEUE_SIZE = 1024
@@ -24,7 +25,7 @@ _PAIRS = {'global', 'global_async', 'pool_total', 'pool_async', 'project_total'}
 _TIMES = {'decision_at', 'start_at', 'observed_at', 'detected_at', 'commit_ack_at'}
 _TASK = {'task_id', 'attempt', 'attempt_ref', 'task_state', 'model'}
 _RESULT = {'attempt_ref', 'commit', 'receipt', 'model', 'upstream_status', 'terminal',
-           'timeout_phase', 'code', 'stage', 'probe', 'stream'}
+           'timeout_phase', 'code', 'stage', 'probe', 'stream', 'exc_type', 'exc_location'}
 _FIELDS = {
     PUBLISHED: {'generation', 'observed_at', 'detected_at', 'commit_ack_at', 'global', 'pools'},
     ADMISSION: _PAIRS | set(IDS) | {'generation', 'decision', 'decision_at', 'pool_sync_waiting',
@@ -74,11 +75,19 @@ _ENUM = {
     'timeout_phase': {'connect', 'first_output', 'idle', 'total'},
     'stage': {'auth', 'validation', 'prepare', 'admission', 'dispatch', 'upstream', 'parse', 'save',
               'response', 'internal'},
-    'code': _DENIALS | _INTERNAL | {'UNKNOWN_BACKEND_ACTIVITY', 'UPSTREAM_CONNECT_FAILED',
+    'code': _DENIALS | _INTERNAL | {
+            'other', 'AUTH_UNAVAILABLE', 'REQUEST_SIZE', 'INPUT_SIZE',
+            'IDEMPOTENCY_REQUIRED', 'IDEMPOTENCY_IN_PROGRESS', 'MODEL_REVISION_CHANGED', 'MODEL_NOT_FROZEN',
+            'IMAGE_FETCH_FAILED', 'IMAGE_FETCH_CAPACITY', 'IMAGE_URL_NOT_ALLOWED', 'IMAGE_INVALID',
+            'DOCUMENT_FORMAT', 'DOCUMENT_RENDER_SIZE', 'DOCUMENT_RESOURCE_LIMIT', 'DOCUMENT_PIXELS',
+            'BACKEND_RESULT_UNAVAILABLE', 'EXECUTION_NOT_STARTED', 'DEADLINE_EXCEEDED', 'LEASE_EXPIRED',
+            'NO_RESULT', 'OUTPUT_ENCODING', 'OUTPUT_SIZE', 'RESULT_NOT_COMMITTED', 'ATTEMPTS_EXHAUSTED',
+            'MEDIA_TYPE', 'STORAGE_FULL', 'STORAGE_QUOTA', 'MOCK_TRANSIENT', 'NOT_FOUND', 'RESULT_EXPIRED',
+            'UNKNOWN_BACKEND_ACTIVITY', 'UPSTREAM_CONNECT_FAILED',
             'UPSTREAM_REJECTED', 'SYNC_INPUT', 'SYNC_UNSUPPORTED', 'SYNC_CONTROLLER_CAPACITY',
             'QUEUE_FULL', 'MODEL_NOT_FOUND', 'MODEL_FORBIDDEN', 'UNAUTHENTICATED', 'INPUT_INVALID',
             'OUTPUT_INVALID', 'IDEMPOTENCY_CONFLICT', 'IMAGE_FETCH_TIMEOUT', 'RUNTIME_EXCEEDED',
-            'INTERRUPTED', 'DISPATCH_DEFERRED', 'EXECUTOR_DRAINING'},
+            'INTERRUPTED', 'DISPATCH_DEFERRED'},
     'exc_type': {cls.__name__ for cls in _ERRORS} | {'UniqueViolation', 'other'},
 }
 _PACKAGE = os.path.dirname(__file__) + os.sep
@@ -317,6 +326,15 @@ def stop():
         pass
 
 
+def error_code(code):
+    return code if type(code) is str and len(code) <= 64 and code in _ENUM['code'] else 'other'
+
+
+def registered_model(name):
+    writer = _writer
+    return writer is not None and type(name) is str and len(name) <= 128 and name in writer.models
+
+
 def enabled():
     writer = _writer
     return writer is not None and not writer.done.is_set()
@@ -353,8 +371,20 @@ def record_overflow(count):
         writer.drop('overflow', count)
 
 
+# Starlette reports through the application handler, then re-raises to Uvicorn.
+# Keep only an integer in this ASGI task, never the exception or traceback.
+_reported = ContextVar('maas_reported_exception', default=None)
+
+
+def reported(exc):
+    _reported.set(id(exc))
+
+
 class _SafeHandler(logging.Handler):
     def emit(self, record):
+        if (record.name == 'uvicorn.error' and type(record.exc_info) is tuple and len(record.exc_info) == 3
+                and id(record.exc_info[1]) == _reported.get()):
+            return
         # Never format a framework message, its arguments or its exception.
         if type(record.msg) is str and type(record.name) is str and record.name.startswith(('maas.', 'maas_platform.')):
             event = record.msg.partition(' ')[0]

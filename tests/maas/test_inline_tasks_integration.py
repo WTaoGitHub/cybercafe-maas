@@ -95,7 +95,7 @@ def test_task_json_limit_includes_all_fields_and_ignores_input_source(env,monkey
     assert counts(s)==[2,1]
 
 
-def test_commit_ack_loss_recovers_same_task_without_second_input(env,monkeypatch):
+def test_commit_ack_loss_recovers_same_task_without_second_input(env,monkeypatch,trace_rows):
     from contextlib import contextmanager
     client,s,_=setup(env,monkeypatch);original=s.db.transaction;once=[True]
     @contextmanager
@@ -106,8 +106,10 @@ def test_commit_ack_loss_recovers_same_task_without_second_input(env,monkeypatch
             raise RuntimeError('commit acknowledgement lost')
     monkeypatch.setattr(s.db,'transaction',transaction)
     assert post(client).status_code==503
+    assert not trace_rows('task_submitted') and 'task_id' not in trace_rows('operation_failed')[0]
     assert counts(s)==[1,1]
     assert post(client).status_code==200 and counts(s)==[1,1]
+    assert [r['created'] for r in trace_rows('task_submitted')] == [False]
     assert Worker(s).run_once() and s.metrics()['successful_tasks']==1
 
 

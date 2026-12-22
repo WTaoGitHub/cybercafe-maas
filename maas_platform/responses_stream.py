@@ -50,6 +50,8 @@ class ResponsesStreamResponse(SyncStreamResponse):
                     # response_output restored the logical ID for the terminal checks.
                     obj['model'] = self.external_name
                     encoded = encode_event(frame)
+                    if self.trace is not None:
+                        self.trace.fields['terminal'] = True
                     with CancelScope(shield=True):
                         fenced = await run_in_threadpool(self.finish, self.token, True, success, usage)
                         self.settled = True
@@ -68,5 +70,7 @@ class ResponsesStreamResponse(SyncStreamResponse):
             pass
         finally:
             await records.aclose()
+        if self.trace is not None:
+            self.trace.stream_error(error)
         yield encode_event({'type': 'error', 'code': error, 'param': None,
                             'message': 'Response ended without confirmation', 'request_id': self.request_id, **detail})

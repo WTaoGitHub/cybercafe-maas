@@ -5,6 +5,7 @@ closed to customers at the network edge before claiming global maintenance.
 """
 import asyncio,json,time,uuid
 from contextlib import AsyncExitStack
+from functools import partial
 from threading import BoundedSemaphore
 from anyio import CancelScope
 import httpx
@@ -209,42 +210,59 @@ class SyncIngress:
                 except Exception:
                     pass
 
-    def finish(self,token,confirmed,successful=False,metering=None):
-        with self.service.db.transaction() as c:
-            c.execute('SELECT id FROM maintenance WHERE id=1 FOR UPDATE')
-            row=c.execute("""UPDATE sync_activity SET state=CASE WHEN gpu_finished_at IS NOT NULL THEN 'COMPLETED' ELSE %s END,
-                outcome=%s,finished_at=now(),updated_at=now(),
-                resolution_reason=CASE WHEN state='UNKNOWN' AND %s THEN 'Transport confirmed completion' ELSE resolution_reason END
-                WHERE token=%s AND state IN ('DISPATCHING','UNKNOWN') RETURNING *""",
-                ('COMPLETED' if confirmed else 'UNKNOWN','SUCCEEDED' if confirmed and successful else ('REJECTED' if confirmed else 'UNKNOWN'),confirmed,token)).fetchone()
-            if not row and confirmed and c.execute(
-                    "SELECT 1 FROM sync_activity WHERE token=%s AND state='UNKNOWN'", (token,)).fetchone():
-                raise ServiceError('UNKNOWN_BACKEND_ACTIVITY','Request already recorded as unknown',503)
-            if row and confirmed and successful and not row['is_probe']:
-                c.execute('INSERT INTO sync_usage_events(token,project,model) VALUES(%s,%s,%s) ON CONFLICT DO NOTHING',(token,row['project'],row['model']))
-                if metering is not None:
-                    from .metering import persist
-                    persist(c,row['project'],metering)
-            return row and row['state'] == 'RESOLVED'
+    def finish(self,token,confirmed,successful=False,metering=None,*,trace=None):
+        written = False
+        try:
+            with self.service.db.transaction() as c:
+                c.execute('SELECT id FROM maintenance WHERE id=1 FOR UPDATE')
+                row=c.execute("""UPDATE sync_activity SET state=CASE WHEN gpu_finished_at IS NOT NULL THEN 'COMPLETED' ELSE %s END,
+                    outcome=%s,finished_at=now(),updated_at=now(),
+                    resolution_reason=CASE WHEN state='UNKNOWN' AND %s THEN 'Transport confirmed completion' ELSE resolution_reason END
+                    WHERE token=%s AND state IN ('DISPATCHING','UNKNOWN') RETURNING *""",
+                    ('COMPLETED' if confirmed else 'UNKNOWN','SUCCEEDED' if confirmed and successful else ('REJECTED' if confirmed else 'UNKNOWN'),confirmed,token)).fetchone()
+                if not row and confirmed and c.execute(
+                        "SELECT 1 FROM sync_activity WHERE token=%s AND state='UNKNOWN'", (token,)).fetchone():
+                    raise ServiceError('UNKNOWN_BACKEND_ACTIVITY','Request already recorded as unknown',503)
+                if row and confirmed and successful and not row['is_probe']:
+                    c.execute('INSERT INTO sync_usage_events(token,project,model) VALUES(%s,%s,%s) ON CONFLICT DO NOTHING',(token,row['project'],row['model']))
+                    if metering is not None:
+                        from .metering import persist
+                        persist(c,row['project'],metering)
+                        written = True
+                fenced = row and row['state'] == 'RESOLVED'
+        except Exception:
+            if trace is not None:
+                trace.unconfirmed()
+            raise
+        if trace is not None:
+            trace.settled(row, written)
+        return fenced
 
-    async def infer(self,who,body,probe=False,prepare_input=None,map_output=None,request_id=None,*,allow_generation_chat=True,responses=False):
+    async def infer(self,who,body,probe=False,prepare_input=None,map_output=None,request_id=None,*,allow_generation_chat=True,responses=False,trace=None):
         slots = self.request_slots
-        if slots is None:
-            return await self._infer(who, body, probe, prepare_input, map_output, request_id, allow_generation_chat, responses)
-        if not slots.acquire(blocking=False):
+        if slots is not None and not slots.acquire(blocking=False):
             raise ServiceError('SYNC_CONTROLLER_CAPACITY',
                                f'Synchronous controller capacity is full ({self.request_capacity_basis})',429,True)
         response = None
         try:
-            response = await self._infer(who, body, probe, prepare_input, map_output, request_id, allow_generation_chat, responses)
-            if isinstance(response, SyncStreamResponse):
+            try:
+                response = await self._infer(who, body, probe, prepare_input, map_output, request_id,
+                                             allow_generation_chat, responses, trace)
+            finally:
+                if slots is not None and not isinstance(response, SyncStreamResponse):
+                    slots.release()
+        except BaseException as exc:
+            if trace is not None:
+                trace.publish(exc)
+            raise
+        if isinstance(response, SyncStreamResponse):
+            if slots is not None:
                 response.release_slot = slots.release
-            return response
-        finally:
-            if not isinstance(response, SyncStreamResponse):
-                slots.release()
+        elif trace is not None:
+            trace.publish()
+        return response
 
-    async def _infer(self,who,body,probe,prepare_input,map_output,request_id,allow_generation_chat,responses):
+    async def _infer(self,who,body,probe,prepare_input,map_output,request_id,allow_generation_chat,responses,trace):
         if not isinstance(body,dict) or not isinstance(body.get('model'),str) or type(body.get('stream',False)) is not bool:
             raise ServiceError('SYNC_INPUT', 'Use a registered logical model and a boolean stream value', 422)
         name = body['model']
@@ -286,8 +304,10 @@ class SyncIngress:
         else:
             token, route = await self._admit(who, name, runtime + (10 if prepare_input else 0),
                                               probe, model, request_id)
+        if trace is not None:
+            trace.admitted(token, name, body.get('stream', False), probe)
         if body.get('stream'):
-            return await self._open_stream(body, route, token, key, model, runtime, request_id, endpoint, responses)
+            return await self._open_stream(body, route, token, key, model, runtime, request_id, endpoint, responses, trace)
         confirmed=True;successful=False;metering=None
         guarded=model.get('execution_guard',False)
         headers={'Authorization':'Bearer '+key,'Accept-Encoding':'identity'}
@@ -303,6 +323,8 @@ class SyncIngress:
                         record_transport('sync', token)
                     async with client.stream('POST',endpoint,
                         headers=headers,json={**body,'model':route}) as response:
+                        if trace is not None:
+                            trace.fields['upstream_status'] = response.status_code
                         gpu_ended = False
                         if guarded and 200 <= response.status_code < 300:
                             gpu_ended = await run_in_threadpool(check_success_headers, self.service.db, 'sync', token)
@@ -321,6 +343,8 @@ class SyncIngress:
                             if gpu_ended:
                                 raise ServiceError('BACKEND_RESULT_UNAVAILABLE','GPU finished but its response was unavailable',502)
                             raise ServiceError('UNKNOWN_BACKEND_ACTIVITY','Upstream completion is unconfirmed',503)
+                        if trace is not None and (not responses or response.status_code != 200):
+                            trace.fields['terminal'] = True
                         if response.status_code!=200:
                             raise _rejection(response.status_code, name, raw)
                         if responses:
@@ -332,6 +356,8 @@ class SyncIngress:
                         if responses:
                             envelope = response_output(envelope, name)
                             confirmed = True
+                            if trace is not None:
+                                trace.fields['terminal'] = True
                             # Keep the logical name on the envelope used for metering.
                             raw = json.dumps(external_record(envelope), ensure_ascii=False, allow_nan=False).encode()
                         else:
@@ -362,11 +388,11 @@ class SyncIngress:
             # A crashed process may not reach this write. Its expired DISPATCHING
             # record becomes UNKNOWN on the next admission/status inspection.
             with CancelScope(shield=True):
-                fenced = await run_in_threadpool(self.finish,token,confirmed,successful,metering=metering)
+                fenced = await run_in_threadpool(self.finish,token,confirmed,successful,metering=metering,trace=trace)
             if fenced:
                 raise ServiceError('EXECUTION_NOT_STARTED','Request closed before any GPU obtained execution rights',503)
 
-    async def _open_stream(self, body, route, token, key, model, runtime, request_id, endpoint, responses):
+    async def _open_stream(self, body, route, token, key, model, runtime, request_id, endpoint, responses, trace):
         settings = self.service.settings
         deadline = StreamDeadline(asyncio.get_running_loop().time(), runtime, model.get('streaming'))
         include_usage = body.get('stream_options', {}).get('include_usage', False)
@@ -386,6 +412,8 @@ class SyncIngress:
                     'POST', endpoint,
                     headers={'Authorization': 'Bearer ' + key, 'Accept-Encoding': 'identity'},
                     json=payload))
+                if trace is not None:
+                    trace.fields['upstream_status'] = upstream.status_code
                 if upstream.status_code != 200:
                     confirmed = upstream.status_code in TERMINAL_HTTP_STATUSES
                     if confirmed:
@@ -395,15 +423,16 @@ class SyncIngress:
                         or upstream.headers.get('content-type', '').split(';', 1)[0] != 'text/event-stream'):
                     raise ServiceError('OUTPUT_INVALID', 'GPUStack did not return uncompressed SSE', 502)
             stream_class = ResponsesStreamResponse if responses else ChatStreamResponse
-            return stream_class(upstream, stack, self.finish, token, body['model'], model['revision'],
+            finish = partial(self.finish, trace=trace) if trace is not None else self.finish
+            return stream_class(upstream, stack, finish, token, body['model'], model['revision'],
                                       deadline=deadline, max_bytes=settings.max_output_bytes,
-                                      include_usage=include_usage, request_id=request_id)
+                                      include_usage=include_usage, request_id=request_id, trace=trace)
         except BaseException as exc:
             with CancelScope(shield=True):
                 try:
                     await stack.aclose()
                 finally:
-                    await run_in_threadpool(self.finish, token, confirmed or _connection_failure(exc))
+                    await run_in_threadpool(self.finish, token, confirmed or _connection_failure(exc), trace=trace)
             if isinstance(exc, (httpx.HTTPError, TimeoutError)):
                 raise _transport_error(exc, deadline.phase) from None
             raise

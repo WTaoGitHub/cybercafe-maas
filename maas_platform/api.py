@@ -1,4 +1,4 @@
-import asyncio, json, logging, uuid
+import asyncio, json, uuid
 from datetime import datetime
 from hashlib import sha256
 from contextlib import asynccontextmanager
@@ -11,6 +11,7 @@ from fastapi.encoders import jsonable_encoder
 from starlette.requests import ClientDisconnect
 from . import diagnostics
 from .capacity_trace import start_diagnostics
+from .inference_trace import SyncTrace, failure
 from .limits import JsonBodyLimit, json_body_limits
 from .auth import AuthConnector
 from .config import Settings
@@ -124,13 +125,31 @@ def create_app(settings=None, auth=None, *, deployed=False):
             response.headers['Cache-Control'] = 'no-store'
         return response
 
+    def report_failure(request, exc, status):
+        if not diagnostics.enabled():
+            return
+        trace = getattr(request.state, 'sync_trace', None)
+        if trace is not None and trace.results:
+            return
+        def fields():
+            facts = failure(exc, getattr(request.state, 'failure_stage', None))
+            facts.update(request_id=request.state.request_id, status=status)
+            if hasattr(request.state, 'submitted_id'):
+                facts['task_id'] = request.state.submitted_id
+            return facts
+        diagnostics.emit('operation_failed', fields)
+
+    def sync_trace(request):
+        if diagnostics.enabled():
+            request.state.sync_trace = SyncTrace(request.state.request_id)
+            return request.state.sync_trace
+
     @app.exception_handler(ServiceError)
     async def service_error(request, exc):
+        report_failure(request, exc, exc.status)
         detail = dict(code=exc.code, message=exc.message, retryable=exc.retryable, request_id=request.state.request_id)
         if exc.timeout_phase:
             detail['timeout_phase'] = exc.timeout_phase
-            logging.getLogger('maas.api').warning('sync_timeout request=%s phase=%s code=%s',
-                                                  request.state.request_id, exc.timeout_phase, exc.code)
         if request.url.path == '/maas/v1/responses':
             kind = {401: 'authentication_error', 403: 'permission_error', 429: 'rate_limit_error'}.get(
                 exc.status, 'invalid_request_error' if exc.status < 500 else 'server_error')
@@ -139,11 +158,14 @@ def create_app(settings=None, auth=None, *, deployed=False):
 
     @app.exception_handler(RequestValidationError)
     async def invalid_request(request, exc):
+        diagnostics.emit('operation_failed', lambda: dict(request_id=request.state.request_id,
+                                                        stage='validation', code='INPUT_INVALID', status=422))
         return JSONResponse({'error': {'code':'INPUT_INVALID','message':'Request does not match schema','retryable':False,'request_id':request.state.request_id}},status_code=422)
 
     @app.exception_handler(Exception)
     async def internal_error(request, exc):
-        logging.getLogger('maas.api').error('request_unavailable request=%s',request.state.request_id)
+        diagnostics.reported(exc)
+        report_failure(request, exc, 503)
         # A failure here can follow successful inference. The separate daily report
         # API shares the customer prefix but retains its own retry policy.
         path = getattr(request.scope.get('route'), 'path', request.scope['path'])
@@ -174,7 +196,7 @@ def create_app(settings=None, auth=None, *, deployed=False):
             body['model'] = inference_model_id(body['model'])
         return await app.state.sync_ingress.infer(
             who, body, request_id=request.state.request_id,
-            allow_generation_chat=request.url.path == '/maas/v1/chat/completions')
+            trace=sync_trace(request), allow_generation_chat=request.url.path == '/maas/v1/chat/completions')
 
     @app.post('/maas/v1/responses')
     async def responses(request: Request, who=Depends(identity)):
@@ -184,7 +206,7 @@ def create_app(settings=None, auth=None, *, deployed=False):
             raise ServiceError('SYNC_INPUT', 'Invalid JSON request', 422) from None
         if isinstance(body, dict) and isinstance(body.get('model'), str):
             body['model'] = inference_model_id(body['model'])
-        return await app.state.sync_ingress.infer(who, body, request_id=request.state.request_id, responses=True)
+        return await app.state.sync_ingress.infer(who, body, request_id=request.state.request_id, responses=True, trace=sync_trace(request))
 
     @app.post('/maas/v1/artifacts', status_code=201)
     async def upload(request: Request, who=Depends(identity)):
@@ -220,20 +242,25 @@ def create_app(settings=None, auth=None, *, deployed=False):
         data,media=service.artifact(who,ident)
         return Response(data,media_type=media,headers={'Cache-Control':'no-store','Content-Disposition':'attachment'})
 
-    def submit_task(body, who, idempotency_key, *, legacy_response=False):
+    def submit_task(request, body, who, idempotency_key, *, legacy_response=False):
         body = body.model_copy(update={'model': inference_model_id(body.model)})
         row,created=service.submit(who,body,idempotency_key)
+        if diagnostics.enabled():
+            def mapping():
+                request.state.failure_stage = 'response'
+                request.state.submitted_id = row['id']
+                return dict(request_id=request.state.request_id, task_id=row['id'], created=created,
+                            task_state=row['state'])
+            diagnostics.emit('task_submitted', mapping)
         payload = external_record(row) if legacy_response else task_response(row)
         return JSONResponse(jsonable_encoder(payload),status_code=202 if created else 200,headers={'Location':'/maas/v1/tasks/'+row['id']})
 
     @app.post('/maas/v1/tasks', status_code=202, response_model=TaskResponse, responses={200: {'model': TaskResponse}})
-    def submit(body:TaskCreate, who=Depends(identity), idempotency_key:str=Header(default='')):
-        return submit_task(body, who, idempotency_key)
+    def submit(body:TaskCreate, request:Request, who=Depends(identity), idempotency_key:str=Header(default='')):
+        return submit_task(request, body, who, idempotency_key)
 
     @app.post('/maas/v1/ocr', status_code=202, response_model=TaskView)
     def submit_ocr(body:AsyncConsumerOCRRequest, request:Request, who=Depends(identity), idempotency_key:str|None=Header(default=None)):
-        if body.request_id is not None:
-            logging.getLogger('uvicorn.error').info('ocr request=%s consumer_request=%r',request.state.request_id,body.request_id)
         catalog_name = inference_model_id(body.model)
         model = service.model(catalog_name)
         service.auth.authorize(who, catalog_name, model)
@@ -250,7 +277,7 @@ def create_app(settings=None, auth=None, *, deployed=False):
                 key = 'ocr-' + uuid.uuid4().hex
             elif len(key) > 128:
                 key = 'ocr-sha256-' + sha256(key.encode()).hexdigest()
-        return submit_task(task, who, key, legacy_response=True)
+        return submit_task(request, task, who, key, legacy_response=True)
 
     @app.get(TASK_DETAIL_PATH, response_model=TaskDetail)
     def get_task(ident: str, usage_type: UsageType | None = None, include_result: bool = True, who=Depends(identity)):
