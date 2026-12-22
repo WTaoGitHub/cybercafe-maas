@@ -112,3 +112,51 @@ def test_two_concurrent_sync_requests_do_not_share_trace(chat_env, trace_rows):
     results = {r['request_id']: r['attempt_ref'] for r in trace_rows('sync_settled')}
     assert len(set(results.values())) == 2 and results == gates
     assert set(results) == {r.headers['x-request-id'] for r in replies}
+
+
+@pytest.mark.parametrize('responses', [False, True])
+def test_client_gone_after_commit_before_terminal(chat_env, trace_rows, monkeypatch, responses):
+    """The final ASGI send fails after the receipt committed. It cannot undo or repeat it."""
+    from starlette.requests import ClientDisconnect
+    from maas_platform.chat_stream import SyncStreamResponse
+    from test_responses_integration import PATH, REQUEST, event, result
+
+    client, service = chat_env
+    ingress = client.app.state.sync_ingress
+    slots = ingress.request_slots = threading.BoundedSemaphore(1)
+    if responses:
+        path, body = PATH, REQUEST
+        upstream = Upstream(event('response.created', response=result('in_progress')),
+                            event('response.output_text.delta', delta='OK'),
+                            event('response.completed', response=result()))
+        terminal = b'response.completed'
+    else:
+        path, body = CHAT, BODY
+        upstream = Upstream(WORD, TERMINAL, USAGE, DONE)
+        terminal = b'[DONE]'
+    mock_upstream(client, lambda _: response(upstream))
+    original = SyncStreamResponse.stream_response
+    disconnects = []
+
+    async def reject_terminal(self, send):
+        async def deliver(message):
+            if terminal in message.get('body', b''):
+                assert self.settled
+                with service.db.transaction() as conn:
+                    assert conn.execute('SELECT count(*) AS n FROM ocr_usage_records').fetchone()['n'] == 1
+                assert not trace_rows('sync_settled')
+                disconnects.append(True)
+                raise ClientDisconnect()
+            await send(message)
+        await original(self, deliver)
+
+    monkeypatch.setattr(SyncStreamResponse, 'stream_response', reject_terminal)
+    client.post(path, headers=headers(), json={**body, 'stream': True})
+    assert disconnects == [True] and upstream.closed and slots.acquire(blocking=False)
+    slots.release()
+    summary, = trace_rows('sync_settled')
+    assert summary['commit'] == 'ack' and summary['receipt'] == 'written'
+    with service.db.transaction() as conn:
+        assert conn.execute("SELECT count(*) AS n FROM sync_activity WHERE outcome='SUCCEEDED'").fetchone()['n'] == 1
+        assert conn.execute('SELECT count(*) AS n FROM maas_dispatch_slots').fetchone()['n'] == 0
+        assert conn.execute('SELECT count(*) AS n FROM ocr_usage_records').fetchone()['n'] == 1
