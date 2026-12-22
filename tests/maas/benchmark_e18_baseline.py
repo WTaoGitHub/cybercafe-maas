@@ -1,4 +1,4 @@
-"""Isolated E18 phase 1. See results/e18-phase1/README.md. Never takes a live DSN or URL."""
+"""Isolated E18 paired runs. See results/e18-phase1/README.md. Never takes a live DSN or URL."""
 import argparse
 import asyncio
 from collections import Counter
@@ -79,23 +79,30 @@ def configure(root):
     (root / "pepper").write_text(secrets.token_hex(24))
 
 
-def settings(root):
+def settings(root, isolated_socket=False):
     # Only the socket in our new, mode 0700 directory is reachable.
-    dsn = psycopg.conninfo.make_conninfo(host=str(root), port=PG, dbname="e18_test", user="e18")
+    dsn = psycopg.conninfo.make_conninfo(host="/pg-socket" if isolated_socket else str(root), port=PG, dbname="e18_test", user="e18")
     return Settings(dsn, root / "artifacts", f"http://{HOST}:{MOCK}", root / "bindings",
                     root / "catalog", root / "pepper", capacity_policy_file=root / "policy",
                     max_running=8, max_project_running=8, executor_slots=8)
 
 
-def child(role, root):
+def child(role, root, args):
     if role == "gateway":
         uvicorn.run(gateway(), host=HOST, port=MOCK, access_log=False)
         return
+    if args.isolated_socket:
+        # Fix both roles at eight slots despite changing host memory.
+        resource.setrlimit(resource.RLIMIT_NOFILE, (96, resource.getrlimit(resource.RLIMIT_NOFILE)[1]))
     # Supply only test configuration. Keep application code and logging unchanged.
-    cfg = settings(root)
+    cfg = settings(root, args.isolated_socket)
     Settings.from_env = classmethod(lambda cls: cfg)
     if role == "api":
-        uvicorn.run("maas_platform.api:create_app", factory=True, host=HOST, port=API)
+        if args.candidate:
+            uvicorn.run("maas_platform.api_entry:create_deployed_app", factory=True,
+                        host=HOST, port=API, access_log=False)
+        else:
+            uvicorn.run("maas_platform.api:create_app", factory=True, host=HOST, port=API)
     elif role == "observer":
         from maas_platform import observe
         os.environ["MAAS_CAPACITY_POLICY_FILE"] = str(cfg.capacity_policy_file)
@@ -130,7 +137,7 @@ def run(args):
             sock.bind((HOST, port))
             sock.listen(1)
     configure(root)
-    cfg = settings(root)
+    cfg = settings(root, args.isolated_socket)
     pg = str(root / "pg")
     procs = {}
     with ExitStack() as stack:
@@ -139,12 +146,19 @@ def run(args):
         def command(*cmd):
             subprocess.run(cmd, stdout=log, stderr=log, check=True)
 
-        command("initdb", "-D", pg, "-U", "e18", "-A", "trust", "--locale=C", "-E", "UTF8")
-        command("pg_ctl", "-D", pg, "-l", str(root / "postgres.log"), "-o",
-                f"-h '' -k '{root}' -p {PG}", "-w", "start")
-        stack.callback(command, "pg_ctl", "-D", pg, "-m", "fast", "-w", "stop")
-        print("postgres", (root / "pg/postmaster.pid").read_text().splitlines()[0], flush=True)
-        command("createdb", "-h", str(root), "-p", str(PG), "-U", "e18", "e18_test")
+        if args.isolated_socket:
+            if not Path('/.dockerenv').exists() or not Path('/pg-socket/.s.PGSQL.49723').is_socket():
+                raise RuntimeError("Requires isolated test container")
+            with psycopg.connect(cfg.database_url) as check:
+                if check.execute("SELECT count(*) FROM pg_tables WHERE schemaname='public'").fetchone()[0]:
+                    raise RuntimeError("Test DB must be empty")
+        else:
+            command("initdb", "-D", pg, "-U", "e18", "-A", "trust", "--locale=C", "-E", "UTF8")
+            command("pg_ctl", "-D", pg, "-l", str(root / "postgres.log"), "-o",
+                    f"-h '' -k '{root}' -p {PG}", "-w", "start")
+            stack.callback(command, "pg_ctl", "-D", pg, "-m", "fast", "-w", "stop")
+            print("postgres", (root / "pg/postmaster.pid").read_text().splitlines()[0], flush=True)
+            command("createdb", "-h", str(root), "-p", str(PG), "-U", "e18", "e18_test")
         svc = TaskService(cfg, AuthConnector(cfg))
         stack.callback(svc.auth.client.close)
         svc.db.migrate()
@@ -160,7 +174,9 @@ def run(args):
 
         def launch(role):
             out = stack.enter_context((root / (role + ".log")).open("wb"))
-            proc = subprocess.Popen([sys.executable, "-B", __file__, str(root), "--child", role],
+            proc = subprocess.Popen([sys.executable, "-B", __file__, str(root), "--child", role,
+                                     *(["--isolated-socket"] if args.isolated_socket else []),
+                                     *(["--candidate"] if args.candidate else [])],
                                     stdout=out, stderr=out)
             procs[role] = proc
             stack.callback(stop, proc)
@@ -180,12 +196,24 @@ def run(args):
         launch("executor")
         wait_ready(procs, lambda: b"executor_started" in (root / "executor.log").read_bytes())
         measure(args, root, client, db, procs, cfg)
+    summary = json.loads((root / "summary.json").read_text())
+    summary["candidate"] = args.candidate
+    summary["exit"] = {k:p.returncode for k,p in procs.items()}
+    if args.candidate:
+        for role in ("api", "observer", "executor"):
+            rows = [json.loads(line) for line in (root / (role+".log")).read_bytes().splitlines()
+                    if line.startswith(b'{')]
+            summary["log_counts"][role] = dict(Counter(r["event"] for r in rows))
+            summary["log_counts"][role]["lost"] = sum(
+                r["count"] for r in rows if r["event"] == "log_dropped")
+    (root / "summary.json").write_text(json.dumps(summary, indent=2)+"\n")
     # Remove only assets generated under the new private test directory.
     for filename in ("pepper", "test_agent_e18_1", "test_agent_e18_2", "bindings", "catalog", "policy",
                      "pg.log", "postgres.log", *(f"{role}.log" for role in procs)):
-        (root / filename).unlink()
+        (root / filename).unlink(missing_ok=True)
     for name in ("artifacts", "monitor", "pg"):
-        shutil.rmtree(root / name)
+        if (root / name).exists():
+            shutil.rmtree(root / name)
 
 
 def distribution(values):
@@ -202,11 +230,15 @@ def measure(args, root, client, db, procs, cfg):
     from maas_platform.capacity_admission import follows_ready_capacity
     if not follows_ready_capacity(cfg):
         raise RuntimeError("Ready capacity required")
-    limit = 2 * (cfg.max_input_bytes + MAX_RENDERED_REQUEST_BYTES + cfg.max_output_bytes)
+    limit = 2 * (max(cfg.max_input_bytes, MAX_RENDERED_REQUEST_BYTES) + cfg.max_output_bytes)
+    if args.isolated_socket:
+        resource.setrlimit(resource.RLIMIT_NOFILE, (96, resource.getrlimit(resource.RLIMIT_NOFILE)[1]))
     summary = dict(python=sys.version.split()[0], uvicorn=uvicorn.__version__,
                    nofile=resource.getrlimit(resource.RLIMIT_NOFILE),
                    slots=[local_slots(4*cfg.max_input_bytes + 2*cfg.max_output_bytes, 8),
                           local_slots(limit, 8)], phases={})
+    if args.isolated_socket:
+        resource.setrlimit(resource.RLIMIT_NOFILE, (1024, resource.getrlimit(resource.RLIMIT_NOFILE)[1]))
     image = io.BytesIO()
     Image.new("RGB", (4, 3), "white").save(image, format="PNG")
     auth, assets = [], []
@@ -307,16 +339,28 @@ def measure(args, root, client, db, procs, cfg):
             target = start + n/5
             time.sleep(max(0, target-clock()))
             item = snapshot()
+            if n in ((args.seconds+4)*5, (args.seconds+9)*5):
+                item["next"] = len(snapshot()["ids"] - item["ids"])
             item["target"] = target
             samples.append(item)
             if n % 5 == 0:
-                result = subprocess.check_output(["ps", "-o", "pid=,rss=,time=", "-p",
-                    ",".join(str(p.pid) for p in procs.values())], text=True)
+                if args.isolated_socket:
+                    result = ""
+                    for proc in procs.values():
+                        fields = Path(f"/proc/{proc.pid}/stat").read_text().split()
+                        used = (int(fields[13]) + int(fields[14])) / os.sysconf("SC_CLK_TCK")
+                        rss = int(fields[23]) * os.sysconf("SC_PAGE_SIZE") // 1024
+                        result += f"{proc.pid} {rss} {used}\n"
+                else:
+                    result = subprocess.check_output(["ps", "-o", "pid=,rss=,time=", "-p",
+                        ",".join(str(p.pid) for p in procs.values())], text=True)
                 for line in result.splitlines():
                     pid, rss, used = line.split()
                     key = next(k for k,p in procs.items() if p.pid == int(pid))
                     stats = resources[key]
                     stats.update(peak_rss_kib=max(stats["peak_rss_kib"], int(rss)), cpu_time=used)
+                    if n % 150 == 0 or n == (args.seconds + 40)*5:
+                        stats.setdefault("rss_kib", []).append(int(rss))
             if n % 25 == 0:
                 print("elapsed", n//5, "sync", item["sync"], "async", len(item["ids"]),
                       "ready", item["ready"], flush=True)
@@ -341,7 +385,7 @@ def measure(args, root, client, db, procs, cfg):
                     success_rps=round((sync_n+async_n)/(last-first), 3),
                     ready_min=min(r["ready"] for r in span), ready_max=max(r["ready"] for r in span),
                     ready_end=b["ready"], both_pools=sum(r["pools"]==2 for r in span),
-                    samples=len(span), boundary_ms=[round(1000*(r["end"]-r["target"]), 2) for r in (a,b)])
+                    adjacent_async=[r.get("next") for r in (a,b)], samples=len(span), boundary_ms=[round(1000*(r["end"]-r["target"]), 2) for r in (a,b)])
     final = snapshot()
     # These are differences between existing DB timestamps, not transaction commit times.
     queues = db.execute("""SELECT split_part(t.idempotency_key, '_', 4),
@@ -385,12 +429,15 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path)
     parser.add_argument("--child", choices=["gateway", "observer", "api", "executor"], help=argparse.SUPPRESS)
+    parser.add_argument("--isolated-socket", action="store_true",
+                        help="use a disposable, empty e18_test in an isolated Linux container")
+    parser.add_argument("--candidate", action="store_true")
     parser.add_argument("--rate", type=float, default=9.6)
     parser.add_argument("--seconds", type=int, default=50)
     parser.add_argument("--burst", type=int, default=26)
     args = parser.parse_args()
     if args.child:
-        child(args.child, args.directory)
+        child(args.child, args.directory, args)
     else:
         if not (2 <= args.rate <= 40 and 5 <= args.seconds <= 300 and 10 <= args.burst <= 80):
             parser.error("Out of bounds")
