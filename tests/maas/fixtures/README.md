@@ -38,6 +38,17 @@ python -B tests/maas/fixtures/verify_long_output.py responses --stream --long-in
 
 `--towns` 生成虚构城镇记录，适合复测长输出。`--long-input` 增加 23,000 个合成英文词，`--setting` 改变故事场景和输入样本。并行跑两笔需要两个可用名额。模型可能自然结束。以 `tokens` 和收据核对实际输出，流式 `chunks` 只表示非空文本分片数。Chat 的 `length` 和 Responses 的 `max_output_tokens` 表示达到长度限制。异常或没有终态时先查收据和活动状态，不自动重发。
 
+### KC 客户入口长输出计时
+
+[verify_kc_timeout.py](verify_kc_timeout.py) 需要 Python、httpx 和有权使用 Qwen4 的测试账户。将 `KC_BASE_URL` 设为已确认的 HTTPS 客户入口根地址，不含 `/v1`，`KC_KEY_FILE` 指向该入口的只读测试密钥文件。每次只发一笔真实请求，可能产生费用。确认名额可用后逐笔执行。
+
+```bash
+python -B tests/maas/fixtures/verify_kc_timeout.py chat/completions --stream --tokens 21504 --setting "a mountain village"
+python -B tests/maas/fixtures/verify_kc_timeout.py responses --tokens 13312 --setting "an isolated coastal plateau"
+```
+
+加减 `--stream` 切换模式。连接等待 10 秒，读取等待 390 秒。输出请求 ID、HTTP 状态、首末正文时间、最大正文间隔及协议终态，不打印正文。流式收到 HTTP 200 后仍可能返回错误事件。非零退出时先按请求 ID 和时间核查各层终态与用量，不自动重发。不同入口的结果需分别记录。
+
 ### 在隔离实例复测旧时限
 
 [delay_sync_delivery.py](delay_sync_delivery.py) 使用普通 MaaS 测试环境变量和同一版能力快照，需要独立数据库，库名以 `_test` 结尾。只在独立测试实例中用以下命令代替 API 启动命令，将测试 Nginx 指向该回环端口。禁止接入现役服务。
