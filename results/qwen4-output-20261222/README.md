@@ -1,6 +1,6 @@
 # Qwen4 由引擎校验输出长度的隔离验收
 
-2026-12-22 · [#151](https://github.com/WTaoGitHub/cybercafe-maas/issues/151) · [调用规则](../../docs/api/MULTIMODAL.md#单次请求的输出预算) · [#154 超时设计](../../docs/framework/SYNC-INFERENCE-TIMEOUT.md)
+2026-12-22 · [#151](https://github.com/WTaoGitHub/cybercafe-maas/issues/151) · [后续现役发布与客户入口验收](LIVE.md) · [调用规则](../../docs/api/MULTIMODAL.md#单次请求的输出预算) · [#154 超时设计](../../docs/framework/SYNC-INFERENCE-TIMEOUT.md)
 
 **Chat 和 Responses 的流式、非流式请求都实际生成了超过 8,192 个 token。** 新 PC 上的隔离 MaaS 使用两个静态名额、独立项目和数据库，经现役 GPUStack 2.2.3 逻辑入口调用 `Qwen4-35B-A3B-Lite-EDL`。基于 [#154 现役版本](../sync-timeouts-20261222/LIVE.md)加载本次四个运行时文件，核对文件摘要并用现役目录副本预检、重新发布快照。五款公开模型的能力数据中，仅目标模型移除了 `limits.max_output_tokens`。详情保留默认 512、上下文 33,792、总时限 300 秒和流式首段、停顿各 120 秒。
 
