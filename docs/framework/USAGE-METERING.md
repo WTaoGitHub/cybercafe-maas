@@ -21,6 +21,7 @@
 | 2026-12-22 准生产入口 5 分钟主动抽样中，24 次成功执行对应 24 张收据。公网端有 12 次同时发送 `X-Request-ID` 和 `Idempotency-Key`，MaaS 入口 24 次均未收到这两个头。 | 无号也必须正常计量。样本无法推断长期携带率。启用前需要用合成请求验证代理是否原样透传请求号 |
 | [Qwen 验收](../../results/qwen4-parameters-20261216/MAAS.md#对账与清理)中 44 次用量完全相同。[长输出复测](../../results/qwen4-output-20261222/KC.md#统一公网入口)中两次公网返回 502，MaaS 随后执行成功。 | 响应丢失后，凭模型、时间和数量猜测订单容易出错。按下游发送前就知道的请求号查找，保留全部匹配项 |
 | [同步入口](../../maas_platform/api.py)自行生成响应请求号，[同步活动](../../maas_platform/sync_ingress.py)按执行分配 ID。[现有约定](../api/README.md#用量与收据)允许同步重复执行。 | 下游可能复用同一追踪号。若把它作为唯一键，会误拒绝合法请求。响应号也可能随响应一起丢失 |
+| [MaaS 边缘](../../deploy/maas/edge.nginx.conf#L3)关闭访问日志，保留警告及更严重的错误。[HTTP 规范](https://www.rfc-editor.org/rfc/rfc9110.html#section-17.9)指出服务器和代理可能记录目标 URI。 | **采纳分层验收。** 保留 GET 路径，要求请求号不含敏感内容。分开验证应用输出和边缘访问日志，明确[错误日志及外部代理的风险](#查询路径与日志边界)。新接口尚未发布，没有实际记录频率数据 |
 | [异步受理](../../maas_platform/service.py)已有[项目内幂等约束](../../maas_platform/migrations/001_initial.sql)。[OCR 快捷入口](../api/CONSUMER-OCR.md#当前异步接口)允许多个来源提供幂等键。 | 保留现有任务契约，独立记录请求头关联。无法根据历史任务的最终键还原下游请求头 |
 | [图片 URL](../../tests/maas/test_url_tasks_integration.py#L36)和[文档 URL](../../tests/maas/test_document_tasks_integration.py#L95)复用已有任务时无需重新下载。[两次预检](../../maas_platform/task_image_url.py#L51)均可直接返回，绕过 `_accept()`。 | **采纳预检命中时写关联。** 只在 `_accept()` 写入会漏掉复用时的新请求号。原任务和收据仍在，但下游无法用新号查到这笔执行。实际复用频率和新增写入延迟待测 |
 | [网关实测](P0-GATEWAY.md)中一次 503 对应三次后端调用和一次网关请求。[十页文档样本](../../results/unlimited-ocr-2/20261207-real-maas-document-token-receipt/measurement.json)中一次请求的标准输入为 12,198 个 token，文档去重后为 9,045 个。 | 网关计数无法推导业务成功，普通输入计数也无法替代文档计数。保留模型适配器的校验和计量职责。 |
@@ -37,6 +38,8 @@
 | [前版方案](https://github.com/WTaoGitHub/cybercafe-maas/blob/82b49e096295361a529c283a1c1f1cb7228cb3dd/docs/framework/USAGE-METERING.md)中的同步防重、共享唯一调用号和连续入账序号 | 原估 8–13 人日，涉及受理冲突、旧键迁移和全量写入切换。本期暂缓，后续按[同步安全重试需求](https://github.com/WTaoGitHub/cybercafe-maas/issues/5)和下游结算需求分别评审 |
 
 在上述入口关联工作中，[URL 预检](#关联写入的事务点)沿用现有短事务，含并发和失败回归粗估 0.5–1 人日。若将预检命中也改走[最终受理流程](../../maas_platform/service.py#L134)，需调整下载前后的参数和锁路径，粗估 1–2 人日，还会让旧任务复用等待全局维护锁。在 API 返回前另开事务补写也会留下任务已提交、关联尚未提交的窗口。
+
+沿用 GET 路径时，复用 [E18 的应用保护](MAAS-LOGGING.md#api-从启动到退出的日志保护)，核对启动配置和分层日志粗估 0.5–1 人日。改用固定路径并在请求头传号，能避免原号进入 URI，但仍需核实代理透传与请求头日志。连同[入口规则](../../deploy/maas/edge.nginx.conf)、客户端和缓存隔离验证粗估 1–2 人日。本期保留现有设计，未要求下游改造代理。
 
 ## 2. 谁提供哪种事实
 
@@ -93,7 +96,9 @@ Token 是模型处理输入和生成输出时使用的计数单位。不同模�
 | 请求 `Idempotency-Key` | 同步入口继续忽略该头，不据此关联或防重。异步沿用现有规则 |
 | 请求 `X-Client-Request-Id`、正文 `request_id` | 本期均不作为用量查询的关联来源。OCR 快捷入口已有的备用幂等键规则保留 |
 
-为让请求号可直接用作单段路径，首版建议沿用[边缘入口](../../deploy/maas/edge.nginx.conf)已有的标识格式 `[A-Za-z0-9][A-Za-z0-9._-]{0,127}`，无需 UUID。头名忽略大小写，取一个去除首尾 HTTP 空白的值。缺失、空值、多个同名头或格式不支持时，跳过此次关联，不因关联规则拒绝原请求。仍执行现有的 HTTP 解析、鉴权和业务校验。避免在请求号中写入凭据、用户信息或订单明文。
+**禁止在请求头 `X-Request-ID` 中写入凭据、用户信息、订单明文或其他敏感内容。** 这是使用请求号的安全前提。提交时它在请求头中，按号查询时原值会出现在 URL 路径中，[边缘错误日志和外部代理](#查询路径与日志边界)可能记录该路径。请生成不含业务含义的随机标识，在下游自行保存它与订单的对应关系。若已有追踪号包含敏感内容，改用独立随机号，或省略此头并使用[现有对账方式](#现有查询和对账)。
+
+为让请求号可直接用作单段路径，首版建议沿用[边缘入口](../../deploy/maas/edge.nginx.conf)已有的标识格式 `[A-Za-z0-9][A-Za-z0-9._-]{0,127}`，无需 UUID。头名忽略大小写，取一个去除首尾 HTTP 空白的值。缺失、空值、多个同名头或格式不支持时，跳过此次关联，不因关联规则拒绝原请求。仍执行现有的 HTTP 解析、鉴权和业务校验。字符校验无法识别业务含义，下游在发送前就须满足上述要求。
 
 **只认 MaaS 入口实际收到的下游请求号。** 代理丢弃该头时没有关联，改写后也无法用原号命中该次执行。缺号时不从响应号、收据 ID、任务 ID 或幂等键补造关联。
 
@@ -107,11 +112,13 @@ Token 是模型处理输入和生成输出时使用的计数单位。不同模�
 
 ### 同步调用示例
 
-下游先保存 `trace_id`，再发起请求。下面通过 OpenAI Python SDK 传入请求头，示例关闭自动重试。只要请求再次执行成功，就可能再产生一张收据。
+下游生成并保存 `trace_id` 后发起请求。下面通过 OpenAI Python SDK 传入请求头，示例关闭自动重试。只要请求再次执行成功，就可能再产生一张收据。
 
 ```python
+from uuid import uuid4
+
 # client 的 base_url 指向 MaaS 的 /maas/v1，model 为已授权模型。
-trace_id = "report-20261223-01"
+trace_id = uuid4().hex  # 发送前由下游保存，查询时使用同一值。
 stream = client.with_options(max_retries=0).chat.completions.create(
     model=model,
     messages=[{"role": "user", "content": "只回答 OK"}],
@@ -123,6 +130,8 @@ stream = client.with_options(max_retries=0).chat.completions.create(
 ## 5. 按请求号查询
 
 `GET /maas/v1/usage-requests/{request_id}` 中的 `request_id` 是**推理或任务提交时的请求头值**。沿用 Bearer 鉴权，按凭据所属项目只读查询。无需传 `source_type`、幂等键或原始输入。查询不重新派发推理，不读取结果文件。模型下架、凭据在同项目内轮换或结果文件过期后，获授权的调用方仍可核验。
+
+**查询前确认请求号不含敏感内容。** 如果此前误用了敏感值，不要将它拼入 URL。改用已有收据 ID、任务 ID 或用量列表核对。`Cache-Control: no-store` 约束响应缓存，无法阻止代理记录请求行。
 
 首个页面有匹配时返回 HTTP 200 和 `items[]`。每个同步执行或异步任务各占一项，包含 `source_type`、`status` 和 `usage`。`task` 项另含 `task_id`，与最终收据的 `source_id` 相同。每项独立判定状态，不能用一个总状态概括同号的多次调用。
 
@@ -141,7 +150,7 @@ stream = client.with_options(max_retries=0).chat.completions.create(
 
 ### 同号两次同步执行
 
-下游两次发送 `X-Request-ID: report-20261223-01`。第一次流式末包丢失，第二次也已受理。请求 `GET /maas/v1/usage-requests/report-20261223-01` 可在一次响应中看到第一张完整收据和第二次执行的进度。
+假设下游两次发送 `X-Request-ID: 8ac274cde1524bf7ab296801b57d02f6`。第一次流式末包丢失，第二次也已受理。请求 `GET /maas/v1/usage-requests/8ac274cde1524bf7ab296801b57d02f6` 可在一次响应中看到第一张完整收据和第二次执行的进度。
 
 ```json
 {
@@ -177,7 +186,7 @@ stream = client.with_options(max_retries=0).chat.completions.create(
 
 ### 异步任务
 
-创建任务时传入 `X-Request-ID: scan-01`，即使受理响应丢失，仍可通过 `GET /maas/v1/usage-requests/scan-01` 查回任务 ID。任务成功并提交收据后，同一接口直接返回该任务的完整收据。
+创建任务时传入 `X-Request-ID: 4ea92ddac25148a0b3349ceaa735bd67`，即使受理响应丢失，仍可通过 `GET /maas/v1/usage-requests/4ea92ddac25148a0b3349ceaa735bd67` 查回任务 ID。任务成功并提交收据后，同一接口直接返回该任务的完整收据。
 
 ```json
 {
@@ -230,7 +239,20 @@ stream = client.with_options(max_retries=0).chat.completions.create(
 
 1. **写入关联。** 在[确定本次执行或任务的事务](#关联写入的事务点)内完成。无号请求跳过关联写入。关联表不保存计量状态、推理内容、幂等键或收据副本。
 2. **提交用量。** 除探针外，新版写入成功终态时须在同一事务内写入一张收据或一项免计量依据，两者互斥。应计量却未能写入收据时回滚。确认提交后再返回非流式成功或发送 [Chat](../../maas_platform/chat_stream.py) 和 [Responses](../../maas_platform/responses_stream.py) 的流式成功终态。迟到结果不得覆盖已确定的事实。
-3. **权限与脱敏。** 写入和查询用相同规则计算包含项目的请求号摘要，关联表不保存原号。项目始终由认证信息确定，请求号本身不授予权限。遵循 [E18 日志约束](MAAS-LOGGING.md#5-输出与故障隔离)，诊断日志只用服务端生成的请求号。应用、边缘和代理的访问及错误日志不得输出下游请求头原值、完整查询路径或收据。调用方自填的请求号不透传给推理引擎。
+3. **权限与存储。** 项目始终由认证信息确定，请求号本身不授予权限。调用方自填的请求号不透传给推理引擎。写入和查询用相同规则计算包含项目的请求号摘要。`usage_request_links` 只保存摘要，不保存原号。这一约束仅适用于关联表。[快捷 OCR 未显式指定幂等键](../../maas_platform/api.py#L273)时，原号可能作为备用键写入 [`tasks.idempotency_key`](../../maas_platform/service.py#L165)。跳过用量关联不会改变这条规则。
+
+### 查询路径与日志边界
+
+**开放查询的条件是 MaaS 应用和自管边缘均关闭访问日志，应用诊断与异常输出通过脱敏验证。** 即使这些条件全部满足，完整查询路径仍可能出现在其他日志里。按产生记录的组件分别核验。
+
+| 位置 | MaaS 可验证的要求与剩余风险 |
+|---|---|
+| MaaS 应用 | 关闭 Uvicorn 访问日志，启用 [E18 输出保护](MAAS-LOGGING.md#api-从启动到退出的日志保护)。诊断字段 `request_id` 只用[服务端生成的号](../../maas_platform/api.py#L120)。正常、拒绝及异常处理均不得输出下游请求号、完整路径、查询串、凭据或收据。保留白名单内的任务号与执行摘要 |
+| MaaS 自管 Nginx | [主配置](../../deploy/maas/edge.nginx.conf#L3)设置 `access_log off`，同时保留 `error_log /dev/stderr warn`。[私网生成器](../../maas_platform/container_ingress.py#L6)只替换监听地址。[独立示例](../../deploy/maas/edge.nginx.conf.example#L4)只有 `server` 配置块，须检查上层继承和最终命中的 `location`，确保[访问日志](https://nginx.org/en/docs/http/ngx_http_log_module.html#access_log)确实关闭 |
+| 边缘错误日志 | [错误日志级别](https://nginx.org/en/docs/ngx_core_module.html#error_log)独立于访问日志。上游超时、连接失败或访问规则拒绝时，Nginx [可能将请求行附入错误记录](https://github.com/nginx/nginx/blob/release-1.28.0/src/http/ngx_http_request.c#L3683-L3709)，包括请求号和查询串。不能仅凭 HTTP 状态码判断是否记录。限制错误日志及其采集副本的访问和留存，排障时不得转贴原始路径 |
+| 公网及下游代理 | 日志配置由各代理维护方控制，正常访问或出错时都可能记录 URL。MaaS 无法保证这些日志不含请求号。下游应核查自己的代理和采集系统。若要求原号绝不进入 URL，使用[现有查询和对账](#现有查询和对账) |
+
+[准生产 E18 发布记录](../../results/e18-phase4/LIVE.md#现役制品与回退)对应的 [`maas-core` 命令](../../deploy/maas/control-plane/stacks/maas-core/compose.yaml#L46)使用 `--no-access-log` 和[部署工厂](../../maas_platform/api_entry.py#L5)。[通用 Compose](../../deploy/maas/compose.yaml#L10)、[镜像默认命令](../../deploy/maas/Dockerfile#L14)和[基线清单](../../deploy/maas/control-plane/stacks/baseline-compose/compose.yaml#L66)均未包含这两项保护。[关闭访问日志](https://uvicorn.dev/settings/#logging)本身不覆盖异常输出。使用其他入口或回退版本时，须核对实际启动命令、[框架异常过滤](../../maas_platform/diagnostics.py#L402)及生效的 Nginx 配置，未通过时保持按号查询关闭。
 
 ### 关联写入的事务点
 
@@ -335,7 +357,9 @@ stream = client.with_options(max_retries=0).chat.completions.create(
 | 验收场景 | 预期结果 |
 |---|---|
 | 不传号和格式兼容 | 两个同步接口覆盖流式、非流式，另测单图。缺失、空、多个同名头或格式超限均不因新规则拒绝推理。只传 `Idempotency-Key` 或 `X-Client-Request-Id` 时也不建立关联。原收据和列表可查 |
-| 透传与隔离 | 用合成号测试大小写、单字符、128 字符和代理丢头。响应独立生成服务端请求号。换同项目授权凭据可查，撤销凭据拒绝，跨项目不可见。成功与错误路径均无原号泄漏 |
+| 透传与隔离 | 用合成号测试大小写、单字符、128 字符和代理丢头。响应独立生成服务端请求号。换同项目授权凭据可查，撤销凭据拒绝，跨项目不可见 |
+| 应用与边缘访问日志 | 以实际发布和回退命令在隔离环境验证。使用非敏感合成标记覆盖正常查询、鉴权拒绝、未命中、非法输入和应用异常。应用及自管边缘均无访问记录。应用标准输出、标准错误和采集副本不得出现下游标记、完整查询路径、查询串、凭据或收据 |
+| 边缘错误日志与外部代理 | 在隔离环境模拟上游连接失败、超时和方法拒绝，分别核查 Nginx 错误日志是否包含合成标记及其留存范围。报告只记录场景和命中情况。外部代理由维护方核实，未核实则标为未知。交付说明必须提示路径风险，不用某次未命中推断全链路无记录 |
 | 同步不防重 | 同号同内容、同号不同内容、同号且幂等键也相同均按独立请求处理。并发受理 N 次且均成功并适用计量，应有 N 个来源和 N 张收据。重查不新增执行或收据 |
 | 异步兼容 | 标准任务仍校验必填键，快捷 OCR 保留备用键顺序。同号同任务仅一项，异号复用任务查到同一收据。不同任务可同号。冲突不新增关联。任务内部重试、结果过期不改变收据 |
 | URL 预检复用 | 覆盖标准图片、文档和快捷 OCR。固定显式幂等键与正文，分别构造首次预检命中、两次预检间另一事务提交后第二次命中。换号复用返回 200，两个号均查到原任务和同一张最终收据。复用请求不访问源站，任务、输入文件、推理和收据均不增加 |

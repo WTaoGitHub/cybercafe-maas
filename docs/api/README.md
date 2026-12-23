@@ -126,7 +126,7 @@ Authorization: Bearer <MAAS_API_KEY>
 
 - JSON 请求使用 `Content-Type: application/json`。上传文件直接发送原始字节。
 - 路径和模型名区分大小写。只有任务详情支持 `usage_type` 与 `include_result`。用量列表支持[筛选和分页](#用量列表分页与对账)，两个单条收据接口均不接受查询参数。
-- 排查问题时保留响应头 `X-Request-ID`。同步推理不支持幂等重放。异步 `/maas/v1/ocr` 在缺少 `Idempotency-Key` 时可用请求头 `X-Request-ID` 作为备用幂等键。
+- 排查问题时保留 MaaS 生成的**响应头** `X-Request-ID`。若自行发送同名请求头，禁止在其中写入凭据、用户信息或订单明文。请使用无业务含义的随机标识，并自行保存映射。同步推理不支持幂等重放。异步 [`/maas/v1/ocr`](CONSUMER-OCR.md#当前异步接口) 在缺少 `Idempotency-Key` 时可能将该请求头的值保存为任务幂等键。
 - 任务和收据的时间使用带时区的 ISO 8601 字符串。示例中的标识、用量与耗时仅用于展示格式。
 - 代理错误可能返回 HTML。先检查 HTTP 状态和 `Content-Type`，再解析响应体。
 
