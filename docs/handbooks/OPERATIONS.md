@@ -402,4 +402,7 @@ python3 -m maas_bootstrap.publisher \
 ### 客户重试与 OCR 首笔验证
 
 - [#154](https://github.com/WTaoGitHub/cybercafe-maas/issues/154) 涉及客户 API 未预期的 `503 SERVICE_UNAVAILABLE`。现役曾返回 `retryable=true`，候选返回 `false`。切换和回退后均[按错误码处理](../api/README.md#同步推理的-429-和-503)，先核对受理、收据和任务号，禁止自动重放。派发前 `CAPACITY_UNAVAILABLE` 仍按原约定处理。
-- 发布窗口核对 GPUStack 的 OCR 就绪副本及 MaaS 新鲜额度。有容量时用受控身份和样图通过 MaaS 提交一笔 OCR，确认执行成功、结果可下载、计量一次，按请求号定位 API、按任务号关联执行器尝试和结算。核验后清理本次测试资源。无副本时保留待办，不临时扩容、不投递空等任务、不阻塞其他模型切换。OCR 恢复可接单后的首笔受控任务按上述步骤验证，失败则停止扩大 OCR 流量并排查。不得跳过其他就绪模型的恢复探针。
+
+1. 核对 GPUStack 就绪副本、MaaS 最新有效异步额度和测试身份授权。已有可接单的 OCR 模型任选一个即可。若均不可用，等任一模型恢复后再验，不为此启动副本或提交空等任务，不阻塞其他模型切换。保留其他就绪模型的恢复探针。
+2. 用带已知文字的单张 PNG，通过 `POST /maas/v1/tasks` 提交。[OvisOCR3](../api/EXTRACTION.md) 和 [PP-OCRv4](../api/CONSUMER-OCR.md) 使用 `input.image`，[Unlimited-OCR-2](../api/DOCUMENT.md) 使用 `input.document`。用同一幂等键和请求体复用一次，确认两次返回同一任务号。
+3. 等待 `SUCCEEDED`，实际下载结果并核对样图文字。核对一次执行、一份最终收据，单图模型计一张，文档模型计一页。用[查询工具](../../scripts/maas/log_trace.py)从两个服务端请求号找到同一任务号，再按任务号和 `attempt_ref` 核对领取、准入、发送和成功结算。失败时保留脱敏证据，停止扩大 OCR 流量并排查。核验后仅清理本次合成数据并复查。

@@ -1313,7 +1313,7 @@ capabilities绑定具体服务revision，该revision在内部关联权重、引�
 
 ## E18 · MaaS 内部统一诊断日志
 
-2026-12-22 · [Issue #156](https://github.com/WTaoGitHub/cybercafe-maas/issues/156) · **[首版设计已冻结](MAAS-LOGGING.md)**。[阶段 1 原版基线与工期复核](../../results/e18-phase1/README.md)已记录，公共日志模块和查询工具已通过[阶段 2 独立验证](../../results/e18-phase2/README.md)。[阶段 3 业务接入与回归](../../results/e18-phase3/README.md)已完成，[阶段 4 隔离验收与回退](../../results/e18-phase4/README.md)已执行，回退通过，按原口径部分延迟超线，保留当时结论。[修订标准复核](../../results/e18-phase4/CLOSEOUT.md)通过，已[切换准生产](../../results/e18-phase4/LIVE.md)，待满一天核实留存及 OCR 恢复后验证首笔任务。
+2026-12-22 · [Issue #156](https://github.com/WTaoGitHub/cybercafe-maas/issues/156) · **[首版设计已冻结](MAAS-LOGGING.md)**。[阶段 1 原版基线与工期复核](../../results/e18-phase1/README.md)已记录，公共日志模块和查询工具已通过[阶段 2 独立验证](../../results/e18-phase2/README.md)。[阶段 3 业务接入与回归](../../results/e18-phase3/README.md)已完成，[阶段 4 隔离验收与回退](../../results/e18-phase4/README.md)已执行，回退通过，按原口径部分延迟超线，保留当时结论。[修订标准复核](../../results/e18-phase4/CLOSEOUT.md)通过，已[切换准生产](../../results/e18-phase4/LIVE.md)，[OvisOCR3 真实异步任务](../../results/e18-phase4/LIVE.md#真实异步任务验证)验证通过，待满一天核实留存。
 
 API、异步执行器和容量观察器复用进程内日志模块。首版记录请求与任务的对应关系、已有额度和派发事实、结算结果与必要异常。按 ID 逐步查询，不建全量索引，不跟踪完整 HTTP 收发，不记录常规成功轮询，不单独部署日志服务。
 
