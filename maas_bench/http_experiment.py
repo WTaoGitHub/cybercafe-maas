@@ -41,9 +41,9 @@ class MockConsumers:
             return httpx.Response(200, json={'choices':[{'message':{'content':json.dumps(output)}}]})
 
         class MockWorker(Worker):
-            async def _execute(self, task, client):
+            async def _execute(self, task, client, decisions=None):
                 async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as mock:
-                    await super()._execute(task, mock)
+                    await super()._execute(task, mock, decisions)
 
         self.halt=threading.Event();self.paused=False;self.active=0;self.lock=threading.Lock();self.errors=[];self.threads=[]
         def loop():
