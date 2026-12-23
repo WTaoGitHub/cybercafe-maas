@@ -18,14 +18,17 @@ plugin_retirement:
   active_state_volume: GPUSTACK_STATE_VOLUME
   replica_controller: maas-ops-replica-controller-1
 cluster_2_enrollment:
-  applied: '2026-12-10'
+  applied: '2026-12-23'
   base_image_id: sha256:998ab8a9f73856be0cf1241ccb256cffb0279e46f41387fdb55d39153b244271
-  image_id: sha256:fd0d6696cdb4bc92db386d1e82fdd365c9d23e9f3f4c27e8a65dd53446177e7e
-  plugin: maas-gpustack-worker-enrollment==0.4.0
+  image_id: sha256:74ff8d2e5c6482fbdfc80f2ae171bb8a626c71c46f434c7ed08ea5413e0ee0ec
+  image: cybercafe-gpustack:2.2.3-enroll-c2-050-d89a9980
+  rollback_image_id: sha256:fd0d6696cdb4bc92db386d1e82fdd365c9d23e9f3f4c27e8a65dd53446177e7e
+  plugin: maas-gpustack-worker-enrollment==0.5.0
   compose_override: compose.enrollment.yaml
   cluster_id: 2
   handoff_mode: required
   tracking: https://github.com/WTaoGitHub/cybercafe-maas/issues/6
+  hardware_labels: https://github.com/WTaoGitHub/cybercafe-maas/issues/160
 baseline_rechecked: "2026-12-03T14:39+08:00"
 batch_1_starts: []
 current_containers:

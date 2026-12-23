@@ -1,6 +1,6 @@
 # GPUStack 无盘 worker 预登记
 
-2026-12-07 从 Server 卸载。2026-12-10 集群 2 的恢复配置使用 GPUStack 2.2.3、此插件 0.4.0 和无盘 Bootstrap。构建时以现役无插件镜像为 `GPUSTACK_BASE_IMAGE`，以本目录为构建上下文，使用 [Dockerfile.enrollment](../../deploy/maas/control-plane/stacks/gpustack-core/Dockerfile.enrollment)。在原 Server Compose 上叠加 [compose.enrollment.yaml](../../deploy/maas/control-plane/stacks/gpustack-core/compose.enrollment.yaml)，通过 `ENROLLMENT_KEY` 只读挂载与 Bootstrap 配对的私有密钥。切换前核对现有受管节点的有效会话，回退时核对所有已经签发或轮换的身份。[恢复计划与验收记录](https://github.com/WTaoGitHub/cybercafe-maas/issues/6#issuecomment-7575921014)
+2026-12-07 从 Server 卸载。2026-12-10 集群 2 的恢复配置使用 GPUStack 2.2.3、此插件 0.4.0 和无盘 Bootstrap。2026-12-23 新 PC 升至 0.5.0。[现役和回退镜像](../../deploy/maas/control-plane/stacks/gpustack-core/services.yaml) 见 `cluster_2_enrollment`。构建时以该节的无插件基础镜像为 `GPUSTACK_BASE_IMAGE`，以本目录为构建上下文，使用 [Dockerfile.enrollment](../../deploy/maas/control-plane/stacks/gpustack-core/Dockerfile.enrollment)。在原 Server Compose 上叠加 [compose.enrollment.yaml](../../deploy/maas/control-plane/stacks/gpustack-core/compose.enrollment.yaml)，通过 `ENROLLMENT_KEY` 只读挂载与 Bootstrap 配对的私有密钥。切换前核对现有受管节点的有效会话，回退时核对所有已经签发或轮换的身份。[恢复计划与验收记录](https://github.com/WTaoGitHub/cybercafe-maas/issues/6#issuecomment-7575921014)
 
 P1 插件面向 GPUStack v2.2.3、PostgreSQL 和一个指定的 Docker 集群。安装 wheel 后，同时设置以下两项才能启用入口。
 
@@ -26,6 +26,12 @@ MaaS 通过内部链路调用 `POST /internal/maas/worker-enrollment`，发送 `
 在本目录用 Python 3.11 及以上执行 `python -B -m unittest test_worker_labels`。按下文 P2 隔离流程设置 `MAAS_WORKER_ENROLLMENT_CLUSTER_ID=2`，运行 `python -B verify_p2.py`，脚本会先建空集群 1，再验证受管节点补标、旧会话拒绝、同卡接续及普通节点隔离。可在另一个全新实例上设置集群 1 验证不生成标签。禁止在现役数据库上运行脚本。
 
 发布前对照 [E8 交互边界](../../docs/framework/ENHANCEMENTS.md#e8-231-interaction-boundary)，核对同名标签占用情况和现有模型的 `worker_selector`、`gpu_selector`。用上述 Dockerfile 构建候选镜像，按原接续流程切换，核对标签和选择器。回退到旧镜像后停止自动维护，已写入的标签仍会保留。
+
+### 2026-12-23 新 PC 现役验收
+
+北京时间 22:19:18 暂停无盘登记与接续，22:20:01 完成 GPUStack 2.2.3 健康检查并恢复接续。仅替换 Server 镜像，沿用原状态卷。切换前 6 台受管 worker 均无硬件标签。到 22:20:29，在线的 1、2、3、6 号均自动补齐 `nvidia / 4080-super / 16g`，7 号自动补齐 `nvidia / 5070 / 12g`。未手工写标签或重启 worker。5 号自 12 月 15 日起未上报，仍为 `not_ready`，待上线后另核对。
+
+通过 GPUStack API 对比切换前后快照，6 台 worker 的身份、原标签和设备一致。18 个模型的选择器、放置策略及目标副本数均未变化，18 条路由及其目标一致。4 个原实例均在运行，实例 ID、所在节点和重启计数未变。此次未发起推理请求。
 
 ## P2 接续许可
 
