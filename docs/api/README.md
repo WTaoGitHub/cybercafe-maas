@@ -468,7 +468,11 @@ token 是模型处理文本和图片的计量单位。`Qwen3.5-9B-FP8-POA` 和 `
 
 ### 用量列表分页与对账
 
-`GET /maas/v1/usages` 按入账时间与计量 ID 升序（`created_at ASC, id ASC`）返回当前 project 的最终收据，适合定时增量对账以及在同步调用断连丢失 `X-Usage-ID` 后补查：
+`GET /maas/v1/usages` 按账本行的 `created_at` 和计量 ID 升序（`created_at ASC, id ASC`）返回当前项目的最终收据，可按时段核对项目用量，也可在同步响应丢失 `X-Usage-ID` 后补查。
+
+**时间窗口按账本行的创建时间筛选。** 收据的 `recorded_at` 是应用构造收据的时间，两者可能跨日。请按收据 `id` 去重保存，再按约定账期归集。不要用 `recorded_at` 再次过滤已拉到的收据或自行构造游标。
+
+并发写入时，较早创建的记录可能在翻页后才提交。定时对账应重叠查询相邻时段并按收据 `id` 去重。单次遍历不能保证读到所有迟提交的收据。
 
 - `start_time` / `end_time`：带时区偏移的 ISO-8601 时间（半开区间 `[start_time, end_time)`，`created_at >= start_time` 且 `created_at < end_time`）。
 - `source_type`：可选 `task` 或 `sync`。

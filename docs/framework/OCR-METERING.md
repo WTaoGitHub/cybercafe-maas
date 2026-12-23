@@ -1,6 +1,6 @@
 # E16：OCR成功图片与token用量交付
 
-> **2026-12-23**　[跨模型用量设计](USAGE-METERING.md#4-可选请求号关联)拟支持按可选的 `X-Request-ID` 查询计量状态与收据，尚未发布。标准任务和快捷 OCR 保留原有幂等规则，按任务 ID 查询用量的接口保留。当前[用量列表](../api/README.md#用量列表分页与对账)按时间检索，并发写入时可能[漏读迟提交的记录](https://github.com/WTaoGitHub/cybercafe-maas/issues/105#issuecomment-7652113796)。按重叠时段复查并按收据 ID 去重，未匹配的调用单独核实。
+> **2026-12-23**　[跨模型用量设计](USAGE-METERING.md#4-可选请求号关联)首版拟按可选的 `X-Request-ID` 查询同步 OCR 的计量状态与收据，尚未发布。暂缓异步关联。标准任务和快捷 OCR 保留原有幂等规则，按任务 ID 查询用量的接口保留。当前[用量列表](../api/README.md#用量列表分页与对账)按时间检索，并发写入时可能[漏读迟提交的记录](https://github.com/WTaoGitHub/cybercafe-maas/issues/105#issuecomment-7652113796)。按重叠时段复查并按收据 ID 去重，未匹配的调用单独核实。
 
 > **2026-12-08 用量接口收敛**。原 `GET /maas/v1/usage/{ident}` 重命名为 `GET /maas/v1/usages/{ident}`，新增时间范围与游标分页列表 `GET /maas/v1/usages`（支持 `start_time`、`end_time`、`source_type`、`model`、`limit`、`cursor`），补齐同步响应丢失 `X-Usage-ID` 后的对账能力；同时移除 `GET /maas/v1/usages/{ident}` 与 `GET /maas/v1/tasks/{ident}/usage` 上的 `usage_type` 筛选，保留在 `GET /maas/v1/tasks/{ident}`。[Issue #105](https://github.com/WTaoGitHub/cybercafe-maas/issues/105)
 

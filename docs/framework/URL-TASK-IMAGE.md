@@ -1,6 +1,6 @@
 # 异步远程图片URL输入
 
-> **2026-12-23 · [E16 用量关联设计](USAGE-METERING.md#关联写入的事务点)，尚未实施。** 当前[图片及文档 URL 提交](../../maas_platform/task_image_url.py#L51)会在取得下载槽前后各预检一次。任一次命中旧任务，均可直接返回而不重新下载。启用按请求号查询后，命中时须在该次预检事务内将有效的下游 `X-Request-ID` 关联到原任务，提交后再返回 200。未命中时不写关联，下载校验通过后由最终受理事务处理。
+> **2026-12-23 · [E16 首版范围](USAGE-METERING.md#关联写入的事务点)**　仅同步推理关联请求号。[图片及文档 URL 提交](../../maas_platform/task_image_url.py#L51)保留下载槽前后的两次预检。命中旧任务仍直接返回，不重新下载。预检和最终受理均不写入请求号关联。
 
 > **2026-11-02当前已发布ocr-metering-r2**：规范字段image_base64/image_url、旧别名兼容、异步远程URL及E16两个计量查询均已完成真实验收。4异步+3同步成功，7条唯一收据；当前tokens实际null/unavailable，不能按tokens实际收费。generation488、监控健康、UNKNOWN=0，8副本profile保持，无VM/worker/Docker引擎重启。OpenAPI已内嵌真实脱敏响应；以下待部署状态为历史。[发布报告](../../results/maas-ocr-release-20261102/REPORT.md)。
 
