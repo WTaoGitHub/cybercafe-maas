@@ -13,6 +13,7 @@ from maas_platform.capacity_admission import Admission, configuration
 from maas_platform.capacity_observe import publish
 from maas_platform.errors import ServiceError
 from maas_platform.maintenance import Maintenance
+from maas_platform.metering import receipt
 from maas_platform.model_ids import PUBLIC_MODEL_IDS
 from maas_platform.responses_connector import TEXT_MODEL, VISION_CHAT_MODEL
 from maas_platform.sync_ingress import SyncIngress
@@ -130,14 +131,16 @@ def test_operator_drains_native_dispatch_and_retry(env, tmp_path, monkeypatch):
         with pytest.raises(ServiceError, match='capacity reached'):
             ingress.begin(who, 'mock.other', 30)
         for token in healthy:
-            ingress.finish(token, True, successful=True)
+            ingress.finish(token, True, successful=True,
+                           metering=receipt('sync', token, 'mock.other', '1', tokens_only=True))
         with pytest.raises(ServiceError, match='deferred'):
             service.begin_backend(preparing)
         with service.db.transaction() as c:
             c.execute("UPDATE tasks SET next_run=now() WHERE id=%s", (preparing['id'],))
         assert service.claim() is None
         assert set_limit(limit=0)['in_flight'] == 2
-        ingress.finish(sync, True, successful=True)
+        ingress.finish(sync, True, successful=True,
+                       metering=receipt('sync', sync, 'mock.alias', '1', tokens_only=True))
         assert service.finish(active, error=ServiceError('TRANSPORT_LOST', 'test_agent_disconnect'))
         assert service.claim() is None
         with TestClient(create_app(settings, auth)) as restarted:

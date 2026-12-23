@@ -274,7 +274,7 @@ def sync_client(request, tmp_path):
     ingress = app.state.sync_ingress
     ingress.service.db = MagicMock()
     ingress.service.expire_sync = Mock()
-    ingress.finish = Mock(return_value=False)
+    ingress.finish = Mock(return_value='committed')
     upstream = Mock()
     ingress.client_factory = lambda **kw: httpx.AsyncClient(transport=httpx.MockTransport(upstream), **kw)
     return path, spec, client, ingress, upstream
@@ -420,7 +420,7 @@ def test_unclassified_error_retry_scope(tmp_path, monkeypatch):
     spec = json.loads((Path(__file__).resolve().parents[2] / 'docs/api/openapi.json').read_text())
     for path, operations in spec['paths'].items():
         for method in operations.keys() & {'get', 'post'}:
-            check(method, path.format(ident='test', model_id=TEXT_MODEL), False)
+            check(method, path.format(ident='test', model_id=TEXT_MODEL, request_id='example'), False)
     client.close()
 
 

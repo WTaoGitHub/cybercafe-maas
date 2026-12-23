@@ -15,7 +15,7 @@ from .adapters import sync_protocol, sync_runtime
 from .capacity_admission import Admission, follows_ready_capacity, unavailable
 from .capacity_trace import Decisions, record_transport
 from .chat_connector import chat_input, chat_output, vision_chat_input
-from .chat_stream import ChatStreamResponse, StreamDeadline, SyncStreamResponse
+from .chat_stream import ChatStreamResponse, StreamDeadline, SyncStreamResponse, check_finish
 from .responses_connector import TEXT_MODEL, VISION_CHAT_MODEL, response_metering_success, response_output, responses_input
 from .responses_stream import ResponsesStreamResponse
 from .controller_capacity import local_slots
@@ -97,13 +97,15 @@ class SyncIngress:
         token, _ = self.begin_dispatch(who, name, runtime, probe, expected_model)
         return token
 
-    def begin_dispatch(self, who, name, runtime, probe=False, expected_model=None, request_id=None, *, validate_route=None):
+    def begin_dispatch(self, who, name, runtime, probe=False, expected_model=None, request_id=None, *,
+                       validate_route=None, request_id_digest=None):
         _, token, route = self._try_begin_dispatch(
-            who, name, runtime, probe, expected_model, request_id, validate_route=validate_route)
+            who, name, runtime, probe, expected_model, request_id, validate_route=validate_route,
+            request_id_digest=request_id_digest)
         return token, route
 
     def _try_begin_dispatch(self, who, name, runtime, probe=False, expected_model=None, request_id=None, *,
-                            validate_route=None, waiter_id=None, register_waiter=False):
+                            validate_route=None, waiter_id=None, register_waiter=False, request_id_digest=None):
         with Decisions() as decisions, self.service.db.transaction() as c:
             maintenance=c.execute('SELECT * FROM maintenance WHERE id=1 FOR UPDATE').fetchone()
             self.service.expire_sync(c)
@@ -164,6 +166,9 @@ class SyncIngress:
                     execution_guard,dispatch_gpu_uuid,guard_scope,gpustack_routed)
                     VALUES(%s,%s,%s,'DISPATCHING',clock_timestamp()+%s*interval '1 second',%s,%s,%s,%s,%s,%s,%s)""",
                     (token,who.project,name,runtime,probe,route,pool_id,model.get('execution_guard',False),gpu,scope,routed))
+                if not probe and request_id_digest is not None:
+                    c.execute("""INSERT INTO usage_request_links(project,request_id_digest,source_id)
+                                 VALUES(%s,%s,%s)""", (who.project, request_id_digest, token))
                 if admission:
                     decisions.record(admission, 'sync', name, who.project, 'authorized', request_id=request_id, token=token)
                 return 'admitted', token, route
@@ -173,10 +178,11 @@ class SyncIngress:
         with self.service.db.transaction() as c:
             c.execute('DELETE FROM sync_waiters WHERE id=%s', (waiter_id,))
 
-    async def _admit(self, who, name, runtime, probe, expected_model, request_id):
+    async def _admit(self, who, name, runtime, probe, expected_model, request_id, *, request_id_digest=None):
         wait_budget = 0.0 if probe else getattr(self.service.settings, 'sync_slot_wait_seconds', 3.0)
         if wait_budget <= 0:
-            return await run_in_threadpool(self.begin_dispatch, who, name, runtime, probe, expected_model, request_id)
+            return await run_in_threadpool(self.begin_dispatch, who, name, runtime, probe, expected_model, request_id,
+                                           request_id_digest=request_id_digest)
         waiter_id = uuid.uuid4()
         deadline = time.monotonic() + wait_budget
         waiter_used = False
@@ -188,7 +194,7 @@ class SyncIngress:
                     waiter_used = True
                 state, token, route = await run_in_threadpool(
                     self._try_begin_dispatch, who, name, runtime, probe, expected_model, request_id,
-                    waiter_id=waiter_id, register_waiter=can_wait)
+                    waiter_id=waiter_id, register_waiter=can_wait, request_id_digest=request_id_digest)
                 if state == 'admitted':
                     admitted = True
                     return token, route
@@ -210,35 +216,47 @@ class SyncIngress:
                 except Exception:
                     pass
 
-    def finish(self,token,confirmed,successful=False,metering=None,*,trace=None):
+    def finish(self, token, confirmed, successful=False, metering=None, *, usage_exempt_reason=None, trace=None):
         written = False
+        success = confirmed and successful
         try:
             with self.service.db.transaction() as c:
                 c.execute('SELECT id FROM maintenance WHERE id=1 FOR UPDATE')
                 row=c.execute("""UPDATE sync_activity SET state=CASE WHEN gpu_finished_at IS NOT NULL THEN 'COMPLETED' ELSE %s END,
                     outcome=%s,finished_at=now(),updated_at=now(),
+                    usage_exempt_reason=CASE WHEN NOT is_probe THEN %s END,
                     resolution_reason=CASE WHEN state='UNKNOWN' AND %s THEN 'Transport confirmed completion' ELSE resolution_reason END
                     WHERE token=%s AND state IN ('DISPATCHING','UNKNOWN') RETURNING *""",
-                    ('COMPLETED' if confirmed else 'UNKNOWN','SUCCEEDED' if confirmed and successful else ('REJECTED' if confirmed else 'UNKNOWN'),confirmed,token)).fetchone()
+                    ('COMPLETED' if confirmed else 'UNKNOWN', 'SUCCEEDED' if success else ('REJECTED' if confirmed else 'UNKNOWN'),
+                     usage_exempt_reason if success else None, confirmed, token)).fetchone()
                 if not row and confirmed and c.execute(
                         "SELECT 1 FROM sync_activity WHERE token=%s AND state='UNKNOWN'", (token,)).fetchone():
                     raise ServiceError('UNKNOWN_BACKEND_ACTIVITY','Request already recorded as unknown',503)
-                if row and confirmed and successful and not row['is_probe']:
+                if row and success and not row['is_probe']:
+                    if (metering is None) == (usage_exempt_reason is None):
+                        raise ValueError('Successful sync activity requires either a receipt or an exemption')
+                    if usage_exempt_reason is not None and usage_exempt_reason != 'LEGACY_OCR_PASSTHROUGH':
+                        raise ValueError('Invalid sync usage exemption')
+                    if metering is not None and (metering['source_type'] != 'sync' or metering['source_id'] != token
+                                                 or metering['model'] != row['model'] or metering['status'] != 'final'):
+                        raise ValueError('Receipt does not match sync activity')
                     c.execute('INSERT INTO sync_usage_events(token,project,model) VALUES(%s,%s,%s) ON CONFLICT DO NOTHING',(token,row['project'],row['model']))
                     if metering is not None:
                         from .metering import persist
                         persist(c,row['project'],metering)
                         written = True
-                fenced = row and row['state'] == 'RESOLVED'
         except Exception:
             if trace is not None:
                 trace.unconfirmed()
             raise
         if trace is not None:
             trace.settled(row, written)
-        return fenced
+        if not row:
+            return 'not_updated'
+        return 'fenced' if row['state'] == 'RESOLVED' else 'committed'
 
-    async def infer(self,who,body,probe=False,prepare_input=None,map_output=None,request_id=None,*,allow_generation_chat=True,responses=False,trace=None):
+    async def infer(self, who, body, probe=False, prepare_input=None, map_output=None, request_id=None, *,
+                    allow_generation_chat=True, responses=False, trace=None, request_id_digest=None):
         slots = self.request_slots
         if slots is not None and not slots.acquire(blocking=False):
             raise ServiceError('SYNC_CONTROLLER_CAPACITY',
@@ -247,7 +265,7 @@ class SyncIngress:
         try:
             try:
                 response = await self._infer(who, body, probe, prepare_input, map_output, request_id,
-                                             allow_generation_chat, responses, trace)
+                                             allow_generation_chat, responses, trace, request_id_digest=request_id_digest)
             finally:
                 if slots is not None and not isinstance(response, SyncStreamResponse):
                     slots.release()
@@ -262,7 +280,8 @@ class SyncIngress:
             trace.publish()
         return response
 
-    async def _infer(self,who,body,probe,prepare_input,map_output,request_id,allow_generation_chat,responses,trace):
+    async def _infer(self, who, body, probe, prepare_input, map_output, request_id, allow_generation_chat,
+                     responses, trace, *, request_id_digest=None):
         if not isinstance(body,dict) or not isinstance(body.get('model'),str) or type(body.get('stream',False)) is not bool:
             raise ServiceError('SYNC_INPUT', 'Use a registered logical model and a boolean stream value', 422)
         name = body['model']
@@ -296,19 +315,21 @@ class SyncIngress:
                 raise ServiceError('SYNC_CAPACITY','Synchronous input preparation is full',429,True)
             try:
                 body = await self.prepare(prepare_input)
-                token, route = await self._admit(who, name, runtime, probe, model, request_id)
+                token, route = await self._admit(who, name, runtime, probe, model, request_id,
+                                                 request_id_digest=request_id_digest)
             finally:
                 if input_slots is not None:
                     input_slots.release()
             prepare_input = None
         else:
             token, route = await self._admit(who, name, runtime + (10 if prepare_input else 0),
-                                              probe, model, request_id)
+                                              probe, model, request_id, request_id_digest=request_id_digest)
         if trace is not None:
             trace.admitted(token, name, body.get('stream', False), probe)
         if body.get('stream'):
             return await self._open_stream(body, route, token, key, model, runtime, request_id, endpoint, responses, trace)
         confirmed=True;successful=False;metering=None
+        usage_exempt_reason = None
         guarded=model.get('execution_guard',False)
         headers={'Authorization':'Bearer '+key,'Accept-Encoding':'identity'}
         if guarded:
@@ -371,10 +392,13 @@ class SyncIngress:
                             raise ServiceError('OUTPUT_SIZE','Converted inference output exceeds limit',502)
                         from .metering import receipt,tokens_from_response,single_image_ocr
                         successful = not responses or response_metering_success(envelope, probe=probe)
-                        if successful and not probe and (responses or generation_chat or single_image_ocr(body,envelope)):
-                            metering=receipt('sync',token,name,model['revision'],
-                                             tokens_from_response(envelope, responses=responses),
-                                             tokens_only=responses or generation_chat)
+                        if successful and not probe:
+                            if protocol.chat == 'ocr' and not single_image_ocr(body, envelope):
+                                usage_exempt_reason = 'LEGACY_OCR_PASSTHROUGH'
+                            else:
+                                metering=receipt('sync',token,name,model['revision'],
+                                                 tokens_from_response(envelope, responses=responses),
+                                                 tokens_only=responses or generation_chat)
                         response_headers={'Cache-Control':'no-store'}
                         if metering:response_headers['X-Usage-ID']=metering['id']
                         return Response(output,media_type='application/json',headers=response_headers)
@@ -388,9 +412,9 @@ class SyncIngress:
             # A crashed process may not reach this write. Its expired DISPATCHING
             # record becomes UNKNOWN on the next admission/status inspection.
             with CancelScope(shield=True):
-                fenced = await run_in_threadpool(self.finish,token,confirmed,successful,metering=metering,trace=trace)
-            if fenced:
-                raise ServiceError('EXECUTION_NOT_STARTED','Request closed before any GPU obtained execution rights',503)
+                result = await run_in_threadpool(self.finish, token, confirmed, successful, metering=metering,
+                                                 usage_exempt_reason=usage_exempt_reason, trace=trace)
+            check_finish(result, successful and not probe)
 
     async def _open_stream(self, body, route, token, key, model, runtime, request_id, endpoint, responses, trace):
         settings = self.service.settings

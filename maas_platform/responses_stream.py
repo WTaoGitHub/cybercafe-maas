@@ -4,8 +4,6 @@ import json
 import re
 
 import httpx
-from anyio import CancelScope
-from starlette.concurrency import run_in_threadpool
 
 from .chat_stream import SyncStreamResponse, sse_data, sse_event
 from .errors import ServiceError
@@ -50,13 +48,7 @@ class ResponsesStreamResponse(SyncStreamResponse):
                     # response_output restored the logical ID for the terminal checks.
                     obj['model'] = self.external_name
                     encoded = encode_event(frame)
-                    if self.trace is not None:
-                        self.trace.fields['terminal'] = True
-                    with CancelScope(shield=True):
-                        fenced = await run_in_threadpool(self.finish, self.token, True, success, usage)
-                        self.settled = True
-                    if fenced:
-                        raise ServiceError('EXECUTION_NOT_STARTED', 'Request closed before dispatch', 503)
+                    await self.settle(success, usage)
                     yield encoded
                     return
                 if kind == 'response.output_text.delta':

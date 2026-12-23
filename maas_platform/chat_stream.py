@@ -10,11 +10,19 @@ from starlette.requests import ClientDisconnect
 from starlette.responses import StreamingResponse
 
 from .errors import ServiceError
-from .metering import receipt, tokens_from_response
+from .metering import _unavailable_tokens, receipt, tokens_from_response
 from .model_ids import external_model_id
 
 
 DONE = b'data: [DONE]\n\n'
+
+
+def check_finish(result, successful):
+    """A late or duplicate completion cannot authorize a new success response."""
+    if result == 'fenced':
+        raise ServiceError('EXECUTION_NOT_STARTED', 'Request closed before any GPU obtained execution rights', 503)
+    if successful and result != 'committed':
+        raise ServiceError('UNKNOWN_BACKEND_ACTIVITY', 'Inference settlement was not confirmed', 503)
 
 
 def sse_event(value):
@@ -97,6 +105,20 @@ class SyncStreamResponse(StreamingResponse):
             self.trace.fields['timeout_phase'] = phase
         return {'timeout_phase': phase}
 
+    async def settle(self, successful, metering):
+        if self.trace is not None:
+            self.trace.fields['terminal'] = True
+        with CancelScope(shield=True):
+            try:
+                result = await run_in_threadpool(self.finish, self.token, True, successful, metering)
+            except ServiceError:
+                raise
+            except Exception:
+                # HTTP headers have already been sent. Keep cleanup and the SSE error path.
+                raise ServiceError('UNKNOWN_BACKEND_ACTIVITY', 'Inference settlement was not confirmed', 503) from None
+            self.settled = True
+        check_finish(result, successful)
+
     async def stream_response(self, send):
         async def send_before_deadline(message):
             async with asyncio.timeout_at(self.deadline.total + 1):
@@ -135,7 +157,11 @@ class SyncStreamResponse(StreamingResponse):
 class ChatStreamResponse(SyncStreamResponse):
     async def events(self):
         terminal_choice = False
+        # The client gets the last independent report. The receipt needs a unique, timely one.
         usage_chunk = None
+        receipt_tokens = None
+        usage_invalid = False
+        response_id = None
         error = 'UNKNOWN_BACKEND_ACTIVITY'
         detail = {}
         records = sse_data(self.upstream, self.max_bytes)
@@ -147,15 +173,11 @@ class ChatStreamResponse(SyncStreamResponse):
                 if data == b'[DONE]':
                     if not terminal_choice:
                         break
+                    if usage_invalid:
+                        receipt_tokens = _unavailable_tokens('UPSTREAM_USAGE_INVALID')
                     metering = receipt('sync', self.token, self.name, self.revision,
-                                       tokens_from_response(usage_chunk), tokens_only=True)
-                    if self.trace is not None:
-                        self.trace.fields['terminal'] = True
-                    with CancelScope(shield=True):
-                        fenced = await run_in_threadpool(self.finish, self.token, True, True, metering)
-                        self.settled = True
-                    if fenced:
-                        raise ServiceError('EXECUTION_NOT_STARTED', 'Request ended before dispatch', 503)
+                                       receipt_tokens, tokens_only=True)
+                    await self.settle(True, metering)
                     if self.include_usage and usage_chunk is not None:
                         yield sse_event(usage_chunk)
                     yield DONE
@@ -163,11 +185,21 @@ class ChatStreamResponse(SyncStreamResponse):
                 frame = json.loads(data)
                 if not isinstance(frame, dict) or frame.get('object') != 'chat.completion.chunk':
                     break
+                ident = frame.get('id')
+                if isinstance(ident, str) and ident:
+                    if response_id is None:
+                        response_id = ident
+                    elif response_id != ident:
+                        usage_invalid = True
                 frame['model'] = self.external_name
                 choices = frame.get('choices')
                 if choices == []:
                     if 'usage' in frame:
                         usage_chunk = frame
+                        if not terminal_choice or receipt_tokens is not None:
+                            usage_invalid = True
+                        if receipt_tokens is None:
+                            receipt_tokens = tokens_from_response(frame)
                     continue
                 choice, = choices
                 if (terminal_choice or not isinstance(choice.get('delta'), dict)

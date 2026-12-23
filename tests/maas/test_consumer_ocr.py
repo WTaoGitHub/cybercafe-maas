@@ -118,7 +118,9 @@ class Ingress(SyncIngress):
     def __init__(self,handler):
         super().__init__(FakeService(),lambda **kw:httpx.AsyncClient(transport=httpx.MockTransport(handler),**kw));self.finishes=[]
     def _try_begin_dispatch(self,*args,**kwargs):return 'admitted','token','real-ocr'
-    def finish(self,*args,**kwargs):self.finishes.append(args)
+    def finish(self,*args,**kwargs):
+        self.finishes.append(args)
+        return 'committed'
 
 
 def test_mapping_precedes_success_accounting_and_preserves_chat_compatibility():
