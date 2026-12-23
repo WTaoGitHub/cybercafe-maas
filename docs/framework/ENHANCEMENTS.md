@@ -404,7 +404,7 @@ GPUStack调度预算不是CUDA实际占用，也不是强制显存硬上限；�
 
 ## E4：同步接口持久幂等与原结果复用
 
-> **2026-12-23 商业对账触发重评**　[同步请求追踪与可选调用号](USAGE-METERING.md#4-请求追踪与可选调用号)提出按可选的 `Idempotency-Key` 持久去重和只读查账。追踪号仅供排障。同步正文和流式结果重放仍在 E4 完整范围内，尚未实施。[#5](https://github.com/WTaoGitHub/cybercafe-maas/issues/5)
+> **2026-12-23 范围调整**　[按下游请求号查询用量](USAGE-METERING.md#5-按请求号查询)允许同号关联多次独立执行。同步入口继续忽略 `Idempotency-Key`，不因 `X-Request-ID` 相同而拒绝或复用请求。持久幂等与结果重放均留在 E4，暂缓实施。[#5](https://github.com/WTaoGitHub/cybercafe-maas/issues/5)
 
 状态：已登记，暂缓实现；2026-10-21用户要求纳入后续开发计划。**当前优先级：中低，P4之后按业务触发条件重评**，不作为P4验收或首期OCR接口兼容的强制前置，也不因登记而改变现有同步行为。
 
@@ -1289,7 +1289,7 @@ capabilities绑定具体服务revision，该revision在内部关联权重、引�
 
 ### E16 下一版计划：评审并收敛成功计量
 
-> **2026-12-23 计量设计提案**　[单项目下游计量和对账](USAGE-METERING.md)允许同步请求省略追踪号和幂等键，按实际成功执行计量。下游可选用幂等键防重。[用量列表与连续对账](USAGE-METERING.md#5-连续对账)统一使用 `GET /maas/v1/usages`，默认按时间检索，传入 `after_seq` 后按入账序号读取，覆盖 [#105 已复现的延迟提交漏读](https://github.com/WTaoGitHub/cybercafe-maas/issues/105#issuecomment-7652113796)。原生 GPUStack 统计用于运维，客户按 MaaS 最终收据核对。以下事件表精简仍独立评审，未实施或发布。
+> **2026-12-23 计量设计提案**　[单项目用量设计](USAGE-METERING.md)本期只新增 [`GET /maas/v1/usage-requests/{request_id}`](USAGE-METERING.md#5-按请求号查询)。推理请求可选传 `X-Request-ID`，同号可查多项计量状态与完整收据。无号仍正常计量。保留异步幂等、现有三条用量查询路径和 `sync/task`。暂缓同步幂等及连续增量对账，[现有时间分页的漏读限制](https://github.com/WTaoGitHub/cybercafe-maas/issues/105#issuecomment-7652113796)仍在。GPUStack 原生统计用于运维。新增查询尚未实施或发布，以下事件表精简独立评审。
 
 2026-12-16 将 [#140](https://github.com/WTaoGitHub/cybercafe-maas/issues/140) 排入 [Next Release](https://github.com/WTaoGitHub/cybercafe-maas/milestone/1)。本版先评审定案，再完成获采纳范围的实施和验收。**优先评审同名只读视图方案，尚未定案或迁移。**
 
