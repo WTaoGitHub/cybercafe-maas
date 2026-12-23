@@ -1,0 +1,11 @@
+# Reuse the verified media tools, non-root user and work directories.
+ARG BASE_IMAGE
+FROM ${BASE_IMAGE}
+USER root
+RUN --mount=type=bind,source=tela.tar.gz,target=/tmp/tela.tar.gz \
+    echo '45df100348c17cee1694fc9aae578643d15cd3c862dc28ba13f40101ecb194cb  /tmp/tela.tar.gz' | sha256sum -c - \
+    && mv /opt/tela/media /opt/media \
+    && rm -rf /opt/tela && mkdir /opt/tela \
+    && tar -xzf /tmp/tela.tar.gz -C /opt/tela \
+    && mv /opt/media /opt/tela/media
+USER 10001:10001

@@ -5,7 +5,7 @@ model:
   model_scope_model_id: null
   model_scope_file_path: null
   backend: tela-h3-w4a8-custom
-  backend_version: v0.5.18-cu128
+  backend_version: v0.5.26-cu128
   categories:
   - unknown
   replicas: 1
@@ -47,7 +47,7 @@ model:
   - --vram-budget
   - 14gb
   - --ram-budget
-  - 20gb
+  - 24gb
   env:
     GPUSTACK_MODEL_VRAM_CLAIM: '16106127360'
     GPUSTACK_MODEL_RUNTIME_UID: '10001'

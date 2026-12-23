@@ -10,3 +10,11 @@ version_configs:
       --work-dir /var/lib/tela/jobs --spill-dir /var/lib/tela/spill
       --job-ttl-s 1800 --max-work-mb 512 --max-body-mb 16 --max-queue 1
       --allow-local-paths=off --allow-legacy-render=off
+  v0.5.26-cu128:
+    custom_framework: cuda
+    entrypoint: /opt/tela/bin/tela serve
+    run_command: >-
+      --listen {{worker_ip}}:{{port}}
+      --work-dir /var/lib/tela/jobs --spill-dir /var/lib/tela/spill
+      --job-ttl-s 1800 --max-work-mb 512 --max-body-mb 16 --max-queue 1
+      --allow-local-paths=off --allow-legacy-render=off

@@ -9,3 +9,10 @@ version_configs:
       --job-ttl-s 1800 --max-work-mb 512 --max-body-mb 16 --max-queue 1 --allow-local-paths=off --allow-legacy-render=off
     custom_framework: cuda
     env: null
+  v0.5.26-cu128:
+    image_name: <REGISTRY>/maas/tela-h3@sha256:68199abb0e83325dc1918ca9cbea86a9cd89cf58e663c2d7c8ed7c1931eb74a9
+    entrypoint: /opt/tela/bin/tela serve
+    run_command: --listen {{worker_ip}}:{{port}} --work-dir /var/lib/tela/jobs --spill-dir /var/lib/tela/spill
+      --job-ttl-s 1800 --max-work-mb 512 --max-body-mb 16 --max-queue 1 --allow-local-paths=off --allow-legacy-render=off
+    custom_framework: cuda
+    env: null

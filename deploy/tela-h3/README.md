@@ -31,7 +31,7 @@ On 2026-12-10, GPUStack v2.2.3 automatically placed the Ref2VA replica on an RTX
 
 ## Pika FL2VA six-step comparison
 
-The [Pika deployment](fl2va-pika-model.yaml) runs alongside AnyFlow using the same custom backend. Set `cluster_id` to the intended cluster when creating the model through GPUStack. The manifest requests one GPU, lets GPUStack select the worker, and creates an authenticated generic proxy route.
+The [Pika deployment](fl2va-pika-model.yaml) uses v0.5.26-cu128 on the shared custom backend. Other profiles retain v0.5.18-cu128. Set `cluster_id` to the intended cluster when creating the model through GPUStack. The manifest requests one GPU, lets GPUStack select the worker, and creates an authenticated generic proxy route.
 
 Publish the verified bundle under `/srv/maas/models/tela-h3-fl2va-pika-6step` on the shared model volume. Keep the original W4A8 FL2VA, W4A8 Qwen3-VL encoder and both VAEs in their usual Tela subdirectories. Name the existing FL2VA checkpoint `minimax-h3-fl2va-int4-pika-6step.safetensors` inside this bundle to match the new route. The file contents are identical to the AnyFlow base. Place the official [Pika FL2VA BF16 adapter](https://huggingface.co/Pika-Labs/Pika-H3-Flex/blob/ca45d99f9b1d1859ffb9dc1cd6bfaaa994257f56/comfy/loras/pika_h3_flex_fl2va_comfy_bf16.safetensors) in `models/loras/`. Its SHA-256 is `68783e6447696ec365d13c0554941e070bee4cfea13c37da52498ec4f9a53f89`. Verify all five files against `SHA256SUMS` at the root of the bundle. The six-step Euler schedule follows [Tela's FL2VA Pika benchmark](https://github.com/sfumato-ai/tela/blob/v0.5.18/scripts/plots/bench_speedup_vs_comfyui.py#L253-L275).
 
@@ -40,6 +40,19 @@ For the comparison, post the [original washer prompt](../../tests/deploy/tela_h3
 On 2026-12-10 GPUStack automatically scheduled the Pika replica on an available RTX 4080 SUPER. The route returned 401 for anonymous readiness and accepted the scoped inference key. The Tela log confirmed the FL2VA adapter and six sampling steps. The job rendered 362 frames in 466.38 seconds and took 473.07 seconds from acceptance to download. The 15-second export decoded with H.264 video and 32 kHz AAC stereo. The artifact returned 404 after deletion and the temporary key was revoked.
 
 On this seed the door visibly began opening around 13.0 seconds with Pika and 13.3 seconds with AnyFlow. Pika kept more of the machines in frame. AnyFlow pushed in closer to the lighthouse and waves. Both showed ordinary laundry falling out and ended before its impact on the floor was visible. Pika took 144.73 seconds longer than the 328.34-second AnyFlow run. The runs used different workers of the same GPU type. Pika was the first request on a replica backed by the shared volume, while AnyFlow used a local cache.
+
+### Pika v0.5.26 regression (2026-12-23)
+
+Build with BuildKit using [Dockerfile.v0.5.26](Dockerfile.v0.5.26) and the [Linux cu128 archive](https://github.com/sfumato-ai/tela/releases/tag/v0.5.26) renamed to `tela.tar.gz`. Pass `--build-arg BASE_IMAGE=<registry>/maas/tela-h3@sha256:aaf2a011de644dba18cdeab6af8b1819f10b523884a91052b179b48eda62e702` to reuse the verified media tools. The [archived backend](../gpustack-models/backends/tela-h3-w4a8-custom.yaml) pins both images. For rollback drain jobs, scale Pika to zero, wait for no instances, restore v0.5.18-cu128 and 20gb RAM, then scale to one.
+
+GPUStack 2.2.3 scheduled both fresh replicas on the same RTX 4080 SUPER with 14gb VRAM budget. MyMacbook submitted the washer case above. At 20gb host budget v0.5.26 rejected the request before sampling (2.39 GiB available, 2.50 reserved, 1.07 needed for frames). On the 31.16 GiB host, 24gb passed. Keep this setting for FL2VA Pika only. [TELAH3-INC-001](https://github.com/WTaoGitHub/cybercafe-maas/issues/159)
+
+| Version | RAM budget | Ready (s) | Encode (s) | Sampling (s) | Decode (s) | Engine wall (s) |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| v0.5.18 | 20gb | 79.58 | 79.49 | 331.43 | 27.66 | 462.62 |
+| v0.5.26 | 24gb | 184.39 | 1.36 | 303.47 | 19.58 | 347.46 |
+
+One successful first request each, both cache misses. Engine time uses `tela.wall_ms` through MP4 creation, excluding startup, queue and download. The 24.9% reduction includes a large shift in encoding time and a different RAM budget. It does not establish warm throughput. Both outputs decoded to 362 frames with stereo AAC. The lighthouse beam differs, but both doors open near 13 s and the floor impact stays out of frame. The new authenticated route remains at one ready replica.
 
 ## Build and deploy
 

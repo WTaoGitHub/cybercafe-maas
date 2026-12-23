@@ -2,7 +2,7 @@ name: minimax-h3-fl2va-int4-pika-6step
 source: local_path
 local_path: /srv/maas/models/tela-h3-fl2va-pika-6step/SHA256SUMS
 backend: tela-h3-w4a8-custom
-backend_version: v0.5.18-cu128
+backend_version: v0.5.26-cu128
 backend_parameters:
   - --models
   - /srv/maas/models/tela-h3-fl2va-pika-6step/models
@@ -31,7 +31,7 @@ backend_parameters:
   - --vram-budget
   - 14gb
   - --ram-budget
-  - 20gb
+  - 24gb
 categories: [unknown]
 replicas: 1
 gpu_selector:
