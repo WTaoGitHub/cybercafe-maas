@@ -10,7 +10,7 @@ from maas_platform.db import Database
 
 
 def reconcile(c, project):
-    return c.execute('''SELECT
+    counts = c.execute('''SELECT
         (SELECT count(*) FROM tasks WHERE project=%(p)s) AS tasks,
         (SELECT count(*) FROM tasks WHERE project=%(p)s AND state='SUCCEEDED') AS succeeded,
         (SELECT count(*) FROM tasks WHERE project=%(p)s AND state IN
@@ -23,6 +23,12 @@ def reconcile(c, project):
         (SELECT count(*) FROM ocr_usage_records WHERE project=%(p)s AND source_type='task') AS task_receipts,
         (SELECT count(*) FROM ocr_usage_records WHERE project=%(p)s AND source_type='sync') AS sync_receipts,
         (SELECT count(*) FROM artifacts WHERE project=%(p)s) AS artifacts''', {'p': project}).fetchone()
+    # Also run against pre-migration databases and after an application rollback.
+    # Count directly: rejected calls and orphan links may have no receipt or activity.
+    if c.execute("SELECT to_regclass('usage_request_links') IS NOT NULL AS present").fetchone()['present']:
+        counts['usage_links'] = c.execute('SELECT count(*) AS n FROM usage_request_links WHERE project=%s',
+                                          (project,)).fetchone()['n']
+    return counts
 
 
 def cleanup(database, store, project):
@@ -33,6 +39,12 @@ def cleanup(database, store, project):
                     WHERE project=%s AND NOT starts_with(idempotency_key, %s) LIMIT 1''', (project, project + '-')).fetchone():
                 raise RuntimeError('Test project has active or unrelated work')
             ids = c.execute('SELECT id FROM artifacts WHERE project=%s', (project,)).fetchall()
+            if 'usage_links' in before:
+                if c.execute('''SELECT 1 FROM usage_request_links l JOIN sync_activity a ON a.token=l.source_id
+                        WHERE l.project<>a.project AND (l.project=%s OR a.project=%s) LIMIT 1''',
+                             (project, project)).fetchone():
+                    raise RuntimeError('Usage link and activity belong to different projects')
+                c.execute('DELETE FROM usage_request_links WHERE project=%s', (project,))
             for table in ('backend_activity', 'task_attempts'):
                 c.execute(f'DELETE FROM {table} WHERE task_id IN (SELECT id FROM tasks WHERE project=%s)', (project,))
             for table in ('ocr_usage_records', 'task_usage_events', 'sync_usage_events', 'tasks', 'sync_activity', 'artifacts'):
