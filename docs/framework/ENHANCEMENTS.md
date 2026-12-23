@@ -1289,7 +1289,7 @@ capabilities绑定具体服务revision，该revision在内部关联权重、引�
 
 ### E16 下一版计划：评审并收敛成功计量
 
-> **2026-12-23 计量设计提案**　[单项目用量设计](USAGE-METERING.md)本期只新增 [`GET /maas/v1/usage-requests/{request_id}`](USAGE-METERING.md#5-按请求号查询)。推理请求可选传 `X-Request-ID`，同号可查多项计量状态与完整收据。无号仍正常计量。保留异步幂等、现有三条用量查询路径和 `sync/task`。暂缓同步幂等及连续增量对账，[现有时间分页的漏读限制](https://github.com/WTaoGitHub/cybercafe-maas/issues/105#issuecomment-7652113796)仍在。GPUStack 原生统计用于运维。新增查询尚未实施或发布，以下事件表精简独立评审。
+> **2026-12-23 计量设计提案**　[单项目用量设计](USAGE-METERING.md)本期只新增 [`GET /maas/v1/usage-requests/{request_id}`](USAGE-METERING.md#5-按请求号查询)。推理请求可选传 `X-Request-ID`，同号可查多项计量状态与完整收据。无号仍正常计量。保留异步幂等、现有三条用量查询路径和 `sync/task`。暂缓同步幂等及连续增量对账，[现有时间分页的漏读限制](https://github.com/WTaoGitHub/cybercafe-maas/issues/105#issuecomment-7652113796)仍在。GPUStack 原生统计用于运维。新增查询尚未实施或发布。[编码前](USAGE-METERING.md#编码前置条件)待下游及代理维护方确认请求头透传、查询路由放行的可行性与排期，发布前仍须联调。以下事件表精简独立评审。
 
 2026-12-16 将 [#140](https://github.com/WTaoGitHub/cybercafe-maas/issues/140) 排入 [Next Release](https://github.com/WTaoGitHub/cybercafe-maas/milestone/1)。本版先评审定案，再完成获采纳范围的实施和验收。**优先评审同名只读视图方案，尚未定案或迁移。**
 

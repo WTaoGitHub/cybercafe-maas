@@ -44,7 +44,7 @@ curl -sS -H "Authorization: Bearer ${MAAS_API_KEY}" "${MAAS_BASE_URL}/maas/v1/ta
 
 `POST /maas/v1/ocr` 仅受理 `PP-OCRv4`（兼容名 `ocr.default`）。顶层必传 `model`，并在 `image_base64` 和 `image_url` 中选一个。服务把图片字段放入 `input.image`，复用标准任务的提交逻辑。快捷入口的任务总期限固定为 120 秒。`max_attempts` 默认 2 次，可设为 1–3 次，包含首次尝试。
 
-幂等键用于让服务识别同一笔任务的重试。快捷入口按顺序查找 `Idempotency-Key`、`X-Request-ID`、请求体 `request_id`。三个来源均缺失时每次生成新键，重复提交会创建新任务。选中的备用 ID 可能按原值保存为任务幂等键，超过 128 字符时使用 SHA-256 映射。禁止在这些标识中写入凭据、用户信息或订单明文。需要安全重试时，调用方应在首次提交前保存自己的键，并在重试时复用。标准任务入口仍要求 `Idempotency-Key` 请求头。
+幂等键用于让服务识别同一笔任务的重试。快捷入口按顺序查找 `Idempotency-Key`、`X-Request-ID`、请求体 `request_id`。三个来源均缺失时每次生成新键，重复提交会创建新任务。选中的备用 ID 可能按原值保存为任务幂等键，超过 128 字符时使用 SHA-256 映射。禁止在这些标识中写入凭据、用户信息或订单明文。不同任务不要共用固定的 `X-Request-ID`。当它充当备用键时，相同内容可能复用旧任务，不同内容可能返回 409。需要安全重试时，首次提交前保存独立的 `Idempotency-Key`，重试同一任务时复用该键。标准任务入口仍要求 `Idempotency-Key` 请求头。
 
 新任务返回 HTTP 202，幂等复用返回 HTTP 200，两者都返回任务对象和指向 `GET /maas/v1/tasks/{ident}` 的 `Location`。等价的标准任务请求与快捷入口共享项目内幂等空间。
 
