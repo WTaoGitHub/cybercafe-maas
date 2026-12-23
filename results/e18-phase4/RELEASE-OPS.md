@@ -2,6 +2,8 @@
 
 2026-12-22 至 23 日（北京时间） · [#156](https://github.com/WTaoGitHub/cybercafe-maas/issues/156) · [发布评估](RELEASE-CHECK.md) · [操作手册](../../docs/handbooks/OPERATIONS.md#14-e18-诊断日志与回退)
 
+[实际发布记录](LIVE.md)已更新。以下保留切换前的历史核对。首次旧快照与候选镜像不兼容，最终使用新快照和 38 个有序环境文件，回退保留原镜像和原 37 个文件。
+
 后续[原标准最终评估](FINAL-ASSESSMENT.md)补充三角色实际可查时长、两批日志增长量及现役回退配置核验。
 
 **2026-12-23 发布窗口前补充核实（北京时间）。** [候选清单](../../deploy/maas/control-plane/stacks/maas-core/compose.yaml#L47)已写入下表三组轮转值，业务包仍为 `c22aa381`。现役未切换。以下是[交接手册](../../docs/handbooks/OPERATIONS.md#日志交接和满一天复查)的执行状态。
