@@ -7,7 +7,7 @@ x-app: &app
     dockerfile: deploy/maas/Dockerfile
   restart: unless-stopped
   network_mode: host
-  command: [uvicorn, "maas_platform.api:create_app", --factory, --host, "127.0.0.1", --port, "18830"]
+  command: [uvicorn, "maas_platform.api_entry:create_deployed_app", --factory, --no-access-log, --host, "127.0.0.1", --port, "18830"]
   environment:
     MAAS_DATABASE_URL: postgresql://maas:${MAAS_DB_PASSWORD:?set private environment}@127.0.0.1:18835/maas
     MAAS_GPUSTACK_URL: ${MAAS_GPUSTACK_URL:?set reachable internal GPUStack URL}

@@ -133,8 +133,12 @@ def test_deployment_command_and_incremental_build():
     deploy = ROOT / 'deploy/maas/control-plane'
     compose = (deploy / 'stacks/maas-core/compose.yaml').read_text()
     assert "'maas_platform.api_entry:create_deployed_app', --factory, --no-access-log," in compose
+    for name in ('Dockerfile', 'compose.yaml'):
+        entry = (deploy.parent / name).read_text()
+        assert 'maas_platform.api_entry:create_deployed_app' in entry and '--no-access-log' in entry
     dockerfile = (deploy / 'config/maas-core/Dockerfile').read_text()
+    assert 'maas_platform/migrations/030_usage_request_links.sql' in dockerfile
     for name in ('api_entry', 'api', 'diagnostics', 'worker', 'observe', 'capacity_trace', 'adapters',
                  'limits', 'capacity_admission', 'capacity_observe', 'inference_trace', 'ocr_connector',
-                 'service', 'sync_ingress', 'chat_stream', 'responses_stream'):
+                 'service', 'sync_ingress', 'chat_stream', 'responses_stream', 'usage_requests'):
         assert f'maas_platform/{name}.py' in dockerfile

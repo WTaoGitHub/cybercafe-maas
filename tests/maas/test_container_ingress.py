@@ -112,6 +112,11 @@ def test_private_consumer_edge_streams_artifact_uploads_with_exact_byte_limit():
     ('usages?start_time=2026-12-08T00:00:00Z&end_time=2026-12-09T00:00:00Z&source_type=sync&model=PP-OCRv4&limit=50&cursor=eyJjIjoiIn0', True),
     ('usages?usage_type=tokens', False),
     ('usages?limit=10;source_type=sync', False),
+    ('usage-requests/a..B-1_2?', True),
+    ('usage-requests/X?limit=1&cursor=xyz%2Fabc', True),
+    ('usage-requests/X?cursor=xyz&limit=10', True),
+    ('usage-requests/X?source_type=sync', False),
+    ('usage-requests/X?limit=1;cursor=xyz', False),
     ('tasks/task_example/usage?include_result=false', False),
     ('tasks/task_example/cancel?include_result=false', False),
     ('artifacts/art_example?include_result=false', False),
@@ -136,6 +141,18 @@ def test_usage_path_allowlist(path, allowed):
     path_map = template.split('map $uri $maas_path {', 1)[1].split('\n    }', 1)[0]
     rules = re.findall(r'^\s*(\S+) 1;', path_map, re.M)
     assert any((re.search(rule[1:], path) if rule.startswith('~') else rule == path) for rule in rules) is allowed
+
+
+@pytest.mark.parametrize('name', ['edge.nginx.conf', 'edge.nginx.conf.example'])
+def test_usage_request_headers_also_cover_early_edge_errors(name):
+    template = (Path(__file__).resolve().parents[2] / 'deploy/maas' / name).read_text()
+    if name == 'edge.nginx.conf':
+        template = render_private_consumer_nginx(template, '10.20.30.40')
+    before, query = template.split('location ~ ^/maas/v1/usage-requests/ {')
+    assert 'access_log off;' in before
+    assert 'add_header Cache-Control $usage_cache_control always;' in before
+    assert 'proxy_hide_header Cache-Control;' in query.split('location ', 1)[0]
+    assert template.count('proxy_hide_header Cache-Control;') == 1
 
 
 @pytest.mark.parametrize('name',['edge.nginx.conf','edge.nginx.conf.example'])

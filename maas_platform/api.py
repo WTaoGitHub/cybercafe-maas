@@ -9,7 +9,7 @@ from fastapi.responses import JSONResponse, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.encoders import jsonable_encoder
 from starlette.requests import ClientDisconnect
-from . import diagnostics
+from . import diagnostics, usage_requests
 from .capacity_trace import start_diagnostics
 from .inference_trace import SyncTrace, failure
 from .limits import JsonBodyLimit, json_body_limits
@@ -32,6 +32,19 @@ from .replica_control_web import router as replica_control_router
 from .dispatch_limits import router as dispatch_limits_router
 from .shutdown_events import router as shutdown_router, periodic_cleanup as shutdown_cleanup
 from .pp_ocr_execution import router as pp_ocr_execution_router
+
+
+def usage_request_path(request):
+    path = request.scope['path']
+    return path == '/maas/v1/usage-requests' or path.startswith('/maas/v1/usage-requests/')
+
+
+def check_query_params(request, allowed):
+    seen = set()
+    for key, _ in request.query_params.multi_items():
+        if key not in allowed or key in seen:
+            raise ServiceError('INPUT_INVALID', 'Unsupported or duplicate query parameter', 422)
+        seen.add(key)
 
 
 def inference_model_id(name):
@@ -121,7 +134,7 @@ def create_app(settings=None, auth=None, *, deployed=False):
         request.state.request_id = 'req_'+uuid.uuid4().hex
         response = await call_next(request)
         response.headers['X-Request-ID'] = request.state.request_id
-        if request.scope.get('endpoint') in (get_task, list_models, get_model):
+        if usage_request_path(request) or request.scope.get('endpoint') in (get_task, list_models, get_model):
             response.headers['Cache-Control'] = 'no-store'
         return response
 
@@ -174,7 +187,9 @@ def create_app(settings=None, auth=None, *, deployed=False):
         )
         return JSONResponse({'error': {'code': 'SERVICE_UNAVAILABLE', 'message': 'Service temporarily unavailable',
                                        'retryable': not customer_api, 'request_id': request.state.request_id}},
-                            status_code=503)
+                            status_code=503, headers={'Cache-Control': 'no-store',
+                                                      'X-Request-ID': request.state.request_id}
+                            if usage_request_path(request) else None)
 
     async def bearer_key(authorization: str = Header(default='')):
         return authorization[7:] if authorization.startswith('Bearer ') else ''
@@ -196,6 +211,7 @@ def create_app(settings=None, auth=None, *, deployed=False):
             body['model'] = inference_model_id(body['model'])
         return await app.state.sync_ingress.infer(
             who, body, request_id=request.state.request_id,
+            request_id_digest=usage_requests.header_digest(who.project, request.headers),
             trace=sync_trace(request), allow_generation_chat=request.url.path == '/maas/v1/chat/completions')
 
     @app.post('/maas/v1/responses')
@@ -206,7 +222,9 @@ def create_app(settings=None, auth=None, *, deployed=False):
             raise ServiceError('SYNC_INPUT', 'Invalid JSON request', 422) from None
         if isinstance(body, dict) and isinstance(body.get('model'), str):
             body['model'] = inference_model_id(body['model'])
-        return await app.state.sync_ingress.infer(who, body, request_id=request.state.request_id, responses=True, trace=sync_trace(request))
+        return await app.state.sync_ingress.infer(
+            who, body, request_id=request.state.request_id, responses=True, trace=sync_trace(request),
+            request_id_digest=usage_requests.header_digest(who.project, request.headers))
 
     @app.post('/maas/v1/artifacts', status_code=201)
     async def upload(request: Request, who=Depends(identity)):
@@ -307,6 +325,16 @@ def create_app(settings=None, auth=None, *, deployed=False):
     def cancel(ident: str, request: Request, who=Depends(identity)):
         return task_response(service.cancel(who, ident, request_id=request.state.request_id))
 
+    @app.get('/maas/v1/usage-requests/{request_id}')
+    def get_usage_request(
+        request_id: str, request: Request,
+        limit: int = Query(default=100, ge=1, le=500),
+        cursor: str | None = Query(default=None, min_length=1, max_length=512),
+        who=Depends(identity),
+    ):
+        check_query_params(request, {'limit', 'cursor'})
+        return usage_requests.lookup(service.db, who.project, request_id, limit, cursor)
+
     ALLOWED_USAGE_LIST_PARAMS = frozenset({'start_time', 'end_time', 'source_type', 'model', 'limit', 'cursor'})
 
     @app.get('/maas/v1/usages')
@@ -320,11 +348,7 @@ def create_app(settings=None, auth=None, *, deployed=False):
         cursor: str | None = None,
         who=Depends(identity),
     ):
-        seen = set()
-        for key, _ in request.query_params.multi_items():
-            if key not in ALLOWED_USAGE_LIST_PARAMS or key in seen:
-                raise ServiceError('INPUT_INVALID', 'Unsupported or duplicate query parameter', 422)
-            seen.add(key)
+        check_query_params(request, ALLOWED_USAGE_LIST_PARAMS)
         page = service.list_usages(who, start_time=start_time, end_time=end_time,
                                    source_type=source_type, model=model, limit=limit, cursor=cursor)
         page['items'] = [external_record(row) for row in page['items']]

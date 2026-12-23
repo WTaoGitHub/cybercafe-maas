@@ -8,4 +8,5 @@ COPY maas_platform/adapters.py maas_platform/worker.py maas_platform/observe.py 
 COPY maas_platform/capacity_admission.py maas_platform/service.py maas_platform/sync_ingress.py /app/maas_platform/
 COPY maas_platform/inference_trace.py maas_platform/limits.py maas_platform/chat_stream.py maas_platform/responses_stream.py /app/maas_platform/
 COPY maas_platform/migrations/030_usage_request_links.sql /app/maas_platform/migrations/
+COPY maas_platform/usage_requests.py /app/maas_platform/
 RUN python -B -c "from maas_platform import api, api_entry, observe, worker"

@@ -347,9 +347,9 @@ def validate_sync_errors(doc, path):
 def edge_allows(edge, path, method):
     """Check the normalized customer path map, including quoted, GET-only patterns."""
     path_map = edge.split('map $uri $maas_path {', 1)[1].split('\n    }', 1)[0]
-    for rule, target in re.findall(r'^\s*(\S+)\s+(1|\$maas_model_get);', path_map, re.M):
+    for rule, target in re.findall(r'^\s*(\S+)\s+(1|\$maas_(?:model|usage)_get);', path_map, re.M):
         rule = rule.strip('"')
-        if target == '$maas_model_get' and method != 'get':
+        if target != '1' and method != 'get':
             continue
         if (re.search(rule[1:], path) if rule.startswith('~') else rule == path):
             return True
@@ -398,7 +398,7 @@ def main(argv=None):
 
     edge = (ROOT / 'deploy/maas/edge.nginx.conf').read_text()
     for path, method in actual:
-        url = path.format(ident='task_example', model_id='ocr.default')
+        url = path.format(ident='task_example', model_id='ocr.default', request_id='example')
         assert edge_allows(edge, url, method), url
         op = doc['paths'][path][method]
         assert op['description'] and op['summary'] and op['responses']
@@ -442,6 +442,8 @@ def main(argv=None):
                 resp = resolve(doc, raw_resp)
                 headers = {k: resolve(doc, v) for k, v in resp.get('headers', {}).items()}
                 assert 'X-Request-ID' in headers, f'Missing X-Request-ID on {method.upper()} {path} {code}'
+                if path == '/maas/v1/usage-requests/{request_id}':
+                    assert headers['Cache-Control']['schema']['const'] == 'no-store', code
 
     sync_path = '/maas/v1/chat/completions'
     sync_op = doc['paths'][sync_path]['post']
@@ -453,6 +455,9 @@ def main(argv=None):
     # 3. Validate all examples (inline responses, components.responses, requestBodies, schemas).
     count = 0
     for path, check_stream in [(sync_path, validate_chat_stream), ('/maas/v1/responses', validate_response_stream)]:
+        params = [resolve(doc, p) for p in doc['paths'][path]['post']['parameters']]
+        [request_id] = [p for p in params if p['in'] == 'header' and p['name'] == 'X-Request-ID']
+        assert request_id['required'] is False and request_id['schema'] == {'type': 'string'}, path
         validate_sync_errors(doc, path)
         stream = doc['paths'][path]['post']['responses']['200']['content']['text/event-stream']
         validator = Draft202012Validator({'components': doc['components'], **stream['x-sse-data-schema']})

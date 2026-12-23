@@ -25,6 +25,7 @@ from maas_platform.schemas import (
     DEFAULT_MAX_ATTEMPTS, MAX_ATTEMPTS, TASK_DETAIL_PATH, ApiError, ModelList, TaskArtifactSummary,
     TaskCreate, TaskDetail, TaskResponse, TaskView,
 )
+from maas_platform.usage_requests import REQUEST_ID
 
 
 def request_ids(*keys):
@@ -826,7 +827,7 @@ for status, description in (
     ('failed', '上游已确认生成失败。检查 response.error，不产生成功收据。'),
 ):
     response_event('Response' + status.title() + 'Event', 'response.' + status, description, terminal=True, response={
-        'description': '终态响应。流式请求不返回 X-Usage-ID，按模型和时间查询收据列表。',
+        'description': '终态响应。流式请求不返回 X-Usage-ID，可按调用方请求号核查或按模型和时间查询收据列表。',
         'allOf': [ref('ModelResponse'), {'properties': {
             'status': {'const': status},
             'usage': {'anyOf': [ref('ResponseStreamUsage'), {'type': 'null'}]},
@@ -869,7 +870,7 @@ S['ChatChunkChoice'] = obj({
     'logprobs': {'type': ['object', 'null'], 'description': f'对数概率信息。{TEXT_MODEL} 可返回 null，{VISION_CHAT_MODEL} 可省略。'},
 }, ['delta'], additionalProperties=True)
 S['ChatCompletionChunk'] = obj({
-    'id': string('上游生成标识，可省略。MaaS 不校验各分片的标识是否一致。'),
+    'id': string('上游生成标识，可省略。不同分片的非空字符串 ID 冲突时仍透传，收据的 token 计数标记为不可用。'),
     'object': {'const': 'chat.completion.chunk'},
     'created': {'type': 'integer', 'description': '上游报告的创建时间（Unix 秒），可省略。'},
     'model': string('当前对外模型 ID。', enum=chat_models),
@@ -921,7 +922,7 @@ S['TaskDetail']['properties']['result'] = {'oneOf': [ref('OCRResult'), {'type': 
 
 HEADERS = {
     'XRequestId': {
-        'description': '服务器生成的请求关联 ID。入口直接返回错误或应用发生未捕获异常时可能缺失。',
+        'description': '服务器独立生成的排障 ID。按请求号查用量时使用调用方发出的值。入口直接返回错误或应用发生未捕获异常时可能缺失。',
         'schema': {'type': 'string'},
     },
     'Location': {
@@ -938,7 +939,7 @@ HEADERS = {
     },
     'XUsageId': {
         'description': '非流式 Responses 正常完成或因 max_output_tokens 截断时，以及非流式 Chat（含单图 OCR）成功时，'
-                       '通过此 ID 调用 GET /maas/v1/usages/{ident} 查询收据。流式响应不返回此头，按模型、时间与 source_type=sync 查询列表。',
+                       '通过此 ID 调用 GET /maas/v1/usages/{ident} 查询收据。流式响应不返回此头，可按调用方请求号核查或查询同步收据列表。',
         'schema': {'type': 'string'},
     },
 }
@@ -991,6 +992,25 @@ PARAMETERS = {
         'required': False,
         'description': '省略 Idempotency-Key 时优先使用此 ID；重试须复用同一 ID。',
         'schema': {'type': 'string'},
+    },
+    'SyncRequestId': {
+        'name': 'X-Request-ID',
+        'in': 'header',
+        'required': False,
+        'description': (
+            '调用方在发送前生成并保存的可选请求号，供 GET /maas/v1/usage-requests/{request_id} 查询。'
+            f'只关联一个头值，去掉首尾空格和水平制表符后须完整匹配 `{REQUEST_ID.pattern}`，区分大小写。'
+            '未传、多值或格式不符仍正常推理和计量。同号不去重。请逐次生成随机号，禁止写入凭据、用户信息或订单明文，查询路径可能被代理记录。'
+        ),
+        'schema': {'type': 'string'},
+    },
+    'UsageRequestId': {
+        'name': 'request_id',
+        'in': 'path',
+        'required': True,
+        'description': '同步推理时调用方发出的 X-Request-ID，去掉首尾空格和水平制表符，保留大小写。请勿使用服务端响应头或包含敏感信息的值。',
+        'schema': {'type': 'string', 'pattern': f'^{REQUEST_ID.pattern}$', 'minLength': 1, 'maxLength': 128},
+        'example': '8ac274cde1524bf7ab296801b57d02f6',
     },
     'UsageType': {
         'name': 'usage_type',
@@ -1130,7 +1150,8 @@ SYNC_RETRY_GUIDE = (
     '- 推理上游明确拒绝时，`UPSTREAM_REJECTED` 可保留 400、401、403、404、413、415、422。'
     '上游推理返回 429 或 5xx 时，MaaS 通常返回 503 `UNKNOWN_BACKEND_ACTIVITY`。\n'
     '- 其他错误、请求发出后超时、断流或结果不明时禁止自动重发。保留请求 ID、模型和时间，'
-    '通过 `GET /maas/v1/usages` 核对同步收据。未查到收据也无法证明请求未执行。'
+    '若发送了 `X-Request-ID`，可用该值查询 `GET /maas/v1/usage-requests/{request_id}`。'
+    '也可通过 `GET /maas/v1/usages` 核对同步收据。未查到收据也无法证明请求未执行。'
 )
 
 # HTTP status, component suffix, customer guidance, examples (code, summary, message).
@@ -1357,7 +1378,10 @@ add(
     '- 流式按空行分隔 SSE 事件。对 `choices` 非空的分片，先拼接 `choices[0].delta.content`，再看 `finish_reason`。生成结束后继续读取，直到收到 `data: [DONE]`。\n'
     '- `stream_options.include_usage=true` 且上游提供用量时，`[DONE]` 前会收到 `choices=[]` 的用量分片。不要对空数组取第一项。'
     '省略或设为 false 只影响该分片的返回，MaaS 仍在发送 `[DONE]` 前写入成功收据。流式响应不带 `X-Usage-ID`，'
-    '请通过 `GET /maas/v1/usages` 按 `model`、时间范围和 `source_type=sync` 核对。\n'
+    '可按调用方请求号核查，或通过 `GET /maas/v1/usages` 按 `model`、时间范围和 `source_type=sync` 核对。\n'
+    '- 透传保留最后一个独立用量分片。上游 `choices=[]` 且含 `usage` 键（含 null）才算独立报告。'
+    '若在生成结束前报告、重复报告或流内非空字符串 ID 冲突，收据标记 `tokens.status=unavailable` 和 `UPSTREAM_USAGE_INVALID`。'
+    '即使收到统计值，对账仍以收据为准。\n'
     '- 开流前的错误使用 HTTP 错误状态码。开流后若收到 `error` 或连接关闭前未收到 `[DONE]`，无法确认完整结束，请先核对收据。\n'
     '- Chat 的 HTTP 错误直接读取 `error.code`，不依赖 `type` 和 `param`。' + SYNC_RETRY_GUIDE,
     'Chat Completions',
@@ -1402,7 +1426,7 @@ add(
             },
         },
     }}},
-    codes=SYNC_ERRORS, overrides=sync_errors(responses=False),
+    params=[pref('SyncRequestId')], codes=SYNC_ERRORS, overrides=sync_errors(responses=False),
 )
 chat_media = P['/maas/v1/chat/completions']['post']['responses']['200']['content']
 text_chat_usage = {
@@ -1629,14 +1653,14 @@ add(
     '- `completed` 和 `incomplete` 且 `incomplete_details.reason=max_output_tokens` 的请求均按上游实际输入、输出用量'
     '写入一笔同步收据。达到上限时仍保留 `incomplete` 状态。其他未完成原因、原因缺失或 `failed` 均不生成成功收据。\n'
     '- 非流式生成收据时返回 `X-Usage-ID`。流式在发送对应终态事件前入账，不返回此响应头，'
-    '通过 `GET /maas/v1/usages` 按 `source_type=sync`、模型与入账时间查询。\n'
+    '可按调用方请求号核查，或通过 `GET /maas/v1/usages` 按 `source_type=sync`、模型与入账时间查询。\n'
     '- HTTP 服务错误通常带 `error.type` 和 `error.param`（可为 null）。请求体超限、框架校验或内部异常时可能省略这两个字段。'
     + SYNC_RETRY_GUIDE,
     'Responses',
     {200: json_response('非流式 Response 对象或流式 SSE。', ref('ModelResponse'), copy.deepcopy(sync_headers))},
     {'required': True, 'content': {'application/json': {
         'schema': ref('ResponsesRequest'), 'examples': response_examples}}},
-    codes=SYNC_ERRORS, overrides=sync_errors(responses=True),
+    params=[pref('SyncRequestId')], codes=SYNC_ERRORS, overrides=sync_errors(responses=True),
 )
 
 
@@ -2088,7 +2112,8 @@ add(
     'listUsages',
     '分页查询最终用量收据',
     '按入账时间与计量 ID 升序（`created_at ASC, id ASC`）分页返回当前 `project` 下的最终成功用量收据（同时包含异步任务与同步调用）。\n\n'
-    '- 时间窗口采用半开区间 `[start_time, end_time)`，适合定时增量对账，也可补齐同步调用因网络超时/断连丢失响应头 `X-Usage-ID` 后的账目核对。\n'
+    '- 时间窗口 `[start_time, end_time)` 使用账本行的创建时间，该时间不单独返回。收据构造时间 `recorded_at` 可能与它跨日。'
+    '不要再用 `recorded_at` 过滤拉取结果。并发事务可能晚提交，单次遍历可能漏项。请重叠拉取相邻时段并按收据 `id` 去重，再按约定账期归集。\n'
     '- `source_type` 可筛选 `task` / `sync`，`model` 支持对外模型名与规范逻辑名。\n'
     '- 建议使用分工：业务轮询状态/结果请读 `GET /maas/v1/tasks/{ident}`；已知 `task_id` 单独拉收据请查 `GET /maas/v1/tasks/{ident}/usage`；已知收据 `id`（含同步 `X-Usage-ID`）点查请用 `GET /maas/v1/usages/{ident}`；定时全量对账或补齐同步断连遗漏请用本接口。',
     '计量',
@@ -2248,11 +2273,82 @@ usage_media = P['/maas/v1/usages/{ident}']['get']['responses']['200']['content']
 usage_media.setdefault('examples', {})['syncTokens'] = {
     'summary': f'{TEXT_MODEL} 的 Responses 或 Chat 同步收据', 'value': token_receipt_example}
 
+# Only the new lookup relates a caller's request ID to synchronous executions.
+S['UsageRequestItem'] = obj({
+    'source_type': {'const': 'sync'},
+    'model': {'type': ['string', 'null'], 'description': '与收据相同的模型名。来源缺失时为 null。'},
+    'created_at': {'type': 'string', 'format': 'date-time', 'description': '此次执行与请求号建立关联的 UTC 时间，仅供核查。'},
+    'status': {
+        'type': 'string', 'enum': ['pending', 'final', 'no_usage', 'unknown'],
+        'description': 'pending 等待结果，final 已有收据，no_usage 已确认不出收据，unknown 结果或计量依据不明确。',
+    },
+    'usage': {
+        'oneOf': [ref('OCRUsage'), ref('TextChatUsage'), {'type': 'null'}],
+        'description': '仅 final 有完整同步收据。按 usage.id 去重，tokens.status=unavailable 时不能按零用量结算。',
+    },
+}, ['source_type', 'model', 'created_at', 'status', 'usage'], additionalProperties=False)
+S['UsageRequestItem'].update({
+    'if': {'properties': {'status': {'const': 'final'}}},
+    'then': {'properties': {'usage': {'type': 'object', 'properties': {'source_type': {'const': 'sync'}}},
+                            'model': {'type': 'string'}}},
+    'else': {'properties': {'usage': {'type': 'null'}}},
+})
+S['UsageRequestPage'] = copy.deepcopy(S['UsageList'])
+S['UsageRequestPage']['description'] = '项目内同一请求号关联的同步执行，按关联行号升序分页。'
+S['UsageRequestPage']['properties']['items'] = {'type': 'array', 'items': ref('UsageRequestItem')}
+usage_request_path = '/maas/v1/usage-requests/{request_id}'
+add(
+    usage_request_path, 'get', 'getUsageRequest', '按调用方请求号查询同步计量状态与收据',
+    '使用同步 Chat 或 Responses 的请求头 `X-Request-ID` 原值。仅查询当前项目在启用关联后受理的同步执行，含流式和同步单图 OCR。'
+    '不返回异步任务，即使快捷 OCR 曾用同号作为幂等键。\n\n'
+    '- 同号的每次执行各占一项。仅 `final` 返回完整收据。`pending` 可稍后重查，`unknown` 需核查，不能自动重发。\n'
+    '- 只接受 `limit` 和 `cursor`。游标绑定项目和请求号，有效游标后无记录返回 200 空页。'
+    '较早的关联可能晚提交，状态也可能更新，刷新请从首页重查。批量对账用 `GET /maas/v1/usages`。\n'
+    '- 首页查无关联不能证明未执行。请求号会出现在 URL 路径中，代理可能记录该路径。请勿查询含敏感信息的值。',
+    '计量', {200: json_response('按请求号分页返回同步计量状态。', ref('UsageRequestPage'), usage_headers.copy())},
+    params=[pref('UsageRequestId'), pref('UsageLimit'), pref('UsageCursor')],
+)
+request_responses = P[usage_request_path]['get']['responses']
+for code, description in {
+    '400': '入口拒绝非法查询参数。',
+    '401': ERROR_RESPONSES['Unauthorized'][1],
+    '403': ERROR_RESPONSES['Forbidden'][1],
+    '404': 'NOT_FOUND，首页没有可见关联，包含跨项目查询。入口也可能直接拒绝非规范路径或错误方法。',
+    '422': 'INPUT_INVALID，请求号格式非法、参数未知或重复、limit 越界、游标无效或与项目或请求号不符。',
+    '502': '入口无法取得上游响应。',
+    '503': '鉴权依赖或服务暂时不可用。仅按错误提示重试查询，切勿重发原推理。',
+    '504': '入口等待上游超时。',
+}.items():
+    content = {}
+    if code in ('401', '403', '404', '422', '503'):
+        content['application/json'] = {'schema': ref('ApiError')}
+    if code in ('400', '404', '502', '503', '504'):
+        content['text/html'] = {'schema': {'type': 'string'}}
+    request_responses[code] = {'description': description, 'headers': usage_headers.copy(), 'content': content}
+request_responses['200']['content']['application/json']['examples'] = {
+    'sameRequestId': {
+        'summary': '同号两次同步调用，第一笔已有收据，第二笔等待结果',
+        'value': {
+            'items': [
+                {'source_type': 'sync', 'model': TEXT_MODEL, 'created_at': '2026-12-15T07:59:55Z',
+                 'status': 'final', 'usage': copy.deepcopy(token_receipt_example)},
+                {'source_type': 'sync', 'model': VISION_CHAT_MODEL, 'created_at': '2026-12-15T08:00:02Z',
+                 'status': 'pending', 'usage': None},
+            ],
+            'has_more': False, 'next_cursor': None,
+        },
+    },
+    'emptyPage': {
+        'summary': '有效游标之后无更多记录',
+        'value': {'items': [], 'has_more': False, 'next_cursor': None},
+    },
+}
+
 doc = {
     'openapi': '3.1.0',
     'info': {
         'title': 'Cybercafe MaaS 推理 API',
-        'version': '2026-12-22',
+        'version': '2026-12-23',
         'description': (
             '## 按任务选择模型和示例\n\n'
             '先调用 `GET /maas/v1/models` 查看已授权的模型，再用 `GET /maas/v1/models/{model_id}` 查询可用入口、参数和限制。\n\n'
@@ -2304,7 +2400,8 @@ doc = {
             '## 幂等、错误处理与计量\n'
             '- 异步任务创建使用 `Idempotency-Key` 保证项目内幂等；完成状态不明的推理不得换键重发。\n'
             '- 网关代理层在 `413`/`504` 等异常时可能返回 `text/html` 错误页，客户端应先校验 HTTP 状态码与 `Content-Type`。\n'
-            '- 仅任务详情 `GET /maas/v1/tasks/{ident}` 支持 `usage_type` 筛选（`images` / `tokens`），省略时返回完整最终收据（尚无最终收据时 `usage` 为 `null`）；三个专用用量接口 `/maas/v1/usages`、`/maas/v1/usages/{ident}` 与 `/maas/v1/tasks/{ident}/usage` 始终返回完整最终收据。'
+            '- 仅任务详情 `GET /maas/v1/tasks/{ident}` 支持 `usage_type` 筛选（`images` / `tokens`）。用量列表和两个单笔查询返回完整最终收据。\n'
+            '- 同步推理可传 `X-Request-ID` 供 `GET /maas/v1/usage-requests/{request_id}` 查询计量状态及收据。无号仍正常计量，同号不去重。'
         ),
     },
     'servers': [
