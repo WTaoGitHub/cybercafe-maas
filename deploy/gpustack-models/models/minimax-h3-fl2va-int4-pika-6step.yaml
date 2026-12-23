@@ -45,9 +45,9 @@ model:
   - --spark
   - 'on'
   - --vram-budget
-  - 14gb
+  - 15gb
   - --ram-budget
-  - 24gb
+  - 28gb
   env:
     GPUSTACK_MODEL_VRAM_CLAIM: '16106127360'
     GPUSTACK_MODEL_RUNTIME_UID: '10001'

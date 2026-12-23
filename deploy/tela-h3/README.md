@@ -45,7 +45,7 @@ On this seed the door visibly began opening around 13.0 seconds with Pika and 13
 
 Build with BuildKit using [Dockerfile.v0.5.26](Dockerfile.v0.5.26) and the [Linux cu128 archive](https://github.com/sfumato-ai/tela/releases/tag/v0.5.26) renamed to `tela.tar.gz`. Pass `--build-arg BASE_IMAGE=<registry>/maas/tela-h3@sha256:aaf2a011de644dba18cdeab6af8b1819f10b523884a91052b179b48eda62e702` to reuse the verified media tools. The [archived backend](../gpustack-models/backends/tela-h3-w4a8-custom.yaml) pins both images. For rollback drain jobs, scale Pika to zero, wait for no instances, restore v0.5.18-cu128 and 20gb RAM, then scale to one.
 
-GPUStack 2.2.3 scheduled both fresh replicas on the same RTX 4080 SUPER with 14gb VRAM budget. MyMacbook submitted the washer case above. At 20gb host budget v0.5.26 rejected the request before sampling (2.39 GiB available, 2.50 reserved, 1.07 needed for frames). On the 31.16 GiB host, 24gb passed. Keep this setting for FL2VA Pika only. [TELAH3-INC-001](https://github.com/WTaoGitHub/cybercafe-maas/issues/159)
+GPUStack 2.2.3 scheduled both fresh replicas on the same RTX 4080 SUPER with 14gb VRAM budget. MyMacbook submitted the washer case above. At 20gb host budget v0.5.26 rejected the request before sampling (2.39 GiB available, 2.50 reserved, 1.07 needed for frames). On the 31.16 GiB host, 24gb passed. The subsequent budget test below supersedes this setting for FL2VA Pika. [TELAH3-INC-001](https://github.com/WTaoGitHub/cybercafe-maas/issues/159)
 
 | Version | RAM budget | Ready (s) | Encode (s) | Sampling (s) | Decode (s) | Engine wall (s) |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
@@ -53,6 +53,17 @@ GPUStack 2.2.3 scheduled both fresh replicas on the same RTX 4080 SUPER with 14g
 | v0.5.26 | 24gb | 184.39 | 1.36 | 303.47 | 19.58 | 347.46 |
 
 One successful first request each, both cache misses. Engine time uses `tela.wall_ms` through MP4 creation, excluding startup, queue and download. The 24.9% reduction includes a large shift in encoding time and a different RAM budget. It does not establish warm throughput. Both outputs decoded to 362 frames with stereo AAC. The lighthouse beam differs, but both doors open near 13 s and the floor impact stays out of frame. The new authenticated route remains at one ready replica.
+
+### FL2VA Pika budget comparison (2026-12-23)
+
+MyMacbook repeated the same washer request through GPUStack on the same RTX 4080 SUPER with v0.5.26-cu128. Only the two Tela budgets changed. GPUStack still reserves 15 GiB of VRAM. Keep one authenticated replica at 15gb VRAM and 28gb host RAM on this 31.16 GiB host.
+
+| VRAM / host RAM (GiB) | Ready (s) | Load (s) | Sampling (s) | Engine wall (s) | Peak VRAM (GiB) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 14 / 24 | 184.39 | 20.62 | 303.47 | 347.46 | 13.37 |
+| 15 / 28 | 184.56 | 1.16 | 305.69 | 330.06 | 14.29 |
+
+Each observation was the first request on a fresh replica. The 17.40 s reduction came primarily from loading. No disk spill warning appeared at 15/28. The two budgets changed together, so the individual contributions and warm throughput remain unknown. FFmpeg decoded both originals without errors. SHA-256 matched separately for decoded video and audio, and full-video SSIM was 1.000000.
 
 ## Build and deploy
 

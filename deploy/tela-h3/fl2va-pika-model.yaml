@@ -29,9 +29,9 @@ backend_parameters:
   - --spark
   - 'on'
   - --vram-budget
-  - 14gb
+  - 15gb
   - --ram-budget
-  - 24gb
+  - 28gb
 categories: [unknown]
 replicas: 1
 gpu_selector:
