@@ -1289,7 +1289,7 @@ capabilities绑定具体服务revision，该revision在内部关联权重、引�
 
 ### E16 下一版计划：评审并收敛成功计量
 
-> **2026-12-23 计量实施进度**　[首版范围](USAGE-METERING.md#已上线-api-兼容边界)以兼容已上线 API 为前提。先校验流式计数和成功提交，明确对账时间。仅新增 [`GET /maas/v1/usage-requests/{request_id}`](USAGE-METERING.md#5-按请求号查询)，按可选的 `X-Request-ID` 查询同步执行的状态与完整收据。无需改造调用方或等待外部代理排期。无号计量、原有三条用量查询路径、`sync/task` 和异步幂等保持不变。暂缓异步关联、同步幂等与连续增量结算。[新增查询](../api/README.md#按请求号查询同步用量)已通过本地回归并[发布到准生产，复测原有 13 个操作](../../results/e16-usage-82e674e1/LIVE.md)。真实推理覆盖两款 Qwen，OCR 停用期间在隔离库验证成功收据读取。GPUStack 原生统计用于运维，以下事件表精简独立评审。
+> **2026-12-23 计量实施进度**　[首版范围](USAGE-METERING.md#已上线-api-兼容边界)以兼容已上线 API 为前提。先校验流式计数和成功提交，明确对账时间。仅新增 [`GET /maas/v1/usage-requests/{request_id}`](USAGE-METERING.md#5-按请求号查询)，按可选的 `X-Request-ID` 查询同步执行的状态与完整收据。无需改造调用方或等待外部代理排期。无号计量、原有三条用量查询路径、`sync/task` 和异步幂等保持不变。暂缓异步关联、同步幂等与连续增量结算。[新增查询](../api/README.md#按请求号查询同步用量)已通过本地回归并[发布到准生产，复测原有 13 个操作](../../results/e16-usage-82e674e1/LIVE.md)。真实推理覆盖两款 Qwen 及 [PP-OCRv4 和 OvisOCR3](../../results/e16-usage-82e674e1/LIVE.md#真实-ocr-补充验收)，已验证成功出单、结果下载与旧版 Chat 透传。GPUStack 原生统计用于运维，以下事件表精简独立评审。
 
 2026-12-16 将 [#140](https://github.com/WTaoGitHub/cybercafe-maas/issues/140) 排入 [Next Release](https://github.com/WTaoGitHub/cybercafe-maas/milestone/1)。本版先评审定案，再完成获采纳范围的实施和验收。**优先评审同名只读视图方案，尚未定案或迁移。**
 
