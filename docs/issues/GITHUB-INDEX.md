@@ -19,6 +19,8 @@ Issue正文包含当前状态、既有优先级/排期、待办、验收条件�
 | E3 | [#4 [E3] 完成多执行器并发、显存预算与容量验收](https://github.com/WTaoGitHub/cybercafe-maas/issues/4) | OPEN（基础试点通过，TUNE停于T4选型） |
 | E4 | [#5 [E4] 同步持久幂等与原结果复用](https://github.com/WTaoGitHub/cybercafe-maas/issues/5) | OPEN |
 | E5 | [#6 [E5] 克隆自动接入收尾与异常矩阵](https://github.com/WTaoGitHub/cybercafe-maas/issues/6) | OPEN |
+| 母版驱动迁移 | [#157 无盘 worker 母版迁移到 NVIDIA 620 Open 并逐卡验收](https://github.com/WTaoGitHub/cybercafe-maas/issues/157) | OPEN（[方案与模拟结果](../../deploy/bootstrap/clone/NVIDIA-620-OPEN.md)，待实装验收） |
+| 无盘内核维护 | [#158 在独立克隆验证新内核、无盘根设备与 620 Open](https://github.com/WTaoGitHub/cybercafe-maas/issues/158) | OPEN（[独立验证范围](../../deploy/bootstrap/clone/NVIDIA-620-OPEN.md#6-后续内核维护)） |
 | E6 | [#7 [E6] 退役自建 collector（已完成归档）](https://github.com/WTaoGitHub/cybercafe-maas/issues/7) | CLOSED |
 | E7 | [#8 [E7] GPUStack 1000 worker 部署策略与规模验证](https://github.com/WTaoGitHub/cybercafe-maas/issues/8) | OPEN |
 | E8 | [#9 [E8] GPUStack v2.3.1 适配和升级验证](https://github.com/WTaoGitHub/cybercafe-maas/issues/9) | OPEN |
