@@ -37,6 +37,9 @@ async def main():
         check(admin.post("/auth/login", data={"username": "admin",
                                              "password": os.environ["GPUSTACK_BOOTSTRAP_PASSWORD"]}))
         assert check(admin.get("/v2/clusters"))["items"] == [] and workers(admin) == [], "Fresh lab only"
+        if int(os.environ["MAAS_WORKER_ENROLLMENT_CLUSTER_ID"]) == 2:
+            first = check(admin.post("/v2/clusters", json={"name": "default-lab", "provider": "Docker"}))
+            assert first["id"] == 1
         cluster = check(admin.post("/v2/clusters", json={"name": "handoff-lab", "provider": "Docker"}))["id"]
         assert cluster == int(os.environ["MAAS_WORKER_ENROLLMENT_CLUSTER_ID"])
         cluster_token = check(admin.get(f"/v2/clusters/{cluster}/registration-token"))["token"]
@@ -78,6 +81,18 @@ async def main():
         token_a = (old_folder / "worker_token").read_text().strip()
         uuid_a = (old_folder / "worker_uuid").read_text().strip()
         old_status = SyntheticCollector(old_folder, gpu).timed_collect().model_dump(mode="json")
+        # The first synthetic report has no memory. The next valid one backfills labels.
+        hardware = {"gpu-vendor": "nvidia", "gpu-model": "5070", "gpu-memory": "12g"}
+        labels = workers(admin, name=gpu)[0]["labels"]
+        assert hardware.keys().isdisjoint(labels)
+        labels["pool"] = "lab"
+        check(admin.put(f"/v2/workers/{worker_id}", json={"name": gpu, "labels": labels}))
+        old_status["status"]["gpu_devices"][0].update(
+            name="NVIDIA GeForce RTX 5070", memory={"total": 12227 << 20})
+        post(STATUS, token_a, old_status, 204)
+        expected_labels = {**labels, **hardware} if cluster == 2 else labels
+        assert workers(admin, name=gpu)[0]["labels"] == expected_labels
+        print("PASS hardware labels scoped to cluster 2 and custom labels preserved", flush=True)
         with httpx.Client(base_url=BASE, trust_env=False) as peer:
             for path in ("registration-token", "manifests"):
                 check(peer.get(f"/v2/clusters/{cluster}/{path}", headers=bearer(token_a)), 403)
@@ -126,12 +141,14 @@ async def main():
         uuid_b = (new_folder / "worker_uuid").read_text().strip()
         assert token_b != token_a and uuid_b != uuid_a
         post(HEARTBEAT, token_b, expected=204)
+        old_status["status"]["gpu_devices"][0]["name"] = "NVIDIA GeForce RTX 4070"
         post(STATUS, token_b, old_status, 409)
         post(HEARTBEAT, token_a, expected=401)
         post(STATUS, token_a, old_status, 401)
         post(REGISTER, permit_b, payload, 403)
         post(REGISTER, token_a, payload, 403)
         assert workers(admin, name=gpu)[0]["state"] == "ready"
+        assert workers(admin, name=gpu)[0]["labels"] == expected_labels
         print("PASS old token, shared cluster token and legacy registration cannot reclaim the worker", flush=True)
 
         expiring_session = str(uuid4())
@@ -149,8 +166,14 @@ async def main():
         assert next(response.json() for response in attempts if response.status_code == 200)["id"] == other_id
         print("PASS concurrent native requests cannot both consume a permit", flush=True)
 
-        ordinary = await register(Path(tmp) / "ordinary", cluster_token, "ordinary-lab-worker", f"GPU-{uuid4()}")
+        ordinary_gpu = f"GPU-{uuid4()}"
+        ordinary = await register(Path(tmp) / "ordinary", cluster_token, "ordinary-lab-worker", ordinary_gpu)
         assert ordinary["id"] not in {worker_id, other_id} and ordinary["external_id"] is None
+        ordinary_status = SyntheticCollector(Path(tmp) / "ordinary", ordinary_gpu).timed_collect().model_dump(mode="json")
+        ordinary_status["status"]["gpu_devices"][0].update(
+            name="NVIDIA GeForce RTX 5070", memory={"total": 12227 << 20})
+        post(STATUS, (Path(tmp) / "ordinary/worker_token").read_text().strip(), ordinary_status, 204)
+        assert hardware.keys().isdisjoint(workers(admin, name="ordinary-lab-worker")[0]["labels"])
         print("PASS ordinary worker registration and reporting remain available", flush=True)
 
 

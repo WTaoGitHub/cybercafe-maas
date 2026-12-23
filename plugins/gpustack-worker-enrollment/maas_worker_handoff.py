@@ -30,6 +30,8 @@ from sqlalchemy import Column, DateTime, ForeignKey, Integer, MetaData, String, 
 from sqlmodel import select
 from starlette._utils import get_route_path
 
+from maas_worker_labels import update_gpu_labels
+
 
 PERMIT_PREFIX = "gpustack_maas-handoff_"
 PERMIT_TTL = timedelta(minutes=5)
@@ -324,6 +326,7 @@ class WorkerHandoff:
             if report is not None:
                 if report.worker_uuid != worker.worker_uuid:
                     raise HTTPException(409, "Worker UUID does not match the active session")
+                update_gpu_labels(worker, report.status)
                 for key in report.model_fields_set:
                     setattr(worker, key, getattr(report, key))
                 worker.heartbeat_time = heartbeat_time
