@@ -86,8 +86,9 @@ def test_v1_ocr_omitted_idempotency_key_creates_independent_tasks(env, monkeypat
     assert client.post('/maas/v1/tasks', headers=headers(), json=standard).status_code == 400
 
 
-def test_v1_ocr_request_id_fallback_order(env, monkeypatch):
+def test_v1_ocr_request_id_fallback_order(env, monkeypatch, trace_rows, caplog):
     client, _, _ = sync_setup(env, monkeypatch, lambda _: pytest.fail('Submission must not run OCR'))
+    caplog.set_level('INFO', logger='uvicorn.error')
     payload = body(request_id='body-id')
     explicit = {**headers(idem='explicit-id'), 'X-Request-ID': 'header-id'}
     fallback = {**headers(), 'X-Request-ID': 'header-id'}
@@ -99,3 +100,10 @@ def test_v1_ocr_request_id_fallback_order(env, monkeypatch):
         assert replay.json()['id'] == created.json()['id']
         conflict = client.post('/maas/v1/ocr', headers=request_headers, json={**payload, 'return_boxes': False})
         assert conflict.status_code == 409
+        first, second = trace_rows('task_submitted')[-2:]
+        assert first['created'] and not second['created'] and first['task_id'] == second['task_id']
+        assert first['request_id'] == created.headers['x-request-id']
+        assert second['request_id'] == replay.headers['x-request-id'] != first['request_id']
+    rows = trace_rows('task_submitted')
+    assert len(rows) == 6 and len(trace_rows('operation_failed')) == 3
+    assert all(value not in str(rows) + caplog.text for value in ('body-id', 'header-id', 'explicit-id'))

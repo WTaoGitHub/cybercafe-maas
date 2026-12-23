@@ -39,6 +39,7 @@ class ExecutionContext:
     metering_tokens: dict | None = None
     metering_pages: int | None = None
     attempt_kind: str = 'task'
+    trace: object | None = None
 
     def check(self):
         if time.monotonic() >= self.deadline:
@@ -131,8 +132,14 @@ def sync_protocol(name: str, driver: str) -> SyncProtocol:
     return SyncProtocol('ocr' if driver == 'gpustack.ocr' else None, False)
 
 
-def sync_runtime(runtime):
-    return min(runtime, 120)
+# Old catalogs may specify a long asynchronous budget shared with sync OCR.
+# Only opt in to the full sync budget on explicit migration of the model.
+LEGACY_SYNC_CEILING_S = 120
+
+
+def sync_runtime(model):
+    runtime = model['max_runtime_s']
+    return runtime if 'streaming' in model else min(runtime, LEGACY_SYNC_CEILING_S)
 
 
 def adapter_for(driver):

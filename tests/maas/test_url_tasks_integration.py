@@ -33,11 +33,14 @@ def test_large_url_request_uses_task_limit(env,monkeypatch):
     assert response.status_code==202 and calls==[URL] and counts(s)==[1,1]
 
 
-def test_remote_input_persisted_idempotency_no_redownload_and_result(env,monkeypatch):
+def test_remote_input_persisted_idempotency_no_redownload_and_result(env,monkeypatch,trace_rows):
     client,s,_=setup(env,monkeypatch);calls=mock_fetch(monkeypatch)
     r=post(client);assert r.status_code==202 and counts(s)==[1,1]
     assert post(client).status_code==200 and calls==[URL]
     assert post(client,url='https://example.org/changed.png').status_code==409 and calls==[URL]
+    first, replay = trace_rows('task_submitted')
+    assert first['created'] and not replay['created'] and first['task_id'] == replay['task_id']
+    assert first['request_id'] != replay['request_id'] and URL not in str([first, replay])
     with s.db.transaction() as c:
         row=c.execute('SELECT input,input_artifact_id FROM tasks').fetchone()
         assert row['input']=={'image':{'artifact_id':row['input_artifact_id']}} and 'signature' not in json.dumps(row)

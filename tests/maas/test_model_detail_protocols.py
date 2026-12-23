@@ -27,7 +27,7 @@ TASKS = '/maas/v1/tasks'
 OCR = '/maas/v1/ocr'
 PP, OVIS, DOCUMENT = 'ocr.default', 'ocr.ovisocr3', 'document.unlimited-ocr-2'
 PROFILES = {
-    TEXT_MODEL: ('gpustack.chat', 60), VISION_CHAT_MODEL: ('gpustack.responses', 120),
+    TEXT_MODEL: ('gpustack.chat', 60), VISION_CHAT_MODEL: ('gpustack.responses', 300),
     PP: ('gpustack.ocr', 25), OVIS: ('gpustack.ovisocr3', 60), DOCUMENT: ('gpustack.document_ocr', 600),
 }
 MIB = 1024**2
@@ -36,11 +36,13 @@ MIB = 1024**2
 def capabilities(name, *, meta=None, runtime=None, byte_limit=10 * MIB):
     driver, budget = PROFILES[name]
     model = {'driver': driver, 'max_runtime_s': runtime if runtime is not None else budget}
+    if name == VISION_CHAT_MODEL:
+        model['streaming'] = dict(first_output_timeout_s=120, idle_timeout_s=120)
     settings = SimpleNamespace(max_input_bytes=byte_limit)
     return build_capabilities(name, model, context_window(meta), settings).model_dump(exclude_none=True)
 
 
-@pytest.mark.parametrize('name,example,size', [(VISION_CHAT_MODEL, 'qwen4', 1026), (PP, 'pp-ocrv4', 1138)])
+@pytest.mark.parametrize('name,example,size', [(VISION_CHAT_MODEL, 'qwen4', 1138), (PP, 'pp-ocrv4', 1138)])
 def test_accepted_examples(name, example, size):
     expected = json.loads((EXAMPLES / (example + '.json')).read_text())
     snapshot = capabilities(name, meta={'n_ctx': 33792, 'private': 'hidden'})
@@ -86,7 +88,12 @@ def test_text_capabilities():
 @pytest.mark.parametrize('name', [TEXT_MODEL, VISION_CHAT_MODEL])
 def test_generation_limits_match_both_protocols(name):
     result = capabilities(name)
-    high = result['limits']['max_output_tokens']
+    if name == VISION_CHAT_MODEL:
+        assert 'max_output_tokens' not in result['limits']
+        high, invalid = 30960, 0
+    else:
+        high = result['limits']['max_output_tokens']
+        invalid = high + 1
     default = result['limits']['default_output_tokens']
     chat = chat_input if name == TEXT_MODEL else lambda body: vision_chat_input(body, 10 * MIB)
     request = dict(model=name, messages=[{'role': 'user', 'content': 'Hello'}])
@@ -94,14 +101,14 @@ def test_generation_limits_match_both_protocols(name):
     for field in result['endpoints'][CHAT]['at_most_one_of']:
         assert chat({**request, field: high})['max_tokens'] == high
         with pytest.raises(ServiceError):
-            chat({**request, field: high + 1})
+            chat({**request, field: invalid})
     with pytest.raises(ServiceError):
         chat(dict(request, max_tokens=1, max_completion_tokens=1))
     response = dict(model=name, input='Hello')
     assert responses_input(response, 1024)['max_output_tokens'] == default
     assert responses_input(dict(response, max_output_tokens=high), 1024)['max_output_tokens'] == high
     with pytest.raises(ServiceError):
-        responses_input(dict(response, max_output_tokens=high + 1), 1024)
+        responses_input(dict(response, max_output_tokens=invalid), 1024)
 
 
 @pytest.mark.parametrize('name', [TEXT_MODEL, VISION_CHAT_MODEL])
@@ -130,6 +137,34 @@ def test_generation_options_match_inference_validators(name):
     assert set(endpoints[RESPONSES]['optional']) == {
         'text.format' if field == 'text' else field for field in response_options
     }
+
+
+def test_q4_pixels_are_per_image_and_scoped_to_the_model():
+    def photo(width, height):
+        raw = BytesIO()
+        Image.new('L', (width, height)).save(raw, format='PNG')
+        return 'data:image/png;base64,' + base64.b64encode(raw.getvalue()).decode()
+
+    assert capabilities(VISION_CHAT_MODEL)['limits']['max_pixels_per_image'] == 6_000_000
+    exact = photo(3000, 2000)
+    over = photo(49, 122449)  # 6,000,001 pixels
+    for validator, key, part in (
+        (vision_chat_input, 'messages', lambda url: {'type': 'image_url', 'image_url': {'url': url}}),
+        (responses_input, 'input', lambda url: {'type': 'input_image', 'image_url': url}),
+    ):
+        message = {'role': 'user', 'content': [part(exact), part(exact)]}
+        body = {'model': VISION_CHAT_MODEL, key: [message]}
+        assert validator(body, 10 * MIB)[key] == [message]
+        message['content'][1] = part(over)
+        with pytest.raises(ServiceError) as exc:
+            validator(body, 10 * MIB)
+        assert (exc.value.status, exc.value.code) == (413, 'IMAGE_PIXELS')
+
+    other = 'qwen4-35b-a3b-ud-iq4-xs'
+    inputs = [{'role': 'user', 'content': [{'type': 'input_image', 'image_url': over}]}]
+    assert responses_input({'model': other, 'input': inputs}, 10 * MIB)['input'] == inputs
+    for name in (PP, OVIS, DOCUMENT):
+        assert capabilities(name)['limits']['max_pixels_per_image'] == 20_000_000
 
 
 def test_image_roles_count_and_total_byte_limit():

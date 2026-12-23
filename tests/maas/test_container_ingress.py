@@ -112,6 +112,11 @@ def test_private_consumer_edge_streams_artifact_uploads_with_exact_byte_limit():
     ('usages?start_time=2026-12-08T00:00:00Z&end_time=2026-12-09T00:00:00Z&source_type=sync&model=PP-OCRv4&limit=50&cursor=eyJjIjoiIn0', True),
     ('usages?usage_type=tokens', False),
     ('usages?limit=10;source_type=sync', False),
+    ('usage-requests/a..B-1_2?', True),
+    ('usage-requests/X?limit=1&cursor=xyz%2Fabc', True),
+    ('usage-requests/X?cursor=xyz&limit=10', True),
+    ('usage-requests/X?source_type=sync', False),
+    ('usage-requests/X?limit=1;cursor=xyz', False),
     ('tasks/task_example/usage?include_result=false', False),
     ('tasks/task_example/cancel?include_result=false', False),
     ('artifacts/art_example?include_result=false', False),
@@ -138,6 +143,18 @@ def test_usage_path_allowlist(path, allowed):
     assert any((re.search(rule[1:], path) if rule.startswith('~') else rule == path) for rule in rules) is allowed
 
 
+@pytest.mark.parametrize('name', ['edge.nginx.conf', 'edge.nginx.conf.example'])
+def test_usage_request_headers_also_cover_early_edge_errors(name):
+    template = (Path(__file__).resolve().parents[2] / 'deploy/maas' / name).read_text()
+    if name == 'edge.nginx.conf':
+        template = render_private_consumer_nginx(template, '10.20.30.40')
+    before, query = template.split('location ~ ^/maas/v1/usage-requests/ {')
+    assert 'access_log off;' in before
+    assert 'add_header Cache-Control $usage_cache_control always;' in before
+    assert 'proxy_hide_header Cache-Control;' in query.split('location ', 1)[0]
+    assert template.count('proxy_hide_header Cache-Control;') == 1
+
+
 @pytest.mark.parametrize('name',['edge.nginx.conf','edge.nginx.conf.example'])
 def test_shutdown_post_has_exact_path_small_body_and_no_upstream_retry(name):
     template=(Path(__file__).resolve().parents[2]/'deploy/maas'/name).read_text()
@@ -146,3 +163,13 @@ def test_shutdown_post_has_exact_path_small_body_and_no_upstream_retry(name):
     assert 'client_max_body_size 4k;' in location
     assert 'proxy_next_upstream off;' in location
     assert 'proxy_pass http://127.0.0.1:18830;' in location
+
+
+@pytest.mark.parametrize('name', ['edge.nginx.conf', 'edge.nginx.conf.example'])
+def test_only_generation_endpoints_get_longer_read_timeout(name):
+    conf = (Path(__file__).resolve().parents[2] / 'deploy/maas' / name).read_text()
+    marker = 'location ~ ^/maas/v1/(chat/completions|responses)$ {'
+    before, after = conf.split(marker)
+    generation, other = re.split(r'\n\s*}', after, maxsplit=1)
+    assert 'proxy_read_timeout 330s;' in generation and 'proxy_next_upstream off;' in generation
+    assert '330s' not in before + other and 'proxy_read_timeout 125s;' in before + other

@@ -509,7 +509,7 @@ def test_document_deadlines_include_queue_and_result_commit(env, monkeypatch):
     (2, 0, True, 'SUCCEEDED'),
 ])
 def test_native_document_unknown_retries_with_single_metering(env, monkeypatch, tmp_path,
-                                                             maximum, failures, recover, expected):
+                                                             maximum, failures, recover, expected, trace_rows):
     client, service, settings, calls = setup(env, monkeypatch,
         status=lambda attempt: 503 if attempt <= failures else 200)
     enable_native_document_routing(service, settings, tmp_path)
@@ -549,6 +549,12 @@ def test_native_document_unknown_retries_with_single_metering(env, monkeypatch, 
         assert [row['state'] for row in states] == ['UNKNOWN'] * (final['attempts']-successes) + ['COMPLETED'] * successes
         for table,column in (('task_usage_events','task_id'),('ocr_usage_records','source_id')):
             assert c.execute(f'SELECT count(*) AS n FROM {table} WHERE {column}=%s', (task_id,)).fetchone()['n'] == successes
+    summaries = trace_rows('task_settled')
+    assert len(summaries) == final['attempts'] - int(recover)
+    assert len({r['attempt_ref'] for r in summaries}) == len(summaries)
+    assert [r['backend_state'] for r in summaries] == [r['state'] for r in states[int(recover):]]
+    assert all(r['commit'] == 'ack' and r['task_id'] == task_id for r in summaries)
+    assert sum(r['receipt'] == 'written' for r in summaries) == successes
     if successes:
         assert final['usage']['successful_pages'] == 2 and final['usage']['status'] == 'final'
     else:
@@ -578,7 +584,7 @@ def test_ledger_failure_rolls_back_document_success(env, monkeypatch):
 
 
 @pytest.mark.parametrize('event', ['cancel', 'lease'])
-def test_document_completion_after_cancel_or_lease_loss_has_no_receipt_or_replay(env, monkeypatch, event):
+def test_document_completion_after_cancel_or_lease_loss_has_no_receipt_or_replay(env, monkeypatch, event, trace_rows):
     client, service, _, calls = setup(env, monkeypatch)
     task_id = submit(client, upload(client).json()['id']).json()['id']
     complete = service.complete_backend
@@ -591,6 +597,12 @@ def test_document_completion_after_cancel_or_lease_loss_has_no_receipt_or_replay
                 connection.execute("UPDATE tasks SET lease_until=now()-interval '1 second' WHERE id=%s", (task_id,))
     monkeypatch.setattr(service, 'complete_backend', interrupted)
     assert Worker(service).run_once()
+    summary, = [row for row in trace_rows('task_settled') if 'attempt_ref' in row]
+    assert summary['receipt'] == 'not_written'
+    if event == 'cancel':
+        assert summary['commit'] == 'ack' and summary['task_state'] == 'CANCELLED'
+    else:
+        assert summary['commit'] == 'no_change' and 'task_state' not in summary
     service.recover()
     detail = client.get('/maas/v1/tasks/'+task_id, headers=headers()).json()
     assert detail['status'] == ('CANCELLED' if event == 'cancel' else 'FAILED')

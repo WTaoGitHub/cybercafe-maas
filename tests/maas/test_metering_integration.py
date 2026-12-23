@@ -1,4 +1,5 @@
 import asyncio,base64,json
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 import os
 from pathlib import Path
@@ -51,18 +52,16 @@ def test_task_query_can_skip_reading_result(env, monkeypatch):
     assert invalid.status_code == 422 and invalid.json()['error']['code'] == 'INPUT_INVALID'
 
 
-def test_task_query_through_nginx(env, monkeypatch, tmp_path):
+@contextmanager
+def edge_proxy(app, tmp_path, name):
     """Run via pytest with nginx on PATH and MAAS_TEST_DATABASE_URL set to a disposable database."""
     nginx = shutil.which('nginx')
     if nginx is None:
         pytest.skip('Requires an nginx binary on PATH')
 
-    usage = {'prompt_tokens': 11, 'completion_tokens': 22, 'total_tokens': 33}
-    client, service, _ = configured(env, monkeypatch, usage)
-    task_id = post(client).json()['id']
-    assert Worker(service).run_once()
-
-    template = (Path(__file__).resolve().parents[2] / 'deploy/maas/edge.nginx.conf').read_text()
+    template = (Path(__file__).resolve().parents[2] / 'deploy/maas' / name).read_text()
+    if name.endswith('.example'):
+        template = 'events {} http {\n' + template + '\n}'
     config = tmp_path / 'nginx.conf'
     (tmp_path / 'logs').mkdir()
     with socket.socket() as api_socket, socket.socket() as edge_socket:
@@ -79,7 +78,7 @@ def test_task_query_through_nginx(env, monkeypatch, tmp_path):
         command = [nginx, '-p', str(tmp_path), '-c', str(config)]
         subprocess.run([*command, '-t'], check=True, timeout=5)
 
-        server = uvicorn.Server(uvicorn.Config(client.app, lifespan='off', log_config=None))
+        server = uvicorn.Server(uvicorn.Config(app, access_log=False, lifespan='off', log_config=None))
         thread = Thread(target=server.run, kwargs={'sockets': [api_socket]})
         thread.start()
         edge_socket.close()
@@ -100,35 +99,7 @@ def test_task_query_through_nginx(env, monkeypatch, tmp_path):
                         pytest.fail('Nginx or its MaaS upstream did not start')
 
                     with httpx.Client(base_url=f'http://127.0.0.1:{edge_port}', headers=headers(), trust_env=False) as proxy:
-                        path = '/maas/v1/tasks/' + task_id
-                        full_receipt = proxy.get(f'{path}/usage').json()
-                        images = {'successful_images': 1}
-                        tokens = {'input_tokens': 11, 'output_tokens': 22}
-                        for query, result_included, expected_usage in (
-                            ('', True, full_receipt),
-                            ('include_result=true', True, full_receipt),
-                            ('include_result=false', False, full_receipt),
-                            ('usage_type=images', True, images),
-                            ('usage_type=tokens', True, tokens),
-                            ('include_result=false&usage_type=tokens', False, tokens),
-                            ('usage_type=tokens&include_result=false', False, tokens),
-                            ('include_result=true&usage_type=tokens', True, tokens),
-                            ('usage_type=tokens&include_result=true', True, tokens),
-                        ):
-                            response = proxy.get(f'{path}?{query}')
-                            assert response.status_code == 200, query
-                            assert response.headers['cache-control'] == 'no-store'
-                            body = response.json()
-                            assert body['status'] == 'SUCCEEDED' and body['error'] is None
-                            assert body['usage'] == expected_usage
-                            assert (body['result'] is not None) == result_included
-                            if result_included:
-                                assert body['result']['text'] == 'hello'
-                        invalid = proxy.get(path + '?include_result=invalid')
-                        assert invalid.status_code == 422 and invalid.json()['error']['code'] == 'INPUT_INVALID'
-                        for query in ('include_result=false&unknown=value', 'include_result=false&include_result=true'):
-                            assert proxy.get(f'{path}?{query}').status_code == 400
-                        assert proxy.get(path + '/usage?include_result=false').status_code == 400
+                        yield proxy
                 finally:
                     edge.terminate()
                     try:
@@ -140,6 +111,88 @@ def test_task_query_through_nginx(env, monkeypatch, tmp_path):
             server.should_exit = True
             thread.join(timeout=5)
             assert not thread.is_alive()
+
+
+def test_task_query_through_nginx(env, monkeypatch, tmp_path):
+    usage = {'prompt_tokens': 11, 'completion_tokens': 22, 'total_tokens': 33}
+    client, service, _ = configured(env, monkeypatch, usage)
+    task_id = post(client).json()['id']
+    assert Worker(service).run_once()
+
+    with edge_proxy(client.app, tmp_path, 'edge.nginx.conf') as proxy:
+        path = '/maas/v1/tasks/' + task_id
+        full_receipt = proxy.get(f'{path}/usage').json()
+        images = {'successful_images': 1}
+        tokens = {'input_tokens': 11, 'output_tokens': 22}
+        for query, result_included, expected_usage in (
+            ('', True, full_receipt),
+            ('include_result=true', True, full_receipt),
+            ('include_result=false', False, full_receipt),
+            ('usage_type=images', True, images),
+            ('usage_type=tokens', True, tokens),
+            ('include_result=false&usage_type=tokens', False, tokens),
+            ('usage_type=tokens&include_result=false', False, tokens),
+            ('include_result=true&usage_type=tokens', True, tokens),
+            ('usage_type=tokens&include_result=true', True, tokens),
+        ):
+            response = proxy.get(f'{path}?{query}')
+            assert response.status_code == 200, query
+            assert response.headers['cache-control'] == 'no-store'
+            body = response.json()
+            assert body['status'] == 'SUCCEEDED' and body['error'] is None
+            assert body['usage'] == expected_usage
+            assert (body['result'] is not None) == result_included
+            if result_included:
+                assert body['result']['text'] == 'hello'
+        invalid = proxy.get(path + '?include_result=invalid')
+        assert invalid.status_code == 422 and invalid.json()['error']['code'] == 'INPUT_INVALID'
+        for query in ('include_result=false&unknown=value', 'include_result=false&include_result=true'):
+            assert proxy.get(f'{path}?{query}').status_code == 400
+        assert proxy.get(path + '/usage?include_result=false').status_code == 400
+
+
+@pytest.mark.parametrize('name', ['edge.nginx.conf', 'edge.nginx.conf.example'])
+def test_usage_request_through_nginx(env, monkeypatch, tmp_path, name):
+    client, service, _ = configured(env, monkeypatch, {'prompt_tokens': 3, 'completion_tokens': 4})
+    prefix = '/maas/v1/usage-requests'
+    ident = 'A..b-1_2'
+    path = prefix + '/' + ident
+    with edge_proxy(client.app, tmp_path, name) as proxy:
+        def check(method, url, status, *, edge=False, **kwargs):
+            reply = proxy.request(method, url, **kwargs)
+            assert reply.status_code == status, url
+            assert reply.headers.get_list('cache-control') == ['no-store'], url
+            assert ('x-request-id' not in reply.headers) == edge, url
+            return reply
+
+        for method in ('HEAD', 'POST', 'OPTIONS'):
+            check(method, path, 404, edge=True)
+        for malformed in (prefix, prefix + '/', prefix + '/.' + ident, prefix + '/' + 'x' * 129,
+                          prefix + '//x', path + '/', path + '/extra', prefix + '/%41',
+                          prefix + '/%2e%2e/usages', prefix + '%2f..%2fusages', '/maas//v1/usage-requests/x'):
+            check('GET', malformed, 404, edge=True)
+        check('GET', path + '?model=test', 400, edge=True)
+        check('GET', path + '?limit=1;cursor=x', 400, edge=True)
+        assert 'cache-control' not in proxy.get(prefix + '-other').headers
+
+        check('GET', path, 401, headers=headers('unregistered'))
+        check('GET', path + '?limit=1&limit=2', 422)
+        check('GET', path + '?cursor=x%2Fy&limit=2', 422)
+        image = 'data:image/png;base64,' + base64.b64encode(png()).decode()
+        body = {'model': 'ocr.default', 'messages': [{'role': 'user', 'content': [
+            {'type': 'image_url', 'image_url': {'url': image}}]}]}
+        duplicate = proxy.post('/maas/v1/chat/completions', headers=[('X-Request-ID', ident)] * 2, json=body)
+        assert duplicate.status_code == 200 and 'x-usage-id' in duplicate.headers
+        check('GET', path, 404)
+        response = proxy.post('/maas/v1/chat/completions', headers={'X-Request-ID': ident}, json=body)
+        assert response.status_code == 200 and response.headers['x-request-id'] != ident
+        item, = check('GET', path + '?limit=1', 200).json()['items']
+        assert item['status'] == 'final' and item['usage']['id'] == response.headers['x-usage-id']
+        for code in (403, 503):
+            monkeypatch.setattr(service.auth.client, 'send', lambda request: httpx.Response(code))
+            check('GET', path, code)
+    access = tmp_path / 'logs' / 'access.log'
+    assert not access.exists() or access.stat().st_size == 0
 
 
 @pytest.mark.parametrize('usage,available',[(None,False),({'prompt_tokens':11,'completion_tokens':22,'total_tokens':33},True),({'prompt_tokens':0,'completion_tokens':0},True),({'prompt_tokens':1,'completion_tokens':-1},False)])

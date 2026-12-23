@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Cybercafe MaaS 推理 API
-  version: '2026-12-18'
+  version: '2026-12-23'
   description: '## 按任务选择模型和示例
 
 
@@ -108,6 +108,8 @@ info:
     ### 2. 图片大小和像素限制
 
 
+    - Qwen4-35B-A3B-Lite-EDL 的 Chat 和 Responses 逐张检查图片，宽 × 高最多 `6,000,000` 像素。任一张超限，整次请求返回 `413 IMAGE_PIXELS`。请先缩小该图的宽高。
+
     - 异步任务的 PNG、JPEG 图片默认最多 `10 MiB`（10,485,760 字节），宽 × 高不得超过 `20,000,000` 像素。
 
     - 内嵌 Base64 按解码后的大小计算，同时须满足 JSON 请求体限制。
@@ -123,8 +125,9 @@ info:
 
     - 网关代理层在 `413`/`504` 等异常时可能返回 `text/html` 错误页，客户端应先校验 HTTP 状态码与 `Content-Type`。
 
-    - 仅任务详情 `GET /maas/v1/tasks/{ident}` 支持 `usage_type` 筛选（`images` / `tokens`），省略时返回完整最终收据（尚无最终收据时 `usage` 为 `null`）；三个专用用量接口
-    `/maas/v1/usages`、`/maas/v1/usages/{ident}` 与 `/maas/v1/tasks/{ident}/usage` 始终返回完整最终收据。'
+    - 仅任务详情 `GET /maas/v1/tasks/{ident}` 支持 `usage_type` 筛选（`images` / `tokens`）。用量列表和两个单笔查询返回完整最终收据。
+
+    - 同步推理可传 `X-Request-ID` 供 `GET /maas/v1/usage-requests/{request_id}` 查询计量状态及收据。无号仍正常计量，同号不去重。'
 servers:
 - url: http://maas-service:18831
   description: 受控 HTTP 业务入口。
@@ -283,9 +286,9 @@ paths:
 
         - Chat 与 Responses 在每个就绪实例上共享 2 路并发。
 
-        - Qwen4-35B-A3B-Lite-EDL 的上下文上限为 33,792 token，输入（含图片和消息模板）与输出合计不能超过此值。
+        - Qwen4-35B-A3B-Lite-EDL 的上下文上限为 33,792 token。MaaS 接受正整数，由引擎检查输入（含图片和消息模板）与申请的输出之和，另预留 8 个位置。超出时返回 400 UPSTREAM_REJECTED，请缩短输入或调低输出上限。
 
-        - 输出上限默认为 512，最多可设为 8,192。要留足 8,192 token，输入最多可占 25,600。例如，若 60 张图连同文字和模板共占 26,820 token，最多还剩 6,972。图片张数相同，输入量也可能不同。
+        - 输出上限默认为 512。申请 8,192 token 时，输入最多可占 25,592。例如，若 60 张图连同文字和模板共占 24,884 token，最多可申请 8,900。图片张数相同，输入量也可能不同。
 
 
         ### 共同规则（`Qwen3.5-9B-FP8-POA` 和 `Qwen4-35B-A3B-Lite-EDL`）
@@ -307,7 +310,11 @@ paths:
         [DONE]`。
 
         - `stream_options.include_usage=true` 且上游提供用量时，`[DONE]` 前会收到 `choices=[]` 的用量分片。不要对空数组取第一项。省略或设为 false 只影响该分片的返回，MaaS
-        仍在发送 `[DONE]` 前写入成功收据。流式响应不带 `X-Usage-ID`，请通过 `GET /maas/v1/usages` 按 `model`、时间范围和 `source_type=sync` 核对。
+        仍在发送 `[DONE]` 前写入成功收据。流式响应不带 `X-Usage-ID`，可按调用方请求号核查，或通过 `GET /maas/v1/usages` 按 `model`、时间范围和 `source_type=sync`
+        核对。
+
+        - 透传保留最后一个独立用量分片。上游 `choices=[]` 且含 `usage` 键（含 null）才算独立报告。若在生成结束前报告、重复报告或流内非空字符串 ID 冲突，收据标记 `tokens.status=unavailable`
+        和 `UPSTREAM_USAGE_INVALID`。即使收到统计值，对账仍以收据为准。
 
         - 开流前的错误使用 HTTP 错误状态码。开流后若收到 `error` 或连接关闭前未收到 `[DONE]`，无法确认完整结束，请先核对收据。
 
@@ -317,26 +324,29 @@ paths:
         ### 生成请求的同步超时与重试
 
 
-        - MaaS 调用 GPUStack 的总时限为 `min(max_runtime_s, 120)` 秒，当前 Qwen3.5-9B-FP8-POA 为 60 秒，Qwen4-35B-A3B-Lite-EDL
-        为 120 秒。流式分片不会重置计时。客户端总超时应另留上传、等待准入和网络传输时间。长请求可减少输入或调低输出上限。
+        - MaaS 按模型设置调用 GPUStack 的总时限。Qwen3.5-9B-FP8-POA 为 60 秒，Qwen4-35B-A3B-Lite-EDL 为 300 秒。流式首段正文和后续正文停顿各限 30
+        秒（9B）或 120 秒（Qwen4），心跳与空事件不重置计时，持续输出也不延长总时限。客户端总超时应另留上传、等待准入和网络传输时间。长请求可减少输入或调低输出上限。
 
-        - 超时且无法确认推理结果时，非流式或开流前返回 HTTP 503 `UNKNOWN_BACKEND_ACTIVITY`。开流后 HTTP 状态仍为 200，连接可写时发送错误事件。Chat 读取 `error.code`，Responses
-        读取 `type=error` 事件的 `code`，错误码相同。
+        - 超时时可读取 `timeout_phase` 判断阶段。连接失败且明确未派发时返回 HTTP 503 `UPSTREAM_CONNECT_FAILED`。超时且无法确认推理结果时，非流式或开流前返回 HTTP
+        503 `UNKNOWN_BACKEND_ACTIVITY`。开流后 HTTP 状态仍为 200，连接可写时发送错误事件。Chat 读取 `error.code`，Responses 读取 `type=error`
+        事件的 `code`，错误码相同。
 
         - 同步请求没有幂等去重。OpenAI Python SDK 默认可能对连接错误、408、409、429 和 5xx 自动重试两次。建议设置 `max_retries=0`，由业务端决定是否重试。重复提交可能重复执行并产生多笔用量。
 
         - 先检查 HTTP 状态码和 `Content-Type`。MaaS 的 HTTP 错误以 JSON 返回时，`error` 对象包含 `code`、`message`、`retryable` 和 `request_id`。入口可能返回
         HTML 或空响应，`X-Request-ID` 也可能缺失。开流后请按 HTTP 200 下的 SSE 事件判断结果。
 
-        - 仅当 `retryable=true` 且命中以下未派发错误时，建议自动重试。429 限于 `SYNC_CAPACITY`、`SYNC_CONTROLLER_CAPACITY`，503 限于 `AUTH_UNAVAILABLE`、`CAPACITY_UNAVAILABLE`。在业务总时限内最多重试
+        - 仅当 `retryable=true` 且命中以下未派发错误时，建议自动重试。429 限于 `SYNC_CAPACITY`、`SYNC_CONTROLLER_CAPACITY`，503 限于 `AUTH_UNAVAILABLE`、`CAPACITY_UNAVAILABLE`、`UPSTREAM_CONNECT_FAILED`。在业务总时限内最多重试
         3 次，例如依次等待 1、2、4 秒并加入随机抖动。若收到 `Retry-After`，至少等待指定时间。服务不保证返回该头。
 
         - 推理上游明确拒绝时，`UPSTREAM_REJECTED` 可保留 400、401、403、404、413、415、422。上游推理返回 429 或 5xx 时，MaaS 通常返回 503 `UNKNOWN_BACKEND_ACTIVITY`。
 
-        - 其他错误、请求发出后超时、断流或结果不明时禁止自动重发。保留请求 ID、模型和时间，通过 `GET /maas/v1/usages` 核对同步收据。未查到收据也无法证明请求未执行。'
+        - 其他错误、请求发出后超时、断流或结果不明时禁止自动重发。保留请求 ID、模型和时间，若发送了 `X-Request-ID`，可用该值查询 `GET /maas/v1/usage-requests/{request_id}`。也可通过
+        `GET /maas/v1/usages` 核对同步收据。未查到收据也无法证明请求未执行。'
       tags:
       - Chat Completions
-      parameters: []
+      parameters:
+      - $ref: '#/components/parameters/SyncRequestId'
       responses:
         '200':
           description: 非流式 Chat JSON 或流式 SSE。
@@ -778,9 +788,9 @@ paths:
 
         - Chat 与 Responses 在每个就绪实例上共享 2 路并发。
 
-        - Qwen4-35B-A3B-Lite-EDL 的上下文上限为 33,792 token，输入（含图片和消息模板）与输出合计不能超过此值。
+        - Qwen4-35B-A3B-Lite-EDL 的上下文上限为 33,792 token。MaaS 接受正整数，由引擎检查输入（含图片和消息模板）与申请的输出之和，另预留 8 个位置。超出时返回 400 UPSTREAM_REJECTED，请缩短输入或调低输出上限。
 
-        - 输出上限默认为 512，最多可设为 8,192。要留足 8,192 token，输入最多可占 25,600。例如，若 60 张图连同文字和模板共占 26,820 token，最多还剩 6,972。图片张数相同，输入量也可能不同。
+        - 输出上限默认为 512。申请 8,192 token 时，输入最多可占 25,592。例如，若 60 张图连同文字和模板共占 24,884 token，最多可申请 8,900。图片张数相同，输入量也可能不同。
 
 
         ### 共同规则（`Qwen3.5-9B-FP8-POA` 和 `Qwen4-35B-A3B-Lite-EDL`）
@@ -813,7 +823,7 @@ paths:
         - `completed` 和 `incomplete` 且 `incomplete_details.reason=max_output_tokens` 的请求均按上游实际输入、输出用量写入一笔同步收据。达到上限时仍保留
         `incomplete` 状态。其他未完成原因、原因缺失或 `failed` 均不生成成功收据。
 
-        - 非流式生成收据时返回 `X-Usage-ID`。流式在发送对应终态事件前入账，不返回此响应头，通过 `GET /maas/v1/usages` 按 `source_type=sync`、模型与入账时间查询。
+        - 非流式生成收据时返回 `X-Usage-ID`。流式在发送对应终态事件前入账，不返回此响应头，可按调用方请求号核查，或通过 `GET /maas/v1/usages` 按 `source_type=sync`、模型与入账时间查询。
 
         - HTTP 服务错误通常带 `error.type` 和 `error.param`（可为 null）。请求体超限、框架校验或内部异常时可能省略这两个字段。
 
@@ -821,26 +831,29 @@ paths:
         ### 生成请求的同步超时与重试
 
 
-        - MaaS 调用 GPUStack 的总时限为 `min(max_runtime_s, 120)` 秒，当前 Qwen3.5-9B-FP8-POA 为 60 秒，Qwen4-35B-A3B-Lite-EDL
-        为 120 秒。流式分片不会重置计时。客户端总超时应另留上传、等待准入和网络传输时间。长请求可减少输入或调低输出上限。
+        - MaaS 按模型设置调用 GPUStack 的总时限。Qwen3.5-9B-FP8-POA 为 60 秒，Qwen4-35B-A3B-Lite-EDL 为 300 秒。流式首段正文和后续正文停顿各限 30
+        秒（9B）或 120 秒（Qwen4），心跳与空事件不重置计时，持续输出也不延长总时限。客户端总超时应另留上传、等待准入和网络传输时间。长请求可减少输入或调低输出上限。
 
-        - 超时且无法确认推理结果时，非流式或开流前返回 HTTP 503 `UNKNOWN_BACKEND_ACTIVITY`。开流后 HTTP 状态仍为 200，连接可写时发送错误事件。Chat 读取 `error.code`，Responses
-        读取 `type=error` 事件的 `code`，错误码相同。
+        - 超时时可读取 `timeout_phase` 判断阶段。连接失败且明确未派发时返回 HTTP 503 `UPSTREAM_CONNECT_FAILED`。超时且无法确认推理结果时，非流式或开流前返回 HTTP
+        503 `UNKNOWN_BACKEND_ACTIVITY`。开流后 HTTP 状态仍为 200，连接可写时发送错误事件。Chat 读取 `error.code`，Responses 读取 `type=error`
+        事件的 `code`，错误码相同。
 
         - 同步请求没有幂等去重。OpenAI Python SDK 默认可能对连接错误、408、409、429 和 5xx 自动重试两次。建议设置 `max_retries=0`，由业务端决定是否重试。重复提交可能重复执行并产生多笔用量。
 
         - 先检查 HTTP 状态码和 `Content-Type`。MaaS 的 HTTP 错误以 JSON 返回时，`error` 对象包含 `code`、`message`、`retryable` 和 `request_id`。入口可能返回
         HTML 或空响应，`X-Request-ID` 也可能缺失。开流后请按 HTTP 200 下的 SSE 事件判断结果。
 
-        - 仅当 `retryable=true` 且命中以下未派发错误时，建议自动重试。429 限于 `SYNC_CAPACITY`、`SYNC_CONTROLLER_CAPACITY`，503 限于 `AUTH_UNAVAILABLE`、`CAPACITY_UNAVAILABLE`。在业务总时限内最多重试
+        - 仅当 `retryable=true` 且命中以下未派发错误时，建议自动重试。429 限于 `SYNC_CAPACITY`、`SYNC_CONTROLLER_CAPACITY`，503 限于 `AUTH_UNAVAILABLE`、`CAPACITY_UNAVAILABLE`、`UPSTREAM_CONNECT_FAILED`。在业务总时限内最多重试
         3 次，例如依次等待 1、2、4 秒并加入随机抖动。若收到 `Retry-After`，至少等待指定时间。服务不保证返回该头。
 
         - 推理上游明确拒绝时，`UPSTREAM_REJECTED` 可保留 400、401、403、404、413、415、422。上游推理返回 429 或 5xx 时，MaaS 通常返回 503 `UNKNOWN_BACKEND_ACTIVITY`。
 
-        - 其他错误、请求发出后超时、断流或结果不明时禁止自动重发。保留请求 ID、模型和时间，通过 `GET /maas/v1/usages` 核对同步收据。未查到收据也无法证明请求未执行。'
+        - 其他错误、请求发出后超时、断流或结果不明时禁止自动重发。保留请求 ID、模型和时间，若发送了 `X-Request-ID`，可用该值查询 `GET /maas/v1/usage-requests/{request_id}`。也可通过
+        `GET /maas/v1/usages` 核对同步收据。未查到收据也无法证明请求未执行。'
       tags:
       - Responses
-      parameters: []
+      parameters:
+      - $ref: '#/components/parameters/SyncRequestId'
       responses:
         '200':
           description: 非流式 Response 对象或流式 SSE。
@@ -2444,7 +2457,6 @@ paths:
                     - json_schema
                     limits:
                       context_window_tokens: 33792
-                      max_output_tokens: 8192
                       default_output_tokens: 512
                       max_request_bytes: 20971520
                       image_types:
@@ -2452,12 +2464,15 @@ paths:
                       - image/png
                       max_images: 60
                       max_total_image_bytes: 10485760
-                      max_pixels_per_image: 20000000
-                      execution_timeout_seconds: 120
+                      max_pixels_per_image: 6000000
+                      execution_timeout_seconds: 300
                     endpoints:
                       /maas/v1/chat/completions:
                         mode: sync
                         streaming: true
+                        streaming_timeouts:
+                          first_output_seconds: 120
+                          idle_seconds: 120
                         required:
                         - model
                         - messages
@@ -2479,6 +2494,9 @@ paths:
                       /maas/v1/responses:
                         mode: sync
                         streaming: true
+                        streaming_timeouts:
+                          first_output_seconds: 120
+                          idle_seconds: 120
                         required:
                         - model
                         - input
@@ -2631,7 +2649,8 @@ paths:
       description: '按入账时间与计量 ID 升序（`created_at ASC, id ASC`）分页返回当前 `project` 下的最终成功用量收据（同时包含异步任务与同步调用）。
 
 
-        - 时间窗口采用半开区间 `[start_time, end_time)`，适合定时增量对账，也可补齐同步调用因网络超时/断连丢失响应头 `X-Usage-ID` 后的账目核对。
+        - 时间窗口 `[start_time, end_time)` 使用账本行的创建时间，该时间不单独返回。收据构造时间 `recorded_at` 可能与它跨日。不要再用 `recorded_at` 过滤拉取结果。并发事务可能晚提交，单次遍历可能漏项。请重叠拉取相邻时段并按收据
+        `id` 去重，再按约定账期归集。
 
         - `source_type` 可筛选 `task` / `sync`，`model` 支持对外模型名与规范逻辑名。
 
@@ -2862,6 +2881,167 @@ paths:
           $ref: '#/components/responses/ServiceUnavailable'
         '504':
           $ref: '#/components/responses/GatewayTimeout'
+  /maas/v1/usage-requests/{request_id}:
+    get:
+      operationId: getUsageRequest
+      summary: 按调用方请求号查询同步计量状态与收据
+      description: '使用同步 Chat 或 Responses 的请求头 `X-Request-ID` 原值。仅查询当前项目在启用关联后受理的同步执行，含流式和同步单图 OCR。不返回异步任务，即使快捷
+        OCR 曾用同号作为幂等键。
+
+
+        - 同号的每次执行各占一项。仅 `final` 返回完整收据。`pending` 可稍后重查，`unknown` 需核查，不能自动重发。
+
+        - 只接受 `limit` 和 `cursor`。游标绑定项目和请求号，有效游标后无记录返回 200 空页。较早的关联可能晚提交，状态也可能更新，刷新请从首页重查。批量对账用 `GET /maas/v1/usages`。
+
+        - 首页查无关联不能证明未执行。请求号会出现在 URL 路径中，代理可能记录该路径。请勿查询含敏感信息的值。'
+      tags:
+      - 计量
+      parameters:
+      - $ref: '#/components/parameters/UsageRequestId'
+      - $ref: '#/components/parameters/UsageLimit'
+      - $ref: '#/components/parameters/UsageCursor'
+      responses:
+        '200':
+          description: 按请求号分页返回同步计量状态。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UsageRequestPage'
+              examples:
+                sameRequestId:
+                  summary: 同号两次同步调用，第一笔已有收据，第二笔等待结果
+                  value:
+                    items:
+                    - source_type: sync
+                      model: Qwen3.5-9B-FP8-POA
+                      created_at: '2026-12-15T07:59:55Z'
+                      status: final
+                      usage:
+                        id: usage_sync_example
+                        source_type: sync
+                        source_id: example
+                        status: final
+                        model: Qwen3.5-9B-FP8-POA
+                        revision: example-revision
+                        recorded_at: '2026-12-15T08:00:00Z'
+                        tokens:
+                          status: available
+                          input_tokens: 27
+                          output_tokens: 3
+                          source: upstream_reported
+                          reason: null
+                    - source_type: sync
+                      model: Qwen4-35B-A3B-Lite-EDL
+                      created_at: '2026-12-15T08:00:02Z'
+                      status: pending
+                      usage: null
+                    has_more: false
+                    next_cursor: null
+                emptyPage:
+                  summary: 有效游标之后无更多记录
+                  value:
+                    items: []
+                    has_more: false
+                    next_cursor: null
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+        '401':
+          description: 缺少或未登记的 Bearer 凭据。
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '403':
+          description: 凭据已撤销、模型无权限或上游拒绝。
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '422':
+          description: INPUT_INVALID，请求号格式非法、参数未知或重复、limit 越界、游标无效或与项目或请求号不符。
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '503':
+          description: 鉴权依赖或服务暂时不可用。仅按错误提示重试查询，切勿重发原推理。
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+            text/html:
+              schema:
+                type: string
+        '504':
+          description: 入口等待上游超时。
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            text/html:
+              schema:
+                type: string
+        '400':
+          description: 入口拒绝非法查询参数。
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            text/html:
+              schema:
+                type: string
+        '404':
+          description: NOT_FOUND，首页没有可见关联，包含跨项目查询。入口也可能直接拒绝非规范路径或错误方法。
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+            text/html:
+              schema:
+                type: string
+        '502':
+          description: 入口无法取得上游响应。
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            text/html:
+              schema:
+                type: string
 components:
   securitySchemes:
     BearerAuth:
@@ -2871,7 +3051,7 @@ components:
         `project`。生成 curl 后请确认包含 `Authorization: Bearer ...`，勿将真实 Key 写入文档或示例。'
   headers:
     XRequestId:
-      description: 服务器生成的请求关联 ID。入口直接返回错误或应用发生未捕获异常时可能缺失。
+      description: 服务器独立生成的排障 ID。按请求号查用量时使用调用方发出的值。入口直接返回错误或应用发生未捕获异常时可能缺失。
       schema:
         type: string
     Location:
@@ -2888,7 +3068,7 @@ components:
         const: attachment
     XUsageId:
       description: 非流式 Responses 正常完成或因 max_output_tokens 截断时，以及非流式 Chat（含单图 OCR）成功时，通过此 ID 调用 GET /maas/v1/usages/{ident}
-        查询收据。流式响应不返回此头，按模型、时间与 source_type=sync 查询列表。
+        查询收据。流式响应不返回此头，可按调用方请求号核查或查询同步收据列表。
       schema:
         type: string
   parameters:
@@ -2940,6 +3120,24 @@ components:
       description: 省略 Idempotency-Key 时优先使用此 ID；重试须复用同一 ID。
       schema:
         type: string
+    SyncRequestId:
+      name: X-Request-ID
+      in: header
+      required: false
+      description: 调用方在发送前生成并保存的可选请求号，供 GET /maas/v1/usage-requests/{request_id} 查询。只关联一个头值，去掉首尾空格和水平制表符后须完整匹配 `[A-Za-z0-9][A-Za-z0-9._-]{0,127}`，区分大小写。未传、多值或格式不符仍正常推理和计量。同号不去重。请逐次生成随机号，禁止写入凭据、用户信息或订单明文，查询路径可能被代理记录。
+      schema:
+        type: string
+    UsageRequestId:
+      name: request_id
+      in: path
+      required: true
+      description: 同步推理时调用方发出的 X-Request-ID，去掉首尾空格和水平制表符，保留大小写。请勿使用服务端响应头或包含敏感信息的值。
+      schema:
+        type: string
+        pattern: ^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$
+        minLength: 1
+        maxLength: 128
+      example: 8ac274cde1524bf7ab296801b57d02f6
     UsageType:
       name: usage_type
       in: query
@@ -3318,7 +3516,7 @@ components:
                   retryable: false
                   request_id: req_example
     SyncPayloadTooLarge:
-      description: 缩小请求体（默认 20 MiB）。Qwen4-35B-A3B-Lite-EDL 图片解码后合计最多 10 MiB，每张最多 2000 万像素。
+      description: 缩小请求体（默认 20 MiB）。Qwen4-35B-A3B-Lite-EDL 图片解码后合计最多 10 MiB，每张宽 × 高最多 6,000,000 像素。
       headers:
         X-Request-ID:
           $ref: '#/components/headers/XRequestId'
@@ -3344,11 +3542,11 @@ components:
                   retryable: false
                   request_id: req_example
             IMAGE_PIXELS:
-              summary: 图片像素超限
+              summary: Qwen4 单张图片像素超限
               value:
                 error:
                   code: IMAGE_PIXELS
-                  message: Image exceeds 20 million pixels
+                  message: Image exceeds 6,000,000 pixels
                   retryable: false
                   request_id: req_example
         text/html:
@@ -3483,7 +3681,8 @@ components:
             type: string
           example: <html>Gateway error 502</html>
     SyncServiceUnavailable:
-      description: '仅当 `error.retryable=true` 且错误码为 `AUTH_UNAVAILABLE` 或 `CAPACITY_UNAVAILABLE` 之一时，才可退避重试。前者表示鉴权暂不可用，后者表示没有有效执行额度。两者均未派发推理。模型刚启动时，详情可能已可查，执行额度仍在更新。
+      description: '仅当 `error.retryable=true` 且错误码为 `AUTH_UNAVAILABLE`、`CAPACITY_UNAVAILABLE` 或 `UPSTREAM_CONNECT_FAILED`
+        之一时，才可退避重试。分别表示鉴权暂不可用、没有有效执行额度或连接未建立，均未发送推理请求。模型刚启动时，详情可能已可查，执行额度仍在更新。
 
 
         维护暂停（`MAINTENANCE_PAUSED`）或后端隔离（`BACKEND_QUARANTINED`）时等待恢复。配置异常（`BINDING_INVALID`、`MODEL_CATALOG_INVALID`）或请求在执行前关闭（`EXECUTION_NOT_STARTED`）时请联系管理员。
@@ -3505,6 +3704,14 @@ components:
                 error:
                   code: AUTH_UNAVAILABLE
                   message: Upstream authentication unavailable
+                  retryable: true
+                  request_id: req_example
+            UPSTREAM_CONNECT_FAILED:
+              summary: 连接未建立，未发送推理请求
+              value:
+                error:
+                  code: UPSTREAM_CONNECT_FAILED
+                  message: Could not connect to GPUStack
                   retryable: true
                   request_id: req_example
             CAPACITY_UNAVAILABLE:
@@ -3664,7 +3871,7 @@ components:
                   type: invalid_request_error
                   param: null
     ResponsesPayloadTooLarge:
-      description: 缩小请求体（默认 20 MiB）。Qwen4-35B-A3B-Lite-EDL 图片解码后合计最多 10 MiB，每张最多 2000 万像素。
+      description: 缩小请求体（默认 20 MiB）。Qwen4-35B-A3B-Lite-EDL 图片解码后合计最多 10 MiB，每张宽 × 高最多 6,000,000 像素。
       headers:
         X-Request-ID:
           $ref: '#/components/headers/XRequestId'
@@ -3692,11 +3899,11 @@ components:
                   type: invalid_request_error
                   param: null
             IMAGE_PIXELS:
-              summary: 图片像素超限
+              summary: Qwen4 单张图片像素超限
               value:
                 error:
                   code: IMAGE_PIXELS
-                  message: Image exceeds 20 million pixels
+                  message: Image exceeds 6,000,000 pixels
                   retryable: false
                   request_id: req_example
                   type: invalid_request_error
@@ -3853,7 +4060,8 @@ components:
             type: string
           example: <html>Gateway error 502</html>
     ResponsesServiceUnavailable:
-      description: '仅当 `error.retryable=true` 且错误码为 `AUTH_UNAVAILABLE` 或 `CAPACITY_UNAVAILABLE` 之一时，才可退避重试。前者表示鉴权暂不可用，后者表示没有有效执行额度。两者均未派发推理。模型刚启动时，详情可能已可查，执行额度仍在更新。
+      description: '仅当 `error.retryable=true` 且错误码为 `AUTH_UNAVAILABLE`、`CAPACITY_UNAVAILABLE` 或 `UPSTREAM_CONNECT_FAILED`
+        之一时，才可退避重试。分别表示鉴权暂不可用、没有有效执行额度或连接未建立，均未发送推理请求。模型刚启动时，详情可能已可查，执行额度仍在更新。
 
 
         维护暂停（`MAINTENANCE_PAUSED`）或后端隔离（`BACKEND_QUARANTINED`）时等待恢复。配置异常（`BINDING_INVALID`、`MODEL_CATALOG_INVALID`）或请求在执行前关闭（`EXECUTION_NOT_STARTED`）时请联系管理员。
@@ -3875,6 +4083,16 @@ components:
                 error:
                   code: AUTH_UNAVAILABLE
                   message: Upstream authentication unavailable
+                  retryable: true
+                  request_id: req_example
+                  type: server_error
+                  param: null
+            UPSTREAM_CONNECT_FAILED:
+              summary: 连接未建立，未发送推理请求
+              value:
+                error:
+                  code: UPSTREAM_CONNECT_FAILED
+                  message: Could not connect to GPUStack
                   retryable: true
                   request_id: req_example
                   type: server_error
@@ -3920,8 +4138,8 @@ components:
           minLength: 1
           title: Image Url
           type: string
-          description: 内嵌静态 JPEG/PNG 的 Base64 data URL，媒体类型必须与文件一致。不支持远程地址或文件 ID。每次请求合计最多 60 张，每张最多 2,000 万像素。解码后文件总计最多
-            10 MiB，JSON 请求体默认最多 20 MiB。
+          description: 内嵌静态 JPEG/PNG 的 Base64 data URL，媒体类型必须与文件一致。不支持远程地址或文件 ID。每次请求合计最多 60 张，每张宽 × 高最多 6,000,000
+            像素。解码后文件总计最多 10 MiB，JSON 请求体默认最多 20 MiB。
           pattern: ^data:image/(jpeg|png);base64,[A-Za-z0-9+/]{4,}={0,2}$
         detail:
           anyOf:
@@ -4159,13 +4377,12 @@ components:
           description: 可选的非空指令字符串，用于指定本次回复的要求。
         max_output_tokens:
           default: 512
-          maximum: 8192
           minimum: 1
           title: Max Output Tokens
           type: integer
-          description: 请求上限为正整数，默认 512。Qwen3.5-9B-FP8-POA 最多输出 2048 token，Qwen4-35B-A3B-Lite-EDL 最多输出 8192 token。Qwen3.5-9B-FP8-POA
-            的上下文上限为 2048 token。输入 token 数包含指令、历史消息和聊天模板。输入不足 2048 token 时，引擎自动按剩余空间调整，`有效输出上限 = min(请求上限, 2048 -
-            输入 token 数)`。模型可以提前结束。Qwen4-35B-A3B-Lite-EDL 的上下文上限为 33,792 token，输入（含图片和消息模板）与输出合计不能超过此值。
+          description: 请求上限为正整数，默认 512。Qwen3.5-9B-FP8-POA 的上下文上限为 2048 token。输入 token 数包含指令、历史消息和聊天模板。输入不足 2048
+            token 时，引擎自动按剩余空间调整，`有效输出上限 = min(请求上限, 2048 - 输入 token 数)`。模型可以提前结束。Qwen4-35B-A3B-Lite-EDL 的上下文上限为
+            33,792 token。MaaS 接受正整数，由引擎检查输入（含图片和消息模板）与申请的输出之和，另预留 8 个位置。超出时返回 400 UPSTREAM_REJECTED，请缩短输入或调低输出上限。
         temperature:
           anyOf:
           - maximum: 2
@@ -4329,6 +4546,12 @@ components:
           title: Streaming
           type: boolean
           description: 是否支持 stream=true。默认不启用流式。
+        streaming_timeouts:
+          anyOf:
+          - $ref: '#/components/schemas/StreamingTimeouts'
+          - type: 'null'
+          default: null
+          description: 仅 stream=true 生效，各阶段都受总执行时限约束。
         required:
           items:
             type: string
@@ -4502,6 +4725,24 @@ components:
       title: ModelLimits
       type: object
       description: ModelLimits（与当前实现一致）
+    StreamingTimeouts:
+      properties:
+        first_output_seconds:
+          exclusiveMinimum: 0
+          title: First Output Seconds
+          type: integer
+          description: 从调用 GPUStack 起到首次非空正文的最长等待秒数。
+        idle_seconds:
+          exclusiveMinimum: 0
+          title: Idle Seconds
+          type: integer
+          description: 首次输出后允许连续没有新正文的秒数。心跳和空事件不会重新计时。
+      required:
+      - first_output_seconds
+      - idle_seconds
+      title: StreamingTimeouts
+      type: object
+      description: StreamingTimeouts（与当前实现一致）
     TaskResultLocation:
       properties:
         path:
@@ -4868,6 +5109,18 @@ components:
           title: Request Id
           type: string
           description: 服务器生成的请求关联 ID，用于排查问题，不能用于去重。
+        timeout_phase:
+          anyOf:
+          - enum:
+            - connect
+            - first_output
+            - idle
+            - total
+            type: string
+          - type: 'null'
+          default: null
+          title: Timeout Phase
+          description: 超时阶段。connect 连接，first_output 首次输出，idle 输出停顿，total 总执行时限。
         type:
           type: string
           description: Responses 服务错误类别。401 为 authentication_error，403 为 permission_error，429 为 rate_limit_error，其余
@@ -5674,8 +5927,8 @@ components:
           title: Url
           type: string
           pattern: ^data:image/(jpeg|png);base64,[A-Za-z0-9+/]{4,}={0,2}$
-          description: 内嵌静态 JPEG/PNG 的 Base64 data URL，媒体类型必须与文件一致。不支持远程地址或文件 ID。每次请求合计最多 60 张，每张最多 2,000 万像素。解码后文件总计最多
-            10 MiB，JSON 请求体默认最多 20 MiB。
+          description: 内嵌静态 JPEG/PNG 的 Base64 data URL，媒体类型必须与文件一致。不支持远程地址或文件 ID。每次请求合计最多 60 张，每张宽 × 高最多 6,000,000
+            像素。解码后文件总计最多 10 MiB，JSON 请求体默认最多 20 MiB。
         detail:
           anyOf:
           - const: auto
@@ -5826,25 +6079,23 @@ components:
           description: 仅 stream=true 时可传对象，只支持 include_usage。
         max_tokens:
           anyOf:
-          - maximum: 8192
-            minimum: 1
+          - minimum: 1
             type: integer
           - type: 'null'
           default: null
           title: Max Tokens
           deprecated: true
           description: OpenAI 已弃用此名称，MaaS 仍兼容。新请求建议使用 max_completion_tokens，两者共用默认上限 512。Qwen4-35B-A3B-Lite-EDL
-            的上下文上限为 33,792 token，输入（含图片和消息模板）与输出合计不能超过此值。
+            的上下文上限为 33,792 token。MaaS 接受正整数，由引擎检查输入（含图片和消息模板）与申请的输出之和，另预留 8 个位置。超出时返回 400 UPSTREAM_REJECTED，请缩短输入或调低输出上限。
         max_completion_tokens:
           anyOf:
-          - maximum: 8192
-            minimum: 1
+          - minimum: 1
             type: integer
           - type: 'null'
           default: null
           title: Max Completion Tokens
-          description: 输出上限为 1–8192 个 token。和 max_tokens 最多指定一个非空整数，均未指定时使用 512。Qwen4-35B-A3B-Lite-EDL 的上下文上限为 33,792
-            token，输入（含图片和消息模板）与输出合计不能超过此值。
+          description: 输出上限为正整数。和 max_tokens 最多指定一个非空整数，均未指定时使用 512。Qwen4-35B-A3B-Lite-EDL 的上下文上限为 33,792 token。MaaS
+            接受正整数，由引擎检查输入（含图片和消息模板）与申请的输出之和，另预留 8 个位置。超出时返回 400 UPSTREAM_REJECTED，请缩短输入或调低输出上限。
         temperature:
           anyOf:
           - maximum: 2
@@ -6965,7 +7216,7 @@ components:
           minimum: 0
           description: 上游可选的事件序号。MaaS 不补齐序号。
         response:
-          description: 终态响应。流式请求不返回 X-Usage-ID，按模型和时间查询收据列表。
+          description: 终态响应。流式请求不返回 X-Usage-ID，可按调用方请求号核查或按模型和时间查询收据列表。
           allOf:
           - $ref: '#/components/schemas/ModelResponse'
           - properties:
@@ -6990,7 +7241,7 @@ components:
           minimum: 0
           description: 上游可选的事件序号。MaaS 不补齐序号。
         response:
-          description: 终态响应。流式请求不返回 X-Usage-ID，按模型和时间查询收据列表。
+          description: 终态响应。流式请求不返回 X-Usage-ID，可按调用方请求号核查或按模型和时间查询收据列表。
           allOf:
           - $ref: '#/components/schemas/ModelResponse'
           - properties:
@@ -7015,7 +7266,7 @@ components:
           minimum: 0
           description: 上游可选的事件序号。MaaS 不补齐序号。
         response:
-          description: 终态响应。流式请求不返回 X-Usage-ID，按模型和时间查询收据列表。
+          description: 终态响应。流式请求不返回 X-Usage-ID，可按调用方请求号核查或按模型和时间查询收据列表。
           allOf:
           - $ref: '#/components/schemas/ModelResponse'
           - properties:
@@ -7033,6 +7284,18 @@ components:
     ResponseStreamErrorEvent:
       type: object
       properties:
+        timeout_phase:
+          anyOf:
+          - enum:
+            - connect
+            - first_output
+            - idle
+            - total
+            type: string
+          - type: 'null'
+          default: null
+          title: Timeout Phase
+          description: 超时阶段。connect 连接，first_output 首次输出，idle 输出停顿，total 总执行时限。
         type:
           const: error
         code:
@@ -7165,7 +7428,7 @@ components:
       properties:
         id:
           type: string
-          description: 上游生成标识，可省略。MaaS 不校验各分片的标识是否一致。
+          description: 上游生成标识，可省略。不同分片的非空字符串 ID 冲突时仍透传，收据的 token 计数标记为不可用。
         object:
           const: chat.completion.chunk
         created:
@@ -7404,4 +7667,77 @@ components:
       - next_cursor
       - has_more
       description: 按时间范围与游标分页返回的最终用量收据列表。
+      additionalProperties: false
+    UsageRequestItem:
+      type: object
+      properties:
+        source_type:
+          const: sync
+        model:
+          type:
+          - string
+          - 'null'
+          description: 与收据相同的模型名。来源缺失时为 null。
+        created_at:
+          type: string
+          format: date-time
+          description: 此次执行与请求号建立关联的 UTC 时间，仅供核查。
+        status:
+          type: string
+          enum:
+          - pending
+          - final
+          - no_usage
+          - unknown
+          description: pending 等待结果，final 已有收据，no_usage 已确认不出收据，unknown 结果或计量依据不明确。
+        usage:
+          oneOf:
+          - $ref: '#/components/schemas/OCRUsage'
+          - $ref: '#/components/schemas/TextChatUsage'
+          - type: 'null'
+          description: 仅 final 有完整同步收据。按 usage.id 去重，tokens.status=unavailable 时不能按零用量结算。
+      required:
+      - source_type
+      - model
+      - created_at
+      - status
+      - usage
+      additionalProperties: false
+      if:
+        properties:
+          status:
+            const: final
+      then:
+        properties:
+          usage:
+            type: object
+            properties:
+              source_type:
+                const: sync
+          model:
+            type: string
+      else:
+        properties:
+          usage:
+            type: 'null'
+    UsageRequestPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/UsageRequestItem'
+        next_cursor:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: 下一页不透明游标；已到末尾时为 null。翻页须保持原过滤条件不变并原样回传。
+        has_more:
+          type: boolean
+          description: 是否仍有更多未返回记录。
+      required:
+      - items
+      - next_cursor
+      - has_more
+      description: 项目内同一请求号关联的同步执行，按关联行号升序分页。
       additionalProperties: false

@@ -52,13 +52,15 @@ def decode_base64(value, limit, media_types=IMAGE_TYPES):
     return raw,media
 
 
-def validate_image(raw,declared=None):
+def validate_image(raw, declared=None, *, max_pixels=None):
+    limit = MAX_PIXELS if max_pixels is None else min(MAX_PIXELS, max_pixels)
     try:
         with warnings.catch_warnings():
             warnings.simplefilter('error',Image.DecompressionBombWarning)
             with Image.open(io.BytesIO(raw),formats=['PNG','JPEG']) as image:
-                if image.width*image.height>MAX_PIXELS:
-                    raise ServiceError('IMAGE_PIXELS','Image exceeds 20 million pixels',413)
+                if image.width * image.height > limit:
+                    label = '20 million' if limit == MAX_PIXELS else f'{limit:,}'
+                    raise ServiceError('IMAGE_PIXELS', f'Image exceeds {label} pixels', 413)
                 if getattr(image,'is_animated',False):raise ServiceError('IMAGE_FORMAT','Animated images are unsupported',415)
                 media={'PNG':'image/png','JPEG':'image/jpeg'}[image.format]
                 if declared and declared!=media:raise ServiceError('IMAGE_FORMAT','Data URL media type does not match the image',415)

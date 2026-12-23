@@ -1,6 +1,6 @@
 # 新 PC 的 MaaS 核心
 
-`maas-core` 项目管理容量观察器、API、执行器和本机运维 HTTPS 代理。客户 HTTP 入口由 `maas-consumer-private.service` 拉起，依赖网桥策略单元。PostgreSQL 由原 `maas-control` 项目的 `db` 管理，独占原数据库卷。核心三角色使用外部制品卷。部署位置、两个有序环境文件及原机回退清单登记在主机的 `ACTIVE-MAAS-RELEASE.json` 中。[Compose 清单](compose.yaml) · [镜像及原版本](../../config/maas-core/release.yaml)
+`maas-core` 项目管理容量观察器、API、执行器和本机运维 HTTPS 代理。客户 HTTP 入口由 `maas-consumer-private.service` 拉起，依赖网桥策略单元。PostgreSQL 由原 `maas-control` 项目的 `db` 管理，独占原数据库卷。核心三角色使用外部制品卷。从主机的 `ACTIVE-MAAS-RELEASE.json` 核对部署位置、当前制品与回退记录。按运行实例的 Compose 标签核对实际清单和环境文件顺序，切换前留存完整引用。历史批次的文件数量不能用于重建现役。[Compose 清单](compose.yaml) · [镜像及原版本](../../config/maas-core/release.yaml)
 
 ## 运行与依赖
 

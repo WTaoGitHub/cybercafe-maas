@@ -135,6 +135,22 @@ API 校验快照摘要、名称、目录、协议文件和生效配置后一次�
 3. 同批切换 API、执行器、容量观察器、日报等所有目录使用方的镜像、目录和名称记录，API 同步加载配套快照。回退按上文使用目标镜像内的映射和对应快照，保留新增名称的历史归属。
 4. 分别用内部和对外 ID 验证详情、Chat、Responses、用量筛选。列表、详情、推理响应（含流式）和历史收据都应显示当前对外 ID，`revision` 不变。核对日报与派发限制的模型维度，部署名和池名保持原值。
 
+### 设置同步生成时限
+
+在模型目录中按模型配置。以下为 [Qwen4](../gpustack-models/models/qwen4-35b-a3b-ud-q4-k-xl.yaml) 的配置片段，短文本模型可参考 [9B](../gpustack-models/models/qwen3.5-9b-fp8.yaml)。
+
+```yaml
+max_runtime_s: 300
+streaming:
+  first_output_timeout_s: 120
+  idle_timeout_s: 120
+```
+
+- `max_runtime_s` 同时约束 Chat 和 Responses 的流式、非流式执行。`streaming` 只允许配置在支持流式生成的模型下，两项必填，均为不超过总时限的正整数秒。长文本要考虑完整输出所需时间，多图模型还要为图片处理预留首次输出时间。参见[计时与重试规则](../../docs/api/README.md#生成模型同步超时)。
+- 未迁移目录保持同步上限 `min(max_runtime_s, 120)`，不启用分段时限。异步单次执行预算和任务总期限沿用原规则。单独调整 MaaS 时间预算可复用既有部署验收记录。用新版代码对完整目录预检，按 `changes.upgrade` 指明升级的逻辑键，重建能力快照。平台签名发生变化，旧快照不能与新版服务混用。回退时一并恢复服务和发布目录。
+- 同步等待名额的时间单独计算，`MAAS_SYNC_SLOT_WAIT_SECONDS` 默认 3 秒。`MAAS_SYNC_CONNECT_TIMEOUT_SECONDS` 默认 5 秒，计入执行时限。连接时限内未建立连接且确认未发出请求才允许重试。已派发后结果不明，记录 `UNKNOWN`，先核对请求 ID 与收据。超时日志中的 `phase` 区分连接、首次输出、停顿和总时限。
+- 上调总时限前核对整条链路。当前 [Nginx 入口](edge.nginx.conf) 仅为 `/maas/v1/chat/completions` 和 `/maas/v1/responses` 设置 `proxy_read_timeout 330s`，给 300 秒的非流式执行留出 30 秒余量。它约束连续两次读取之间的等待，不能替代 MaaS 的总时限。新增更慢模型时先核对 GPUStack 代理、入口和客户端时限，再切换目录。
+
 ## 隔离验证
 
 以下测试使用仓库的真实 API、两个适配器、PDF 渲染、执行器、PostgreSQL 及文件存储。GPUStack 请求和容量观察值来自固定测试样本。只指向可销毁的 `_test` 库，测试夹具会重建其 schema。

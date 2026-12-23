@@ -87,7 +87,7 @@ def test_release_consumers_reject_bad_names_before_opening_a_connection(tmp_path
     with pytest.raises(ValueError, match='duplicate JSON key'):
         asyncio.run(gpu_daily_watch.observe(None, None, model_file))
     with pytest.raises(ValueError, match='duplicate JSON key'):
-        worker.main()
+        worker._serve()
 
 
 @pytest.mark.parametrize('profile,database', [

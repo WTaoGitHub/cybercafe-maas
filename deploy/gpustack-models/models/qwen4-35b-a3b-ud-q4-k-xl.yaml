@@ -57,7 +57,10 @@ maas:
       driver: gpustack.responses
       upstream_model: qwen4-35b-a3b-ud-q4-k-xl
       revision: qwen4-35b-a3b-ud-q4-k-xl-basalt-v0.7.3-ada.2
-      max_runtime_s: 120
+      max_runtime_s: 300
+      streaming:
+        first_output_timeout_s: 120
+        idle_timeout_s: 120
   pool:
     slots_per_replica: 1
     ready_slots_per_replica: 2

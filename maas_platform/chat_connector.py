@@ -6,7 +6,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_valida
 
 from .errors import ServiceError
 from .model_ids import external_model_id
-from .responses_connector import (DEFAULT_OUTPUT_TOKENS, TEXT_OUTPUT_TOKENS, VISION_OUTPUT_TOKENS,
+from .responses_connector import (DEFAULT_OUTPUT_TOKENS, TEXT_OUTPUT_TOKENS,
                                   TEXT_MODEL, VISION_CHAT_MODEL, JsonObjectFormat, SamplingSeed,
                                   SchemaSpec, TextFormat, check_schema, validate_inline_images)
 
@@ -14,7 +14,7 @@ from .responses_connector import (DEFAULT_OUTPUT_TOKENS, TEXT_OUTPUT_TOKENS, VIS
 CHAT_DRIVER = 'gpustack.chat'
 CHAT_IMAGE_ROLES = ('user',)
 CHAT_TOKEN_LIMITS = ('max_completion_tokens', 'max_tokens')
-VisionOutputTokens = Annotated[int, Field(ge=1, le=VISION_OUTPUT_TOKENS)]
+VisionOutputTokens = Annotated[int, Field(ge=1)]
 OutputTokens = Annotated[int, Field(ge=1, le=TEXT_OUTPUT_TOKENS)]
 Text = Annotated[str, Field(min_length=1)]
 
@@ -130,7 +130,7 @@ def vision_chat_input(body, byte_limit):
                     if msg.role not in CHAT_IMAGE_ROLES:
                         raise ServiceError('SYNC_INPUT', 'Only user messages may contain images', 422)
                     urls.append(part.image_url.url)
-    validate_inline_images(urls, byte_limit, 'messages')
+    validate_inline_images(urls, byte_limit, 'messages', model=request.model)
     return forwarded_chat(request)
 
 

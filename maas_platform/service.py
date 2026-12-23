@@ -12,6 +12,8 @@ from .artifact_gc import ArtifactGC
 from .metering import decode_usage_cursor, encode_usage_cursor, usage_filter_fingerprint
 from .model_ids import catalog_model_id
 from .schemas import default_task_timeout
+from . import diagnostics as diag
+from .capacity_trace import Decisions, task_fields
 from .capacity_admission import Admission, configuration, queue_counts, read_budget, unavailable
 from .quarantine import save_scope, blocks, unresolved
 from .task_submission import existing_submission
@@ -310,7 +312,7 @@ class TaskService:
     def public(row):
         return {k: row[k] for k in ('id','model','revision','state','attempts','result_artifact_id','error_code','deadline','created_at','updated_at')}
 
-    def cancel(self, identity, ident):
+    def cancel(self, identity, ident, *, request_id=None):
         with self.db.transaction() as c:
             row = c.execute('SELECT * FROM tasks WHERE id=%s AND project=%s FOR UPDATE', (ident, identity.project)).fetchone()
             if not row: raise ServiceError('NOT_FOUND', 'Task not found', 404)
@@ -319,7 +321,12 @@ class TaskService:
             elif row['state'] == 'RUNNING': state = 'CANCEL_REQUESTED'
             else: state = row['state']
             updated = c.execute('UPDATE tasks SET state=%s,updated_at=now() WHERE id=%s RETURNING *', (state, ident)).fetchone()
-            return self.public(updated)
+            result = self.public(updated)
+        if state != row['state']:
+            diag.emit('task_settled', lambda: dict(
+                task_id=updated['id'], task_state=state, commit='ack', receipt='not_written',
+                **({'request_id': request_id} if request_id else {})))
+        return result
 
     def artifact(self, identity, ident):
         with self.db.transaction() as c:
@@ -347,7 +354,7 @@ class TaskService:
                 raise ServiceError('ARTIFACT_CORRUPT','Input integrity check failed',503)
             return data,row['media_type']
 
-    def claim(self, *, legacy_slot=True, automatic_slot=True):
+    def claim(self, *, legacy_slot=True, automatic_slot=True, decisions=None):
         with self.db.transaction() as c:
             maintenance = c.execute('SELECT * FROM maintenance WHERE id=1 FOR UPDATE').fetchone()
             revision = maintenance['capacity_policy_hash']
@@ -368,8 +375,9 @@ class TaskService:
                 eligible = []
                 for r in pairs:
                     if not admission.allows(r['model'], r['project'], asynchronous=True):
-                        admission.record('async_claim', r['model'], r['project'],
-                                         admission.async_denial(r['model'], r['project']), task_id=r['id'])
+                        if decisions is not None:
+                            decisions.record(admission, 'async_claim', r['model'], r['project'], None,
+                                             task_id=r['id'])
                     elif (admission.gpustack_routed or
                           admission.dispatch(r['model'], catalog.get(r['model'], {}).get('upstream_model', ''))[2] is None):
                         eligible.append((r['project'], r['model']))
@@ -406,13 +414,13 @@ class TaskService:
                 lease_until=least(deadline,clock_timestamp()+%s*interval '1 second'),updated_at=now()
                 WHERE id=%s RETURNING *""", (token, self.settings.lease_seconds, row['id'])).fetchone()
             c.execute("INSERT INTO task_attempts(token,task_id,attempt,state) VALUES(%s,%s,%s,'RUNNING')", (token, row['id'], row['attempts']))
-            if revision:
-                admission.record('async_claim', row['model'], row['project'], 'claimed', task_id=row['id'], token=token)
+            if revision and decisions is not None:
+                decisions.record(admission, 'async_claim', row['model'], row['project'], 'claimed', task_id=row['id'], token=token)
             return row
 
     def begin_backend(self, task, draining=None, *, validate_route=None):
         """Persist intent before sending bytes; an uncertain commit never permits a send."""
-        with self.db.transaction() as c:
+        with Decisions() as decisions, self.db.transaction() as c:
             maintenance = c.execute('SELECT * FROM maintenance WHERE id=1 FOR UPDATE').fetchone()
             if maintenance['paused']:
                 raise ServiceError('MAINTENANCE_PAUSED', 'Inference dispatch is paused', 503)
@@ -457,18 +465,20 @@ class TaskService:
                     (route, pool_id, model.get('execution_guard', False), gpu, scope, routed, task['id'])).rowcount
                 if inserted:
                     if admission:
-                        admission.record('async_dispatch', row['model'], row['project'], 'authorized',
+                        decisions.record(admission, 'async_dispatch', row['model'], row['project'], 'authorized',
                                          task_id=row['id'], token=row['token'])
                     return route
             defer_reason = reason
             if not defer_reason:
                 defer_reason = (admission.async_denial(row['model'], row['project'])
                                 if (admission and admission.fresh(c)) else 'CAPACITY_REDUCED')
-            if not (revision or reason) or not self._defer(c, row, defer_reason):
+            deferred = (revision or reason) and self._defer(c, row, defer_reason)
+            if not deferred:
                 raise ServiceError('INTERRUPTED', 'Attempt is no longer eligible for dispatch')
             if admission:
-                admission.record('async_dispatch', row['model'], row['project'], defer_reason,
+                decisions.record(admission, 'async_dispatch', row['model'], row['project'], defer_reason,
                                  task_id=row['id'], token=row['token'])
+        self._report_deferred(task, deferred, defer_reason)
         raise ServiceError('DISPATCH_DEFERRED', 'Unsent dispatch has been deferred', 503, True)
 
     @staticmethod
@@ -495,7 +505,15 @@ class TaskService:
         with self.db.transaction() as c:
             c.execute('SELECT id FROM maintenance WHERE id=1 FOR UPDATE')
             row = c.execute("SELECT * FROM tasks WHERE id=%s AND token=%s AND state IN ('RUNNING','CANCEL_REQUESTED') AND lease_until>now() FOR UPDATE", (task['id'],task['token'])).fetchone()
-            return bool(row and self._defer(c, row, reason))
+            deferred = row and self._defer(c, row, reason)
+        if deferred:
+            self._report_deferred(task, deferred, reason)
+        return bool(deferred)
+
+    @staticmethod
+    def _report_deferred(task, state, reason):
+        diag.emit('task_deferred', lambda: dict(task_fields(task), reason=reason,
+                                                task_state=state, attempt_state='DEFERRED'))
 
     @staticmethod
     def _defer(c, row, reason):
@@ -507,7 +525,7 @@ class TaskService:
         c.execute("UPDATE task_attempts SET state='DEFERRED',error_code=%s,ended_at=now() WHERE token=%s", (reason,row['token']))
         delay = 1 if reason in ('CAPACITY_REDUCED', 'BACKEND_QUARANTINED', 'SYNC_PRIORITY') else 0
         c.execute("UPDATE tasks SET state=%s,error_code=%s,token=NULL,lease_until=NULL,next_run=now()+%s*interval '1 second',updated_at=now() WHERE id=%s", (state,code,delay,row['id']))
-        return True
+        return state
 
     def activate_isolated_capacity(self, *, at_zero=False):
         """Switch only dynamic admission while proven GPU exclusions remain in force."""
@@ -605,7 +623,10 @@ class TaskService:
                     or row['deadline'] <= datetime.now(timezone.utc) or row['lease_until'] <= datetime.now(timezone.utc))
 
     @serialized_artifacts
-    def finish(self, task, output=None, error=None, metering=None, *, publication_deadline=None):
+    def finish(self, task, output=None, error=None, metering=None, *, publication_deadline=None, trace=None):
+        if trace is not None:
+            diag.isolate(trace.begin)
+        written = False
         result = None
         preserve_result_file = False
         try:
@@ -626,7 +647,7 @@ class TaskService:
                 activity = c.execute("SELECT state,gpustack_routed FROM backend_activity WHERE token=%s FOR UPDATE", (task['token'],)).fetchone()
                 state, code, result_id = 'FAILED', error.code if error else None, None
                 if activity and activity['state'] in ('DISPATCHING','UNKNOWN'):
-                    state, code = self.end_uncertain_attempt(c, row, activity, bool(error and error.transient_before_grant))
+                    state, code = self.end_uncertain_attempt(c, row, activity, bool(error and error.transient_before_grant), trace=trace)
                 elif row['state'] == 'CANCEL_REQUESTED': state, code = 'CANCELLED', None
                 elif row['deadline'] <= datetime.now(timezone.utc): code = 'DEADLINE_EXCEEDED'
                 elif error:
@@ -648,22 +669,27 @@ class TaskService:
                     if metering['source_type']!='task' or metering['source_id']!=row['id']:
                         raise ValueError('Usage source mismatch')
                     persist(c,row['project'],metering)
+                    written = True
                 c.execute('UPDATE task_attempts SET state=%s,error_code=%s,ended_at=now() WHERE token=%s', (state, code, row['token']))
                 if state == 'SUCCEEDED' and publication_deadline is not None and time.monotonic() >= publication_deadline:
                     raise ServiceError('RUNTIME_EXCEEDED', 'No execution time remains to publish the document')
                 preserve_result_file = result_id is not None
+            if trace is not None:
+                diag.isolate(trace.confirmed, state, code, activity, written)
             return True
         finally:
             if result and not preserve_result_file: self.store.remove(result['id'])
 
     @staticmethod
-    def close_uncertain(c, token):
+    def close_uncertain(c, token, trace=None):
         row = c.execute("""UPDATE backend_activity SET state='UNKNOWN',updated_at=now()
             WHERE token=%s AND state='DISPATCHING' RETURNING state""", (token,)).fetchone()
+        if row and trace is not None:
+            trace.backend_state = row['state']
         return 'EXECUTION_NOT_STARTED' if row and row['state'] == 'RESOLVED' else 'UNKNOWN_BACKEND_ACTIVITY'
 
-    def end_uncertain_attempt(self, c, row, activity, transient):
-        code = self.close_uncertain(c, row['token'])
+    def end_uncertain_attempt(self, c, row, activity, transient, trace=None):
+        code = self.close_uncertain(c, row['token'], trace)
         native_unknown = activity['gpustack_routed'] and code == 'UNKNOWN_BACKEND_ACTIVITY'
         unstarted = (code == 'EXECUTION_NOT_STARTED' and transient
                      and row['model'] in self.settings.retry_unstarted_models)

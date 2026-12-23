@@ -7,12 +7,12 @@ from pydantic import BaseModel, Field, PositiveInt
 from . import document_render, documents, ovis_ocr
 from .adapters import adapter_for, supports_async, sync_protocol, sync_runtime
 from .chat_connector import CHAT_IMAGE_ROLES, CHAT_TOKEN_LIMITS, ChatRequest, VisionChatRequest
-from .consumer_ocr import (IMAGE_TYPES, MAX_PIXELS, SHORTCUT_SOURCES, AsyncConsumerOCRRequest,
+from .consumer_ocr import (IMAGE_TYPES, SHORTCUT_SOURCES, AsyncConsumerOCRRequest,
                            supports_shortcut)
 from .limits import EDGE_JSON_BYTES, json_body_limits
 from .responses_connector import (DEFAULT_OUTPUT_TOKENS, MAX_INLINE_IMAGES, RESPONSE_IMAGE_ROLES,
-                                  TEXT_MODEL, TEXT_OUTPUT_TOKENS, VISION_CHAT_MODEL, VISION_MODELS,
-                                  VISION_OUTPUT_TOKENS, ResponsesRequest)
+                                  TEXT_MODEL, VISION_CHAT_MODEL, VISION_MODELS,
+                                  ResponsesRequest, fixed_output_limit, image_pixel_limit)
 from .schemas import TASK_DETAIL_PATH, ListedModel, TaskCreate, default_task_timeout
 
 if TYPE_CHECKING:
@@ -22,9 +22,15 @@ if TYPE_CHECKING:
 PP_OCR_IMAGE_BYTES = 10 * 1024**2
 
 
+class StreamingTimeouts(BaseModel):
+    first_output_seconds: PositiveInt
+    idle_seconds: PositiveInt
+
+
 class ModelEndpoint(BaseModel):
     mode: Literal['sync', 'async']
     streaming: bool
+    streaming_timeouts: StreamingTimeouts | None = None
     required: list[str] = Field(min_length=1)
     exactly_one_of: list[str] | None = None
     optional: list[str] | None = None
@@ -82,9 +88,18 @@ class ModelDetail(ListedModel, ModelCapabilities):
 
 def validate_protocol(name: str, model: dict) -> None:
     driver = model['driver']
+    sync = sync_protocol(name, driver)
+    if 'streaming' in model:
+        stages = model['streaming']
+        total = model.get('max_runtime_s')
+        if (not (sync.streaming_chat or sync.responses)
+                or not isinstance(stages, dict)
+                or stages.keys() != {'first_output_timeout_s', 'idle_timeout_s'}
+                or type(total) not in (int, float)
+                or not all(type(s) is int and 0 < s <= total for s in stages.values())):
+            raise ValueError(f'{name}: invalid streaming timeouts or unsupported streaming protocol')
     if not adapter_for(driver).requires_upstream:
         return
-    sync = sync_protocol(name, driver)
     if supports_async(driver):
         if driver not in ('gpustack.ocr', 'gpustack.ovisocr3', 'gpustack.document_ocr'):
             raise ValueError(f'{name}: missing task protocol')
@@ -205,7 +220,7 @@ def build_capabilities(name: str, model: dict, context_window_tokens: int | None
     if sync.streaming_chat or sync.responses:
         inputs = ['text', 'image'] if vision else ['text']
         formats = ['text', 'json_object', 'json_schema'] if vision else ['text']
-        limits.update(max_output_tokens=VISION_OUTPUT_TOKENS if vision else TEXT_OUTPUT_TOKENS,
+        limits.update(max_output_tokens=fixed_output_limit(name),
                       default_output_tokens=DEFAULT_OUTPUT_TOKENS)
         if name in (TEXT_MODEL, VISION_CHAT_MODEL):
             limits['context_window_tokens'] = context_window_tokens
@@ -228,10 +243,16 @@ def build_capabilities(name: str, model: dict, context_window_tokens: int | None
         elif 'pdf' in inputs:
             image_bytes = min(image_bytes, documents.MAX_DOCUMENT_IMAGE_BYTES)
         limits.update(image_types=IMAGE_TYPES, max_images=MAX_INLINE_IMAGES if vision else 1,
-                      max_total_image_bytes=image_bytes, max_pixels_per_image=MAX_PIXELS)
+                      max_total_image_bytes=image_bytes, max_pixels_per_image=image_pixel_limit(name))
 
     runtime = model['max_runtime_s']
-    budgets = {path: sync_runtime(runtime) if ep.mode == 'sync' else runtime for path, ep in endpoints.items()}
+    if 'streaming' in model:
+        stages = model['streaming']
+        for endpoint in endpoints.values():
+            if endpoint.streaming:
+                endpoint.streaming_timeouts = StreamingTimeouts(
+                    first_output_seconds=stages['first_output_timeout_s'], idle_seconds=stages['idle_timeout_s'])
+    budgets = {path: sync_runtime(model) if ep.mode == 'sync' else runtime for path, ep in endpoints.items()}
     # Only integer seconds are part of the public contract. Never round a fractional budget up.
     if len(set(budgets.values())) == 1:
         seconds = next(iter(budgets.values()))

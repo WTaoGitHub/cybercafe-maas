@@ -168,6 +168,8 @@ class OCRAdapter:
                     record_transport('async_dispatch', ctx.task['token'])
                 async with client.stream('POST', ctx.service.settings.gpustack_url+'/v1/chat/completions',
                                          headers=headers, content=body, timeout=timeout) as response:
+                    if getattr(ctx, 'trace', None) is not None:
+                        ctx.trace.upstream_status = response.status_code
                     if guarded and 200 <= response.status_code < 300:
                         gpu_ended = await asyncio.to_thread(check_success_headers, ctx.service.db, kind, ctx.task['token'])
                     if response.headers.get('content-encoding','identity') != 'identity':

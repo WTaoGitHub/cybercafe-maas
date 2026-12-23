@@ -1,8 +1,8 @@
 # GPUStack 无盘 worker 预登记
 
-2026-12-07 从 Server 卸载。集群 2 的恢复配置使用 GPUStack 2.2.3、此插件 0.4.0 和无盘 Bootstrap。构建时以现役无插件镜像为 `GPUSTACK_BASE_IMAGE`，以本目录为构建上下文，使用 [Dockerfile.enrollment](../../deploy/maas/control-plane/stacks/gpustack-core/Dockerfile.enrollment)。在原 Server Compose 上叠加 [compose.enrollment.yaml](../../deploy/maas/control-plane/stacks/gpustack-core/compose.enrollment.yaml)，通过 `ENROLLMENT_KEY` 只读挂载与 Bootstrap 配对的私有密钥。切换前核对现有受管节点的有效会话，回退时核对所有已经签发或轮换的身份。[恢复计划与验收记录](https://github.com/WTaoGitHub/cybercafe-maas/issues/6#issuecomment-7575921014)
+2026-12-07 从 Server 卸载。2026-12-10 集群 2 的恢复配置使用 GPUStack 2.2.3、此插件 0.4.0 和无盘 Bootstrap。2026-12-23 新 PC 升至 0.5.0。[现役和回退镜像](../../deploy/maas/control-plane/stacks/gpustack-core/services.yaml) 见 `cluster_2_enrollment`。构建时以该节的无插件基础镜像为 `GPUSTACK_BASE_IMAGE`，以本目录为构建上下文，使用 [Dockerfile.enrollment](../../deploy/maas/control-plane/stacks/gpustack-core/Dockerfile.enrollment)。在原 Server Compose 上叠加 [compose.enrollment.yaml](../../deploy/maas/control-plane/stacks/gpustack-core/compose.enrollment.yaml)，通过 `ENROLLMENT_KEY` 只读挂载与 Bootstrap 配对的私有密钥。切换前核对现有受管节点的有效会话，回退时核对所有已经签发或轮换的身份。[恢复计划与验收记录](https://github.com/WTaoGitHub/cybercafe-maas/issues/6#issuecomment-7575921014)
 
-E8 候选版 0.4.1rc2 支持在 v2.2.3 和 v2.3.1 上验证。v2.3.1 原生注册保留已有 Worker UUID。插件只在绑定和一次性许可均通过校验后，在消费许可的事务中生成新 UUID，保持 Worker ID 不变。旧状态即使用新凭据提交也应被拒绝。详见 [E8 实测记录](https://github.com/WTaoGitHub/cybercafe-maas/issues/9#issuecomment-7867551198)。
+E8 候选版 0.5.1rc1 合并了 0.5.0 的硬件标签和 0.4.1rc2 的双版本接续逻辑。须在 v2.2.3 和 v2.3.1 分别运行 P2，旧版验收仅作对照。v2.3.1 原生注册保留已有 Worker UUID。插件只在绑定和一次性许可均通过校验后，在消费许可的事务中生成新 UUID，保持 Worker ID 不变。旧状态即使用新凭据提交也应被拒绝。详见 [0.4.1rc2 的 E8 实测记录](https://github.com/WTaoGitHub/cybercafe-maas/issues/9#issuecomment-7867551198)。
 
 P1 插件面向 PostgreSQL 和一个指定的 Docker 集群。安装 wheel 后，同时设置以下两项才能启用入口。
 
@@ -12,6 +12,28 @@ P1 插件面向 PostgreSQL 和一个指定的 Docker 集群。安装 wheel 后�
 MaaS 通过内部链路调用 `POST /internal/maas/worker-enrollment`，发送 `cluster_id` 和完整的 NVIDIA `gpu_uuid`。成功响应包含 `cluster_id`、`worker_id`、`worker_name` 和 `external_id`。名称和 `external_id` 均使用标准化的 `GPU-…`，其中 UUID 的十六进制字母为小写。相同绑定重复请求返回同一个 ID。已有同名记录但绑定不同、绑定不唯一或记录正在退役时返回 `409`。
 
 预登记行以 `initializing` 状态建档，GPU 清单为空，等待原生 worker 注册。worker 的本次启动需要配置响应中的名称和 `external_id`。预登记的 Bearer 凭据只用于 MaaS 服务与插件之间的调用。
+
+## 集群 2 的硬件标签（0.5.0）
+
+[需求与验收 #160](https://github.com/WTaoGitHub/cybercafe-maas/issues/160)。在 GPUStack 2.2.3 上启用集群 2 的 `required` 接续模式后，插件随 `POST /v2/worker-status` 更新受管无盘 worker 的硬件标签。预登记和心跳不触发更新。存量节点在下一次有效上报时补齐，无需重新注册。
+
+| 标签 | 来源 | 示例 |
+|---|---|---|
+| `gpu-vendor` | NVIDIA 厂商名转小写 | `nvidia` |
+| `gpu-model` | 四位 RTX 型号，保留 Ti 和 SUPER 后缀 | `5070`、`4080-super`、`4070-ti-super` |
+| `gpu-memory` | 单卡 `memory.total` 字节数四舍五入到最接近的 GiB | `12g` |
+
+插件只维护这三个键，手工改写同名键会在下次有效上报时被纠正。其他标签保留。仅当会话有效、只上报一张卡且其 UUID 匹配登记的 `external_id` 时才生成标签。多卡、缺失信息或未识别型号保留上一次标签。因此标签只表明最近一次识别到的硬件，不能用于判定在线状态或可用显存。插件不修改模型选择器或副本配置。
+
+在本目录用 Python 3.11 及以上执行 `python -B -m unittest test_worker_labels`。按下文 P2 隔离流程设置 `MAAS_WORKER_ENROLLMENT_CLUSTER_ID=2`，运行 `python -B verify_p2.py`，脚本会先建空集群 1，再验证受管节点补标、旧会话拒绝、同卡接续及普通节点隔离。可在另一个全新实例上设置集群 1 验证不生成标签。禁止在现役数据库上运行脚本。
+
+发布前对照 [E8 交互边界](../../docs/framework/ENHANCEMENTS.md#e8-231-interaction-boundary)，核对同名标签占用情况和现有模型的 `worker_selector`、`gpu_selector`。用上述 Dockerfile 构建候选镜像，按原接续流程切换，核对标签和选择器。回退到旧镜像后停止自动维护，已写入的标签仍会保留。
+
+### 2026-12-23 新 PC 现役验收
+
+北京时间 22:19:18 暂停无盘登记与接续，22:20:01 完成 GPUStack 2.2.3 健康检查并恢复接续。仅替换 Server 镜像，沿用原状态卷。切换前 6 台受管 worker 均无硬件标签。到 22:20:29，在线的 1、2、3、6 号均自动补齐 `nvidia / 4080-super / 16g`，7 号自动补齐 `nvidia / 5070 / 12g`。未手工写标签或重启 worker。5 号自 12 月 15 日起未上报，仍为 `not_ready`，待上线后另核对。
+
+通过 GPUStack API 对比切换前后快照，6 台 worker 的身份、原标签和设备一致。18 个模型的选择器、放置策略及目标副本数均未变化，18 条路由及其目标一致。4 个原实例均在运行，实例 ID、所在节点和重启计数未变。此次未发起推理请求。
 
 ## P2 接续许可
 

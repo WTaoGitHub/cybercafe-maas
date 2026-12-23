@@ -4,7 +4,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
-from .consumer_ocr import decode_base64, validate_image
+from .consumer_ocr import MAX_PIXELS, decode_base64, validate_image
 from .errors import ServiceError
 from .model_ids import external_model_id
 
@@ -12,8 +12,9 @@ RESPONSES_DRIVER = 'gpustack.responses'
 TEXT_MODEL = 'qwen3.5-9b-fp8'
 VISION_CHAT_MODEL = 'qwen4-35b-a3b-ud-q4-k-xl'
 VISION_MODELS = (VISION_CHAT_MODEL, 'qwen4-35b-a3b-ud-iq4-xs')
+Q4_K_XL_MAX_PIXELS = 6_000_000
 TEXT_OUTPUT_TOKENS = 2048
-VISION_OUTPUT_TOKENS = 8192
+IQ4_XS_OUTPUT_TOKENS = 8192
 DEFAULT_OUTPUT_TOKENS = 512
 MAX_INLINE_IMAGES = 60
 RESPONSE_IMAGE_ROLES = ('user', 'assistant')
@@ -78,7 +79,7 @@ class ResponsesRequest(StrictModel):
     model: str
     input: Nonempty | Annotated[list[ResponseMessage], Field(min_length=1, max_length=128)]
     instructions: Nonempty | None = None
-    max_output_tokens: int = Field(default=DEFAULT_OUTPUT_TOKENS, ge=1, le=VISION_OUTPUT_TOKENS)
+    max_output_tokens: int = Field(default=DEFAULT_OUTPUT_TOKENS, ge=1)
     temperature: float | None = Field(default=None, ge=0, le=2)
     top_p: float | None = Field(default=None, gt=0, le=1)
     stream: bool = False
@@ -154,15 +155,26 @@ class SchemaNode(StrictModel):
         return self
 
 
-def validate_inline_images(urls, byte_limit, param):
+def image_pixel_limit(model):
+    return Q4_K_XL_MAX_PIXELS if model == VISION_CHAT_MODEL else MAX_PIXELS
+
+
+def validate_inline_images(urls, byte_limit, param, *, model):
     if len(urls) > MAX_INLINE_IMAGES:
         raise invalid(param, f'At most {MAX_INLINE_IMAGES} images per request')
     for url in urls:
         if not url.startswith('data:'):
             raise invalid(param, 'Use inline JPEG or PNG data URLs')
         raw, media = decode_base64(url, byte_limit)
-        validate_image(raw, media)
+        validate_image(raw, media, max_pixels=image_pixel_limit(model))
         byte_limit -= len(raw)
+
+
+def fixed_output_limit(model: str) -> int | None:
+    """Only the public Q4_K_XL route delegates the entire output budget to the engine."""
+    if model == VISION_CHAT_MODEL:
+        return None
+    return IQ4_XS_OUTPUT_TOKENS if model in VISION_MODELS else TEXT_OUTPUT_TOKENS
 
 
 def responses_input(body, byte_limit):
@@ -180,8 +192,9 @@ def responses_input(body, byte_limit):
     if req.chat_template_kwargs and req.chat_template_kwargs.enable_thinking:
         raise invalid('chat_template_kwargs', 'Only enable_thinking=false is supported')
     vision = req.model in VISION_MODELS
-    if not vision and req.max_output_tokens > TEXT_OUTPUT_TOKENS:
-        raise invalid('max_output_tokens', f'This model supports at most {TEXT_OUTPUT_TOKENS} output tokens')
+    limit = fixed_output_limit(req.model)
+    if limit is not None and req.max_output_tokens > limit:
+        raise invalid('max_output_tokens', f'This model supports at most {limit} output tokens')
     if req.seed is not None and not vision:
         raise invalid('seed', 'Seed is supported only on Qwen4')
     if req.text and isinstance(req.text.format, JsonObjectFormat) and req.model != VISION_CHAT_MODEL:
@@ -204,7 +217,7 @@ def responses_input(body, byte_limit):
                     if req.model == VISION_CHAT_MODEL and msg.role not in RESPONSE_IMAGE_ROLES:
                         raise invalid('input', 'Only user and assistant messages may contain images')
                     urls.append(part.image_url)
-        validate_inline_images(urls, byte_limit, 'input')
+        validate_inline_images(urls, byte_limit, 'input', model=req.model)
     result = req.model_dump(by_alias=True, exclude_none=True)
     if vision:
         result.pop('reasoning', None)

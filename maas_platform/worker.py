@@ -8,6 +8,8 @@ import socket
 import threading
 import time
 import uuid
+from . import diagnostics
+from .capacity_trace import Decisions, start_diagnostics, task_fields
 from .auth import AuthConnector
 from .adapters import adapter_for, ExecutionContext
 from .capacity_admission import follows_ready_capacity
@@ -15,6 +17,7 @@ from .config import Settings
 from .controller_capacity import local_slots
 from .document_ocr import MAX_RENDERED_REQUEST_BYTES
 from .errors import ServiceError
+from .inference_trace import TaskTrace
 from .ocr_connector import inference_client
 from .service import TaskService, fingerprint
 from .artifact_gc import PeriodicArtifactCleanup
@@ -48,14 +51,20 @@ class Worker:
         await asyncio.to_thread(self.service.recover)
         if self.draining():
             return False
-        task = await asyncio.to_thread(self.service.claim)
+        decisions = Decisions()
+        try:
+            task = await asyncio.to_thread(self.service.claim, decisions=decisions)
+        except Exception:
+            decisions.publish()
+            raise
         if not task:
+            decisions.publish()
             return False
         done = asyncio.Event()
         async with asyncio.TaskGroup() as background:
             background.create_task(self._renew(done))
             try:
-                await self._execute(task, None)
+                await self._execute(task, None, decisions)
             finally:
                 done.set()
         return True
@@ -82,39 +91,54 @@ class Worker:
             deadline = min(started + model['max_runtime_s'], now + remaining)
         return ExecutionContext(task, self.service, threading.Event(), deadline, model, identity)
 
-    async def _execute(self, task, client):
+    async def _execute(self, task, client, decisions=None):
+        trace = TaskTrace() if diagnostics.enabled() else None
         try:
-            await self._attempt(task, client)
+            await self._attempt(task, client, decisions, trace)
         except Exception as exc:
             # Leave an unconfirmed write to lease recovery. Cancellation still propagates.
-            log.error('attempt_failed executor=%s task=%s attempt=%s error=%s',
-                      self.executor_id, task['id'], task['attempts'], type(exc).__name__)
+            if trace is not None:
+                diagnostics.isolate(trace.publish, task, exc)
+        else:
+            if trace is not None:
+                diagnostics.isolate(trace.publish, task)
 
-    async def _attempt(self, task, client):
+    async def _attempt(self, task, client, decisions, trace):
         if self.draining():
-            await asyncio.to_thread(self.service.defer_dispatch, task, reason='EXECUTOR_DRAINING')
-            log.info('task_deferred executor=%s task=%s reason=EXECUTOR_DRAINING', self.executor_id, task['id'])
+            try:
+                await asyncio.to_thread(self.service.defer_dispatch, task, reason='EXECUTOR_DRAINING')
+            finally:
+                if decisions is not None:
+                    decisions.publish()
             return
         started = time.monotonic()
-        log.info('task_claimed executor=%s task=%s attempt=%s', self.executor_id, task['id'], task['attempts'])
         self.active[task['token']] = task
         try:
+            diagnostics.emit('task_claimed', lambda: dict(task_fields(task), task_state='RUNNING'))
+            if decisions is not None:
+                decisions.publish()
             ctx = await asyncio.to_thread(self._context, task, started)
+            if trace is not None:
+                ctx.trace = trace
             adapter = adapter_for(ctx.model['driver'])
             if adapter.requires_upstream:
                 outputs = await adapter.execute_async(ctx, client, self.draining)
             else:
                 outputs = await asyncio.to_thread(adapter.execute, ctx)
-            committed = await asyncio.to_thread(self._finish, ctx, outputs)
-            log.info('task_finished executor=%s task=%s committed=%s outcome=success', self.executor_id, task['id'], bool(committed))
+            changed = await asyncio.to_thread(self._finish, ctx, outputs)
+            if trace is not None:
+                diagnostics.isolate(trace.collect, None, changed)
         except ServiceError as exc:
+            if trace is not None:
+                diagnostics.isolate(trace.collect, exc)
             if exc.code in ('MAINTENANCE_PAUSED', 'EXECUTOR_DRAINING'):
                 await asyncio.to_thread(self.service.defer_dispatch, task, reason=exc.code)
             elif exc.code != 'DISPATCH_DEFERRED':
-                await asyncio.to_thread(self.service.finish, task, error=exc)
+                changed = await asyncio.to_thread(self.service.finish, task, error=exc, trace=trace)
+                if trace is not None:
+                    diagnostics.isolate(trace.collect, None, changed)
         finally:
             self.active.pop(task['token'])
-            log.info('task_released executor=%s task=%s elapsed_seconds=%.3f', self.executor_id, task['id'], time.monotonic()-started)
 
     def _finish(self, ctx, outputs):
         ctx.check()
@@ -133,7 +157,8 @@ class Worker:
             metering = receipt('task', task['id'], task['model'], model['revision'], ctx.metering_tokens, **kwargs)
             output['metering'] = metering
         deadline = ctx.deadline if model['driver'] == 'gpustack.document_ocr' else None
-        return self.service.finish(task, output=output, metering=metering, publication_deadline=deadline)
+        return self.service.finish(task, output=output, metering=metering, publication_deadline=deadline,
+                                   trace=ctx.trace)
 
     async def _dispatch(self, client, slots, automatic_limit):
         pending = set()
@@ -144,24 +169,27 @@ class Worker:
                 legacy_room = active < slots
                 automatic_room = automatic_limit is not None and active < automatic_limit[0]
                 if automatic_limit is not None and not automatic_room and not reported:
-                    log.warning('executor_local_limit_reached executor=%s slots=%s basis=%s',
-                                self.executor_id, *automatic_limit)
+                    diagnostics.emit('executor_local_limit_reached',
+                                     lambda: dict(slots=automatic_limit[0], basis=automatic_limit[1]))
                     reported = True
                 if not (legacy_room or automatic_room):
                     await asyncio.wait(pending, timeout=.5, return_when=asyncio.FIRST_COMPLETED)
                     continue
+                decisions = Decisions()
                 try:
-                    task = await asyncio.to_thread(self.service.claim, legacy_slot=legacy_room,
+                    task = await asyncio.to_thread(self.service.claim, decisions=decisions, legacy_slot=legacy_room,
                                                    automatic_slot=automatic_room or automatic_limit is None)
                 except Exception:
+                    decisions.publish()
                     log.error('worker_loop_unavailable executor=%s', self.executor_id)
                     await asyncio.sleep(2)
                     continue
                 if task:
-                    request = requests.create_task(self._execute(task, client))
+                    request = requests.create_task(self._execute(task, client, decisions))
                     pending.add(request)
                     request.add_done_callback(pending.discard)
                 else:
+                    decisions.publish()
                     await asyncio.sleep(.5)
 
     async def _maintain(self, done):
@@ -192,8 +220,8 @@ class Worker:
             buffer = 2 * (max(settings.max_input_bytes, MAX_RENDERED_REQUEST_BYTES) + settings.max_output_bytes)
             automatic_limit = local_slots(buffer, slots)
             connection_limit = max(slots, automatic_limit[0])
-            log.info('executor_automatic_capacity executor=%s slots=%s basis=%s',
-                     self.executor_id, *automatic_limit)
+            diagnostics.emit('executor_automatic_capacity',
+                             lambda: dict(slots=automatic_limit[0], basis=automatic_limit[1]))
         done = asyncio.Event()
         async with inference_client(connection_limit) as client:
             async with asyncio.TaskGroup() as background:
@@ -206,22 +234,34 @@ class Worker:
 
 
 def main():
-    logging.basicConfig(level=logging.INFO)
+    diagnostics.protect_process()
+    try:
+        _serve()
+    except Exception:
+        diagnostics.emit('operation_failed', {'stage': 'internal', 'code': 'internal'})
+        raise SystemExit(1) from None
+    finally:
+        diagnostics.stop()
+
+
+def _serve():
     settings = Settings.from_env()
-    settings.catalog()
+    catalog = settings.catalog()
+    start_diagnostics('executor', settings, catalog)
     service = TaskService(settings, AuthConnector(settings))
     service.db.migrate()
     stop = threading.Event()
     for sig in (signal.SIGINT, signal.SIGTERM):
         signal.signal(sig, lambda *_: stop.set())
     worker = Worker(service, stop_claiming=stop)
-    log.info('executor_started executor=%s pid=%s legacy_slots=%s legacy_global_limit=%s legacy_project_limit=%s',
-             worker.executor_id, os.getpid(), settings.executor_slots, settings.max_running, settings.max_project_running)
+    diagnostics.emit('executor_started', lambda: dict(
+        pid=os.getpid(), legacy_slots=settings.executor_slots, legacy_global_limit=settings.max_running,
+        legacy_project_limit=settings.max_project_running))
     try:
         asyncio.run(worker.serve(settings.executor_slots))
     finally:
         service.auth.client.close()
-    log.info('executor_stopped executor=%s', worker.executor_id)
+    diagnostics.emit('executor_stopped', {})
 
 
 if __name__ == '__main__':

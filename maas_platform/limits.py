@@ -20,6 +20,9 @@ class JsonBodyLimit:
             return await self.app(scope,receive,send)
         async def too_large():
             rid=scope.get('state',{}).get('request_id') or 'req_'+uuid.uuid4().hex
+            from . import diagnostics
+            diagnostics.emit('operation_failed', {'request_id': rid, 'stage': 'validation',
+                                                  'code': 'REQUEST_SIZE', 'status': 413})
             data=json.dumps({'error':{'code':'REQUEST_SIZE','message':'JSON request exceeds configured limit','retryable':False,'request_id':rid}}).encode()
             await send({'type':'http.response.start','status':413,'headers':[(b'content-type',b'application/json'),(b'x-request-id',rid.encode())]})
             await send({'type':'http.response.body','body':data})

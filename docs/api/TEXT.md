@@ -6,7 +6,7 @@
 
 `Qwen3.5-9B-FP8-POA` 只接收文本。Chat 和 Responses 均支持流式和非流式，思考模式固定关闭。两种接口共享[并发额度](RESPONSES.md#模型与额度)，每个请求独立计算上下文用量。token 是模型处理文本的计量单位。需要图片或指定 JSON 结构时，请使用 [`Qwen4-35B-A3B-Lite-EDL`](MULTIMODAL.md)。
 
-Chat 和 Responses 的[同步时限均为 60 秒](README.md#生成模型同步超时)。流式分片不会重置计时。客户端总超时还需留出上传、等待准入和网络传输时间。
+Chat 和 Responses 的[同步时限均为 60 秒](README.md#生成模型同步超时)。流式首次正文与后续正文停顿各限 30 秒，持续输出不会延长总时限。客户端总超时还需留出上传、等待准入和网络传输时间。
 
 现有调用可继续传入 `qwen3.5-9b-fp8`。MaaS 返回的模型 ID 统一为 `Qwen3.5-9B-FP8-POA`，包括流式分片和用量收据。详见 [Qwen 模型 ID](README.md#qwen-模型-id)。
 
@@ -60,6 +60,8 @@ EOF
 
 给纯文本请求设置 `"stream": true`。响应类型是 `text/event-stream`。客户端按服务端逐条推送的事件（SSE）读取 `choices[0].delta.content`，并以 `data: [DONE]` 确认正常结束。传 `"stream_options":{"include_usage":true}` 且上游提供用量分片时，MaaS 在完成标记前转发该分片。此时 `choices: []`，`usage` 也可能只含部分字段或为 `null`。
 
-MaaS 在收到上游结束标记后写入一笔最终用量收据，然后发送 `[DONE]`。流式响应头发出时收据尚未生成，用量核对可用 `GET /maas/v1/usages?source_type=sync&model=Qwen3.5-9B-FP8-POA` 配合时间范围。若结束标记前连接断开，MaaS 将未确认的尝试记录为 `UNKNOWN`。若连接仍可用，流中会返回 `error` 记录。出现断流后再次发送属于新请求。
+MaaS 在收到上游结束标记后写入一笔最终用量收据，然后发送 `[DONE]`。流式响应头发出时收据尚未生成。可[按调用方请求号查询](README.md#按请求号查询同步用量)，或用 `GET /maas/v1/usages?source_type=sync&model=Qwen3.5-9B-FP8-POA` 配合时间范围核对。即使收到用量分片，收据仍可能因上游重复报告等异常标记计数不可用，对账以收据为准。
+
+出现断流时，MaaS 可能已经提交收据，也可能还无法确认结果。若连接仍可用，流中会返回 `error` 记录。再次发送属于新请求，请先核对收据。
 
 两种协议均按输入和输出 token 计量。切换协议时请同时调整请求字段、正文读取和流式结束判断，见[协议对照](README.md#文本生成协议对照)。

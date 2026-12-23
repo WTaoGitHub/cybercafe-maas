@@ -82,12 +82,15 @@ def test_stream_rewrites_model_and_meters_only_once(chat_env, include_usage, req
 
 
 @pytest.mark.parametrize('chunks', [(WORD, TERMINAL, USAGE), (WORD, DONE)])
-def test_incomplete_stream_has_no_done_or_usage(chat_env, chunks):
+def test_incomplete_stream_has_no_done_or_usage(chat_env, chunks, trace_rows):
     client, service = chat_env
     mock_upstream(client, lambda _: response(Upstream(*chunks)))
     reply = client.post(CHAT, headers=headers(), json={**BODY, 'stream': True})
     assert reply.status_code == 200 and '[DONE]' not in reply.text
     assert records(reply)[-1]['error']['code'] == 'UNKNOWN_BACKEND_ACTIVITY'
+    summary, = trace_rows('sync_settled')
+    assert summary['sync_state'] == 'UNKNOWN' and summary['receipt'] == 'not_written'
+    assert summary['commit'] == 'ack' and not summary.get('terminal')
     with service.db.transaction() as db:
         assert db.execute('SELECT state FROM sync_activity').fetchone()['state'] == 'UNKNOWN'
     assert client.get('/maas/v1/usages', headers=headers()).json()['items'] == []
@@ -108,7 +111,7 @@ def test_stream_open_error_preserves_http_status(chat_env):
     ('/maas/v1/responses', {'model': MODEL, 'input': 'Reply Beijing'},
      'data: {"type":"response.output_text.delta","delta":"北京"}\n\n'.encode()),
 ])
-def test_stream_disconnect_releases_controller_and_gpu_slot(chat_env, path, request_body, first_chunk):
+def test_stream_disconnect_releases_controller_and_gpu_slot(chat_env, path, request_body, first_chunk, trace_rows):
     client, service = chat_env
     stream = Upstream(first_chunk)
     mock_upstream(client, lambda _: response(stream))
@@ -153,6 +156,9 @@ def test_stream_disconnect_releases_controller_and_gpu_slot(chat_env, path, requ
     assert slots.acquire(blocking=False) and slots.acquire(blocking=False)
     slots.release()
     slots.release()
+    summary, = trace_rows('sync_settled')
+    assert summary['sync_state'] == 'UNKNOWN' and summary['receipt'] == 'not_written'
+    assert summary['commit'] == 'ack' and not summary.get('terminal')
     with service.db.transaction() as db:
         assert db.execute('SELECT state FROM sync_activity').fetchone()['state'] == 'UNKNOWN'
     assert client.get('/maas/v1/usages', headers=headers()).json()['items'] == []

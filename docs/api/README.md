@@ -54,18 +54,25 @@ Chat 指 `/maas/v1/chat/completions`，Responses 指 `/maas/v1/responses`。**�
 | Responses | `input`、`max_output_tokens` | SDK 的 `output_text`，或读取 `output` 中的消息 | `response.output_text.delta` 事件的 `delta` | `response.completed` |
 | Chat Completions | `messages`、`max_tokens` 或 `max_completion_tokens` | `choices[0].message.content` | `choices[0].delta.content` | `[DONE]` |
 
-两种协议的非流式成功响应都可通过 `X-Usage-ID` 查收据。流式请求用[用量列表](#用量列表分页与对账)核对。
+两种协议的非流式成功响应都可通过 `X-Usage-ID` 查收据。流式请求可[按请求号查询](#按请求号查询同步用量)，未传号时用[用量列表](#用量列表分页与对账)核对。
 
 <a name="qwen-同步超时"></a>
 
 ### 生成模型同步超时
 
-| `model` | Chat 和 Responses 的同步时限 |
-|---|---|
-| `Qwen3.5-9B-FP8-POA` | 60 秒 |
-| `Qwen4-35B-A3B-Lite-EDL` | 120 秒 |
+下面是这版模型配置的时限。请以当前服务 `GET /maas/v1/models/{model_id}` 返回的模型详情为准。
 
-MaaS 调用 GPUStack 时开始计时，时限为 `min(max_runtime_s, 120)` 秒。`max_runtime_s` 由服务端为每个模型配置。流式请求从建立上游连接到读完响应共用这段时间，收到分片不会重新计时。
+| 模型 | 两种协议的总执行时限 | 流式首次正文 | 流式正文停顿 |
+|---|---:|---:|---:|
+| `Qwen3.5-9B-FP8-POA` | 60 秒 | 30 秒 | 30 秒 |
+| `Qwen4-35B-A3B-Lite-EDL` | 300 秒 | 120 秒 | 120 秒 |
+
+MaaS 调用 GPUStack 时开始计算总时限，包含建立连接、发送输入、等待和读取结果。非流式请求可以用完整段时间等待最终响应。流式请求还要满足两个条件。
+
+1. 在首次正文时限内收到第一段非空文本。等待响应头也计时。
+2. 此后，每段非空正文都会重新计算停顿时限，直到收到终态。心跳、角色声明和空文本都不能延长等待。总时限始终从原来的起点计算。
+
+例如，Qwen4 在第 260 秒收到正文后，最多再等 40 秒。客户端可读 `limits.execution_timeout_seconds` 获取总时限，在所用入口的 `streaming_timeouts` 中查看 `first_output_seconds` 和 `idle_seconds`。旧版目录可能省略分段时限。
 
 客户端设置总超时时，请在模型时限之外为上传、等待准入和网络传输留出余量。输入处理和生成都耗时。若请求经常接近时限，可减少图片或历史消息，或调低 Chat 的 `max_completion_tokens`、Responses 的 `max_output_tokens`。
 
@@ -74,7 +81,9 @@ MaaS 调用 GPUStack 时开始计时，时限为 `min(max_runtime_s, 120)` 秒�
 | 非流式，或流式尚未开流 | HTTP 503，`error.code=UNKNOWN_BACKEND_ACTIVITY` |
 | 已开流且连接仍可写 | HTTP 状态仍为 200。Chat 的事件包含 `error.code=UNKNOWN_BACKEND_ACTIVITY`，Responses 的事件包含 `type=error` 和 `code=UNKNOWN_BACKEND_ACTIVITY` |
 
-超时或未收到结束标记就断流时，请保留请求 ID 和时间，先[核对收据](#用量列表分页与对账)。同步请求没有幂等去重，自动重发可能重复执行。
+超时错误可带 `timeout_phase`，值为 `connect`、`first_output`、`idle` 或 `total`。Chat 从 `error` 对象读取，Responses 开流后从错误事件顶层读取。建连失败且明确未派发时，按[重试规则](#同步推理的-429-和-503)处理。
+
+结果未确认或未收到结束标记就断流时，请保留请求号和时间，先[核对收据](#用量与收据)。同步请求没有幂等去重，自动重发可能重复执行。
 
 <a name="1-接入信息"></a>
 
@@ -117,7 +126,7 @@ Authorization: Bearer <MAAS_API_KEY>
 
 - JSON 请求使用 `Content-Type: application/json`。上传文件直接发送原始字节。
 - 路径和模型名区分大小写。只有任务详情支持 `usage_type` 与 `include_result`。用量列表支持[筛选和分页](#用量列表分页与对账)，两个单条收据接口均不接受查询参数。
-- 排查问题时保留响应头 `X-Request-ID`。同步推理不支持幂等重放。异步 `/maas/v1/ocr` 在缺少 `Idempotency-Key` 时可用请求头 `X-Request-ID` 作为备用幂等键。
+- 请分别保存调用方发出的**请求头** `X-Request-ID`（可选，用于[查询同步用量](#按请求号查询同步用量)）和 MaaS 独立生成的**响应头** `X-Request-ID`（用于排障）。禁止在请求号中写入凭据、用户信息或订单明文。异步 [`/maas/v1/ocr`](CONSUMER-OCR.md#当前异步接口) 在缺少 `Idempotency-Key` 时可能将该请求头的值保存为任务幂等键。
 - 任务和收据的时间使用带时区的 ISO 8601 字符串。示例中的标识、用量与耗时仅用于展示格式。
 - 代理错误可能返回 HTML。先检查 HTTP 状态和 `Content-Type`，再解析响应体。
 
@@ -141,6 +150,7 @@ Authorization: Bearer <MAAS_API_KEY>
 | GET | `/maas/v1/models/{model_id}` | 200 | [查询模型详情](#模型详情)，兼容 OpenAI SDK 的 `models.retrieve()` |
 | GET | `/maas/v1/usages` | 200 | 按时间范围与游标分页查询最终用量收据 |
 | GET | `/maas/v1/usages/{ident}` | 200 | 按计量 ID 查询单条最终用量收据 |
+| GET | `/maas/v1/usage-requests/{request_id}` | 200 | [按调用方请求号查询同步计量状态及收据](#按请求号查询同步用量) |
 | GET | `/maas/v1/tasks/{ident}/usage` | 200 | 按任务 ID 查询单条最终用量收据 |
 
 OpenAI 客户端可将 `base_url` 设为 `<MaaS 入口>/maas/v1`，使用现有 Bearer 凭据调用 `client.models.list()`。返回的 `data[].id` 是对外模型名，可直接用于该模型支持的推理接口。列表按 ID 排序，无匹配模型时返回 `{"object":"list","data":[]}`。每项的 `object` 为 `model`，`created` 为 GPUStack 提供的 Unix 秒时间戳，`owned_by` 为上游报告的所有者。
@@ -173,8 +183,8 @@ print(detail.id, detail.model_extra["endpoints"], detail.model_extra["limits"])
 | 字段 | 读取方式 |
 |---|---|
 | `input`、`output_formats` | 支持的输入类型和输出格式。 |
-| `limits` | 已确认的限制和默认值。`max_request_bytes` 限制完整 JSON 请求体，`max_total_image_bytes` 限制解码后图片的合计字节数。时间单位为秒。上下文长度 `context_window_tokens` 是输入与输出合计可用的 token 数。字段缺失时不能假设无限制。 |
-| `endpoints` | 每个键是可调用的完整 POST 路径。`mode` 表示同步或异步，`streaming` 表示是否允许 `stream=true`。各入口的 `required` 与 `optional` 分别列出必填字段和可调选项。点号表示嵌套字段，例如 `text.format` 写成 `{"text":{"format":{"type":"json_object"}}}`。 |
+| `limits` | 已确认的限制和默认值。`max_request_bytes` 限制完整 JSON 请求体，`max_total_image_bytes` 限制解码后图片的合计字节数。时间单位为秒。上下文长度 `context_window_tokens` 是输入与输出合计可用的 token 数。字段缺失时不能假设无限制。Qwen4 的详情省略 `limits.max_output_tokens`，仍可在请求中指定输出上限。引擎按[剩余上下文](MULTIMODAL.md#单次请求的输出预算)校验。 |
+| `endpoints` | 每个键是可调用的完整 POST 路径。`mode` 表示同步或异步，`streaming` 表示是否允许 `stream=true`。`streaming_timeouts` 见[生成模型同步超时](#生成模型同步超时)。各入口的 `required` 与 `optional` 分别列出必填字段和可调选项。点号表示嵌套字段，例如 `text.format` 写成 `{"text":{"format":{"type":"json_object"}}}`。 |
 | `exactly_one_of`、`at_most_one_of` | 在对应入口的必填条件之外，前者要求组内恰好传一个有效值，后者允许至多一个。 |
 | `task_result` | 仅异步模型提供。用提交返回的任务 ID 替换 `path` 中的 `{ident}`，通过 GET 查询。成功时按 `result_pointer` 读取内联结果，未内联时按[文件下载流程](#文件上传与下载)处理。 |
 
@@ -342,7 +352,7 @@ UNKNOWN不是任务查询的 status，而是内部远端活动状态；任务可
 | 项目 | 限制或行为 |
 |---|---|
 | 请求体 | Chat、Responses、`/maas/v1/ocr` 和 `/maas/v1/tasks` 的整个 JSON 请求体默认最多 20 MiB，包含 Base64 编码开销。任务使用 URL 或 `artifact_id` 时上限相同 |
-| 图片 | PNG/JPEG，解码后的文件默认最多 10 MiB，每张最多 2,000 万像素。`Qwen4-35B-A3B-Lite-EDL` 的 Chat 和 Responses 每次请求最多 60 张，解码后合计不超过 10 MiB |
+| 图片 | `Qwen4-35B-A3B-Lite-EDL` 的 Chat 和 Responses [每张最多 600 万像素](MULTIMODAL.md#限制与错误)，每次最多 60 张，解码后合计不超过 10 MiB。OCR 和文档解析的单张 PNG/JPEG 最多 2,000 万像素，文件默认最多 10 MiB |
 | PDF | 无加密 PDF，1–10 页。文件上传或 `document_url` 下载最多 90 MiB，URL 下载总时限 10 秒。`document_base64` 解码后默认最多 10 MiB |
 | 并发 | 见[生成模型的并发额度](RESPONSES.md#模型与额度)。同步额度满时可能返回 `429 SYNC_CAPACITY`。异步队列满时返回 `429 QUEUE_FULL`，排队时间计入任务总期限 |
 | 输入及结果文件 | 默认分别从上传或创建时起保留 24 小时，过期下载返回 410。活动任务引用保护只影响清理，不延长客户下载期限 |
@@ -394,7 +404,7 @@ UNKNOWN不是任务查询的 status，而是内部远端活动状态；任务可
 
 Chat 和 Responses 没有幂等去重，重发可能重复执行并产生多笔用量。建议关闭 SDK 按状态码自动重试的功能（OpenAI Python SDK 设置 `max_retries=0`）。
 
-**可自动重试的情况**　非流式或开流前收到 MaaS 的 JSON 错误时，先检查 `error.retryable`。只有它为 `true`，且 HTTP 状态和 `error.code` 匹配下表中的同一行，才可自动重试。这四种情况均未向推理后端发送请求。
+**可自动重试的情况**　非流式或开流前收到 MaaS 的 JSON 错误时，先检查 `error.retryable`。只有它为 `true`，且 HTTP 状态和 `error.code` 匹配下表中的同一行，才可自动重试。下列情况均未向推理后端发送请求。
 
 | HTTP | `error.code` | 发生了什么 | 客户端处理 |
 |---|---|---|---|
@@ -402,6 +412,7 @@ Chat 和 Responses 没有幂等去重，重发可能重复执行并产生多笔�
 | 429 | `SYNC_CONTROLLER_CAPACITY` | MaaS 同步入口已满 | 降低并发，退避重试 |
 | 503 | `CAPACITY_UNAVAILABLE` | 当前没有有效执行额度，例如模型刚启动，额度尚未更新 | 退避重试，持续失败时联系管理员 |
 | 503 | `AUTH_UNAVAILABLE` | 鉴权服务暂不可用 | 退避重试 |
+| 503 | `UPSTREAM_CONNECT_FAILED` | MaaS 未能与 GPUStack 建立连接，确定未发出推理请求 | 退避重试 |
 
 **退避示例**　首次失败后，在业务总时限内最多重试 3 次，依次等待 1、2、4 秒，每次再加少量随机延迟，避免多个客户端同时重试。若收到 `Retry-After`，至少等到指定时间。服务不保证返回该响应头。每次失败都重新判断，超过时限或不再满足条件就停止。
 
@@ -418,7 +429,7 @@ Chat 和 Responses 没有幂等去重，重发可能重复执行并产生多笔�
 
 **兼容旧版服务**　旧版可能对 `SERVICE_UNAVAILABLE` 返回 `retryable=true`。此时仍按错误码停止自动重试，以免重复执行和计量。
 
-**结果不明时**　请求发出后超时、断流、收到代理错误页或未识别的错误，都不要自动重发或切换协议重发。[已开流的错误](#生成模型同步超时)可能仍是 HTTP 200。保留请求 ID、模型名和时间，先[核对收据](#用量列表分页与对账)，必要时联系管理员。未查到收据也不能证明请求未执行。
+**结果不明时**　请求发出后超时、断流、收到代理错误页或未识别的错误，都不要自动重发或切换协议重发。[已开流的错误](#生成模型同步超时)可能仍是 HTTP 200。保留请求号、模型名和时间，先[核对收据](#用量与收据)，必要时联系管理员。未查到收据也不能证明请求未执行。
 
 ### 查询、异步任务与文件的 429 和 503
 
@@ -438,13 +449,14 @@ Chat 和 Responses 没有幂等去重，重发可能重复执行并产生多笔�
 
 ## 用量与收据
 
-成功执行生成一笔最终收据。维护探针不计量。MaaS 提供使用量，扣费由接入方处理。
+每次适用计量的成功执行生成一张最终收据。维护探针不计量。MaaS 提供使用量，扣费由接入方处理。
 
 | 已有信息 | 查询接口 |
 |---|---|
 | 非流式成功响应头 `X-Usage-ID` | `GET /maas/v1/usages/{ident}` |
+| 同步推理时发出的 `X-Request-ID` | [`GET /maas/v1/usage-requests/{request_id}`](#按请求号查询同步用量)，含流式 |
 | 异步任务 ID | `GET /maas/v1/tasks/{ident}/usage` |
-| 流式请求、响应头丢失或批量对账 | `GET /maas/v1/usages`，按入账时间、模型及来源筛选 |
+| 无请求号且丢失收据 ID，或批量对账 | `GET /maas/v1/usages`，按入账时间、模型及来源筛选 |
 
 token 是模型处理文本和图片的计量单位。`Qwen3.5-9B-FP8-POA` 和 `Qwen4-35B-A3B-Lite-EDL` 的 Chat 与 Responses 都使用 `TextChatUsage` 收据，只记录输入和输出 token。按模型查询时，结果包含该模型两种协议的收据。`Qwen4-35B-A3B-Lite-EDL` 的图片用量计入输入 token。
 
@@ -454,11 +466,49 @@ token 是模型处理文本和图片的计量单位。`Qwen3.5-9B-FP8-POA` 和 `
 - 同步单图 OCR 成功时响应头 `X-Usage-ID` 可用于 `GET /maas/v1/usages/{计量ID}` 查询；原 OCR/Chat 响应体不变。
 - `successful_images`（单图）与 `successful_pages`（文档）为成功数量，`tokens` 只反映真实上游报告；未上报或无效时 `input_tokens` / `output_tokens` 为 `null` 且 `tokens.status=unavailable`，不代表 0 或免费。
 - 结果文件过期不清理收据；账本表当前无自动 TTL。历史旧任务不补账，没有最终收据时返回 `404/USAGE_NOT_AVAILABLE`（`/tasks/{ident}/usage` 任务本身不存在时返回 `404/NOT_FOUND`）。跨 project 不可见。
-- 同步没有持久幂等；重复成功推理会有新收据。如需对账或补齐同步请求响应丢失后的账目，请调用 `GET /maas/v1/usages` 按时间范围和游标分页拉取全部最终收据；`GET /maas/v1/usages/{ident}` 与 `GET /maas/v1/tasks/{ident}/usage` 始终返回完整收据，不再支持 `usage_type` 参数。
+
+**流式 Chat 的用量分片与收据可能不同。** 设置 `stream_options.include_usage=true` 时，MaaS 在 `[DONE]` 前透传上游最后一个独立用量分片（如有）。只有 `choices=[]` 且含 `usage` 键的分片才算独立报告，`usage: null` 也计一次。收据只采信生成结束后、`[DONE]` 前的唯一独立报告。提前、重复或流内非空字符串响应 ID 冲突时，收据标记 `tokens.status=unavailable` 和 `UPSTREAM_USAGE_INVALID`。即使收到了计数，对账也以收据为准。
+
+### 按请求号查询同步用量
+
+本节适用于已启用请求号关联和查询的 MaaS 入口。需要在断流、超时或丢失响应头后核对某次推理时，请在发送前生成并保存随机请求号。Chat、Responses 和同步单图 OCR 均支持。**不传号仍正常推理和计量。** 异步提交不建立用量关联，请按任务 ID 查收据。
+
+下面的第一条 `curl` 会发起一次真实推理。第二条只查询该号的计量状态。使用 OpenAI Python SDK 时，先用 `client.with_options(max_retries=0)` 关闭客户端自动重试，再在推理方法的 `create(...)` 中传入 `extra_headers={"X-Request-ID": request_id}`。
+
+```bash
+request_id=$(python3 -c 'import uuid; print(uuid.uuid4().hex)')
+curl -sS -N -H "Authorization: Bearer ${MAAS_API_KEY}" \
+  -H "Content-Type: application/json" -H "X-Request-ID: ${request_id}" \
+  -d '{"model":"Qwen3.5-9B-FP8-POA","messages":[{"role":"user","content":"只回答 OK"}],"stream":true}' \
+  "${MAAS_BASE_URL}/maas/v1/chat/completions"
+curl -sS -H "Authorization: Bearer ${MAAS_API_KEY}" \
+  "${MAAS_BASE_URL}/maas/v1/usage-requests/${request_id}"
+```
+
+- **请求头**　只关联一个 `X-Request-ID`。去掉首尾空格和水平制表符后，须完整匹配 `[A-Za-z0-9][A-Za-z0-9._-]{0,127}`，区分大小写。空值、同名多头、逗号合并值或格式不符只跳过关联。请确认代理原样转发。同步接口不使用 `X-Client-Request-Id`、`Idempotency-Key` 或正文 `request_id` 代替。
+- **安全**　边缘错误日志和外部代理可能记录完整查询路径。只用无业务含义的随机号，在调用方保存订单映射。若曾误传敏感信息，请勿用该值查询。
+- **同号多笔**　同一项目可用其他有效凭据查询。同步调用不按请求号或幂等键去重。每次受理独立返回一项，请勿给所有请求填固定值，否则定位最新调用可能需要翻过大量历史记录。
+
+HTTP 200 返回 `items`、`has_more` 和 `next_cursor`。每项的 `source_type` 固定为 `sync`。`created_at` 是建立关联的 UTC 时间，只用于辅助核查。`model` 沿用收据的模型名，来源缺失时为 `null`。见 [OpenAPI](OPENAPI.md#用量查询) 的同号多笔示例。
+
+| `status` | `usage` | 处理方式 |
+|---|---|---|
+| `pending` | `null` | 已受理，稍后重查 |
+| `final` | 完整收据 | 已提交，按 `usage.id` 去重。若 `tokens.status=unavailable`，先挂起按 token 计价的账目 |
+| `no_usage` | `null` | 已确认不出收据，如明确拒绝、未启动或按兼容规则免计量的 OCR 透传 |
+| `unknown` | `null` | 执行结果或计量依据无法确认。保留记录待核查，不能视为零用量或自动重发 |
+
+只支持 `limit`（1–500，默认 100）和 `cursor`。按关联行号升序返回，将 `next_cursor` 原样传给同项目同号的下次查询。有效游标后无记录返回 200 空列表，末页为 `has_more=false`、`next_cursor=null`。较早受理的记录可能晚提交，状态也会更新。刷新请从首页重查，批量对账用下方的用量列表。
+
+**首页 `404 NOT_FOUND` 不能证明未执行。** 还在等待受理、未收到有效号、启用关联前的调用或跨项目查询均可能查无记录。入口可直接拒绝非规范路径或错误方法（404）、未知参数（400）。应用校验到请求号格式不符、非法或重复参数、错用游标时返回 `422 INPUT_INVALID`。查询成功和失败均设置 `Cache-Control: no-store`。
 
 ### 用量列表分页与对账
 
-`GET /maas/v1/usages` 按入账时间与计量 ID 升序（`created_at ASC, id ASC`）返回当前 project 的最终收据，适合定时增量对账以及在同步调用断连丢失 `X-Usage-ID` 后补查：
+`GET /maas/v1/usages` 按账本行的 `created_at` 和计量 ID 升序（`created_at ASC, id ASC`）返回当前项目的最终收据，可按时段核对项目用量，也可在同步响应丢失 `X-Usage-ID` 后补查。
+
+**时间窗口按账本行的创建时间筛选。** 收据的 `recorded_at` 是应用构造收据的时间，两者可能跨日。请按收据 `id` 去重保存，再按约定账期归集。不要用 `recorded_at` 再次过滤已拉到的收据或自行构造游标。
+
+并发写入时，较早创建的记录可能在翻页后才提交。定时对账应重叠查询相邻时段并按收据 `id` 去重。单次遍历不能保证读到所有迟提交的收据。
 
 - `start_time` / `end_time`：带时区偏移的 ISO-8601 时间（半开区间 `[start_time, end_time)`，`created_at >= start_time` 且 `created_at < end_time`）。
 - `source_type`：可选 `task` 或 `sync`。
@@ -473,7 +523,7 @@ curl -H "Authorization: Bearer ${MAAS_API_KEY}" \
 
 ### 按计量类型查询（仅任务详情）
 
-仅任务详情 `GET /maas/v1/tasks/{ident}` 支持 `usage_type` 可选参数（`images` / `pages` / `tokens`）；三个专用用量接口都返回完整收据，不能传 `usage_type`。列表支持前述筛选和分页参数，单条收据查询不接受查询参数。
+仅任务详情 `GET /maas/v1/tasks/{ident}` 支持 `usage_type` 可选参数（`images` / `pages` / `tokens`）。其他用量查询均不接受 `usage_type`，单条收据查询不接受查询参数。
 
 | 查询参数 | HTTP 200 `usage` 示例 |
 | --- | --- |

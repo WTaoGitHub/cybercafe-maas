@@ -34,11 +34,11 @@
 | `model` 完整名称 | 文本 | 多图与 Schema | 每个就绪实例的并发 | 每个请求的上下文（token） | `max_output_tokens` 请求参数最大值 |
 |---|---|---|---|---:|---:|
 | `Qwen3.5-9B-FP8-POA` | 支持 | 不支持 | 与 Chat 共用 20 路 | 2,048 | 2,048 |
-| `Qwen4-35B-A3B-Lite-EDL` | 支持 | 支持 | 与 Chat 共用 2 路 | 33,792 | 8,192 |
+| `Qwen4-35B-A3B-Lite-EDL` | 支持 | 支持 | 与 Chat 共用 2 路 | 33,792 | 由引擎按实际输入计算 |
 
 - 就绪实例是已加载模型、可以接单的推理服务。`Qwen4-35B-A3B-Lite-EDL` 有一个就绪实例时可同时处理两笔请求。同一模型的流式和非流式请求共享额度，满载时可能返回 `429 SYNC_CAPACITY`。
 - token 是模型处理文本和图片时使用的计量单位。每个请求的输入和输出共用上下文，并发请求各自计算。表中是当前部署参数，实际容量随实例就绪状态和运维设置变化。
-- `Qwen4-35B-A3B-Lite-EDL` 要留足 8,192 token 输出，图片、文字和消息模板合计最多可占 25,600 token。见[60 张图的预算示例](MULTIMODAL.md#单次请求的输出预算)。
+- `Qwen4-35B-A3B-Lite-EDL` 支持正整数，默认 512。引擎要求输入（含图片、文字和消息模板）与申请的输出之和不超过 33,784 token，另预留 8 个位置。收到提示上下文不足的 `400 UPSTREAM_REJECTED` 时，请缩短输入或降低申请值。见[60 张图的预算示例](MULTIMODAL.md#单次请求的输出预算)。
 - `Qwen3.5-9B-FP8-POA` 的输入包含指令、历史消息和聊天模板。输入不足 2048 token 时，引擎按 `min(请求上限, 2048 - 输入 token 数)` 限制输出。输入 1800 token 时，默认上限 512 会缩至 248。响应中的 `max_output_tokens` 可回显调整后的上限，实际输出量见 `usage.output_tokens`。输入达到或超过 2048 token 时返回 `400 UPSTREAM_REJECTED`，请求上限超过 2048 时返回 `422 SYNC_INPUT`。
 - 通过 `GET /maas/v1/models` 查看已授权的模型。也可使用 Chat，见 [`Qwen3.5-9B-FP8-POA` 的文本示例](TEXT.md#文本-chat)和 [`Qwen4-35B-A3B-Lite-EDL` 的多图示例](MULTIMODAL.md#chat-completions)。表中两款模型均不通过异步任务接口提交。
 
@@ -145,11 +145,11 @@ SDK 传递扩展字段时使用 `extra_body`，例如 `extra_body={"seed": 42}`�
 | `failed` | `response.failed` | 本次失败，不产生成功收据 |
 | 超时且结果未确认时返回 `503 UNKNOWN_BACKEND_ACTIVITY` | 开流前同非流式，开流后收到 `error` 或断流 | 保留请求 ID 和时间，先核对已入账收据。服务端可能已完成，重发可能重复计量 |
 
-[同步时限](README.md#生成模型同步超时)按模型区分，`Qwen3.5-9B-FP8-POA` 为 60 秒，`Qwen4-35B-A3B-Lite-EDL` 为 120 秒。流式和非流式相同，收到分片不会延长时限。
+[同步时限](README.md#生成模型同步超时)按模型区分，`Qwen3.5-9B-FP8-POA` 为 60 秒，`Qwen4-35B-A3B-Lite-EDL` 为 300 秒。两款模型的流式首次正文和后续正文停顿分别限 30 秒和 120 秒。流式和非流式共用同一总时限，收到分片不会延长总时限。
 
 `Qwen3.5-9B-FP8-POA` 和 `Qwen4-35B-A3B-Lite-EDL` 达到输出上限时，Responses 与 Chat 的 `finish_reason=length` 一样按实际用量计量。响应仍为 `incomplete`，请勿把截断的正文当作完整 JSON 解析。上游用量缺失或无效时，收据标记 `tokens.status=unavailable`，不估算用量。
 
-非流式正常完成或因输出上限截断时，从响应头读取 `X-Usage-ID`，赋给下方的 `USAGE_ID`。流式在发送对应终态事件前入账，不返回此响应头，用第二条命令按来源和模型查列表。
+非流式正常完成或因输出上限截断时，从响应头读取 `X-Usage-ID`，赋给下方的 `USAGE_ID`。流式在发送对应终态事件前入账，不返回此响应头。可用调用方发送的 `X-Request-ID` [按请求号查询](README.md#按请求号查询同步用量)，或用第二条命令按来源和模型查列表。
 
 ```bash
 curl -sS -H "Authorization: Bearer ${MAAS_API_KEY}" "${MAAS_BASE_URL}/maas/v1/usages/${USAGE_ID}"

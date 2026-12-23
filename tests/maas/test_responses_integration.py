@@ -8,6 +8,7 @@ import httpx
 from PIL import Image
 import pytest
 
+from maas_platform.errors import ServiceError
 from maas_platform.metering import persist, receipt
 from maas_platform.model_ids import PUBLIC_MODEL_IDS
 from maas_platform.recovery import probe_registered_models
@@ -150,7 +151,7 @@ def test_authorized_default_thinking_and_receipt(models, stream, requested, name
     payload = {**REQUEST, 'model': requested, 'stream': stream}
     if name != MODEL:
         payload.update(input=[{'role': 'user', 'content': [{'type': 'input_text', 'text': 'Check.'}] + [image()] * 60}],
-                       text={'format': SCHEMA}, max_output_tokens=8192, seed=42)
+                       text={'format': SCHEMA}, max_output_tokens=8193 if name == VISION_CHAT_MODEL else 8192, seed=42)
         assert len(json.dumps(payload)) > 65536
 
     def upstream(req):
@@ -169,6 +170,7 @@ def test_authorized_default_thinking_and_receipt(models, stream, requested, name
         assert body['reasoning'] == {'effort': 'none'} and 'chat_template_kwargs' not in body
     else:
         assert body['chat_template_kwargs'] == {'enable_thinking': False}
+        assert body['max_output_tokens'] == payload['max_output_tokens']
         assert body['input'] == payload['input'] and body['text'] == payload['text']
     if stream:
         assert 'x-usage-id' not in r.headers and r.headers['x-accel-buffering'] == 'no'
@@ -317,7 +319,7 @@ def test_message_roles_checked_before_admission(models, stream):
     (None, 'UPSTREAM_USAGE_ABSENT'),
     ({**USAGE, 'total_tokens': 31}, 'UPSTREAM_USAGE_INVALID'),
 ])
-def test_output_limit_records_one_success(models, stream, name, usage, reason):
+def test_output_limit_records_one_success(models, stream, name, usage, reason, trace_rows):
     client, service = models
     # An incomplete structured output must remain truncated, even when metered.
     obj = result('incomplete', usage=usage, text='{"' if name == VISION_CHAT_MODEL else 'O')
@@ -329,6 +331,9 @@ def test_output_limit_records_one_success(models, stream, name, usage, reason):
         payload['max_output_tokens'] = 1
     r = client.post(PATH, json=payload, headers=headers())
     assert r.status_code == 200
+    summary, = trace_rows('sync_settled')
+    assert summary['terminal'] and summary['receipt'] == 'written' and summary['outcome'] == 'SUCCEEDED'
+    assert summary['commit'] == 'ack' and summary['sync_state'] == 'COMPLETED'
     if stream:
         # reply() deliberately sends two terminal events. Only the first counts.
         _, _, terminal = records(r)
@@ -362,7 +367,7 @@ def test_output_limit_records_one_success(models, stream, name, usage, reason):
     (VISION_CHAT_MODEL, 'incomplete', {'reason': 'content_filter'}),
     (VISION_MODELS[1], 'incomplete', {'reason': 'max_output_tokens'}),
 ])
-def test_terminal_non_success(models, stream, name, status, details):
+def test_terminal_non_success(models, stream, name, status, details, trace_rows):
     client, service = models
     obj = result(status)
     obj['incomplete_details'] = details
@@ -370,6 +375,9 @@ def test_terminal_non_success(models, stream, name, status, details):
     mock_upstream(client, lambda req: reply(json.loads(req.content), obj))
     r = client.post(PATH, json={**REQUEST, 'model': name, 'stream': stream}, headers=headers())
     assert r.status_code == 200 and 'private failure' not in r.text
+    summary, = trace_rows('sync_settled')
+    assert summary['terminal'] and summary['receipt'] == 'not_written' and summary['outcome'] == 'REJECTED'
+    assert summary['commit'] == 'ack' and summary['sync_state'] == 'COMPLETED'
     end = records(r)[-1]['response'] if stream else r.json()
     assert end['model'] == PUBLIC_MODEL_IDS.get(name, name)
     assert end['status'] == status and end['usage'] == USAGE and 'x-usage-id' not in r.headers
@@ -472,3 +480,50 @@ def test_openai_sdk(models, stream, status, name):
             assert obj.text.format.type == 'json_object'
         if status == 'incomplete':
             assert obj.incomplete_details.reason == 'max_output_tokens'
+
+
+def test_hidden_vision_model_keeps_its_output_limit():
+    body = dict(REQUEST, model=VISION_MODELS[1], max_output_tokens=8192)
+    assert responses_input(body, 1024)['max_output_tokens'] == 8192
+    with pytest.raises(ServiceError) as exc:
+        responses_input(dict(body, max_output_tokens=8193), 1024)
+    assert exc.value.status == 422 and exc.value.param == 'max_output_tokens'
+
+
+@pytest.mark.parametrize('stream', [True, False])
+@pytest.mark.parametrize('path', [CHAT, PATH])
+def test_q4_engine_decides_context_budget(models, path, stream):
+    client, service = models
+    chat = path == CHAT
+    payload = dict(BODY if chat else REQUEST, model=PUBLIC_MODEL_IDS[VISION_CHAT_MODEL], stream=stream)
+    field = 'max_tokens' if chat else 'max_output_tokens'
+    payload[field] = 33792
+
+    def upstream(req):
+        assert json.loads(req.content)[field] == 33792
+        error = {'message': 'request exceeds the context window: private detail'} if chat else {
+            'code': 'context_length_exceeded', 'message': 'private detail'}
+        return httpx.Response(400, json={'error': error})
+
+    mock_upstream(client, upstream)
+    reply = client.post(path, headers=headers(), json=payload)
+    assert reply.status_code == 400
+    error = reply.json()['error']
+    assert error['code'] == 'UPSTREAM_REJECTED' and not error['retryable']
+    assert 'Context window exceeded' in error['message'] and 'private' not in reply.text
+    assert 'x-usage-id' not in reply.headers
+    with service.db.transaction() as c:
+        assert c.execute('SELECT state, outcome FROM sync_activity').fetchall() == [
+            {'state': 'COMPLETED', 'outcome': 'REJECTED'}]
+        assert not c.execute('SELECT 1 FROM sync_usage_events').fetchone()
+
+
+@pytest.mark.parametrize('stream', [True, False])
+def test_q4_unrelated_400_stays_generic(models, stream):
+    client, _ = models
+    for raw in (b'other', b'{"error":null}', b'{"error":{"message":"private"}}',
+                b'{"error":{"code":"context_length_exceeded","message":"' + b'x' * 5000 + b'"}}'):
+        mock_upstream(client, lambda _: httpx.Response(400, content=raw))
+        r = client.post(PATH, headers=headers(), json=dict(REQUEST, model=VISION_CHAT_MODEL, stream=stream))
+        assert r.status_code == 400
+        assert r.json()['error']['message'] == 'Inference rejected by upstream'

@@ -1,7 +1,6 @@
 """A 3-10-3 topology against real PostgreSQL, with held upstream HTTP calls."""
 import asyncio
 import json
-import logging
 from threading import Event
 import time
 
@@ -10,6 +9,7 @@ import psycopg
 import pytest
 
 from maas_platform.capacity import ready_replica_budget
+from maas_platform.capacity_trace import Decisions
 from maas_platform.capacity_admission import configuration
 from maas_platform.capacity_observe import publish
 from maas_platform.controller_capacity import local_slots
@@ -17,6 +17,11 @@ from maas_platform.sync_ingress import SyncIngress
 from maas_platform.worker import Worker
 from test_capacity import topology
 from test_integration import env, headers, submit
+
+
+def assert_empty_claim(service):
+    with Decisions() as decisions:
+        assert service.claim(decisions=decisions) is None
 
 
 @pytest.mark.parametrize('meminfo', ['MemFree: 2097152 kB\nMemAvailable: 16777216 kB', None])
@@ -45,8 +50,7 @@ def test_local_slots_reports_memory_or_descriptor_limit(monkeypatch, meminfo):
     assert local_slots(128 * mib, 1) == (0, 'file_descriptors')
 
 
-def test_automatic_capacity_scales_actual_dispatch_without_reconfiguration(env, tmp_path, monkeypatch, caplog):
-    caplog.set_level(logging.INFO, logger="uvicorn.error.capacity_admission")
+def test_automatic_capacity_scales_actual_dispatch_without_reconfiguration(env, tmp_path, monkeypatch, trace_rows):
     client, service, settings, auth, _ = env
     raw, catalog, native = topology(10)
     workers, models, instances, routes, targets = native
@@ -150,7 +154,7 @@ def test_automatic_capacity_scales_actual_dispatch_without_reconfiguration(env, 
         holds = []
         try:
             await asyncio.wait_for(first.wait(), 12)
-            assert service.claim() is None
+            assert_empty_claim(service)
             for worker in workers.values():
                 worker['unreachable'] = False
             high = await observe(29)
@@ -158,9 +162,8 @@ def test_automatic_capacity_scales_actual_dispatch_without_reconfiguration(env, 
             assert [high['pools'][name]['total'] for name in names] == [12, 9, 8]
             await asyncio.wait_for(peak.wait(), 15)
             assert [sent.count(f'upstream-{ident}') for ident in (1, 2, 3)] == [9, 7, 6]
-            assert service.claim() is None
-            gates = [json.loads(r.getMessage().removeprefix('capacity_admission '))
-                     for r in caplog.records if r.getMessage().startswith('capacity_admission ')]
+            assert_empty_claim(service)
+            gates = trace_rows('capacity_admission')
             assert any(event['gate'] == 'async_claim' and event['model'] == c
                        and event['decision'] == 'CAPACITY_REDUCED' and event['task_id']
                        and event['global_async'] == [22, 22]
@@ -188,11 +191,10 @@ def test_automatic_capacity_scales_actual_dispatch_without_reconfiguration(env, 
             with service.db.transaction() as db:
                 generation = db.execute('SELECT generation FROM capacity_snapshot').fetchone()['generation']
             blocked = sync(c)
-            assert blocked.status_code == 429 and service.claim() is None and len(sent) == 22
-            gates = [json.loads(r.getMessage().removeprefix('capacity_admission '))
-                     for r in caplog.records if r.getMessage().startswith('capacity_admission ')]
-            transports = [json.loads(r.getMessage().removeprefix('capacity_transport '))
-                          for r in caplog.records if r.getMessage().startswith('capacity_transport ')]
+            assert blocked.status_code == 429 and len(sent) == 22
+            assert_empty_claim(service)
+            gates = trace_rows('capacity_admission')
+            transports = trace_rows('capacity_transport')
             sync_acceptance = next(e for e in gates if e['gate'] == 'sync' and e['decision'] == 'authorized'
                                    and e['request_id'] == admitted.headers['X-Request-ID'])
             assert any(e['gate'] == 'sync' and e['attempt_ref'] == sync_acceptance['attempt_ref']

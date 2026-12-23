@@ -274,7 +274,7 @@ def sync_client(request, tmp_path):
     ingress = app.state.sync_ingress
     ingress.service.db = MagicMock()
     ingress.service.expire_sync = Mock()
-    ingress.finish = Mock(return_value=False)
+    ingress.finish = Mock(return_value='committed')
     upstream = Mock()
     ingress.client_factory = lambda **kw: httpx.AsyncClient(transport=httpx.MockTransport(upstream), **kw)
     return path, spec, client, ingress, upstream
@@ -285,7 +285,7 @@ def sync_http(sync_client):
     path, spec, client, ingress, upstream = sync_client
     op = spec['paths'][path]['post']
 
-    def check(body, status, code):
+    def check(body, status, code, phase=None):
         response = client.post(path, json=body)
         assert response.status_code == status, response.text
         media = resolve(spec, op['responses'][str(status)])['content']['application/json']
@@ -298,6 +298,8 @@ def sync_http(sync_client):
         example = media['examples'][code]['value']['error']
         # The message and generated request ID can differ across failures with the same code.
         assert error['message'] and error['request_id']
+        if phase:
+            example = {**example, 'timeout_phase': phase}
         assert {**example, 'message': error['message'], 'request_id': error['request_id']} == error
 
     body = {'messages': [{'role': 'user', 'content': 'test'}]} if path == CHAT else {'input': 'test'}
@@ -369,7 +371,7 @@ def test_sync_error_examples_and_retry_hints():
     for path in (CHAT, RESPONSES):
         validate_sync_errors(spec, path)
         op = spec['paths'][path]['post']
-        for code in ('SYNC_CAPACITY', 'SYNC_CONTROLLER_CAPACITY', 'AUTH_UNAVAILABLE', 'CAPACITY_UNAVAILABLE'):
+        for code in ('SYNC_CAPACITY', 'SYNC_CONTROLLER_CAPACITY', 'AUTH_UNAVAILABLE', 'CAPACITY_UNAVAILABLE', 'UPSTREAM_CONNECT_FAILED'):
             assert code in op['description']
         assert 'UNKNOWN_BACKEND_ACTIVITY' in op['description']
         for status, code in [('409', 'MODEL_REVISION_CHANGED'), ('415', 'IMAGE_FORMAT'),
@@ -418,7 +420,7 @@ def test_unclassified_error_retry_scope(tmp_path, monkeypatch):
     spec = json.loads((Path(__file__).resolve().parents[2] / 'docs/api/openapi.json').read_text())
     for path, operations in spec['paths'].items():
         for method in operations.keys() & {'get', 'post'}:
-            check(method, path.format(ident='test', model_id=TEXT_MODEL), False)
+            check(method, path.format(ident='test', model_id=TEXT_MODEL, request_id='example'), False)
     client.close()
 
 
@@ -487,7 +489,9 @@ def test_sync_upstream_http_errors(sync_http, model, stream):
     upstream.return_value = httpx.Response(200, content=b'invalid')
     check(body, 502, 'OUTPUT_INVALID')
     upstream.side_effect = httpx.ReadTimeout('timeout')
-    check(body, 503, 'UNKNOWN_BACKEND_ACTIVITY')
+    check(body, 503, 'UNKNOWN_BACKEND_ACTIVITY', 'total')
+    upstream.side_effect = httpx.ConnectTimeout('timeout')
+    check(body, 503, 'UPSTREAM_CONNECT_FAILED', 'connect')
 
 
 @pytest.fixture(scope='module')
@@ -572,7 +576,7 @@ def test_9b_context_budget_documentation():
     assert formula not in schemas['VisionChatRequest']['properties']['max_completion_tokens']['description']
 
 
-@pytest.mark.parametrize('model,limit', [(TEXT_MODEL, 2048), (VISION_CHAT_MODEL, 8192)])
+@pytest.mark.parametrize('model,limit', [(TEXT_MODEL, 2048), (VISION_CHAT_MODEL, 30960)])
 @pytest.mark.parametrize('path', [CHAT, RESPONSES])
 @pytest.mark.parametrize('external', [False, True])
 def test_qwen_request_options(qwen_requests, path, model, limit, external):
@@ -594,13 +598,13 @@ def test_qwen_request_options(qwen_requests, path, model, limit, external):
     for value in (1, limit):
         forwarded = check_request(validator, path, {**base, length: value, 'temperature': 0, 'top_p': 1})
         assert forwarded[forwarded_length] == value and 'max_completion_tokens' not in forwarded
-    invalid = [{length: 0}, {length: limit + 1}, {'temperature': 2.1}, {'top_p': 0}, {'stream': 'true'},
+    invalid = [{length: 0}, {length: True}, {length: 1.5}, {'temperature': 2.1}, {'top_p': 0}, {'stream': 'true'},
                {'chat_template_kwargs': {'enable_thinking': True}}, {'reasoning_effort': 'none'},
                {'n': 1}, {'stop': '.'}, {'tools': []}, {'unknown': None}]
     if chat:
         valid = [{'max_tokens': limit}, {'max_tokens': None, 'max_completion_tokens': 64},
                  {'stream': True, 'stream_options': {'include_usage': True}}]
-        invalid += [{'max_tokens': 1, 'max_completion_tokens': 1}, {'max_tokens': limit + 1},
+        invalid += [{'max_tokens': 1, 'max_completion_tokens': 1}, {'max_tokens': -1},
                     {'stream_options': {}}, {'stream': True, 'stream_options': {'include_obfuscation': False}},
                     {'store': False}, {'reasoning': {'effort': 'none'}}, {'max_output_tokens': 1}]
         if model == TEXT_MODEL:
@@ -628,7 +632,9 @@ def test_qwen_request_options(qwen_requests, path, model, limit, external):
                 invalid.append({'text': {'format': {'type': 'json_object', **extra}}})
     assert 'seed' not in defaults
     if model == TEXT_MODEL:
-        invalid += [{'seed': 0}, {'seed': 42}]
+        invalid += [{length: limit + 1}, {'seed': 0}, {'seed': 42}]
+        if chat:
+            invalid.append({'max_tokens': limit + 1})
     else:
         for seed in (None, 0, 42, 2147483647):
             request = {**base, 'seed': seed}

@@ -59,6 +59,7 @@ class Settings:
 
     boot_observe_cluster: int | None = None
     sync_slot_wait_seconds: float = 3.0
+    sync_connect_timeout_seconds: int = 5
     model_names_file: Path | None = None
     model_capabilities_file: Path | None = None
 
@@ -90,7 +91,7 @@ class Settings:
         integers = ('max_input_bytes','max_output_bytes','max_queued','max_project_queued',
                     'max_running','max_project_running','lease_seconds','result_ttl_seconds',
                     'input_ttl_seconds','min_free_bytes','max_storage_bytes','max_project_storage_bytes','orphan_grace_seconds','cleanup_batch_size',
-                    'cleanup_time_budget_ms','cleanup_interval_seconds','executor_slots')
+                    'cleanup_time_budget_ms','cleanup_interval_seconds','executor_slots','sync_connect_timeout_seconds')
         for name in integers:
             value = os.getenv('MAAS_' + name.upper())
             if value is not None:
@@ -119,7 +120,7 @@ class Settings:
     def __post_init__(self):
         positive = ('max_input_bytes','max_output_bytes','max_queued','max_project_queued',
                     'max_running','max_project_running','lease_seconds','result_ttl_seconds','input_ttl_seconds','max_storage_bytes','max_project_storage_bytes','orphan_grace_seconds','cleanup_batch_size',
-                    'cleanup_time_budget_ms','cleanup_interval_seconds','executor_slots')
+                    'cleanup_time_budget_ms','cleanup_interval_seconds','executor_slots','sync_connect_timeout_seconds')
         if any(not isinstance(getattr(self,name),int) or getattr(self,name)<=0 for name in positive):
             raise ValueError('Limits and retention periods must be positive integers')
         if not math.isfinite(self.heartbeat_seconds) or not 0<self.heartbeat_seconds<self.lease_seconds/2:

@@ -15,7 +15,8 @@ def test_configurable_pilot_limits(monkeypatch,tmp_path):
  env(monkeypatch,tmp_path);monkeypatch.setenv('MAAS_MAX_QUEUED','40');monkeypatch.setenv('MAAS_MAX_PROJECT_QUEUED','10')
  monkeypatch.setenv('MAAS_HEARTBEAT_SECONDS','0.5');monkeypatch.setenv('MAAS_LEASE_SECONDS','5')
  c=Settings.from_env();assert c.max_queued==40 and c.max_project_queued==10 and c.heartbeat_seconds==.5
- assert c.sync_slot_wait_seconds==3.0
+ assert c.sync_slot_wait_seconds==3.0 and c.sync_connect_timeout_seconds==5
+ monkeypatch.setenv('MAAS_SYNC_CONNECT_TIMEOUT_SECONDS','8');assert Settings.from_env().sync_connect_timeout_seconds==8
  monkeypatch.setenv('MAAS_SYNC_SLOT_WAIT_SECONDS','5.5');assert Settings.from_env().sync_slot_wait_seconds==5.5
  monkeypatch.setenv('MAAS_SYNC_SLOT_WAIT_SECONDS','0');assert Settings.from_env().sync_slot_wait_seconds==0.0
 
@@ -26,6 +27,7 @@ def test_configurable_pilot_limits(monkeypatch,tmp_path):
  ('MAAS_MIN_FREE_BYTES','-1'),('MAAS_RESULT_TTL_SECONDS','0'),('MAAS_MAX_STORAGE_BYTES','0'),
  ('MAAS_MAX_PROJECT_STORAGE_BYTES','999999999999'),('MAAS_ORPHAN_GRACE_SECONDS','0'),('MAAS_CLEANUP_BATCH_SIZE','0'),
  ('MAAS_CLEANUP_TIME_BUDGET_MS','0'),('MAAS_CLEANUP_INTERVAL_SECONDS','-1'),
+ ('MAAS_SYNC_CONNECT_TIMEOUT_SECONDS','0'),('MAAS_SYNC_CONNECT_TIMEOUT_SECONDS','1.5'),
  ('MAAS_SYNC_SLOT_WAIT_SECONDS','-0.1'),('MAAS_SYNC_SLOT_WAIT_SECONDS','nan'),
  ('MAAS_SYNC_SLOT_WAIT_SECONDS','121'),('MAAS_SYNC_SLOT_WAIT_SECONDS','bad')])
 def test_invalid_limits_rejected(monkeypatch,tmp_path,name,value):

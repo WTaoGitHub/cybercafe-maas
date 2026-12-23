@@ -87,6 +87,8 @@ MaaS 下载循环 ── 领取、流式暂存、校验 ── 发布文件，�
 
 以下为逻辑字段，实施时增加迁移，不改已执行的 SQL。沿用 [tasks 和 artifacts](../../maas_platform/migrations/001_initial.sql) 及项目内幂等唯一键。
 
+[E16 首版](USAGE-METERING.md#关联写入的事务点)暂缓异步请求号关联。无论采用哪种下载模式，新建任务、预检复用、下载领取、重试和文件发布都不写入用量关联。保留现有任务幂等和按任务 ID 查询收据的行为。
+
 | 位置 | 拟保存的数据 | 约束 |
 |---|---|---|
 | `tasks` | 新增 `input_ready`，历史行和已有输入默认 true。异步 URL 初始 false，`input_artifact_id` 为 null | 待准备任务只在 QUEUED 或失败、取消终态。输入 JSON 仅留非敏感参数，发布时补齐标准文件引用 |

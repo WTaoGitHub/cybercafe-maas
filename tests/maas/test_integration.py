@@ -102,7 +102,7 @@ def test_concurrent_idempotency_and_conflict(env):
     assert submit(client,key='b').status_code==202
 
 
-def test_auth_project_isolation_revocation(env):
+def test_auth_project_isolation_revocation(env, trace_rows):
     client,s,settings,auth,revoked=env
     task=submit(client).json();ident=task['id']
     hidden = client.get('/maas/v1/tasks/'+ident, headers=headers('b'))
@@ -116,6 +116,11 @@ def test_auth_project_isolation_revocation(env):
     revoked.add('gpustack_registered_a')
     assert client.get('/maas/v1/tasks/'+ident,headers=headers()).status_code==403
     assert Worker(s).run_once();assert s.metrics()['tasks']['FAILED']==1
+    rejected = trace_rows('operation_failed')[-1]
+    failed, = trace_rows('task_settled')
+    assert rejected['stage'] == failed['stage'] == 'auth'
+    assert rejected['code'] == failed['code'] == 'AUTH_DENIED'
+    assert failed['task_state'] == 'FAILED' and failed['receipt'] == 'not_written'
 
 
 def test_fencing_expired_attempt_and_once_metering(env):
@@ -134,7 +139,7 @@ def test_fencing_expired_attempt_and_once_metering(env):
     assert s.metrics()['successful_tasks']==1
 
 
-def test_cancellation_queued_and_running(env):
+def test_cancellation_queued_and_running(env, trace_rows):
     client,s,*_=env
     row = submit(client).json()
     cancel_path = '/maas/v1/tasks/' + row['id'] + '/cancel'
@@ -147,6 +152,9 @@ def test_cancellation_queued_and_running(env):
         assert {'state', 'error_code', 'result', 'usage'}.isdisjoint(cancelled)
     row=submit(client,idem='two').json();task=s.claim()
     assert client.post('/maas/v1/tasks/'+row['id']+'/cancel',headers=headers()).json()['status']=='CANCEL_REQUESTED'
+    cancelled, requested = trace_rows('task_settled')
+    assert cancelled['task_state'] == 'CANCELLED' and requested['task_state'] == 'CANCEL_REQUESTED'
+    assert 'attempt_state' not in requested and requested['receipt'] == 'not_written'
     s.finish(task,output={'ignored':True})
     assert s.get(s.auth.authenticate('gpustack_registered_a'),row['id'])['state']=='CANCELLED'
     assert s.metrics()['successful_tasks']==0
@@ -870,11 +878,16 @@ def test_observer_files_and_metrics_failure_redaction(env,tmp_path,monkeypatch,c
     assert not json.loads(state)['ok']
 
 
-def test_result_quota_failure_has_no_success_usage(env):
+def test_result_quota_failure_has_no_success_usage(env, trace_rows):
     client,s,settings,auth,_=env
     assert submit(client).status_code==202
     settings.max_project_storage_bytes=1
     assert Worker(s).run_once()
+    rollback, retry = trace_rows('task_settled')
+    assert rollback['commit'] == 'unconfirmed' and rollback['receipt'] == 'unknown'
+    assert retry['commit'] == 'ack' and retry['receipt'] == 'not_written'
+    assert retry['task_state'] == retry['attempt_state'] == 'RETRY_WAIT'
+    assert retry['attempt_ref'] == rollback['attempt_ref']
     with s.db.transaction() as c:
         row=c.execute('SELECT * FROM tasks').fetchone();assert row['state']=='RETRY_WAIT' and row['error_code']=='STORAGE_QUOTA'
         assert c.execute('SELECT count(*) n FROM task_usage_events').fetchone()['n']==0
@@ -886,7 +899,7 @@ def test_failed_error_writeback_leaves_task_for_lease_recovery(env, monkeypatch)
     task = submit(client, parameters={'fail_first_attempts': 1}, max_attempts=2).json()
     writes = []
 
-    def unavailable(row, *, error):
+    def unavailable(row, *, error, trace=None):
         writes.append((row['token'], error.code))
         raise OSError('uncommitted write')
 
@@ -905,15 +918,16 @@ def test_failed_error_writeback_leaves_task_for_lease_recovery(env, monkeypatch)
     assert service.metrics()['successful_tasks'] == 1
 
 
-def test_worker_unexpected_exception_is_redacted(env,monkeypatch,caplog):
+def test_worker_unexpected_exception_is_redacted(env,monkeypatch,caplog,trace_rows):
     from maas_platform.adapters import adapter_for
     client,s,*_=env
     submit(client)
     def fail(_):raise RuntimeError('canary-private-key-and-document-text')
     monkeypatch.setattr(adapter_for('mock'),'execute',fail)
     assert Worker(s).run_once()
-    assert 'attempt_failed' in caplog.text
-    assert 'canary-private-key' not in caplog.text and 'Traceback' not in caplog.text
+    failure, = trace_rows('operation_failed')
+    assert failure['exc_type'] == 'RuntimeError' and failure['task_id'] == trace_rows('task_claimed')[0]['task_id']
+    assert all(value not in str(failure) + caplog.text for value in ('canary-private-key', 'Traceback'))
 
 
 def test_async_ocr_without_collector_preserves_result_and_unique_metering(env,monkeypatch):

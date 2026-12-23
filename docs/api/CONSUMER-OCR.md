@@ -44,13 +44,15 @@ curl -sS -H "Authorization: Bearer ${MAAS_API_KEY}" "${MAAS_BASE_URL}/maas/v1/ta
 
 `POST /maas/v1/ocr` 仅受理 `PP-OCRv4`（兼容名 `ocr.default`）。顶层必传 `model`，并在 `image_base64` 和 `image_url` 中选一个。服务把图片字段放入 `input.image`，复用标准任务的提交逻辑。快捷入口的任务总期限固定为 120 秒。`max_attempts` 默认 2 次，可设为 1–3 次，包含首次尝试。
 
-幂等键用于让服务识别同一笔任务的重试。快捷入口按顺序查找 `Idempotency-Key`、`X-Request-ID`、请求体 `request_id`。三个来源均缺失时每次生成新键，重复提交会创建新任务。超过 128 字符的备用 ID 使用 SHA-256 映射。需要安全重试时，调用方应在首次提交前保存自己的键，并在重试时复用。标准任务入口仍要求此请求头。
+幂等键用于让服务识别同一笔任务的重试。快捷入口按顺序查找 `Idempotency-Key`、`X-Request-ID`、请求体 `request_id`。三个来源均缺失时每次生成新键，重复提交会创建新任务。选中的备用 ID 可能按原值保存为任务幂等键，超过 128 字符时使用 SHA-256 映射。禁止在这些标识中写入凭据、用户信息或订单明文。不同任务不要共用固定的 `X-Request-ID`。当它充当备用键时，相同内容可能复用旧任务，不同内容可能返回 409。需要安全重试时，首次提交前保存独立的 `Idempotency-Key`，重试同一任务时复用该键。标准任务入口仍要求 `Idempotency-Key` 请求头。
 
 新任务返回 HTTP 202，幂等复用返回 HTTP 200，两者都返回任务对象和指向 `GET /maas/v1/tasks/{ident}` 的 `Location`。等价的标准任务请求与快捷入口共享项目内幂等空间。
 
 轮询 `Location` 时可传 `include_result=false`，只用 `status` 判断任务是否到达终态。收到 `SUCCEEDED` 后再看 `result_artifact.status`。为 `AVAILABLE` 时可尝试下载，为 `EXPIRED` 或 `DELETED` 时提示结果已过期或已清理。摘要为 `null` 或状态为 `METADATA_UNAVAILABLE` 时，可稍后查询同一任务。用量可按任务 ID 单独查询。 [Python 轮询与下载示例](../handbooks/USER.md#python-轮询与下载示例)
 
-`language` 沿用提示语义，`request_id` 也用于日志关联，两者均不参与转换后任务的指纹。`return_boxes` 默认保留坐标。传 `false` 时映射为 `parameters.return_boxes: false`，下载结果中的 `outputs.lines` 省略 `box`。用同一幂等键更改该选项会返回 409。旧 `POST /ocr` 已退役。同步调用使用 `POST /maas/v1/chat/completions`。 [现行 API 契约](OPENAPI.md)
+排障时请保存每次响应头里的 `X-Request-ID` 和返回的任务 `id`，并由调用方保留它们与客户自填编号的对应关系。服务端为每次请求生成新编号，同一任务的多次提交可以有不同的响应请求号。E18 启用后，MaaS 诊断日志只用服务端请求号关联任务，不记录客户填写的编号。重试时继续使用首次提交的幂等键。
+
+`language` 沿用提示语义。它和请求体 `request_id` 均不参与转换后任务的指纹。`return_boxes` 默认保留坐标。传 `false` 时映射为 `parameters.return_boxes: false`，下载结果中的 `outputs.lines` 省略 `box`。用同一幂等键更改该选项会返回 409。旧 `POST /ocr` 已退役。同步调用使用 `POST /maas/v1/chat/completions`。 [现行 API 契约](OPENAPI.md)
 
 ## 标准任务
 

@@ -18,13 +18,14 @@ from maas_platform.model_detail import ModelDetail
 from maas_platform.model_ids import MODEL_ID_PATTERN, UNLISTED_MODELS, external_model_id
 from maas_platform.responses_connector import (
     DEFAULT_OUTPUT_TOKENS, MAX_INLINE_IMAGES, RESPONSE_IMAGE_ROLES, TEXT_MODEL as TEXT_KEY, TEXT_OUTPUT_TOKENS,
-    VISION_MODELS, VISION_OUTPUT_TOKENS, ResponsesRequest, SchemaNode,
+    Q4_K_XL_MAX_PIXELS, VISION_MODELS, ResponsesRequest, SchemaNode,
 )
 from maas_platform.ocr_connector import OCRInput, OCRParameters, OCRResult
 from maas_platform.schemas import (
     DEFAULT_MAX_ATTEMPTS, MAX_ATTEMPTS, TASK_DETAIL_PATH, ApiError, ModelList, TaskArtifactSummary,
     TaskCreate, TaskDetail, TaskResponse, TaskView,
 )
+from maas_platform.usage_requests import REQUEST_ID
 
 
 def request_ids(*keys):
@@ -163,6 +164,7 @@ notes = {
     },
     'ApiError': {'error': '结构化错误。'},
     'ApiErrorDetail': {
+        'timeout_phase': '超时阶段。connect 连接，first_output 首次输出，idle 输出停顿，total 总执行时限。',
         'code': '机器可读错误码，可能扩展。按接口、HTTP 状态码和错误码处理。同步推理遇到未知错误码时保留请求信息，避免自动重发。',
         'message': '错误说明，不作为程序分支依据。',
         'retryable': '服务端是否建议按当前接口的规则自动重试。false 表示不要自动重发。true 仍需核对 HTTP 状态、错误码、幂等要求和重试时限。',
@@ -179,7 +181,12 @@ notes['ModelDetail'] = {
     'endpoints': '键为完整的 POST 路径。每个入口有独立的字段约束。',
     'task_result': '仅异步模型提供，说明如何查询成功任务的结果。',
 }
+notes['StreamingTimeouts'] = {
+    'first_output_seconds': '从调用 GPUStack 起到首次非空正文的最长等待秒数。',
+    'idle_seconds': '首次输出后允许连续没有新正文的秒数。心跳和空事件不会重新计时。',
+}
 notes['ModelEndpoint'] = {
+    'streaming_timeouts': '仅 stream=true 生效，各阶段都受总执行时限约束。',
     'mode': 'sync 表示同步调用，async 表示提交异步任务。',
     'streaming': '是否支持 stream=true。默认不启用流式。',
     'required': '必填字段名。点号分隔嵌套的 JSON 属性。',
@@ -407,7 +414,7 @@ for name, field in [('ChatImageURL', 'url'), ('InputImage', 'image_url')]:
     image_field.update(
         pattern='^data:image/(jpeg|png);base64,[A-Za-z0-9+/]{4,}={0,2}$',
         description='内嵌静态 JPEG/PNG 的 Base64 data URL，媒体类型必须与文件一致。不支持远程地址或文件 ID。'
-                    '每次请求合计最多 60 张，每张最多 2,000 万像素。解码后文件总计最多 10 MiB，JSON 请求体默认最多 20 MiB。')
+                    f'每次请求合计最多 60 张，每张宽 × 高最多 {Q4_K_XL_MAX_PIXELS:,} 像素。解码后文件总计最多 10 MiB，JSON 请求体默认最多 20 MiB。')
     describe_fields(S[name], detail='图片细节级别。可省略、传 null 或指定 auto。')
 
 S['Message']['description'] = f'{TEXT_MODEL} Chat 文本消息。'
@@ -459,12 +466,12 @@ for request in (text_chat, vision_chat, S['ResponsesRequest']):
                     temperature='采样温度，范围 0–2。越低越倾向选择高概率词。省略或传 null 时由上游决定。',
                     top_p='按累计概率筛选候选词，必须大于 0 且不超过 1。省略或传 null 时由上游决定。',
                     stream='默认 false，返回一个 JSON 对象。设为 true 时以 SSE 事件流返回。')
-for request, limit in ((text_chat, TEXT_OUTPUT_TOKENS), (vision_chat, VISION_OUTPUT_TOKENS)):
+for request, budget in ((text_chat, f' 1–{TEXT_OUTPUT_TOKENS} 个 token'), (vision_chat, '正整数')):
     request['properties']['messages']['contains'] = role_is('user')
     request['properties']['max_tokens']['deprecated'] = True
     describe_fields(request,
         messages='按对话顺序提交，至少包含一条 user 消息。缺少 user 时 MaaS 返回 422。',
-        max_completion_tokens=f'输出上限为 1–{limit} 个 token。和 max_tokens 最多指定一个非空整数，均未指定时使用 512。',
+        max_completion_tokens=f'输出上限为{budget}。和 max_tokens 最多指定一个非空整数，均未指定时使用 512。',
         max_tokens='OpenAI 已弃用此名称，MaaS 仍兼容。新请求建议使用 max_completion_tokens，两者共用默认上限 512。',
         stream_options='仅 stream=true 时可传对象，只支持 include_usage。',
         chat_template_kwargs='MaaS 扩展。默认关闭思考，可省略或指定 enable_thinking=false。')
@@ -490,13 +497,13 @@ TEXT_LIMITS = (
     '已无生成空间，返回 `400 UPSTREAM_REJECTED`，请缩短输入。\n'
 )
 VISION_BUDGET = (
-    f'{VISION_CHAT_MODEL} 的上下文上限为 33,792 token，输入（含图片和消息模板）与输出合计不能超过此值。'
+    f'{VISION_CHAT_MODEL} 的上下文上限为 33,792 token。MaaS 接受正整数，由引擎检查输入（含图片和消息模板）与申请的输出之和，另预留 8 个位置。超出时返回 400 UPSTREAM_REJECTED，请缩短输入或调低输出上限。'
 )
 VISION_LIMITS = (
     '- Chat 与 Responses 在每个就绪实例上共享 2 路并发。\n'
     f'- {VISION_BUDGET}\n'
-    '- 输出上限默认为 512，最多可设为 8,192。要留足 8,192 token，输入最多可占 25,600。'
-    '例如，若 60 张图连同文字和模板共占 26,820 token，最多还剩 6,972。图片张数相同，输入量也可能不同。\n'
+    '- 输出上限默认为 512。申请 8,192 token 时，输入最多可占 25,592。'
+    '例如，若 60 张图连同文字和模板共占 24,884 token，最多可申请 8,900。图片张数相同，输入量也可能不同。\n'
 )
 for field in CHAT_TOKEN_LIMITS:
     text_chat['properties'][field]['description'] += TEXT_BUDGET
@@ -523,8 +530,7 @@ describe_fields(responses_request,
           f'{VISION_CHAT_MODEL} 的消息数组可省略 user 消息，仅 user 和 assistant 消息可含图片，'
           '每次请求合计最多 60 张。违反角色限制时 MaaS 在派发前返回 422 SYNC_INPUT，param 为 input。',
     instructions='可选的非空指令字符串，用于指定本次回复的要求。',
-    max_output_tokens='请求上限为正整数，默认 512。'
-                      f'{TEXT_MODEL} 最多输出 2048 token，{VISION_CHAT_MODEL} 最多输出 8192 token。' + TEXT_BUDGET + VISION_BUDGET,
+    max_output_tokens='请求上限为正整数，默认 512。' + TEXT_BUDGET + VISION_BUDGET,
     store='仅允许 false（默认值），不保存响应，不支持按 ID 续聊。',
     text=f'默认普通文本。{TEXT_MODEL} 仅支持 text.format.type=text，{VISION_CHAT_MODEL} 还支持 json_object 和 json_schema。',
     reasoning='默认关闭思考，仅支持 effort=none。不能与 chat_template_kwargs 同时传入对象，空对象也算已传入。',
@@ -821,7 +827,7 @@ for status, description in (
     ('failed', '上游已确认生成失败。检查 response.error，不产生成功收据。'),
 ):
     response_event('Response' + status.title() + 'Event', 'response.' + status, description, terminal=True, response={
-        'description': '终态响应。流式请求不返回 X-Usage-ID，按模型和时间查询收据列表。',
+        'description': '终态响应。流式请求不返回 X-Usage-ID，可按调用方请求号核查或按模型和时间查询收据列表。',
         'allOf': [ref('ModelResponse'), {'properties': {
             'status': {'const': status},
             'usage': {'anyOf': [ref('ResponseStreamUsage'), {'type': 'null'}]},
@@ -829,6 +835,7 @@ for status, description in (
     })
 
 S['ResponseStreamErrorEvent'] = obj({
+    'timeout_phase': S['ApiErrorDetail']['properties']['timeout_phase'],
     'type': {'const': 'error'},
     'code': string('MaaS 错误码，例如 UNKNOWN_BACKEND_ACTIVITY 或 OUTPUT_INVALID。'),
     'message': string('错误说明。'),
@@ -863,7 +870,7 @@ S['ChatChunkChoice'] = obj({
     'logprobs': {'type': ['object', 'null'], 'description': f'对数概率信息。{TEXT_MODEL} 可返回 null，{VISION_CHAT_MODEL} 可省略。'},
 }, ['delta'], additionalProperties=True)
 S['ChatCompletionChunk'] = obj({
-    'id': string('上游生成标识，可省略。MaaS 不校验各分片的标识是否一致。'),
+    'id': string('上游生成标识，可省略。不同分片的非空字符串 ID 冲突时仍透传，收据的 token 计数标记为不可用。'),
     'object': {'const': 'chat.completion.chunk'},
     'created': {'type': 'integer', 'description': '上游报告的创建时间（Unix 秒），可省略。'},
     'model': string('当前对外模型 ID。', enum=chat_models),
@@ -915,7 +922,7 @@ S['TaskDetail']['properties']['result'] = {'oneOf': [ref('OCRResult'), {'type': 
 
 HEADERS = {
     'XRequestId': {
-        'description': '服务器生成的请求关联 ID。入口直接返回错误或应用发生未捕获异常时可能缺失。',
+        'description': '服务器独立生成的排障 ID。按请求号查用量时使用调用方发出的值。入口直接返回错误或应用发生未捕获异常时可能缺失。',
         'schema': {'type': 'string'},
     },
     'Location': {
@@ -932,7 +939,7 @@ HEADERS = {
     },
     'XUsageId': {
         'description': '非流式 Responses 正常完成或因 max_output_tokens 截断时，以及非流式 Chat（含单图 OCR）成功时，'
-                       '通过此 ID 调用 GET /maas/v1/usages/{ident} 查询收据。流式响应不返回此头，按模型、时间与 source_type=sync 查询列表。',
+                       '通过此 ID 调用 GET /maas/v1/usages/{ident} 查询收据。流式响应不返回此头，可按调用方请求号核查或查询同步收据列表。',
         'schema': {'type': 'string'},
     },
 }
@@ -985,6 +992,25 @@ PARAMETERS = {
         'required': False,
         'description': '省略 Idempotency-Key 时优先使用此 ID；重试须复用同一 ID。',
         'schema': {'type': 'string'},
+    },
+    'SyncRequestId': {
+        'name': 'X-Request-ID',
+        'in': 'header',
+        'required': False,
+        'description': (
+            '调用方在发送前生成并保存的可选请求号，供 GET /maas/v1/usage-requests/{request_id} 查询。'
+            f'只关联一个头值，去掉首尾空格和水平制表符后须完整匹配 `{REQUEST_ID.pattern}`，区分大小写。'
+            '未传、多值或格式不符仍正常推理和计量。同号不去重。请逐次生成随机号，禁止写入凭据、用户信息或订单明文，查询路径可能被代理记录。'
+        ),
+        'schema': {'type': 'string'},
+    },
+    'UsageRequestId': {
+        'name': 'request_id',
+        'in': 'path',
+        'required': True,
+        'description': '同步推理时调用方发出的 X-Request-ID，去掉首尾空格和水平制表符，保留大小写。请勿使用服务端响应头或包含敏感信息的值。',
+        'schema': {'type': 'string', 'pattern': f'^{REQUEST_ID.pattern}$', 'minLength': 1, 'maxLength': 128},
+        'example': '8ac274cde1524bf7ab296801b57d02f6',
     },
     'UsageType': {
         'name': 'usage_type',
@@ -1109,21 +1135,23 @@ P = {}
 
 SYNC_RETRY_GUIDE = (
     '\n\n### 生成请求的同步超时与重试\n\n'
-    f'- MaaS 调用 GPUStack 的总时限为 `min(max_runtime_s, 120)` 秒，当前 {TEXT_MODEL} 为 60 秒，{VISION_CHAT_MODEL} 为 120 秒。'
-    '流式分片不会重置计时。客户端总超时应另留上传、等待准入和网络传输时间。长请求可减少输入或调低输出上限。\n'
-    '- 超时且无法确认推理结果时，非流式或开流前返回 HTTP 503 `UNKNOWN_BACKEND_ACTIVITY`。'
+    f'- MaaS 按模型设置调用 GPUStack 的总时限。{TEXT_MODEL} 为 60 秒，{VISION_CHAT_MODEL} 为 300 秒。'
+    '流式首段正文和后续正文停顿各限 30 秒（9B）或 120 秒（Qwen4），心跳与空事件不重置计时，持续输出也不延长总时限。客户端总超时应另留上传、等待准入和网络传输时间。长请求可减少输入或调低输出上限。\n'
+    '- 超时时可读取 `timeout_phase` 判断阶段。连接失败且明确未派发时返回 HTTP 503 `UPSTREAM_CONNECT_FAILED`。'
+    '超时且无法确认推理结果时，非流式或开流前返回 HTTP 503 `UNKNOWN_BACKEND_ACTIVITY`。'
     '开流后 HTTP 状态仍为 200，连接可写时发送错误事件。Chat 读取 `error.code`，Responses 读取 `type=error` 事件的 `code`，错误码相同。\n'
     '- 同步请求没有幂等去重。OpenAI Python SDK 默认可能对连接错误、408、409、429 和 5xx 自动重试两次。'
     '建议设置 `max_retries=0`，由业务端决定是否重试。重复提交可能重复执行并产生多笔用量。\n'
     '- 先检查 HTTP 状态码和 `Content-Type`。MaaS 的 HTTP 错误以 JSON 返回时，`error` 对象包含 `code`、`message`、`retryable` 和 `request_id`。'
     '入口可能返回 HTML 或空响应，`X-Request-ID` 也可能缺失。开流后请按 HTTP 200 下的 SSE 事件判断结果。\n'
     '- 仅当 `retryable=true` 且命中以下未派发错误时，建议自动重试。'
-    '429 限于 `SYNC_CAPACITY`、`SYNC_CONTROLLER_CAPACITY`，503 限于 `AUTH_UNAVAILABLE`、`CAPACITY_UNAVAILABLE`。'
+    '429 限于 `SYNC_CAPACITY`、`SYNC_CONTROLLER_CAPACITY`，503 限于 `AUTH_UNAVAILABLE`、`CAPACITY_UNAVAILABLE`、`UPSTREAM_CONNECT_FAILED`。'
     '在业务总时限内最多重试 3 次，例如依次等待 1、2、4 秒并加入随机抖动。若收到 `Retry-After`，至少等待指定时间。服务不保证返回该头。\n'
     '- 推理上游明确拒绝时，`UPSTREAM_REJECTED` 可保留 400、401、403、404、413、415、422。'
     '上游推理返回 429 或 5xx 时，MaaS 通常返回 503 `UNKNOWN_BACKEND_ACTIVITY`。\n'
     '- 其他错误、请求发出后超时、断流或结果不明时禁止自动重发。保留请求 ID、模型和时间，'
-    '通过 `GET /maas/v1/usages` 核对同步收据。未查到收据也无法证明请求未执行。'
+    '若发送了 `X-Request-ID`，可用该值查询 `GET /maas/v1/usage-requests/{request_id}`。'
+    '也可通过 `GET /maas/v1/usages` 核对同步收据。未查到收据也无法证明请求未执行。'
 )
 
 # HTTP status, component suffix, customer guidance, examples (code, summary, message).
@@ -1146,10 +1174,10 @@ SYNC_ERRORS = {
             '请重新确认模型配置，禁止自动重发。', [
         ('MODEL_REVISION_CHANGED', '模型配置已变化', 'Registered model configuration changed'),
     ]),
-    '413': ('PayloadTooLarge', f'缩小请求体（默认 20 MiB）。{VISION_CHAT_MODEL} 图片解码后合计最多 10 MiB，每张最多 2000 万像素。', [
+    '413': ('PayloadTooLarge', f'缩小请求体（默认 20 MiB）。{VISION_CHAT_MODEL} 图片解码后合计最多 10 MiB，每张宽 × 高最多 {Q4_K_XL_MAX_PIXELS:,} 像素。', [
         ('REQUEST_SIZE', 'JSON 请求体超限', 'JSON request exceeds configured limit'),
         ('INPUT_SIZE', '图片解码后总大小超限', 'Image exceeds decoded byte limit'),
-        ('IMAGE_PIXELS', '图片像素超限', 'Image exceeds 20 million pixels'),
+        ('IMAGE_PIXELS', 'Qwen4 单张图片像素超限', f'Image exceeds {Q4_K_XL_MAX_PIXELS:,} pixels'),
     ]),
     '415': ('UnsupportedMediaType', f'`IMAGE_FORMAT` 表示图片未通过 MaaS 校验。{VISION_CHAT_MODEL} 请使用静态 JPEG 或 PNG，'
             '确保 data URL 声明与图片内容一致。`UPSTREAM_REJECTED` 表示推理上游返回了 415，'
@@ -1174,13 +1202,14 @@ SYNC_ERRORS = {
         ('OUTPUT_SIZE', '输出超限', 'Inference output exceeds limit'),
         ('OUTPUT_ENCODING', '上游使用压缩编码', 'Compressed responses are unsupported'),
     ]),
-    '503': ('ServiceUnavailable', '仅当 `error.retryable=true` 且错误码为 `AUTH_UNAVAILABLE` 或 `CAPACITY_UNAVAILABLE` 之一时，才可退避重试。'
-            '前者表示鉴权暂不可用，后者表示没有有效执行额度。两者均未派发推理。模型刚启动时，详情可能已可查，执行额度仍在更新。\n\n'
+    '503': ('ServiceUnavailable', '仅当 `error.retryable=true` 且错误码为 `AUTH_UNAVAILABLE`、`CAPACITY_UNAVAILABLE` 或 `UPSTREAM_CONNECT_FAILED` 之一时，才可退避重试。'
+            '分别表示鉴权暂不可用、没有有效执行额度或连接未建立，均未发送推理请求。模型刚启动时，详情可能已可查，执行额度仍在更新。\n\n'
             '维护暂停（`MAINTENANCE_PAUSED`）或后端隔离（`BACKEND_QUARANTINED`）时等待恢复。'
             '配置异常（`BINDING_INVALID`、`MODEL_CATALOG_INVALID`）或请求在执行前关闭（`EXECUTION_NOT_STARTED`）时请联系管理员。\n\n'
             '`UNKNOWN_BACKEND_ACTIVITY` 表示推理结果未知。`SERVICE_UNAVAILABLE` 表示内部异常，推理可能已经执行。'
             '两者均返回 `retryable=false`。请保留请求 ID、模型和时间，先核对收据。即使旧版服务提示可重试，也不要自动重发。', [
         ('AUTH_UNAVAILABLE', '鉴权服务暂不可用', 'Upstream authentication unavailable'),
+        ('UPSTREAM_CONNECT_FAILED', '连接未建立，未发送推理请求', 'Could not connect to GPUStack'),
         ('CAPACITY_UNAVAILABLE', '执行容量暂不可用', 'Model execution capacity is unavailable'),
         ('UNKNOWN_BACKEND_ACTIVITY', '推理结果未知，禁止自动重发', 'Upstream completion is unconfirmed'),
         ('SERVICE_UNAVAILABLE', '应用内部异常，禁止自动重发', 'Service temporarily unavailable'),
@@ -1200,7 +1229,7 @@ def sync_errors(*, responses):
         if examples:
             media = content['application/json'] = {'schema': ref('ApiError'), 'examples': {}}
             for code, summary, message in examples:
-                retryable = code in ('SYNC_CAPACITY', 'SYNC_CONTROLLER_CAPACITY', 'AUTH_UNAVAILABLE', 'CAPACITY_UNAVAILABLE')
+                retryable = code in ('SYNC_CAPACITY', 'SYNC_CONTROLLER_CAPACITY', 'AUTH_UNAVAILABLE', 'CAPACITY_UNAVAILABLE', 'UPSTREAM_CONNECT_FAILED')
                 error = {'code': code, 'message': message, 'retryable': retryable, 'request_id': 'req_example'}
                 if responses and code not in ('REQUEST_SIZE', 'SERVICE_UNAVAILABLE'):
                     kind = {'401': 'authentication_error', '403': 'permission_error', '429': 'rate_limit_error'}
@@ -1349,7 +1378,10 @@ add(
     '- 流式按空行分隔 SSE 事件。对 `choices` 非空的分片，先拼接 `choices[0].delta.content`，再看 `finish_reason`。生成结束后继续读取，直到收到 `data: [DONE]`。\n'
     '- `stream_options.include_usage=true` 且上游提供用量时，`[DONE]` 前会收到 `choices=[]` 的用量分片。不要对空数组取第一项。'
     '省略或设为 false 只影响该分片的返回，MaaS 仍在发送 `[DONE]` 前写入成功收据。流式响应不带 `X-Usage-ID`，'
-    '请通过 `GET /maas/v1/usages` 按 `model`、时间范围和 `source_type=sync` 核对。\n'
+    '可按调用方请求号核查，或通过 `GET /maas/v1/usages` 按 `model`、时间范围和 `source_type=sync` 核对。\n'
+    '- 透传保留最后一个独立用量分片。上游 `choices=[]` 且含 `usage` 键（含 null）才算独立报告。'
+    '若在生成结束前报告、重复报告或流内非空字符串 ID 冲突，收据标记 `tokens.status=unavailable` 和 `UPSTREAM_USAGE_INVALID`。'
+    '即使收到统计值，对账仍以收据为准。\n'
     '- 开流前的错误使用 HTTP 错误状态码。开流后若收到 `error` 或连接关闭前未收到 `[DONE]`，无法确认完整结束，请先核对收据。\n'
     '- Chat 的 HTTP 错误直接读取 `error.code`，不依赖 `type` 和 `param`。' + SYNC_RETRY_GUIDE,
     'Chat Completions',
@@ -1394,7 +1426,7 @@ add(
             },
         },
     }}},
-    codes=SYNC_ERRORS, overrides=sync_errors(responses=False),
+    params=[pref('SyncRequestId')], codes=SYNC_ERRORS, overrides=sync_errors(responses=False),
 )
 chat_media = P['/maas/v1/chat/completions']['post']['responses']['200']['content']
 text_chat_usage = {
@@ -1621,14 +1653,14 @@ add(
     '- `completed` 和 `incomplete` 且 `incomplete_details.reason=max_output_tokens` 的请求均按上游实际输入、输出用量'
     '写入一笔同步收据。达到上限时仍保留 `incomplete` 状态。其他未完成原因、原因缺失或 `failed` 均不生成成功收据。\n'
     '- 非流式生成收据时返回 `X-Usage-ID`。流式在发送对应终态事件前入账，不返回此响应头，'
-    '通过 `GET /maas/v1/usages` 按 `source_type=sync`、模型与入账时间查询。\n'
+    '可按调用方请求号核查，或通过 `GET /maas/v1/usages` 按 `source_type=sync`、模型与入账时间查询。\n'
     '- HTTP 服务错误通常带 `error.type` 和 `error.param`（可为 null）。请求体超限、框架校验或内部异常时可能省略这两个字段。'
     + SYNC_RETRY_GUIDE,
     'Responses',
     {200: json_response('非流式 Response 对象或流式 SSE。', ref('ModelResponse'), copy.deepcopy(sync_headers))},
     {'required': True, 'content': {'application/json': {
         'schema': ref('ResponsesRequest'), 'examples': response_examples}}},
-    codes=SYNC_ERRORS, overrides=sync_errors(responses=True),
+    params=[pref('SyncRequestId')], codes=SYNC_ERRORS, overrides=sync_errors(responses=True),
 )
 
 
@@ -2080,7 +2112,8 @@ add(
     'listUsages',
     '分页查询最终用量收据',
     '按入账时间与计量 ID 升序（`created_at ASC, id ASC`）分页返回当前 `project` 下的最终成功用量收据（同时包含异步任务与同步调用）。\n\n'
-    '- 时间窗口采用半开区间 `[start_time, end_time)`，适合定时增量对账，也可补齐同步调用因网络超时/断连丢失响应头 `X-Usage-ID` 后的账目核对。\n'
+    '- 时间窗口 `[start_time, end_time)` 使用账本行的创建时间，该时间不单独返回。收据构造时间 `recorded_at` 可能与它跨日。'
+    '不要再用 `recorded_at` 过滤拉取结果。并发事务可能晚提交，单次遍历可能漏项。请重叠拉取相邻时段并按收据 `id` 去重，再按约定账期归集。\n'
     '- `source_type` 可筛选 `task` / `sync`，`model` 支持对外模型名与规范逻辑名。\n'
     '- 建议使用分工：业务轮询状态/结果请读 `GET /maas/v1/tasks/{ident}`；已知 `task_id` 单独拉收据请查 `GET /maas/v1/tasks/{ident}/usage`；已知收据 `id`（含同步 `X-Usage-ID`）点查请用 `GET /maas/v1/usages/{ident}`；定时全量对账或补齐同步断连遗漏请用本接口。',
     '计量',
@@ -2240,11 +2273,82 @@ usage_media = P['/maas/v1/usages/{ident}']['get']['responses']['200']['content']
 usage_media.setdefault('examples', {})['syncTokens'] = {
     'summary': f'{TEXT_MODEL} 的 Responses 或 Chat 同步收据', 'value': token_receipt_example}
 
+# Only the new lookup relates a caller's request ID to synchronous executions.
+S['UsageRequestItem'] = obj({
+    'source_type': {'const': 'sync'},
+    'model': {'type': ['string', 'null'], 'description': '与收据相同的模型名。来源缺失时为 null。'},
+    'created_at': {'type': 'string', 'format': 'date-time', 'description': '此次执行与请求号建立关联的 UTC 时间，仅供核查。'},
+    'status': {
+        'type': 'string', 'enum': ['pending', 'final', 'no_usage', 'unknown'],
+        'description': 'pending 等待结果，final 已有收据，no_usage 已确认不出收据，unknown 结果或计量依据不明确。',
+    },
+    'usage': {
+        'oneOf': [ref('OCRUsage'), ref('TextChatUsage'), {'type': 'null'}],
+        'description': '仅 final 有完整同步收据。按 usage.id 去重，tokens.status=unavailable 时不能按零用量结算。',
+    },
+}, ['source_type', 'model', 'created_at', 'status', 'usage'], additionalProperties=False)
+S['UsageRequestItem'].update({
+    'if': {'properties': {'status': {'const': 'final'}}},
+    'then': {'properties': {'usage': {'type': 'object', 'properties': {'source_type': {'const': 'sync'}}},
+                            'model': {'type': 'string'}}},
+    'else': {'properties': {'usage': {'type': 'null'}}},
+})
+S['UsageRequestPage'] = copy.deepcopy(S['UsageList'])
+S['UsageRequestPage']['description'] = '项目内同一请求号关联的同步执行，按关联行号升序分页。'
+S['UsageRequestPage']['properties']['items'] = {'type': 'array', 'items': ref('UsageRequestItem')}
+usage_request_path = '/maas/v1/usage-requests/{request_id}'
+add(
+    usage_request_path, 'get', 'getUsageRequest', '按调用方请求号查询同步计量状态与收据',
+    '使用同步 Chat 或 Responses 的请求头 `X-Request-ID` 原值。仅查询当前项目在启用关联后受理的同步执行，含流式和同步单图 OCR。'
+    '不返回异步任务，即使快捷 OCR 曾用同号作为幂等键。\n\n'
+    '- 同号的每次执行各占一项。仅 `final` 返回完整收据。`pending` 可稍后重查，`unknown` 需核查，不能自动重发。\n'
+    '- 只接受 `limit` 和 `cursor`。游标绑定项目和请求号，有效游标后无记录返回 200 空页。'
+    '较早的关联可能晚提交，状态也可能更新，刷新请从首页重查。批量对账用 `GET /maas/v1/usages`。\n'
+    '- 首页查无关联不能证明未执行。请求号会出现在 URL 路径中，代理可能记录该路径。请勿查询含敏感信息的值。',
+    '计量', {200: json_response('按请求号分页返回同步计量状态。', ref('UsageRequestPage'), usage_headers.copy())},
+    params=[pref('UsageRequestId'), pref('UsageLimit'), pref('UsageCursor')],
+)
+request_responses = P[usage_request_path]['get']['responses']
+for code, description in {
+    '400': '入口拒绝非法查询参数。',
+    '401': ERROR_RESPONSES['Unauthorized'][1],
+    '403': ERROR_RESPONSES['Forbidden'][1],
+    '404': 'NOT_FOUND，首页没有可见关联，包含跨项目查询。入口也可能直接拒绝非规范路径或错误方法。',
+    '422': 'INPUT_INVALID，请求号格式非法、参数未知或重复、limit 越界、游标无效或与项目或请求号不符。',
+    '502': '入口无法取得上游响应。',
+    '503': '鉴权依赖或服务暂时不可用。仅按错误提示重试查询，切勿重发原推理。',
+    '504': '入口等待上游超时。',
+}.items():
+    content = {}
+    if code in ('401', '403', '404', '422', '503'):
+        content['application/json'] = {'schema': ref('ApiError')}
+    if code in ('400', '404', '502', '503', '504'):
+        content['text/html'] = {'schema': {'type': 'string'}}
+    request_responses[code] = {'description': description, 'headers': usage_headers.copy(), 'content': content}
+request_responses['200']['content']['application/json']['examples'] = {
+    'sameRequestId': {
+        'summary': '同号两次同步调用，第一笔已有收据，第二笔等待结果',
+        'value': {
+            'items': [
+                {'source_type': 'sync', 'model': TEXT_MODEL, 'created_at': '2026-12-15T07:59:55Z',
+                 'status': 'final', 'usage': copy.deepcopy(token_receipt_example)},
+                {'source_type': 'sync', 'model': VISION_CHAT_MODEL, 'created_at': '2026-12-15T08:00:02Z',
+                 'status': 'pending', 'usage': None},
+            ],
+            'has_more': False, 'next_cursor': None,
+        },
+    },
+    'emptyPage': {
+        'summary': '有效游标之后无更多记录',
+        'value': {'items': [], 'has_more': False, 'next_cursor': None},
+    },
+}
+
 doc = {
     'openapi': '3.1.0',
     'info': {
         'title': 'Cybercafe MaaS 推理 API',
-        'version': '2026-12-18',
+        'version': '2026-12-23',
         'description': (
             '## 按任务选择模型和示例\n\n'
             '先调用 `GET /maas/v1/models` 查看已授权的模型，再用 `GET /maas/v1/models/{model_id}` 查询可用入口、参数和限制。\n\n'
@@ -2287,6 +2391,8 @@ doc = {
             '```\n\n'
             '创建任务时，内嵌 Base64、传入文件 URL 或引用 `artifact_id` 均适用同一上限。通过 URL 下载或通过 ID 引用的文件另按下方文件大小限制计算。\n\n'
             '### 2. 图片大小和像素限制\n\n'
+            f'- {VISION_CHAT_MODEL} 的 Chat 和 Responses 逐张检查图片，宽 × 高最多 `{Q4_K_XL_MAX_PIXELS:,}` 像素。'
+            '任一张超限，整次请求返回 `413 IMAGE_PIXELS`。请先缩小该图的宽高。\n'
             '- 异步任务的 PNG、JPEG 图片默认最多 `10 MiB`（10,485,760 字节），宽 × 高不得超过 `20,000,000` 像素。\n'
             '- 内嵌 Base64 按解码后的大小计算，同时须满足 JSON 请求体限制。\n'
             '- URL 按实际下载的大小计算，下载总时限为 `10 秒`。\n'
@@ -2294,7 +2400,8 @@ doc = {
             '## 幂等、错误处理与计量\n'
             '- 异步任务创建使用 `Idempotency-Key` 保证项目内幂等；完成状态不明的推理不得换键重发。\n'
             '- 网关代理层在 `413`/`504` 等异常时可能返回 `text/html` 错误页，客户端应先校验 HTTP 状态码与 `Content-Type`。\n'
-            '- 仅任务详情 `GET /maas/v1/tasks/{ident}` 支持 `usage_type` 筛选（`images` / `tokens`），省略时返回完整最终收据（尚无最终收据时 `usage` 为 `null`）；三个专用用量接口 `/maas/v1/usages`、`/maas/v1/usages/{ident}` 与 `/maas/v1/tasks/{ident}/usage` 始终返回完整最终收据。'
+            '- 仅任务详情 `GET /maas/v1/tasks/{ident}` 支持 `usage_type` 筛选（`images` / `tokens`）。用量列表和两个单笔查询返回完整最终收据。\n'
+            '- 同步推理可传 `X-Request-ID` 供 `GET /maas/v1/usage-requests/{request_id}` 查询计量状态及收据。无号仍正常计量，同号不去重。'
         ),
     },
     'servers': [

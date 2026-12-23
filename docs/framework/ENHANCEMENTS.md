@@ -404,7 +404,7 @@ GPUStack调度预算不是CUDA实际占用，也不是强制显存硬上限；�
 
 ## E4：同步接口持久幂等与原结果复用
 
-> **2026-12-18 商业对账触发重评**　[单项目用量设计](USAGE-METERING.md#4-发送前先关联调用)提出先支持指定调用号的持久去重和只读查账。同步正文和流式结果重放仍在 E4 完整范围内，尚未实施。[#5](https://github.com/WTaoGitHub/cybercafe-maas/issues/5)
+> **2026-12-23 范围调整**　[按下游请求号查询用量](USAGE-METERING.md#5-按请求号查询)首版只关联同步执行，允许同号对应多次独立调用。同步入口继续忽略 `Idempotency-Key`，不因 `X-Request-ID` 相同而拒绝或复用请求。持久幂等与结果重放均留在 E4，暂缓实施。[#5](https://github.com/WTaoGitHub/cybercafe-maas/issues/5)
 
 状态：已登记，暂缓实现；2026-10-21用户要求纳入后续开发计划。**当前优先级：中低，P4之后按业务触发条件重评**，不作为P4验收或首期OCR接口兼容的强制前置，也不因登记而改变现有同步行为。
 
@@ -1289,7 +1289,7 @@ capabilities绑定具体服务revision，该revision在内部关联权重、引�
 
 ### E16 下一版计划：评审并收敛成功计量
 
-> **2026-12-18 计量设计提案**　[单项目下游计量和对账](USAGE-METERING.md)优先补齐调用号和同步重复提交保护。[用量列表与连续对账](USAGE-METERING.md#5-连续对账)统一使用 `GET /maas/v1/usages`，默认按时间检索，传入 `after_seq` 后按入账序号读取，覆盖 [#105 已复现的延迟提交漏读](https://github.com/WTaoGitHub/cybercafe-maas/issues/105#issuecomment-7652113796)。原生 GPUStack 统计用于运维，客户按 MaaS 最终收据核对。以下事件表精简仍独立评审，未实施或发布。
+> **2026-12-23 计量实施进度**　[首版范围](USAGE-METERING.md#已上线-api-兼容边界)以兼容已上线 API 为前提。先校验流式计数和成功提交，明确对账时间。仅新增 [`GET /maas/v1/usage-requests/{request_id}`](USAGE-METERING.md#5-按请求号查询)，按可选的 `X-Request-ID` 查询同步执行的状态与完整收据。无需改造调用方或等待外部代理排期。无号计量、原有三条用量查询路径、`sync/task` 和异步幂等保持不变。暂缓异步关联、同步幂等与连续增量结算。[新增查询](../api/README.md#按请求号查询同步用量)已通过本地回归并[发布到准生产，复测原有 13 个操作](../../results/e16-usage-82e674e1/LIVE.md)。真实推理覆盖两款 Qwen 及 [PP-OCRv4 和 OvisOCR3](../../results/e16-usage-82e674e1/LIVE.md#真实-ocr-补充验收)，已验证成功出单、结果下载与旧版 Chat 透传。GPUStack 原生统计用于运维，以下事件表精简独立评审。
 
 2026-12-16 将 [#140](https://github.com/WTaoGitHub/cybercafe-maas/issues/140) 排入 [Next Release](https://github.com/WTaoGitHub/cybercafe-maas/milestone/1)。本版先评审定案，再完成获采纳范围的实施和验收。**优先评审同名只读视图方案，尚未定案或迁移。**
 
@@ -1310,3 +1310,19 @@ capabilities绑定具体服务revision，该revision在内部关联权重、引�
 ## E17：GPU 每日与每月在线时长
 
 按 GPU UUID 汇总北京时间自然日、自然月的在线时长，区分非 ready 和未知区间。E17 作为 MaaS 内置运维模块，复用现有入口、鉴权与 PostgreSQL。下一版采样只读 GPUStack worker 列表，模型部署时长已移出范围。详见[实施计划与当前状态](E17-GPU-TIME.md)及 [Issue #28](https://github.com/WTaoGitHub/cybercafe-maas/issues/28)。
+
+## E18 · MaaS 内部统一诊断日志
+
+2026-12-22 · [Issue #156](https://github.com/WTaoGitHub/cybercafe-maas/issues/156) · **[首版设计已冻结](MAAS-LOGGING.md)**。[阶段 1 原版基线与工期复核](../../results/e18-phase1/README.md)已记录，公共日志模块和查询工具已通过[阶段 2 独立验证](../../results/e18-phase2/README.md)。[阶段 3 业务接入与回归](../../results/e18-phase3/README.md)已完成，[阶段 4 隔离验收与回退](../../results/e18-phase4/README.md)已执行，回退通过，按原口径部分延迟超线，保留当时结论。[修订标准复核](../../results/e18-phase4/CLOSEOUT.md)通过，已[切换准生产](../../results/e18-phase4/LIVE.md)，[OvisOCR3 真实异步任务](../../results/e18-phase4/LIVE.md#真实异步任务验证)验证通过，待满一天核实留存。
+
+API、异步执行器和容量观察器复用进程内日志模块。首版记录请求与任务的对应关系、已有额度和派发事实、结算结果与必要异常。按 ID 逐步查询，不建全量索引，不跟踪完整 HTTP 收发，不记录常规成功轮询，不单独部署日志服务。
+
+非预期内部异常只增加受控类型和一处包内代码位置，禁止输出异常原文与完整堆栈。[同步准入](MAAS-LOGGING.md#41-释放数据库锁和文件锁后再投递)在事务外层 `finally` 尝试一次非阻塞投递，覆盖直接返回和回滚。流式结算到发出终帧之间不插入日志调用。
+
+[阶段 3 的独立薄入口](MAAS-LOGGING.md#阶段-3-的独立薄入口)先启用启动输出过滤，再导入通用应用工厂，显式开启当前实例的诊断。保留[API 启停保护](MAAS-LOGGING.md#api-从启动到退出的日志保护)，不新增请求处理层。输出阻塞时允许丢诊断日志，不得影响派发、结算、续租和停止。保留原业务账本、监控和 GPUStack 交互边界。
+
+[实施计划](MAAS-LOGGING.md#7-实施计划)要求先在独立进程验证满队列持续堵塞和限时退出，通过后才接入推理业务。[诊断写线程](MAAS-LOGGING.md#写线程与进程退出)以守护线程直接写标准错误文件描述符，三个进程收尾均禁止回退到同步输出。[异步领取](MAAS-LOGGING.md#44-异步)成功后先登记续租再投递领取日志，未领到任务或领取抛错时在锁外尽力投递已有决定。跨线程显式传递每次结算的事实，不额外查库或改变业务返回值。
+
+[四项实施检查](MAAS-LOGGING.md#四项实施检查)并入原计划。区分额度发布事务和发布者会话锁，核对批量投递对任务启动与续租的影响，覆盖绕过日志器的异常，并用窗口内新增的 `SUCCEEDED` 任务数统计异步吞吐。恢复读取标准错误时继续观察在途推理。
+
+[验收与回退](MAAS-LOGGING.md#8-验收与回退)保留一档高负载和同轮短突发。稳态看延迟，在持续积压的可比突发窗口核对成功吞吐下降不超过 5%。另验短时流式慢读与断连、三个进程满队列阻塞至少 60 秒和一轮真实链路。按[修订后的五项检查](MAAS-LOGGING.md#发布判定与按需补测)在目标 Linux 隔离环境判定。辅助接口采用相对和绝对增量双重红线。相同条件下最多一次定向复核，保留原始证据，当前候选停止同构混合压测。

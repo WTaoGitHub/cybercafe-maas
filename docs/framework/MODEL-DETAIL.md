@@ -81,6 +81,7 @@ if "/maas/v1/responses" in endpoints:
 | 字段 | 规则 |
 |---|---|
 | `mode`、`streaming` | `sync` 或 `async`、是否可传 `stream=true`。支持流式时默认仍为非流式 |
+| `streaming_timeouts` | 可选，仅在 `stream=true` 时生效。`first_output_seconds` 从开始调用 GPUStack 到首次正文，`idle_seconds` 从最近一段非空正文到下一段正文或终态。心跳与空事件不重置计时 |
 | `required`、`optional` | 必填字段和可调选项的名称数组。固定为关闭的选项、兼容旧拼写和完整类型约束留在协议文档。可选列表缺失等同空数组 |
 | `exactly_one_of`、`at_most_one_of` | 前者必须恰好一个有效值，后者至多一个。与必填条件同时成立。两个输出上限都不传时使用默认值 |
 | `image_source`、`image_roles` | `data_url` 表示内嵌图片。角色数组限制哪些消息可放图。异步任务直接按互斥输入字段选择来源 |
@@ -91,10 +92,10 @@ if "/maas/v1/responses" in endpoints:
 **限制的计算口径**。字节均为 B，时间均为秒，图像像素按宽 × 高计算。
 
 - `max_request_bytes` 是含 Base64 开销的完整 JSON 请求体上限，取应用与受控入口已知上限的较小值。`image_types`、`max_images`、`max_total_image_bytes`、`max_pixels_per_image` 分别约束静态图片类型、单次张数、解码后文件合计字节及单张像素。上传文件与 URL 来源另受各自入口约束。
-- `context_window_tokens` 表示输入与输出合计可用的上下文长度。token 是模型处理文字或图片时使用的计数单位。`max_output_tokens` 限制可申请的输出长度，`default_output_tokens` 是省略时的有效值。Qwen4 申请 8,192 时，输入和模板最多占 33,792 − 8,192 = 25,600。长输入、超时和提前结束都可能缩短实际输出。
-- `execution_timeout_seconds` 是同步推理时限或异步单次执行预算。同步取 `min(max_runtime_s, 120)`，流式分片不重置。异步还受任务剩余期限约束。若同模型两种模式的预算将来不一致，公共层省略该字段，分别写入入口，禁止将一个入口的值套给另一个。
+- `context_window_tokens` 表示输入与输出合计可用的上下文长度。token 是模型处理文字或图片时使用的计数单位。`max_output_tokens` 限制可申请的输出长度，`default_output_tokens` 是省略时的有效值。Qwen4 Q4_K_XL 的详情省略固定上限 `limits.max_output_tokens`，保留各入口的输出参数。Basalt-Ada 预留 8 个位置，申请 8,192 时，输入和模板最多占 33,792 − 8 − 8,192 = 25,592。长输入、超时和提前结束都可能缩短实际输出。
+- `execution_timeout_seconds` 是同步推理时限或异步单次执行预算。配置了 `streaming` 的同步生成模型取 `max_runtime_s`，旧目录仍取 `min(max_runtime_s, 120)`。流式输出不延长总时限。异步还受任务剩余期限约束。若同模型两种模式的预算将来不一致，公共层省略该字段，分别写入入口，禁止将一个入口的值套给另一个。
 
-**兼容与体积**。不提供 `alias` / `aliases`、额外展示名、完整 Schema、请求示例、实时容量、价格或内部部署信息。扩展字段允许向后兼容地增加，客户端应忽略未知字段。Python SDK 可读 `model_extra`，Node.js 在运行时保留扩展，TypeScript 需自定义扩展类型。两份示例按紧凑 UTF-8 序列化分别为 1,026 和 1,138 字节，较移除三个标准字段的版本各增加 60 字节。文件为便于阅读保留缩进。此大小用于回归对照，不截断合法响应。
+**兼容与体积**。不提供 `alias` / `aliases`、额外展示名、完整 Schema、请求示例、实时容量、价格或内部部署信息。扩展字段允许向后兼容地增加，客户端应忽略未知字段。Python SDK 可读 `model_extra`，Node.js 在运行时保留扩展，TypeScript 需自定义扩展类型。两份示例按紧凑 UTF-8 序列化均为 1,138 字节，较移除三个标准字段的版本各增加 60 字节。文件为便于阅读保留缩进。此大小用于回归对照，不截断合法响应。
 
 <a id="snapshot"></a>
 ## 3. 发布时生成能力快照，查询时检查可见性
@@ -136,7 +137,7 @@ if "/maas/v1/responses" in endpoints:
 | 资源及时间限制 | [部署配置](../../maas_platform/config.py)、[请求体中间件](../../maas_platform/limits.py)、图片校验、[任务受理逻辑](../../maas_platform/service.py)及每个目录项的 `max_runtime_s`。按来源和协议计算实际限制 |
 | 结果读取 | 每种协议维护一次结果提取方式。复用任务查询路径与结果结构，成功任务才解析结果。仅同步 OCR 声明二次解析位置 |
 
-**避免重复维护**。按协议复用定义，模型只选择已支持的协议和必要差异。Pydantic 能提供字段声明，但无法自动输出业务判断。例如通用 Responses 类型允许 8192，9B 校验只允许 2048。PDF 类型允许 72–300，实际仅接受 150 或 200。两处都取最终生效规则。不得运行时读取静态 OpenAPI、解析中文说明、扫描源代码或为每款模型维护独立的响应 JSON。两份示例仅用于文档与回归。
+**避免重复维护**。按协议复用定义，模型只选择已支持的协议和必要差异。Pydantic 能提供字段声明，但无法自动输出业务判断。例如 Responses 接受正整数，9B 另限 2048，Q4_K_XL 由引擎检查剩余上下文。PDF 类型允许 72–300，实际仅接受 150 或 200。两处都取最终生效规则。不得运行时读取静态 OpenAPI、解析中文说明、扫描源代码或为每款模型维护独立的响应 JSON。两份示例仅用于文档与回归。
 
 ### 3.4 每次查询的处理步骤
 
@@ -155,8 +156,8 @@ if "/maas/v1/responses" in endpoints:
 
 | 模型 | 入口及关键差异 | 主要限制与结果 |
 |---|---|---|
-| [Qwen4 Q4_K_XL](../api/MULTIMODAL.md) | 同步 Chat 和 Responses，均可流式。Chat 只允许 `user` 图片，Responses 允许 `user` 和 `assistant` 图片。两者支持 `seed`、文本、JSON 对象和指定结构的 JSON | [完整示例](examples/model-detail/qwen4.json)。最多 60 张内嵌图片，合计 10 MiB，单张 2000 万像素。输出默认 512，最大 8192，执行上限 120 秒 |
-| [Qwen3.5-9B](../api/TEXT.md) | 同步 Chat 和 Responses，均可流式。仅文本。沿用 Qwen4 的基础字段，移除图片、`seed`、`response_format` 与 `text.format` 等可调项。只有 Chat 增加 `min_tokens` | 输出默认 512，最大 2048，执行上限 60 秒。Chat 的两种输出上限仍互斥 |
+| [Qwen4 Q4_K_XL](../api/MULTIMODAL.md) | 同步 Chat 和 Responses，均可流式。Chat 只允许 `user` 图片，Responses 允许 `user` 和 `assistant` 图片。两者支持 `seed`、文本、JSON 对象和指定结构的 JSON | [完整示例](examples/model-detail/qwen4.json)。最多 60 张内嵌图片，合计 10 MiB，单张 600 万像素。输出默认 512，由引擎校验申请值，执行上限 300 秒，流式首段与停顿各限 120 秒 |
+| [Qwen3.5-9B](../api/TEXT.md) | 同步 Chat 和 Responses，均可流式。仅文本。沿用 Qwen4 的基础字段，移除图片、`seed`、`response_format` 与 `text.format` 等可调项。只有 Chat 增加 `min_tokens` | 输出默认 512，最大 2048，执行上限 60 秒，流式首段与停顿各限 30 秒。Chat 的两种输出上限仍互斥 |
 | [PP-OCRv4](../api/CONSUMER-OCR.md) | 非流式 Chat 传内嵌图。异步 `/ocr` 使用顶层两选一，`/tasks` 使用 `input.image` 三选一。后者强制幂等键 | [完整示例](examples/model-detail/pp-ocrv4.json)。单图 10 MiB、2000 万像素，执行上限 25 秒。两种任务期限分别固定 120 秒、默认 120 秒。Chat 解析字符串，异步查 `/result` |
 | [OvisOCR3](../api/EXTRACTION.md) | 仅 `/tasks`。同 PP 的图片三选一和必填头，可选 `input.prompt`、`parameters.max_tokens`、`parameters.temperature`、`parameters.response_format` 及公共任务选项 | 单张图。输出格式为 `text`、`json_object`、`json_schema`，输出默认 4096，最大 8192。执行上限 60 秒，任务默认 120 秒。`result_pointer` 为 `/result/text`，即便选择 JSON 仍是字符串 |
 | [Unlimited-OCR-2](../api/DOCUMENT.md) | 仅 `/tasks`。必填头同 PP。`input.document` 下的 `artifact_id`、`document_base64`、`document_url` 三选一。可选 `parameters.dpi` 及公共任务选项 | 输入为 `image`、`pdf`，输出为 `document_json`，查 `/result` 取分页版面及 Markdown。执行上限 600 秒，任务默认 900 秒 |

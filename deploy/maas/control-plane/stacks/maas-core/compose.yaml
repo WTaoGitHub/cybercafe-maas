@@ -23,6 +23,7 @@ x-core-environment: &core-environment
   MAAS_HEARTBEAT_SECONDS: '5'
   MAAS_INPUT_TTL_SECONDS: '86400'
   MAAS_LEASE_SECONDS: '30'
+  MAAS_SYNC_CONNECT_TIMEOUT_SECONDS: ${MAAS_SYNC_CONNECT_TIMEOUT_SECONDS:-5}
   MAAS_MAX_INPUT_BYTES: '10485760'
   MAAS_MAX_OUTPUT_BYTES: '20971520'
   MAAS_MAX_PROJECT_QUEUED: '100'
@@ -42,7 +43,10 @@ x-core-environment: &core-environment
 services:
   api:
     <<: *core
-    command: [uvicorn, 'maas_platform.api:create_app', --factory, --host, 127.0.0.1, --port, '18830']
+    command: [uvicorn, 'maas_platform.api_entry:create_deployed_app', --factory, --no-access-log, --host, 127.0.0.1, --port, '18830']
+    logging:
+      driver: json-file
+      options: {max-size: 128m, max-file: '10'}
     healthcheck:
       test: [CMD, python, -c, 'import urllib.request; urllib.request.urlopen(''http://127.0.0.1:18830/healthz'',timeout=3)']
       timeout: 4s
@@ -109,6 +113,9 @@ services:
     deploy:
       replicas: 1
     command: [python, -m, maas_platform.worker]
+    logging:
+      driver: json-file
+      options: {max-size: 128m, max-file: '14'}
     environment:
       <<: *core-environment
       MAAS_RETRY_UNSTARTED_MODELS: ''
@@ -136,6 +143,9 @@ services:
   capacity-observer:
     <<: *core
     command: [python, -m, maas_platform.observe, --loop, --output, /var/lib/maas/artifacts/.observability]
+    logging:
+      driver: json-file
+      options: {max-size: 20m, max-file: '3'}
     environment:
       <<: *core-environment
       MAAS_CAPACITY_GPUSTACK_KEY_FILE: /run/maas-capacity/gpustack-key
