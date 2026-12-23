@@ -238,3 +238,56 @@ v2.2.3 的路由更新接口没有新版的健康阈值字段，两轮保持原�
 - 对照模型占用剩余显存后，受管模型一个运行、一个未分配 Pending。连续观察约 181 秒，无证明时拒绝缩容。加载与新版匹配的证明后约第 187 秒确认从 2 缩至 1。核对原健康实例 ID 不变，Pending 消失，对照模型未变。后续观察进入 pending_hold。另测旧证明和错版源码摘要均拒绝。
 - 释放对照容量后，真实扩容提交成功，在客户端模拟丢失响应。写前日志保留未决状态。新进程切到 Observe，只用 GET 确认目标 2，日志清除，未重发。复测缩到 1 成功。
 - 已移除隔离 Server、临时凭据及测试数据。原 E8 两台 Worker ready，原模型 2/2，匿名 401，授权 6/6 成功并覆盖两台。真实 NVIDIA 显存压力、引擎启动及业务负载仍待实机验证。未向准生产部署。
+
+<a id="e8-t5-t10"></a>
+## T5–T10 · 2026-12-24 合并后的升级演练
+
+[合并提交 423bccf0](https://github.com/WTaoGitHub/cybercafe-maas/commit/423bccf0) 包含 master 的 58adaf67。以下结果仅适用于 E8。准生产只读盘点和窗口操作见[升级手册](E8-UPGRADE.md#preprod-231)。
+
+### T5–T6 注册插件和测试镜像
+
+MyMacMini 用 Python 3.12 运行部署、接续、标签及调节器用例，302 通过，2 项依赖 GPUStack 运行时。E8-Control 在 AMD64 上断网构建，基础镜像对应 P0 的两个版本。以下为 E8 本地镜像 ID，不是准生产制品摘要。
+
+| GPUStack | 登记插件 | E8 镜像 ID（SHA-256） | 用途 |
+| --- | --- | --- | --- |
+| v2.2.3 | 0.5.0 | `860b7932ede2671e18f673de7a4ba28cbbecfb48e5fad9950c53689408777d4f` | 用 master 旧插件重建升级前与回退基线 |
+| v2.2.3 | 0.5.1rc1 | `7ef8f641bc752d804c7428197074d87af70b5ed47f5e78e2ce76d592623f3591` | 双版本 P2 |
+| v2.3.1 | 0.5.1rc1 | `7902641aae48a10e4a8f65d9f9d2daa0325a953de37149beae6b7c31eea92fee` | 双版本 P2 和迁移 |
+
+每个候选使用全新断网容器、空数据库、独立凭据、集群 2 和 required。按[登记测试](../../plugins/gpustack-worker-enrollment/README.md)传入对应的 `EXPECTED_GPUSTACK_VERSION` 运行 `verify_p2.py`，各 8 组通过。覆盖有效上报补标、保留自定义标签、限制系统凭据、并发许可、防重放、在线保护、旧会话拒绝、过期处置和普通节点隔离。同卡接续保持 Worker ID，令牌及 UUID 轮换，持新令牌的旧状态不能覆盖标签。这里使用合成设备。
+
+### T7 业务回归
+
+沿用 E8 已锁定且依赖清单一致的 MaaS 基础镜像，覆盖本次代码并验证导入。隔离 PostgreSQL 16 测试库和恢复库运行 E16 请求关联与迁移、同步结算、流式计量、超时、历史、Chat、Responses、视觉输入、异步任务、容量准入、日志及 E18 退出测试。首轮 340 通过、11 跳过。补齐 OpenAI SDK 2.54.0 和 Nginx 1.30.9，给测试容器提供可写的临时运行目录，相关 29 项全部通过，去重共 351 项。数据库测试包括 030 不回填、任务备份还原和免计量、未知、待定、最终收据四态。超时和断流边界使用测试传输，实际网关结果见下文。
+
+复跑时使用两个专用空库，分别设置 `MAAS_TEST_DATABASE_URL` 和 `MAAS_RESTORE_TEST_DATABASE_URL`，库名以 `_test` 结尾。测试会重建数据。通过 `MAAS_TEST_PG_BIN` 提供 pg_dump 和 pg_restore，准备 PDF、JSON Schema、SDK 及 Nginx 依赖。以 Bash 从项目根目录执行以下测试选择。
+
+```bash
+python -m pytest -q -rs \
+  tests/maas/test_{usage_requests,usage_links_migration,sync_usage_commit,sync_timeouts,sync_history_integration,sync_reconciliation}.py \
+  tests/maas/test_{chat_integration,chat_stream_integration,responses_integration,vision_chat_integration,async_executor_integration}.py \
+  tests/maas/test_{metering_integration,log_trace,capacity_admission_integration,gpustack_ready_dispatch,task_submission_integration}.py \
+  tests/maas/test_diagnostics*.py
+```
+
+### T8 路由与调节器
+
+E8 的 `tests/test_gpustack_deployment.py`、`tests/maas/test_replica*.py` 和 `plugins/gpustack-replica/test_*.py` 共 277 通过、2 跳过。在候选原镜像补跑字段契约和旧版回放，v2.2.3 通过 6 项，v2.3.1 通过 1 项。另在本机将插件生成的标签交给调节器，按 5070 分组时，混合卡和仅 5070 均可启动，仅 4080 SUPER 时容量为零。
+
+- 在恢复的副本中，集群 1 两个原 CPU Worker 不接入隔离网络。原模型两个 Pending 占用全局启动额度，调节器正确保持零写入。仅在演练副本将这个模型缩零，保留原备份。集群 2 通过受管登记和状态 API 接入一个模拟 4080 SUPER Worker，使用 direct 模式。由 GPUStack 调度，测试程序模拟上报实例就绪并提供合成 HTTP 响应。
+- 第一次直接指定镜像和命令的临时模型在 v2.2.3 写入后两字段变空，调节器报告 conflict 并保留未决日志。该配置已被[发布清单工具](../../deploy/gpustack-models/apply.py)拒绝。封存该次演练，另从原冷备启动，改用带版本的 `-custom` 后端，未清空日志或强制接管。
+- 重新演练时，策略版本 2 识别 1 张可用卡，接管后 0 → 1 只有 replicas 变化，重复调节 idle。升级后识别同一张卡、目标 1，未重发写入。两版分别生成并校验缩容证明。本轮复用前文 181 秒 Pending 保护证据，未重新注入显存压力。
+
+### T9 冷卷升级、计量与回退
+
+1. 校验 12 月 19 日 E8 备份的 5 个文件。恢复到隔离副本后用 2.2.3 + 0.5.0 构建上述基线，保留原两个 CPU Worker 记录，另有一个受管模拟 Worker 和一个带版本的模型。模拟 Worker 提供真实注册、状态和身份文件。网关接入的是合成推理端。未连接准生产，未将原 Worker 同时注册到第二个 Server。
+2. 无未决写入时正常停止 Server，备份状态卷、配置、调节器及模拟 Worker 身份，核对 SHA-256。新目录从冷备还原并启动 2.3.1 + 0.5.1rc1。迁移从 `c4d7e8f9a0b1` 到 `c8d3e6f1a902`。比较 2 集群、3 Worker、2 模型、2 路由、2 目标的 ID、归属标识、标签、选择器、后端及版本、访问策略和权重等选定字段，未见差异。公开 Worker 响应未提供 UUID，以原身份成功上报和新心跳另验，轮换另见 P2。
+3. 仅对合成路由执行预览、应用、重复应用和按备份恢复，依次为 pending、updated、matched、restored。升级前、升级后、路由恢复后、整卷回退后各测授权 Chat 3/3，匿名均 401。两版均经上报自动纠正错误的 gpu-model，原标签保留。
+4. 用当前 MaaS 应用的 TestClient、独立 PostgreSQL 和真实 GPUStack embedded 网关，以 Qwen4 接口映射合成模型。Chat 和 Responses 流式与非流式各一笔，另有一笔 Chat 非流式延迟 123.07 秒。五笔均 200 且按号查询为 final。未经过客户边缘或 KC，不能推定公网时限。
+5. 停止候选，保留升级卷，复核两份冷备摘要。另建空目录还原 2.2.3 + 0.5.0、原身份和控制状态，迁移回到 `c4d7e8f9a0b1`。健康和就绪 200，管理匿名 401，快照一致，重新生成旧版证明，调节器 idle。保留 MaaS 原库，5 张收据逐字段一致。再测四种协议组合，最终 9 条请求关联、9 个唯一收据、0 UNKNOWN、0 DISPATCHING。临时 Server、测试数据库和专用测试网络已撤除。演练未覆盖真实 GPU 驱动、显存压力、真实模型输出或无盘实机首次接续。
+
+### T10 与原环境收尾
+
+原 E8-Control 启动后，两台 v2.3.1 Worker 新心跳正常，但原 CPU 模型只就绪 1/2。实例 8 持续 unreachable，8 次授权请求都由单个实例响应。核对没有运行中任务或同步在途请求后，仅通过 GPUStack API 删除该不可达的合成实例，保留健康实例 7。GPUStack 按原目标自动重建实例 28，恢复 2/2。匿名 401，授权 8/8 且覆盖两个实例。未修改原模型绑定、目标或准生产。此次恢复需要干预，不作为失联自动恢复已解决的证据。原 E8 服务保留原候选版本，0.5.1rc1 仅试跑于隔离环境。
+
+[新 PC 只读盘点与窗口方案](E8-UPGRADE.md#preprod-231)单列实际部署、差异和回退条件。此前两版不可达目标仍可能接单的结论不变。
