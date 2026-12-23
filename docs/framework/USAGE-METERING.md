@@ -96,15 +96,19 @@ Token 是模型处理输入和生成输出时使用的计数单位。不同模�
 [当前实现](../../maas_platform/chat_stream.py#L147)会保留最后一个带 `usage` 且 `choices=[]` 的分片，可能误采信提前或重复报告的计数。首版在生成**新收据**时核对计数是否可信，保持[现行流式契约](../api/openapi.yaml#L7240)和[分片兼容性](../../tests/maas/test_openapi_examples.py#L1172)。
 
 1. **先确认生成终态。** 仍须收到合法的 `stop` 或 `length` 和 `[DONE]`。缺少成功终态时沿用已有错误或未知处理。只有部分正文或用量数据不能生成成功收据。
-2. **独立选择最终计数。** [向上游请求用量](../../maas_platform/sync_ingress.py#L398)不受客户端 `include_usage` 控制。仅采信带 `finish_reason=stop` 或 `length` 的分片之后、`[DONE]` 之前[唯一的 `choices=[]` 用量分片](../../scripts/api/validate_openapi.py#L169)。普通生成分片可以携带 `usage`，不据此补齐最终用量。
-3. **保持输出兼容。** 分片的 `id`、`created` 和 `index` 仍可省略。输出链路不新增 ID 一致性校验。收据侧只核对同一流中实际出现的非空响应 ID，缺少 ID 本身不构成冲突，也不与请求头或服务端请求号比较。用量异常不新增 HTTP 错误、不截断正文、不改变可选用量块的透传或 `[DONE]` 规则。
+2. **分开保存透传分片和收据校验状态。** 仅 `choices == []` 且含 `usage` 键的分片算独立用量分片，`usage: null` 也计一次。普通生成分片所带的 `usage` 和不含该键的空 `choices` 心跳都不计次，也不补齐最终计数。
+   - **透传。** `usage_chunk` 仍保留最后一个独立用量分片，沿用模型名映射。成功提交后，若 `include_usage=true` 且有该分片，就在 `[DONE]` 前发送。收据校验失败不清空或改写它，不截断正文，不新增 HTTP 错误。
+   - **收据。** [向上游请求用量](../../maas_platform/sync_ingress.py#L398)不受客户端 `include_usage` 控制。独立记录首个候选、报告次数、是否早到及响应 ID 是否冲突。仅采信全流唯一且位于 `finish_reason=stop` 或 `length` 之后、`[DONE]` 之前的独立报告，见[正常分片顺序](../../scripts/api/validate_openapi.py#L169)。后续合法分片不能消除已发现的异常。
+3. **只在收据侧核对响应 ID。** 对同一流各分片的 `id` 只比较非空字符串。缺失、`null`、空串和非字符串均忽略，不做类型转换，不与请求头或服务端请求号比较。输出链路不增加校验，`id`、`created` 和 `index` 仍可省略。
 
 | 生成已确认成功时的计数证据（从上往下匹配） | 收据的 `tokens` |
 |---|---|
-| 用量分片早到、重复（即使数值相同）、相互冲突，或流内已提供的响应 ID 互相矛盾 | `unavailable`，`UPSTREAM_USAGE_INVALID`。不能取最后一个数或累加 |
+| 独立用量分片早到、重复（即使数值相同）、相互冲突，或流内两个非空字符串响应 ID 不同 | `unavailable`，`UPSTREAM_USAGE_INVALID`。不能取最后一个数或累加 |
 | 无独立用量分片，或唯一的最终 `usage` 为 `null` | `unavailable`，`UPSTREAM_USAGE_ABSENT` |
 | 最终报告缺项、类型或范围不合法、总数不符 | `unavailable`，`UPSTREAM_USAGE_INVALID` |
 | 唯一的最终报告通过[现有校验](../../maas_platform/metering.py#L87) | `available`，原样记录输入、输出，保留真实零值 |
+
+例如，先收到 `choices=[]` 且 `usage: null` 的分片，随后收到 `finish_reason=stop`、正常独立报告和 `[DONE]`。前一份已早到，后一份又构成重复，故收据为 `final`、`tokens.status=unavailable`、`UPSTREAM_USAGE_INVALID`。开启透传的客户端仍会在流末收到后一份 `usage`。**对账以收据为准。**
 
 计数不可用时 `input_tokens`、`output_tokens` 和 `source` 均为 `null`，沿用[现有原因码](../api/openapi.yaml#L5345)。成功收据仍为 `final`。这套分片规则仅适用于 Chat。[Responses](../../maas_platform/responses_stream.py#L34) 继续以匹配的终态事件及其 `response.usage` 为准。非流式、OCR 和已有历史收据保持原口径。
 
@@ -277,11 +281,13 @@ stream = client.with_options(max_retries=0).chat.completions.create(
 |---|---|
 | `id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY` | 内部自增行号，确定翻页顺序。无需连续 |
 | `project text NOT NULL`、`request_id_digest bytea NOT NULL` | 项目取自认证结果。采用下述[请求号摘要](#请求号摘要)，同项目同号允许多行 |
-| `source_id text NOT NULL UNIQUE` | 写入本次 `sync_activity.token`。每次同步受理有独立执行 ID，首版无需存来源类型，查询固定返回 `sync` |
+| `source_id text NOT NULL UNIQUE` | 写入本次 `sync_activity.token`，不建外键。每次同步受理有独立执行 ID，首版无需存来源类型，查询固定返回 `sync` |
 | `created_at timestamptz NOT NULL DEFAULT clock_timestamp()` | [插入关联行的时间](https://www.postgresql.org/docs/16/functions-datetime.html#FUNCTIONS-DATETIME-CURRENT)，用于人工核对 |
 | 查询索引 `(project, request_id_digest, id)` | 按项目和摘要等值筛选，续页用 `id > last_id`，按 `id ASC` 取 `limit + 1` 行。多出一行时用实际返回的最后一行生成游标 |
 
 [序列](https://www.postgresql.org/docs/16/functions-sequence.html)在提交前分配，不能证明事务提交顺序。新游标只用于本次按号查询，须校验项目、请求号摘要和行号。不要从原用量列表复制只绑定筛选条件的游标，也不要在游标中编码执行 token 或原号。现有 `/usages` 游标不变。
+
+**来源一致性。** 沿用[收据账本](../../maas_platform/migrations/006_ocr_usage_records.sql#L2)的做法，不用外键或级联删除绑定活动与关联的保留期，避免阻断回退期的来源清理。由[受理事务](#关联写入的事务点)保证同项目活动与关联一起提交。旧脚本单删活动会留下孤立关联，查询仍返回 `unknown`、`model: null`、`usage: null`。归档或清理须一并核对两表。
 
 **保留期。** 首版关联与[收据账本](OCR-METERING.md#L33)均无自动过期时间（TTL）。受理后被上游拒绝、失败或结果未知的带号同步执行也保留关联。无号执行可以有收据但没有关联。按实际带号比例和失败率评估容量，后续统一规划保留和归档。结果文件过期不清除计量记录。
 
@@ -307,6 +313,8 @@ request_id_digest = SHA-256(P("maas-usage-request-v1") || P(project) || P(reques
 1. 显式判断方法为 GET，拒绝 HEAD、POST 等其他方法。[Nginx 的 `limit_except GET`](https://nginx.org/en/docs/http/ngx_http_core_module.html#limit_except) 会同时允许 HEAD。
 2. [Nginx 匹配路由前会规范化路径](https://nginx.org/en/docs/http/ngx_http_core_module.html#location)。原始路径或规范化路径指向此入口时，核对 `$request_uri` 去掉查询串后的路径和 `$uri`，两者都须为同一规范路径，且请求号完整匹配第 4 节的单段格式。拒绝路径中的 `%`、`//`、独立的 `.` 或 `..` 段、额外路径段和尾斜线，防止规范化后转入其他路由或从其他路径转入。合法号内的连续点如 `a..b` 仍允许。
 3. 查询串可省略，仅放行 `limit`、`cursor`。路径字符限制不用于查询串。应用独立校验请求号、参数和游标绑定，按[入口与应用错误](#入口与应用错误)分别验收。
+4. **边缘防缓存。** 原始路径或规范化路径等于 `/maas/v1/usage-requests` 或以该路径加 `/` 开头时，在 `server` 层用 `add_header Cache-Control $usage_cache_control always;`。变量仅对该范围取 `no-store`，其余为空。因 [`server` 级拒绝先于路由匹配](https://nginx.org/en/docs/http/ngx_http_rewrite_module.html)，不能只在 `location` 设置，也不能把 [`add_header`](https://nginx.org/en/docs/http/ngx_http_headers_module.html#add_header) 写入 `server` 级 `if`。如用 [`map`](https://nginx.org/en/docs/http/ngx_http_map_module.html#map)，放在 `http` 层。检查子级 `add_header` 是否覆盖继承。可只在专用查询 `location` 用 [`proxy_hide_header Cache-Control`](https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_hide_header) 去掉上游同名头，由边缘统一添加，不改其他接口。
+5. **应用防缓存。** [中间件](../../maas_platform/api.py#L119)按请求路径的同一段边界设置 `no-store`，不依赖 `endpoint` 是否匹配，覆盖路由层的 404、405 和重定向。[通用异常处理器](../../maas_platform/api.py#L165)也须独立覆盖未经过中间件返回分支的 503。
 
 ### 查询路径与日志边界
 
@@ -338,9 +346,17 @@ request_id_digest = SHA-256(P("maas-usage-request-v1") || P(project) || P(reques
 | 合法免计量的成功 | 仅当非探针 OCR 透传按原契约成功且[单图校验](../../maas_platform/metering.py#L134)不通过，写 `LEGACY_OCR_PASSTHROUGH`，无收据。按协议判断，覆盖两个 Chat 路由。有效空识别结果仍出单图收据 |
 | 其他情况 | 失败、拒绝、未确认及探针均不写成功收据或豁免。历史行保持 `NULL`，不根据现有模型配置、成功事件或 `metering=None` 反推豁免 |
 
-**对外确认推理成功前，须确认本次完成事务已提交。** [同步完成](../../maas_platform/sync_ingress.py#L213)对本次客户推理须成功更新目标活动一行，收据和免计量依据恰有一项，缺失或并存均回滚。提交确认后才能返回[非流式成功及适用的 `X-Usage-ID`](../../maas_platform/sync_ingress.py#L387)，或发出 [Chat](../../maas_platform/chat_stream.py#L155) 的可选末尾用量块和 `[DONE]`、[Responses](../../maas_platform/responses_stream.py#L56) 的成功终态事件。已发送的正文和 `finish_reason` 不代表提交完成。
+**[`finish()`](../../maas_platform/sync_ingress.py#L213) 先更新，再校验。** 仅当 `UPDATE … RETURNING` 实际返回一行，且该行是非探针成功时，才要求收据与合法免计量依据恰有一项。两者均缺或并存则抛错并回滚整笔事务。内部结果在提交确认后显式区分三种情况。
 
-[回收先提交](../../maas_platform/service.py#L753)时，旧保护模式可能已写成 `COMPLETED/outcome=UNKNOWN`。迟到的 `finish()` 更新零行，即使复查 `state=UNKNOWN` 也查不到该行。零行、回滚或提交结果不明时，不能发布新构造的收据 ID 或成功终态。未开流按既有错误契约返回，已开流走原流式错误路径，不自动重试。保留[重复收尾与探针](../../tests/maas/test_integration.py#L831)的无副作用行为。
+| 结果 | 含义与处理 |
+|---|---|
+| `committed` | 更新一行并提交，未触发下述围栏。业务是否成功仍按原协议判断 |
+| `fenced` | 本次更新触发[未启动围栏](../../maas_platform/migrations/017_execution_scope.sql#L22)，转为 `RESOLVED`，沿用 `EXECUTION_NOT_STARTED` |
+| `not_updated` | 正常结束但更新零行。对已完成活动[重复调用](../../tests/maas/test_integration.py#L831)即使两项都没传，也不报错、不补写事件或收据 |
+
+**调用方显式判断结果，不能按布尔值判断。** 只有业务成功且本次返回 `committed`，才能发布[非流式成功及适用的 `X-Usage-ID`](../../maas_platform/sync_ingress.py#L387)、[Chat](../../maas_platform/chat_stream.py#L155) 的可选末尾用量块和 `[DONE]`，或 [Responses](../../maas_platform/responses_stream.py#L56) 的计量成功终态（含符合条件的截断）。原有失败和不计量的截断分支不变。
+
+[回收先提交](../../maas_platform/service.py#L753)时，旧保护模式可能已写成 `COMPLETED/outcome=UNKNOWN`。此时迟到的收尾更新零行，复查 `state=UNKNOWN` 也查不到，仍不能发布成功。受保护的 `UNKNOWN` 继续[抛出 `UNKNOWN_BACKEND_ACTIVITY`](../../tests/maas/test_execution_scope_integration.py#L163)。回滚或提交结果不明也走异常路径，均不折算为 `not_updated`。拟返回成功却未获 `committed` 时，未开流按既有错误契约返回，已开流无法改写 HTTP 状态，仅在仍可写时发送原协议错误，禁止成功尾帧和自动重试。已发送的正文和 `finish_reason` 不代表提交完成。
 
 [迁移 024](../../maas_platform/migrations/024_record_only_unknown.sql#L9)在 `gpustack_routed=true` 或 `maintenance.record_unknown_only=true` 时保护已落库的 `UNKNOWN` 活动。只读查询按截止时间推断的 `unknown` 不会改变数据库状态。
 
@@ -399,12 +415,12 @@ request_id_digest = SHA-256(P("maas-usage-request-v1") || P(project) || P(reques
 | 异步兼容 | 标准任务仍要求显式键，快捷 OCR 保持备用键顺序。覆盖新建、同键复用、异内容冲突、[图片 URL](../../tests/maas/test_url_tasks_integration.py#L36)和[文档 URL](../../tests/maas/test_document_tasks_integration.py#L95)的两次预检。固定显式键换号仍复用原任务，不新增执行、收据或关联。任务详情和两个单笔收据接口结果一致，`PP-OCRv4` 仍显示 `ocr.default` |
 | 同号跨接口 | 同号仅用于任务时按号查询首页 404。有同步执行和异步任务时仅显示同步项，原 `/usages` 列表仍可按 `sync`、`task` 拉取两类收据 |
 | 立即受理、等待和失败 | 直接派发与排队后派发均只关联一次。等待、准入拒绝、探针不建关联。有效号写入失败时事务回滚且不派发。提交结果不明不重发。验证现有 429、503 与 `retryable` 语义 |
-| 流式计数 | 覆盖正常、无分片 ID、真实零值、缺失、部分字段、总数不符、提前、重复同值、重复冲突和 ID 冲突。分别开关 `include_usage`，校验[流式输出兼容](../../tests/maas/test_openapi_examples.py#L309)与收据计数。缺 `[DONE]` 不出 Chat 成功收据。Responses 独立验证正常、截断和失败 |
-| 完成事务 | 分别模拟回滚、提交结果不明、响应丢失和回收先提交导致更新零行。未获确认不发布成功或收据 ID。已提交后丢失响应仍可查到同一张收据，重复收尾不重复计量 |
+| 流式计数 | 覆盖正常、无分片 ID、真实零值、缺失、部分字段、总数不符、提前、重复同值、重复冲突和 ID 冲突。普通分片带 `usage: null`、无用量键的空心跳不计次，非字符串 ID 不参与比较。早到 `null` 后再报有效值，收据仍为 `UPSTREAM_USAGE_INVALID`。分别开关 `include_usage`，校验[流式输出兼容](../../tests/maas/test_openapi_examples.py#L309)与收据计数，只有开启时透传最后一个独立用量分片。缺 `[DONE]` 不出 Chat 成功收据。Responses 独立验证正常、截断和失败 |
+| 完成事务 | 成功路径的测试桩显式返回 `committed`。实际更新一行且为非探针成功时，收据和免计量依据同时缺失或并存均回滚。直接重复收尾返回 `not_updated`，探针不计量。分别模拟回滚、提交结果不明、响应丢失和回收先提交导致更新零行。非流式、Chat 流和 Responses 流未获确认均不发布成功或收据 ID。已提交后丢失响应仍可查到同一张收据，重复收尾不重复计量 |
 | 四态与旧保护 | 逐行覆盖[同步矩阵](#同步判定矩阵)，验证截止前、等于截止时、截止后的判定及迟到提交后的刷新。覆盖[旧保护超时](../../tests/maas/test_deadline_recovery_integration.py#L192)、受保护的落库 `UNKNOWN`、人工消警、未启动证据和历史证据不足。两个 Chat 路由均测[成功透传免计量](../../tests/maas/test_openapi_examples.py#L874)与有效空识别出收据 |
-| 只读与错误 | 覆盖首页无关联、跨项目、撤销凭据、鉴权上游不可用、数据库异常、模型下架、证据冲突。核验应用和边缘的 `no-store`，尤其是先查 404、受理后再查 200。校验查询不回收、不重派、不写业务行 |
+| 只读与错误 | 覆盖首页无关联、跨项目、撤销凭据、鉴权上游不可用、数据库异常、模型下架、证据冲突。逐项核验 `no-store`，含边缘路由前 404、参数 400、代理 502/503、应用路由 404/405、鉴权和校验错误及异常 503。先查 404、受理后再查 200，旧路由缓存头不变。校验查询不回收、不重派、不写业务行 |
 | 并发与分页 | 构造同号多次同步执行，用 `limit=1` 遍历静态集合不丢项、不重复。错误游标返回 422，有效游标后无记录返回 200 空列表。同页并发完成或越过截止时间仍用同一快照和时间。刷新从首页开始。所有 `final` 的 `usage` 与按收据 ID 读取的内容一致 |
 | 账期与原接口 | 覆盖跨分钟、跨日和迟提交，按原列表时间窗口重叠拉取、按收据 ID 去重，核对无号收据。原列表筛选、游标、旧收据字段、文档逻辑页及计数均不变 |
-| 容量与清理 | 对比无号、有号、热点同号的受理延迟、查询计划和索引增长。[专属压测项目清理](../../scripts/maas/runtime/endurance_24h_audit.py#L12)须在迁移前后可用。新表存在时先核验归属，再在原清理事务内先删该项目的关联、后删来源，复核剩余关联为零。不更改正常业务的保留策略 |
+| 容量与清理 | 对比无号、有号、热点同号的受理延迟、查询计划和索引增长。[专属压测项目清理](../../scripts/maas/runtime/endurance_24h_audit.py#L12)须兼容未建表的旧库，应用回退后仍用已适配的脚本。新表存在时先核验归属，再在同一事务内先删该项目的关联、后删来源。清理前后按项目直接统计关联，包含无收据和来源缺失的行，确认剩余为零。不更改正常业务的保留策略 |
 
 本地兼容回归、隔离环境 GPUStack 实测、实际 MaaS 入口验收和回退演练分别记录。以上均为实施验收条件，本次仅更新设计与说明。
