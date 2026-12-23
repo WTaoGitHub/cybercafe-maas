@@ -11,8 +11,8 @@
 | 角色 | 启动与并发 | 原输出样本 |
 |---|---|---|
 | API | [Uvicorn 工厂](../../deploy/maas/control-plane/stacks/maas-core/compose.yaml#L46)，访问日志启用。进程启动时的本地名额未打印，按检查时可用内存重算为 28，仅作参考 | 2,103 行中有 2,061 行 HTTP/1.1 访问记录，准入和发送各 19 条 |
-| 执行器 | [worker](../../deploy/maas/control-plane/stacks/maas-core/compose.yaml#L112)，配置 8，启动记录中自动名额为 9，按内存计算。5 秒续租、30 秒租约 | 1,896 行，未命中任务领取，不能推断异步路径没有消费者 |
-| 观察器 | [observe --loop](../../deploy/maas/control-plane/stacks/maas-core/compose.yaml#L139)，按 GPUStack 就绪副本计算额度，共 6 个池。常规刷新间隔 10 秒，有效期 30 秒 | 1,993 行中有 994 条额度发布 |
+| 执行器 | [worker](../../deploy/maas/control-plane/stacks/maas-core/compose.yaml#L115)，配置 8，启动记录中自动名额为 9，按内存计算。5 秒续租、30 秒租约 | 1,896 行，未命中任务领取，不能推断异步路径没有消费者 |
+| 观察器 | [observe --loop](../../deploy/maas/control-plane/stacks/maas-core/compose.yaml#L145)，按 GPUStack 就绪副本计算额度，共 6 个池。常规刷新间隔 10 秒，有效期 30 秒 | 1,993 行中有 994 条额度发布 |
 
 每个容器只统计当时可见的最近至多 20,000 行，两路输出合计。未归档日志正文、连接信息、令牌或客户标识。配置的全局及项目并发均为 8，实际派发还受模型池额度和[本地名额](../../maas_platform/controller_capacity.py#L26)限制。
 
