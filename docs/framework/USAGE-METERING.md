@@ -52,7 +52,7 @@
 
 核对透传和路由安排，MaaS 侧粗估半人日以内，不含外部等待。若延至发布才确认，可能在完成上述开发后仍无法按原号查询。
 
-[同步活动](../../maas_platform/sync_ingress.py#L163)和[任务](../../maas_platform/service.py#L165)已存模型名。查询直接读取并[映射对外名称](../../maas_platform/model_ids.py#L68)，配合关联时间展示，在上述查询估算中约占 0.5–1 人日，含分页回归。另存模型快照或引入新的公开执行号需维护额外字段和历史映射，粗估 1–2 人日，现阶段没有要求按单项独立寻址。
+[同步活动](../../maas_platform/sync_ingress.py#L163)和[任务](../../maas_platform/service.py#L165)已存模型名。查询直接读取并[沿用收据的模型名映射](../../maas_platform/model_ids.py#L68)，配合关联时间展示，在上述查询估算中约占 0.5–1 人日，含分页回归。另存模型快照或引入新的公开执行号需维护额外字段和历史映射，粗估 1–2 人日，现阶段没有要求按单项独立寻址。
 
 ## 2. 谁提供哪种事实
 
@@ -72,7 +72,9 @@
 
 沿用[收据结构](../../maas_platform/metering.py)。`id` 是永久去重依据，`source_type + source_id` 标识唯一执行来源，库内的 `model + revision` 固定执行时的内部模型 ID 及版本。模型改名、下架和价格变动都不重写历史。结果文件过期不删除收据。
 
-按 [#141](https://github.com/WTaoGitHub/cybercafe-maas/issues/141)，[两款 Qwen](../api/README.md#qwen-模型-id) 的用量筛选接受内部 ID 或当前对外 ID。API 返回的收据（包括历史收据）统一用当前对外 ID 展示 `model`，`revision`、收据 ID 和用量不变。
+按 [#141](https://github.com/WTaoGitHub/cybercafe-maas/issues/141)，[两款 Qwen](../api/README.md#qwen-模型-id) 的用量筛选接受内部 ID 或当前对外 ID。这两款模型的收据（包括历史收据）统一用当前对外 ID 展示 `model`，`revision`、收据 ID 和用量不变。
+
+**按请求号查询沿用现有收据的模型名。** [响应映射表](../../maas_platform/model_id_mappings.json)目前只改写上述两款 Qwen。[异步提交](../../maas_platform/api.py#L245)将 `PP-OCRv4` 归一为 `ocr.default`，[生成收据](../../maas_platform/worker.py#L157)时使用任务保存的模型名，[按收据 ID 查询](../../maas_platform/api.py#L337)时仍返回 `ocr.default`。`OvisOCR3` 和 `Unlimited-OCR-2` 同样沿用[客户手册中的兼容名称](../api/README.md#按调用方式查找)。
 
 `source_type` 沿用现有的 `sync` 和 `task`。按请求号查询时无需传入该字段。
 
@@ -120,6 +122,7 @@ Token 是模型处理输入和生成输出时使用的计数单位。不同模�
 ### 哪些执行会被关联
 
 - **同步。** Chat Completions、Responses 的流式与非流式请求以及支持的同步单图请求均适用。在[同步受理](../../maas_platform/sync_ingress.py)创建 `sync_activity` 时关联本次执行。等待容量、受理前拒绝、事务回滚和内部探针均不建关联。相同请求号或相同正文不触发 `409`、复用结果或抑制派发。
+- **旧兼容路由。** MaaS 的 `POST /gpustack/v1/chat/completions` 与 `POST /maas/v1/chat/completions` [共用处理函数](../../maas_platform/api.py#L190)，已受理且带有效 `X-Request-ID` 的调用同样建立 `sync` 关联。旧路由仍[仅支持非流式 OCR](../../maas_platform/sync_ingress.py#L277)，不开放生成式 Chat 或流式调用。查询统一走第 5 节的 MaaS 路径。
 - **异步。** [标准任务](../api/README.md#异步任务提交)仍要求 1–128 字符的 `Idempotency-Key`。[OCR 快捷入口](../api/CONSUMER-OCR.md#当前异步接口)缺少此头时仍依次使用 `X-Request-ID`、正文 `request_id` 或自动生成的键。因此在该入口，同号仍可能复用原任务或触发原有的内容冲突。
 - **快捷 OCR 的例外。** [现有备用键逻辑](../../maas_platform/api.py#L273)读取首值，超过 128 字符时改用 `ocr-sha256-` 加完整十六进制摘要。能作备用幂等键的值未必能关联用量。例如超长号或含冒号的值仍可能复用任务，但不能按该号查用量。不得用派生键或正文补建关联。
 - **任务复用。** 新建任务返回 202，[复用已有任务](../../maas_platform/task_submission.py#L12)返回 200。两种情况都在[返回该任务的事务](#关联写入的事务点)内关联本次有效请求号，包括图片和文档 URL 在下载前直接复用的情况。同号同任务只保留一条关联。提交冲突时不新增关联。异步内部重试、查询和下载也不另计量。
@@ -151,7 +154,7 @@ stream = client.with_options(max_retries=0).chat.completions.create(
 
 首页有匹配时返回 HTTP 200 和 `items[]`。每次同步执行或每个异步任务各占一项，包含 `source_type`、`model`、`created_at`、`status` 和 `usage`。`task` 项另含 `task_id`，与最终收据的 `source_id` 相同。每项独立判定状态。
 
-- `model` 为执行所用的对外模型名，四态均返回此字段。`final` 时与 `usage.model` 一致。同项目的来源记录缺失时返回 `unknown` 和 `model: null`。
+- 四态均返回 `model`，按[现有收据的模型名规则](#3-一张收据说明什么)展示。`final` 时与 `usage.model` 一致。同项目的来源记录缺失时返回 `unknown` 和 `model: null`。
 - `created_at` 是这个请求号与该来源**首次建立关联**的 UTC 时间（ISO 8601）。同号复用任务时不变。用新号关联已完成的任务时，可能晚于收据的 `recorded_at`。不能据此计算推理耗时。
 - 两个字段只辅助核查，同一时刻同一模型仍可能有多次执行。列表项不额外暴露同步执行标识或关联行号，最终收据保留原有 `source_id`。入账仍按 `usage.id` 去重。
 
@@ -166,7 +169,11 @@ stream = client.with_options(max_retries=0).chat.completions.create(
 
 **查不到不等于未执行。** 查询首页无可见关联时返回 `404 NOT_FOUND`，跨项目同样处理。请求可能尚未受理、未传号、透传失败或早于启用时间。没有记录时不能断言执行失败、免计量或可安全重发。应用的查询响应使用 `Cache-Control: no-store`，服务或数据库异常按错误返回。
 
-**同号多项。** 只支持可选的 `limit` 和 `cursor`，沿用[列表分页](../api/README.md#用量列表分页与对账)的响应格式。`limit` 默认 100，范围 1–500。按[关联表内部行号升序](#关联与提交)分页。游标绑定项目和请求号摘要，不含请求号原文。末页 `has_more=false`、`next_cursor=null`。翻页期间可能有行号较小的事务较晚提交，或已读项的状态改变。刷新时从首页重查，不能把游标用于增量结算。
+**同号多项。** 只支持可选的 `limit` 和 `cursor`，沿用[列表分页](../api/README.md#用量列表分页与对账)的响应格式。`limit` 默认 100，范围 1–500。按[关联表内部行号升序](#关联与提交)分页。游标绑定项目和请求号摘要，不含请求号原文。末页 `has_more=false`、`next_cursor=null`。
+
+携带有效 `cursor` 翻页时，若游标之后没有可见记录，返回 HTTP 200 和 `{"items":[],"has_more":false,"next_cursor":null}`。
+
+翻页期间可能有行号较小的事务较晚提交，或已读项的状态改变。刷新时从首页重查，不能把游标用于增量结算。
 
 **不要给不同调用统一填固定常量。** 同号执行越多，定位最近一次调用需要翻过的历史页就越多。每次独立调用建议生成新随机号。重试同一异步任务时保持原幂等键，特别留意[快捷 OCR 的备用键](#哪些执行会被关联)。
 
@@ -229,7 +236,7 @@ stream = client.with_options(max_retries=0).chat.completions.create(
 
 ### 异步任务
 
-创建任务时传入 `X-Request-ID: 4ea92ddac25148a0b3349ceaa735bd67`，即使受理响应丢失，仍可通过 `GET /maas/v1/usage-requests/4ea92ddac25148a0b3349ceaa735bd67` 查回任务 ID。任务成功并提交收据后，同一接口直接返回该任务的完整收据。
+以 `PP-OCRv4` 创建任务时传入 `X-Request-ID: 4ea92ddac25148a0b3349ceaa735bd67`，即使受理响应丢失，仍可通过 `GET /maas/v1/usage-requests/4ea92ddac25148a0b3349ceaa735bd67` 查回任务 ID。任务成功并提交收据后，同一接口直接返回该任务的完整收据。下例的 `items[0].model` 和 `items[0].usage.model` 均为 `ocr.default`，与[已验收的异步收据](../api/openapi.yaml#L2744)一致。
 
 ```json
 {
@@ -237,7 +244,7 @@ stream = client.with_options(max_retries=0).chat.completions.create(
     {
       "source_type": "task",
       "task_id": "task_example",
-      "model": "PP-OCRv4",
+      "model": "ocr.default",
       "created_at": "2026-12-23T03:00:30Z",
       "status": "final",
       "usage": {
@@ -245,7 +252,7 @@ stream = client.with_options(max_retries=0).chat.completions.create(
         "source_type": "task",
         "source_id": "task_example",
         "status": "final",
-        "model": "PP-OCRv4",
+        "model": "ocr.default",
         "revision": "example-revision",
         "recorded_at": "2026-12-23T03:01:00Z",
         "successful_images": 1,
@@ -292,8 +299,12 @@ stream = client.with_options(max_retries=0).chat.completions.create(
 `(created_at, id)` 也能唯一排序，但此处无需按时间筛选。按行号分页可让查询索引少一列。[PostgreSQL 的 `now()`](https://www.postgresql.org/docs/16/functions-datetime.html#FUNCTIONS-DATETIME-CURRENT)取事务开始时间，`clock_timestamp()` 取调用时刻，两者都不能证明提交先后。[序列](https://www.postgresql.org/docs/16/functions-sequence.html)在提交前分配，允许跳号。例如行 12 先提交并已被读到，行 11 后提交，继续查 `id > 12` 就会漏掉 11。新游标只用于按号查询，[原用量列表](../../maas_platform/service.py#L248)保留 `(created_at, id)`。
 
 1. **写入关联。** 在[确定本次执行或任务的事务](#关联写入的事务点)内完成。无号请求跳过关联写入。关联表不保存计量状态、推理内容、幂等键或收据副本。
-2. **提交用量。** 除探针外，新版写入成功终态时须在同一事务内写入一张收据或一项免计量依据，两者互斥。应计量却未能写入收据时回滚。确认提交后再返回非流式成功或发送 [Chat](../../maas_platform/chat_stream.py) 和 [Responses](../../maas_platform/responses_stream.py) 的流式成功终态。迟到结果不得覆盖已确定的事实。
+2. **沿用并回归校验现有提交规则。** [同步完成](../../maas_platform/sync_ingress.py#L213)和[异步任务完成](../../maas_platform/service.py#L666)各自在同一事务中提交成功状态和适用的收据。同步提交成功后才返回[非流式成功响应](../../maas_platform/sync_ingress.py#L387)，或向流式客户端发送 [Chat](../../maas_platform/chat_stream.py#L155) 的可选用量块和 `[DONE]`、[Responses](../../maas_platform/responses_stream.py#L56) 的成功终态事件。本期在现有完成事务内补充[免计量依据](#免计量依据)和互斥校验。除探针外，每次成功必须写入一张收据或一项免计量依据，缺失或并存均回滚。
 3. **权限与存储。** 项目始终由认证信息确定，请求号本身不授予权限。调用方自填的请求号不透传给推理引擎。写入和查询共用[请求号摘要](#请求号摘要)算法。`usage_request_links` 只保存摘要，不保存原号。这一约束仅适用于关联表。[快捷 OCR 未显式指定幂等键](../../maas_platform/api.py#L273)时，原号可能作为备用键写入 [`tasks.idempotency_key`](../../maas_platform/service.py#L165)。跳过用量关联不会改变这条规则。
+
+**迟到结果沿用现有保护。** 对已写成 `UNKNOWN` 的 `sync_activity` 或 `backend_activity`，[迁移 024](../../maas_platform/migrations/024_record_only_unknown.sql#L9) 在该行 `gpustack_routed=true` 或 `maintenance.record_unknown_only=true` 时阻止迟到结果覆盖该行。只读查询因超时推断出的 `unknown` 不会触发这项保护。异步任务的[后续尝试仍可成功并提交收据](../../tests/maas/test_deadline_recovery_integration.py#L155)。
+
+**保留期。** 首版 `usage_request_links` 与[收据账本](OCR-METERING.md#L33)均不设置自动过期时间（TTL）。带号执行受理后即使失败、被上游拒绝或取消，仍保留关联。同一任务也能关联多个请求号。因而关联行数可能比 `ocr_usage_records` 增长更快，实际增速取决于带号比例和复用情况。后续统一评估两表的容量、保留期和归档策略。
 
 ### 请求号摘要
 
@@ -337,7 +348,7 @@ request_id_digest = SHA-256(P("maas-usage-request-v1") || P(project) || P(reques
 
 | 事务位置 | 写入时机与来源 | 必须保留的行为 |
 |---|---|---|
-| 同步 [`SyncIngress._try_begin_dispatch()`](../../maas_platform/sync_ingress.py#L163) | 插入非探针 `sync_activity` 后，在同一事务中关联 `sync + token` | 等待容量、拒绝和探针均不关联。事务未确认提交不得派发 |
+| 同步 [`SyncIngress._try_begin_dispatch()`](../../maas_platform/sync_ingress.py#L163) | 插入非探针 `sync_activity` 后，在同一事务中关联 `sync + token` | 等待容量、受理前拒绝和探针均不关联。事务未确认提交不得派发 |
 | 异步 [`TaskService._accept()`](../../maas_platform/service.py#L134) | [复用分支](../../maas_platform/service.py#L139)在返回前关联 `task + old.id`。[新建分支](../../maas_platform/service.py#L164)在任务插入后关联 `task + row.id` | 覆盖非 URL 输入和 URL 下载校验后的最终受理。保留现有维护行锁及幂等复查，复用不创建新文件、任务或收据 |
 | 异步 URL [`submit_url()` 内的 `preflight()`](../../maas_platform/task_image_url.py#L51) | [取得下载槽前](../../maas_platform/task_image_url.py#L61)和[取得下载槽后](../../maas_platform/task_image_url.py#L64)各有一次独立预检事务。任一次确认复用，都在该事务内关联 `task + old.id`，提交后直接返回 200 | 适用于 `image_url` 和 `document_url`。命中即停止，不再下载、不调用 `_accept()`。未命中不写关联，两次均未命中才下载并进入最终受理 |
 
@@ -437,7 +448,7 @@ request_id_digest = SHA-256(P("maas-usage-request-v1") || P(project) || P(reques
 
 | 验收场景 | 预期结果 |
 |---|---|
-| 不传号和格式兼容 | 两个同步接口覆盖流式、非流式，另测单图。缺失、空、多个同名头或格式超限均不因新规则拒绝推理。只传 `Idempotency-Key` 或 `X-Client-Request-Id` 时也不建立关联。原收据和列表可查 |
+| 不传号和格式兼容 | MaaS Chat 和 Responses 覆盖流式、非流式。另测[新旧 Chat 路由的非流式 OCR](../../tests/maas/test_metering_integration.py#L177)，带有效号均可查，旧路由拒绝的生成式或流式请求不建关联。缺失、空、多个同名头或格式超限均不因新规则拒绝推理。只传 `Idempotency-Key` 或 `X-Client-Request-Id` 时也不建立关联。原收据和列表可查 |
 | 同名头与快捷 OCR | 直连及经代理分别测首尾空格和制表符、同名同值、同名异值、首值为空和逗号合并。按应用可见值判定，记录代理是否丢弃或覆盖。快捷入口缺显式键时，超长值、含冒号值或多头可能仍按原逻辑复用任务，不因备用键可用而补关联 |
 | 摘要一致性 | 覆盖多字节项目名、拼接内容相同但字段边界不同、大小写不同和认证密钥轮换。核对写入与按路径查询的摘要一致、跨项目隔离、同项目历史可查，关联表只存完整 32 字节摘要 |
 | 查询拒绝 | 两份边缘配置均测 GET、HEAD、POST、编码路径、重复斜线、独立点段、规范化进出路由、合法 `a..b`、多余路径段及未知参数。核对边缘 404/400、直连应用命中路由后的 422 与合法无关联的 404。覆盖重复参数、越界和错用游标 |
@@ -449,14 +460,15 @@ request_id_digest = SHA-256(P("maas-usage-request-v1") || P(project) || P(reques
 | URL 预检复用 | 覆盖标准图片、文档和快捷 OCR。固定显式幂等键与正文，分别构造首次预检命中、两次预检间另一事务提交后第二次命中。换号复用返回 200，两个号均查到原任务和同一张最终收据。复用请求不访问源站，任务、输入文件、推理和收据均不增加 |
 | URL 并发与拒绝 | 覆盖同号并发只留一行、首次无号后带号复用、无有效号跳过写入、[冻结期间复用与拒绝](../../tests/maas/test_url_tasks_integration.py#L144)、409 冲突或准备中、下载失败和[下载后复查失败](../../tests/maas/test_url_tasks_integration.py#L91)。被拒请求不得新增关联 |
 | URL 事务与锁 | 在两次预检命中和最终受理的新建、复用分支分别模拟写入失败和提交结果不明，验证原键同号重试能查到唯一关联。核对预检命中不等待维护行锁、第二次命中或失败释放下载槽、[网络等待不阻塞维护和文件操作](../../tests/maas/test_url_tasks_integration.py#L73)。对比无号、同号和换号复用延迟及槽位占用 |
-| 只读与故障 | 逐行覆盖两张矩阵。首次无关联为 404，未受理不留关联。模拟断流、响应丢失、收据写入失败回滚、提交结果不明及冲突数据。只有 `final` 带收据。查询前后业务行不变，不派发、不回收 |
+| 只读与故障 | 逐行覆盖两张矩阵。首页无关联为 404，未受理不留关联。模拟断流、响应丢失、收据写入失败回滚、提交结果不明及冲突数据。只有 `final` 带收据。查询前后业务行不变，不派发、不回收 |
+| 提交与保留 | 模拟完成事务回滚，验证未写入收据、未发出流式成功终态。验证迟到结果不能覆盖迁移 024 保护的活动记录。结果文件过期后关联和收据仍可查，受理后失败、被上游拒绝或取消的带号执行仍可按号查状态 |
 | 同步超时与完成竞争 | 暂缓回收，分别在截止前、等于截止和截止后查询。验证 `pending → unknown`，覆盖 [GPU 已结束和未结束](../../tests/maas/test_deadline_recovery_integration.py#L192)。若完成事务先于回收成功提交，重查为 `final` |
 | 免计量与缺失收据 | 同模型验证[旧版透传](../../tests/maas/test_openapi_examples.py#L874)免计量与有效空结果生成收据。覆盖两种本地适配器、无号任务后续关联、复用旧任务和新旧版本混写。排除未决尝试后，成功无收据且有合法依据为 `no_usage`，缺依据或豁免与收据并存为 `unknown` |
 | 未启动与消警 | 同步和异步均覆盖未获授权即关闭、曾进入未知后消警和证据不足。终态无收据且无其他未决尝试时，仅第一种为 `no_usage`，包括取消或超时覆盖未启动错误码的情形。原生路由下验证已记录的 `UNKNOWN` 保持不变 |
 | 异步多次尝试 | 首次 `UNKNOWN` 后等待重试为 `pending`，[重试成功](../../tests/maas/test_document_tasks_integration.py#L511)仅一项 `final` 和一张收据。后续明确失败、退回队列后取消或运行中取消到终态均为 `unknown`。对照无早期未知时的[确认取消与结果未提交](../../tests/maas/test_document_tasks_integration.py#L586)，分别为 `no_usage` 和 `unknown` |
 | 异步期限与查询开销 | 覆盖未派发即超时、派发后失联、租约到期尚未恢复、恢复后重新排队。以零次、多次和多次 `DEFERRED` 的任务混合分页，核对任务数、游标与收据唯一性。用代表性数据执行 `EXPLAIN (ANALYZE, BUFFERS)`，记录实际访问行数与耗时 |
-| 同号项的核查字段 | 同号同步执行混合 `pending` 与 `unknown`，核对模型对外名称和关联时间。覆盖同模型同时间、模型下架、来源缺失、同号复用时间不变和换号晚于收据。所有 `final` 的模型与收据一致，`usage` 与按收据 ID 读取的内容相同 |
-| 同号混合与分页 | 同号关联同步和异步。构造时间与行号顺序不同的静态集合，用 `limit=1` 按行号升序遍历，不丢项、不重复。换号或跨项目复用游标被拒绝。复现小行号晚提交和已读项状态变化，从首页刷新可见。原用量列表排序不变 |
+| 同号项的核查字段 | 同号同步执行混合 `pending` 与 `unknown`，核对收据所用模型名和关联时间。覆盖同模型同时间、模型下架、来源缺失、同号复用时间不变和换号晚于收据。以 `PP-OCRv4` 提交的异步任务返回 `ocr.default`。所有 `final` 的模型与收据一致，`usage` 与按收据 ID 读取的内容相同 |
+| 同号混合与分页 | 同号关联同步和异步。构造时间与行号顺序不同的静态集合，用 `limit=1` 按行号升序遍历，不丢项、不重复。有效游标后无记录返回 200 空列表，非法、换号或跨项目游标返回 422。复现小行号晚提交和已读项状态变化，从首页刷新可见。原用量列表排序不变 |
 | 计量和发布 | 对照独立调用清单核对 token、真实零值、缺量、图片和逻辑页数，探针不入账。对比关联启用前后的写入延迟、索引增长和热点请求号查询，验证旧接口和回退 |
 
 本地 PostgreSQL 并发回归、隔离环境 GPUStack 实测、下游联调和发布结果分别记录。以上为验收条件，本次只更新设计。
