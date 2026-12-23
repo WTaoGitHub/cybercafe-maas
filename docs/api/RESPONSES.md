@@ -149,7 +149,7 @@ SDK 传递扩展字段时使用 `extra_body`，例如 `extra_body={"seed": 42}`�
 
 `Qwen3.5-9B-FP8-POA` 和 `Qwen4-35B-A3B-Lite-EDL` 达到输出上限时，Responses 与 Chat 的 `finish_reason=length` 一样按实际用量计量。响应仍为 `incomplete`，请勿把截断的正文当作完整 JSON 解析。上游用量缺失或无效时，收据标记 `tokens.status=unavailable`，不估算用量。
 
-非流式正常完成或因输出上限截断时，从响应头读取 `X-Usage-ID`，赋给下方的 `USAGE_ID`。流式在发送对应终态事件前入账，不返回此响应头，用第二条命令按来源和模型查列表。
+非流式正常完成或因输出上限截断时，从响应头读取 `X-Usage-ID`，赋给下方的 `USAGE_ID`。流式在发送对应终态事件前入账，不返回此响应头。可用调用方发送的 `X-Request-ID` [按请求号查询](README.md#按请求号查询同步用量)，或用第二条命令按来源和模型查列表。
 
 ```bash
 curl -sS -H "Authorization: Bearer ${MAAS_API_KEY}" "${MAAS_BASE_URL}/maas/v1/usages/${USAGE_ID}"

@@ -60,6 +60,8 @@ EOF
 
 给纯文本请求设置 `"stream": true`。响应类型是 `text/event-stream`。客户端按服务端逐条推送的事件（SSE）读取 `choices[0].delta.content`，并以 `data: [DONE]` 确认正常结束。传 `"stream_options":{"include_usage":true}` 且上游提供用量分片时，MaaS 在完成标记前转发该分片。此时 `choices: []`，`usage` 也可能只含部分字段或为 `null`。
 
-MaaS 在收到上游结束标记后写入一笔最终用量收据，然后发送 `[DONE]`。流式响应头发出时收据尚未生成，用量核对可用 `GET /maas/v1/usages?source_type=sync&model=Qwen3.5-9B-FP8-POA` 配合时间范围。若结束标记前连接断开，MaaS 将未确认的尝试记录为 `UNKNOWN`。若连接仍可用，流中会返回 `error` 记录。出现断流后再次发送属于新请求。
+MaaS 在收到上游结束标记后写入一笔最终用量收据，然后发送 `[DONE]`。流式响应头发出时收据尚未生成。可[按调用方请求号查询](README.md#按请求号查询同步用量)，或用 `GET /maas/v1/usages?source_type=sync&model=Qwen3.5-9B-FP8-POA` 配合时间范围核对。即使收到用量分片，收据仍可能因上游重复报告等异常标记计数不可用，对账以收据为准。
+
+出现断流时，MaaS 可能已经提交收据，也可能还无法确认结果。若连接仍可用，流中会返回 `error` 记录。再次发送属于新请求，请先核对收据。
 
 两种协议均按输入和输出 token 计量。切换协议时请同时调整请求字段、正文读取和流式结束判断，见[协议对照](README.md#文本生成协议对照)。

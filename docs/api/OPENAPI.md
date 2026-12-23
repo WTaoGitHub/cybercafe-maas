@@ -2,9 +2,9 @@
 
 [客户手册](README.md) · [Responses 公共协议](RESPONSES.md) · [模型与并发](RESPONSES.md#模型与额度) · [用量对账](README.md#用量列表分页与对账)
 
-本文于 2026-12-22 更新，对应 `info.version` 为 `2026-12-22` 的客户规范。两种格式均为 OpenAPI **3.1.0**，可导入支持 3.1 的 Swagger Editor 或 Swagger UI。 [openapi.yaml](openapi.yaml) · [openapi.json](openapi.json)
+本文于 2026-12-23 更新，对应 `info.version` 为 `2026-12-23` 的客户规范。两种格式均为 OpenAPI **3.1.0**，可导入支持 3.1 的 Swagger Editor 或 Swagger UI。 [openapi.yaml](openapi.yaml) · [openapi.json](openapi.json)
 
-规范覆盖 13 个客户操作，均使用 Bearer 推理 Key 鉴权。管理员在服务端将 Key 绑定到 `project`，任务、文件、幂等键空间和用量收据均按项目隔离。
+规范覆盖 14 个客户操作，均使用 Bearer 推理 Key 鉴权。管理员在服务端将 Key 绑定到 `project`，任务、文件、幂等键空间和用量收据均按项目隔离。
 
 **生成客户端时请注意**　`POST /maas/v1/chat/completions` 的 `operationId` 从 `maasChatOCR` 改为 `createChatCompletion`。HTTP 路径和请求格式不变。若生成工具按 `operationId` 命名方法，重新生成后请同步更新调用处。
 
@@ -54,6 +54,7 @@ Chat 的 `textChat`、`textChatStream`、`visionChat`、`visionChatStream` 和 `
 | GET | `/maas/v1/models/{model_id}` | [模型详情](README.md#模型详情)，`operationId=getModel`。示例 `qwen4` 和 `ppOCRv4` 展示同步与异步入口、选项和限制。 |
 | GET | `/maas/v1/usages` | 按入账时间分页查询最终用量收据。 |
 | GET | `/maas/v1/usages/{ident}` | 按收据 ID 查询最终用量，支持同步响应头中的 `X-Usage-ID`。 |
+| GET | `/maas/v1/usage-requests/{request_id}` | [按调用方请求号查询同步计量状态及收据](README.md#按请求号查询同步用量)。 |
 | GET | `/maas/v1/tasks/{ident}/usage` | 按任务 ID 查询最终用量收据。 |
 
 ## 阅读与使用
@@ -92,7 +93,9 @@ Responses 因 `max_output_tokens` 截断时，在发送 `response.incomplete` �
 
 ## 用量查询
 
-三个专用用量接口均返回完整的最终收据。分页查询可用 `start_time` 和 `end_time` 指定含起点、不含终点的入账时间窗口，并按 `source_type`（`task` 或 `sync`）及 `model` 筛选。翻页时将上一页的 `next_cursor` 原样传给 `cursor`，并保持筛选条件不变。同步调用断连后，可通过分页接口按时间窗口核对已入账的收据。
+同步 Chat 和 Responses 可传 `X-Request-ID`。断连后用发出的值查询 `getUsageRequest`，见[按请求号查询同步用量](README.md#按请求号查询同步用量)。示例 `sameRequestId` 中同号有两次执行，`final` 项带完整收据，`pending` 项的 `usage` 为 `null`。同号不防重，空页示例 `emptyPage` 只适用于有效游标续页。流式 Chat 即使返回用量分片，收据中的计数仍可能因上游重复报告等异常标记为不可用。
+
+无号调用仍正常计量。可按收据 ID、任务 ID 查最终收据，或用 `GET /maas/v1/usages` 按 `source_type`（`task` 或 `sync`）及 `model` 筛选。`start_time` 和 `end_time` 限定含起点、不含终点的入账时间窗口。翻页时将上一页的 `next_cursor` 原样传给 `cursor`，保持筛选条件不变。定时对账请[重叠拉取并按收据 ID 去重](README.md#用量列表分页与对账)。
 
 仅任务详情 `GET /maas/v1/tasks/{ident}` 支持 `usage_type` 筛选（`images` 或 `tokens`）。省略时返回完整的最终收据，尚无最终收据时 `usage` 为 `null`。`Qwen3.5-9B-FP8-POA` 和 `Qwen4-35B-A3B-Lite-EDL` 的 Chat 和 Responses 共用 `TextChatUsage`，只计输入、输出 token，PP-OCRv4 的 token 用量状态为 `unavailable`。
 

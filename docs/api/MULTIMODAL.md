@@ -118,7 +118,7 @@ else:
     print("输出未完成", finish)
 ```
 
-直接用 HTTP 时，按事件读取 `choices[0].delta.content`，并以 `data: [DONE]` 确认流结束。`finish_reason=length` 表示达到输出上限，不要把截断内容当成完整 JSON。遇到断流或错误先[核对收据](README.md#用量列表分页与对账)，不要自动切换协议重发。
+直接用 HTTP 时，按事件读取 `choices[0].delta.content`，并以 `data: [DONE]` 确认流结束。`finish_reason=length` 表示达到输出上限，不要把截断内容当成完整 JSON。遇到断流或错误先[按请求号或用量列表核对收据](README.md#用量与收据)，不要自动切换协议重发。
 
 ### Chat 参数
 
