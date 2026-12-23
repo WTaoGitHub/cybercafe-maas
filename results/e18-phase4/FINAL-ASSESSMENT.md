@@ -1,6 +1,8 @@
 # E18 阶段 4 最终发布评估
 
-2026-12-23（北京时间） · [#156](https://github.com/WTaoGitHub/cybercafe-maas/issues/156) · [冻结的发布标准](../../docs/framework/MAAS-LOGGING.md#发布判定与按需补测) · [运维与回退清单](RELEASE-OPS.md)
+2026-12-23（北京时间） · [#156](https://github.com/WTaoGitHub/cybercafe-maas/issues/156) · [原发布标准](https://github.com/WTaoGitHub/cybercafe-maas/blob/ec3a48b49fbe4b705d238201f12affe8d435b92d/docs/framework/MAAS-LOGGING.md#发布判定与按需补测) · [运维与回退清单](RELEASE-OPS.md)
+
+**2026-12-23 [按修订口径评估](CLOSEOUT.md)通过五项检查，可申请发布窗口。** 仍未切换。以下保留原标准下的历史判定。
 
 **暂缓发布，保留候选 `c22aa381`，不改日志实现。** 原先两项最大耗时均未再次连续三轮越界。[八项复核](RECHECK.md)的通过结论有效，但同批数据另有两项 P95 超线和一项 P99 持续越界。现役回退配置可以复现，三个角色的日志暂时都无法证明覆盖 24 小时。此次只在 MyMacbook 分析已有数据，并只读核对准生产主机。未增加压测、部署、切换或注入故障。
 

@@ -1,6 +1,8 @@
 # E18 阶段 4 · 隔离验收与回退
 
-2026-12-22 · [#156](https://github.com/WTaoGitHub/cybercafe-maas/issues/156) · [冻结的发布标准](../../docs/framework/MAAS-LOGGING.md#8-验收与回退) · [逐轮指标](METRICS.md) · [聚合数据](measurements.json) · [复跑条件](REPRODUCE.md)
+2026-12-22 · [#156](https://github.com/WTaoGitHub/cybercafe-maas/issues/156) · [原发布标准](https://github.com/WTaoGitHub/cybercafe-maas/blob/ec3a48b49fbe4b705d238201f12affe8d435b92d/docs/framework/MAAS-LOGGING.md#8-验收与回退) · [逐轮指标](METRICS.md) · [聚合数据](measurements.json) · [复跑条件](REPRODUCE.md)
+
+**2026-12-23 [按修订口径评估](CLOSEOUT.md)通过五项检查，可申请发布窗口。** 仍未切换。以下保留原标准下的历史判定。
 
 **2026-12-23 [最终评估](FINAL-ASSESSMENT.md)仍暂缓发布。** 两项最大耗时未再持续越界。同批数据中另有两项 P95 超线和一项 P99 持续越界。现役回退材料可用，三角色尚未证实可回查 24 小时。
 
