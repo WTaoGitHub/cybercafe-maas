@@ -141,7 +141,7 @@ python3 -B tests/deploy/qwen4_video/summarize_responses.py "$WORK/result/metrics
 
 ### 用单路 5070 复测完整窗口
 
-在能读 NFS 服务端计数的控制面使用上面的依赖和鉴权方式。使用仅允许访问 `qwen4-35b-a3b-ud-q4-k-xl-5070` 的推理密钥。输入仍为原 Q4_K_XL 的 Responses 请求，按 0 开始连续编号，每窗必须有 60 张图。可沿用[历史回读对照](../../../results/qwen4-video-20261214/NFS-EXPERTS.md)的窗口号，依次把 009、040、044、061、072、086 六个请求复制为 0.json 至 5.json，前三窗预热，后三窗计时。
+在能读 NFS 服务端计数的控制面使用上面的依赖和鉴权方式。使用仅允许访问 `qwen4-35b-a3b-ud-q4-k-xl-5070` 的推理密钥。输入仍为原 Q4_K_XL 的 Responses 请求，按 0 开始连续编号。短批复测每窗必须有 60 张图，含短窗口的整批回放见[连续测试 150 个不同窗口](#连续测试-150-个不同窗口)。可沿用[历史回读对照](../../../results/qwen4-video-20261214/NFS-EXPERTS.md)的窗口号，依次把 009、040、044、061、072、086 六个请求复制为 0.json 至 5.json，前三窗预热，后三窗计时。
 
 ```sh
 python3 -B tests/deploy/qwen4_video/measure_responses.py "$WORK/input" "$WORK/warm" --blackwell --count 3 --continuous
@@ -211,6 +211,18 @@ python3 -B tests/deploy/qwen4_video/summarize_responses.py "$WORK/result/metrics
 从 19 部家务视频和 12 部工厂视频开头各取一段，另从前 10 部工厂视频第 90 秒起各取一段。41 段均不重叠，按 4 fps 抽帧，缩放、补边后编码为 768 × 504 JPEG。每 48 张目标帧切一窗，最后一窗按剩余长度切分。前后最多各 6 张辅助帧。为对齐参考组总数，第一段工厂视频在目标区间结束后多留 6 张后文。编号按 60 fps 的逻辑时间轴从 0 起，每张加 15。每窗都用原包的 `create_request` 构造提示词和约束。程序按视频散列与起点的组合、以及有序目标帧序列分别去重，允许相邻窗口复用辅助帧。分机传输时只需发送 input 和相应来源及许可文件。
 
 按上节方法导出 150 对日志。每条用请求中的实际图片数核对引擎日志，兼容旧版 60 图指标。复审时通过 `built/manifest.json` 中的 index 对应 `result/answer-{index}.txt` 和 `built/{clip}/{file}`，时间加 offset_s 对应原片时间，不同片段会出现相同帧号。仅私下留存选定的原始标注、对应帧和来源说明。
+
+#### RTX 5070 的 150 窗单路对照
+
+复用上述原始请求目录。使用仅限目标路由的推理密钥，确认模型单实例、`--max-running 1`，沿用热实例，不额外预热。NVFP4 保留 [5070 清单](../../../deploy/gpustack-models/models/qwen4-35b-a3b-nvfp4-5070.yaml)的 1,024 MiB 内存预留。运行以下命令，输出目录须为新路径。
+
+```sh
+python3 -B tests/deploy/qwen4_video/measure_responses.py "$WORK/built/input" "$WORK/nv150" --count 150 --continuous --nvfp4
+```
+
+使用 `--nvfp4` 或 `--blackwell` 从 0 开始回放 150 窗时，脚本先按编号拼接每个原始请求的 SHA-256 小写十六进制字符串，对拼接结果再计算 SHA-256。仅在与固定数据集一致时允许重放短窗口。整批包括 68 个 60 图窗口和 82 个较短窗口。安装 pytest、requests 和 jsonschema 后，可在仓库根目录用 `python3 -B -m pytest -q tests/deploy/qwen4_video/test_measure_responses.py` 离线检查顺序和路由校验。
+
+通过 GPUStack 截取本轮 150 对图片与完成日志，用上面的 `summarize_responses.py` 逐条核对。对照时使用全部 150 窗，首字和整窗 P95 均取升序第 143 项。服务端总读量包含其他客户端，另用下文的 `expert_reads.bt` 针对目标权重文件计数。
 
 ### 同一批 30 窗的并发对照
 

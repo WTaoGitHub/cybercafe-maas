@@ -1,5 +1,6 @@
 """Single-stream video annotation on the GPUStack Responses route with NFS counters."""
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -16,13 +17,25 @@ BASE_MODEL = "qwen4-35b-a3b-ud-q4-k-xl"
 STRATA_MODEL = BASE_MODEL + "-strata"
 BLACKWELL_MODEL = BASE_MODEL + "-5070"
 NVFP4_MODEL = "qwen4-35b-a3b-nvfp4-5070"
+INPUTS_150_SHA256 = "6316d1bf88e4e67ba68affaa44b3bde501260bbc8b0b0a24d8dba25b647ba38f"
+
+
+def verify_150(folder):
+    """Verify the original ordered requests, including the shorter edge windows."""
+    signature = hashlib.sha256()
+    for index in range(150):
+        payload = (folder / f"{index}.json").read_bytes()
+        signature.update(hashlib.sha256(payload).hexdigest().encode())
+    if signature.hexdigest() != INPUTS_150_SHA256:
+        raise ValueError("Expected the original 150-window dataset in order")
 
 
 def validate(body, text):
     return check_annotation(body["text"]["format"]["schema"], text)
 
 
-def measure(client, endpoint, raw, index, folder, *, idle=True, strata=False, blackwell=False, nvfp4=False):
+def measure(client, endpoint, raw, index, folder, *, idle=True, strata=False, blackwell=False,
+            nvfp4=False, full_batch=False):
     body = json.loads(raw)
     content = body["input"][0]["content"]
     images = len(content) - 1
@@ -33,7 +46,7 @@ def measure(client, endpoint, raw, index, folder, *, idle=True, strata=False, bl
     if sum((strata, blackwell, nvfp4)) > 1:
         raise ValueError("Select only one replay route")
     on_5070 = blackwell or nvfp4
-    if on_5070 and images != 60:
+    if on_5070 and not full_batch and images != 60:
         raise ValueError("The 5070 benchmark requires a separate route and a full 60-image window")
     if strata or on_5070:
         body["model"] = STRATA_MODEL if strata else (NVFP4_MODEL if nvfp4 else BLACKWELL_MODEL)
@@ -97,8 +110,8 @@ def main():
     p.add_argument("--continuous", action="store_true", help="Only pause before and after the batch")
     route = p.add_mutually_exclusive_group()
     route.add_argument("--strata", action="store_true", help="Replay the same inputs on the Strata route and record engine timings")
-    route.add_argument("--blackwell", action="store_true", help="Replay full 60-image windows on the separate 5070 route")
-    route.add_argument("--nvfp4", action="store_true", help="Replay full 60-image windows on the NVFP4 5070 route")
+    route.add_argument("--blackwell", action="store_true", help="Replay 60-image windows or the original 150-window batch on Q4 5070")
+    route.add_argument("--nvfp4", action="store_true", help="Replay 60-image windows or the original 150-window batch on NVFP4")
     args = p.parse_args()
     if args.start < 0 or args.count < 1:
         p.error("Use a nonnegative start and a positive count")
@@ -106,6 +119,9 @@ def main():
     for i in indices:
         if not (args.folder / f"{i}.json").is_file():
             p.error(f"Missing input {i}.json")
+    full_batch = (args.nvfp4 or args.blackwell) and args.start == 0 and args.count == 150
+    if full_batch:
+        verify_150(args.folder)
     endpoint = os.environ["GPUSTACK_URL"].rstrip("/") + "/v1/responses"
     url = urlsplit(endpoint)
     if url.scheme != "https" and not (url.scheme == "http" and url.hostname in ("localhost", "127.0.0.1", "::1")):
@@ -120,7 +136,7 @@ def main():
             print("begin", i, flush=True)
             row = measure(client, endpoint, (args.folder / f"{i}.json").read_bytes(), i, args.output,
                           idle=not args.continuous or i == args.start, strata=args.strata,
-                          blackwell=args.blackwell, nvfp4=args.nvfp4)
+                          blackwell=args.blackwell, nvfp4=args.nvfp4, full_batch=full_batch)
             print(json.dumps(row), file=out, flush=True)
             print(row, flush=True)
             if row["thinking"] or row["cached"]:
