@@ -1,6 +1,6 @@
 # E19 · 同步推理结算日志的三个耗时字段
 
-2026-12-24 · [Issue #161](https://github.com/WTaoGitHub/cybercafe-maas/issues/161) · **已按评审意见修订，待确认，未实现、未部署。** 独立于已完成的 [E18](MAAS-LOGGING.md)，沿用现有日志级别、脱敏、投递和回退规则。下文均为拟议行为。
+2026-12-24 · [Issue #161](https://github.com/WTaoGitHub/cybercafe-maas/issues/161) · **详细设计与实施计划已冻结，未实现、未部署。** 独立于已完成的 [E18](MAAS-LOGGING.md)，沿用现有日志级别、脱敏、投递和回退规则。冻结范围仅限三个可选耗时字段及下述保护和验收要求。性能影响待实施后验证。
 
 ## 1. 用请求号判断慢在哪一步
 
@@ -30,9 +30,9 @@
 
 ### 采集位置
 
-- **共同路径。** 在 [`_infer` 的两个准入分支](../../maas_platform/sync_ingress.py#L318)各自包住一次 `await self._admit(...)`。不移动图片准备、输入名额释放或[等待循环](../../maas_platform/sync_ingress.py#L181)，不在循环或事务内计时。`_admit` 返回后、进入 `try ... finally` 清理保护（[非流式](../../maas_platform/sync_ingress.py#L337) / [流式](../../maas_platform/sync_ingress.py#L427)）之前，数据库已写入 `DISPATCHING` 记录并占用并发槽位；因此记录准入结束时刻必须合并进自带异常隔离的 [`trace.admitted`](../../maas_platform/inference_trace.py#L43) 或经 [`diagnostics.isolate`](../../maas_platform/diagnostics.py#L334) 包裹，禁止在此空窗内裸执行取时或诊断语句。上游计时起点在[非流式](../../maas_platform/sync_ingress.py#L345)和[流式](../../maas_platform/sync_ingress.py#L435)均于 `record_transport` 之后、进入 `client.stream` 之前单独取时，禁止复用 [`StreamDeadline`](../../maas_platform/sync_ingress.py#L422) 的起始时刻（其早于客户端创建和 `record_transport`）。现有 `capacity_transport.start_at` 使用日历时间，只用于关联。
-- **非流式。** 在 `aiter_bytes()` 正常读完后取一次结束时间，在读完后的终态检查、解析和组装返回值之前。仅在现有路径已确认响应终态时采用这个读完时间。HTTP 200 在两协议下统一须通过 JSON 解析及对应输出校验（Chat 生成路径走 [`chat_output`](../../maas_platform/sync_ingress.py#L383)，Responses 走 [`response_output`](../../maas_platform/responses_connector.py#L239)，非生成类 Chat 亦须通过 JSON 解析）才采用该读完时间；HTTP 200 但因非法 JSON 或缺字段抛出 `OUTPUT_INVALID` 时省略 `upstream_ms`，不提前依赖 [L368](../../maas_platform/sync_ingress.py#L368) 的 `terminal` 标记。完整且已确认的非 200 终态拒绝响应仍可采用该读完时间，结合状态码、错误码判断。提前断流、超限或终态未确认时省略。
-- **流式首段。** 保持 [`StreamDeadline`](../../maas_platform/chat_stream.py#L54) 零改动，不向超时状态机添加诊断字段。[Chat](../../maas_platform/chat_stream.py#L208)（`delta.content`）和 [Responses](../../maas_platform/responses_stream.py#L54)（`response.output_text.delta`）调用 `deadline.progress` 时已在循环内读取 `now = asyncio.get_running_loop().time()`；复用这个 `now`，由 `SyncTrace` 直接记录首次遇到的非空正文增量时刻，首段记录后直接短路跳过，后续增量不覆盖。不加逐片读钟、回调、解析、编码或投递，也不改变未配置分段超时模型的原逻辑。断连、超时或取消时 `SyncTrace` 已直接持有已观测到的首段时刻，无需在 [`SyncStreamResponse.__call__`](../../maas_platform/chat_stream.py#L125) 清理后再从 `StreamDeadline` 搬运。
+- **共同路径。** 在 [`_infer` 的两个准入分支](../../maas_platform/sync_ingress.py#L318)分别对一次 `await self._admit(...)` 计时。不移动图片准备、输入名额释放或[等待循环](../../maas_platform/sync_ingress.py#L181)，不在循环或事务内计时。准入成功后已占用名额，读取结束时刻须遵守[异常隔离要求](#请求路径)。[非流式](../../maas_platform/sync_ingress.py#L345)和[流式](../../maas_platform/sync_ingress.py#L435)均在原有 `record_transport` 记录点之后、进入 `client.stream` 之前单独取时。[`StreamDeadline`](../../maas_platform/sync_ingress.py#L421) 的起点早于客户端创建，不能复用。`capacity_transport.start_at` 使用日历时间，只用于关联。
+- **非流式。** 在 `aiter_bytes()` 正常读完后取一次结束时间，在读完后的终态检查、解析和组装返回值之前。仅在现有路径已确认响应终态时采用这个读完时间。HTTP 200 在两协议下统一须通过 JSON 解析及对应输出校验（Chat 生成路径走 [`chat_output`](../../maas_platform/sync_ingress.py#L386)，Responses 走 [`response_output`](../../maas_platform/responses_connector.py#L239)，非生成类 Chat 亦须通过 JSON 解析）才采用该读完时间。HTTP 200 但因非法 JSON 或缺字段抛出 `OUTPUT_INVALID` 时省略 `upstream_ms`，不提前依赖 [L368](../../maas_platform/sync_ingress.py#L368) 的 `terminal` 标记。完整且已确认的非 200 终态拒绝响应仍可采用该读完时间，结合状态码、错误码判断。提前断流、超限或终态未确认时省略。
+- **流式首段。** 保持 [`StreamDeadline`](../../maas_platform/chat_stream.py#L54) 零改动，不向超时状态机添加诊断字段。[Chat](../../maas_platform/chat_stream.py#L208)（`delta.content`）和 [Responses](../../maas_platform/responses_stream.py#L54)（`response.output_text.delta`）调用 `deadline.progress` 时已在循环内读取 `asyncio.get_running_loop().time()`。将这次读数存为 `now`，原样传给 `deadline.progress`，由 `SyncTrace` 在首次遇到非空字符串正文增量时保存同一读数，后续增量跳过诊断记录，仍正常更新超时状态。不加逐片读钟、回调、解析、编码或投递，也不改变未配置分段超时模型的原逻辑。断连、超时或取消时 `SyncTrace` 已直接持有已观测到的首段时刻，无需在 [`SyncStreamResponse.__call__`](../../maas_platform/chat_stream.py#L129) 清理后再从 `StreamDeadline` 搬运。
 - **流式终点。** [Chat](../../maas_platform/chat_stream.py#L173) 已有合法结束原因且收到 `[DONE]` 时取值。[Responses](../../maas_platform/responses_stream.py#L41) 在 `response_output` 验证 `response.completed`、`response.incomplete` 或 `response.failed` 通过后取值。两处均早于计量准备和 `settle`。不把单独的 `[DONE]`、流关闭或清理完成当成终态。开流阶段收到非 200 状态码（[sync_ingress.py#L441](../../maas_platform/sync_ingress.py#L441)）不写入上游结束时刻，与下表“开流被拒仅记 `admission_ms`”保持一致。有效失败终态也能测时，成功与否沿用原业务判断。
 
 ### 缺失与异常
@@ -53,25 +53,37 @@
 
 1. 只在已有诊断对象时采集。端点统一取当前事件循环的 `loop.time()`，即不受系统时间校准影响的单调时钟。每笔最多增加四次取时，分别为准入前后、调用前、完整响应或终态。首段复用已有时刻。禁用采集时不增加读钟。无论输入大小、轮询次数和输出片段数如何，都不增加日志调用或队列项。
 2. 每次调用只保存固定数量的数值，归当前请求所有。准入与调用计时留在事件循环线程。结算线程仍只提供结算事实。严禁捕获请求体、响应对象、异常原文或实时数据库行。无新任务、线程、锁、等待、数据库或网络操作。
-3. 记录时刻的辅助操作单独隔离异常，不包裹业务调用，不拦截取消。尤其在准入成功（`_admit` 返回）到 `try ... finally` 清理保护生效之间，取时与写入必须放在 `trace.admitted` 内部或经 [`diagnostics.isolate`](../../maas_platform/diagnostics.py#L334) 隔离，防止诊断异常导致跳过 `finish` 而泄漏并发槽位。沿用 [E18 清理与结算顺序](MAAS-LOGGING.md#4-推理与结算保护)，保持 `StreamDeadline` 零改动，不移动截止时间、不重置预算、不在事务中投递。`finish` 返回至设置 `settled` 和发送终帧之间不插入采集、计算或日志调用。
-4. 在原有 `publish` 生成首条摘要时才转换毫秒，按 `int((end - start) * 1000)` 向下取整。实测不足 1 ms 可为 0，缺失不能填 0。对端点缺失、非有限值、逆序、越界或转换异常，舍弃受影响的字段。若首段晚于有效终点，舍弃首段。原结算信息始终独立构造，不能让可选字段损坏整行。
+3. **隔离每个新增操作。** `_admit` 返回后，数据库已有 `DISPATCHING` 记录，但尚未进入[非流式](../../maas_platform/sync_ingress.py#L337)或[流式](../../maas_platform/sync_ingress.py#L428)的清理保护。若此处取时异常向外传播，可能跳过 `finish` 并泄漏名额。把读取时钟和保存时刻都放入 [`diagnostics.isolate`](../../maas_platform/diagnostics.py#L340) 调用的函数体内，或等效的独立异常保护块内。禁止写成 `isolate(record, loop.time())`，因为 Python 会先求参数值。保护范围仅包含诊断操作，不包裹业务调用，不拦截取消。
+4. **保全原记录。** [`trace.admitted`](../../maas_platform/inference_trace.py#L42) 仍独立采集 `attempt_ref`、`stream`、`probe` 和已登记模型。若在该方法内取时，用独立保护块，取时失败不得跳过原字段赋值。首段与终点保存失败也只影响相关耗时。沿用 [E18 清理与结算顺序](MAAS-LOGGING.md#4-推理与结算保护)，保持 `StreamDeadline` 零改动，不移动截止时间、不重置预算、不在事务中投递。`finish` 返回至设置 `settled` 和发送终帧之间不插入采集、计算或日志调用。
+5. 在原有 `publish` 生成首条摘要时，在独立保护范围内逐项转换毫秒，按 `int((end - start) * 1000)` 向下取整。实测不足 1 ms 可为 0，缺失不能填 0。对端点缺失、非有限值、逆序、越界或转换异常，舍弃受影响的字段。若首段晚于有效终点，舍弃首段。先构造原结算信息，再合并有效耗时。转换异常不得传到 [`emit`](../../maas_platform/diagnostics.py#L362)，否则整行会被丢弃。
 
 ### 日志格式和查询兼容
 
 - 沿用 `v=1`、事件、级别和标识。只扩展 [`sync_settled` 独立白名单](../../maas_platform/diagnostics.py#L38)，不改共享 `_RESULT`。复用 [`_uint`](../../maas_platform/diagnostics.py#L136) 的非负整数范围，拒绝布尔、字符串和浮点输入。在线端只合并已验证的数字，不让坏值到达会拒绝整条事件的 [`snapshot`](../../maas_platform/diagnostics.py#L206)。离线读取仍严格拒绝非法行并提示证据不全。
 - 保留 32 个字段、普通事件 4 KiB 上限和原队列容量。实现期用合法最大长度样本验证上限，无须提前编码整行。若超限，先收窄可选数据，禁止靠提高上限或丢弃原摘要通过验收。
-- [查询工具](../../scripts/maas/log_trace.py#L87)使用同仓库的严格白名单校验。新工具要能按 `request_id` 或 `attempt_ref` 查询旧行、新行及两者混合的窗口，缺字段就省略。旧工具遇到新字段会抛出校验错误并**整行丢弃**新版 `sync_settled`、提示证据不全；发布前须清点并同步更新**全部**受控查询目录中的脚本和配套 `maas_platform`，验证可读取旧日志后再切换日志写入端。不能只复制脚本、漏更任一查询目录或放行任意字段。
+- [查询工具](../../scripts/maas/log_trace.py#L87)使用同仓库的严格白名单校验。新工具要能按 `request_id` 或 `attempt_ref` 查询旧行、新行及两者混合的窗口，缺字段就省略。旧工具遇到新字段会抛出校验错误并**整行丢弃**新版 `sync_settled`、提示证据不全。发布前须清点并同步更新**全部**受控查询目录中的脚本和配套 `maas_platform`，验证可读取旧日志后再切换日志写入端。不能只复制脚本、漏更任一查询目录或放行任意字段。
 
 ## 4. 实施计划
 
-以下是后续工作，预计 **1–1.5 人日**，假定可复用现有测试夹具和 Linux 隔离环境，不含部署窗口。每阶段通过后再进入下一阶段。若基线、模拟上游或隔离环境不能复用，先说明缺口并重估。
+预计 **1–2 人日**，含必要的测试工具适配和隔离验证，不含部署窗口。每阶段通过后再进入下一阶段。若实施前版本、模拟上游或 Linux 隔离环境无法复用，先说明缺口并重估。
 
 | 阶段 | 预计人日 | 工作与完成条件 |
 |---|---:|---|
-| 1. 字段规则与查询兼容 | 0.25 | 锁定实施前已启用 E18 的对照版本和短流/非流式验证入口。扩展 `sync_settled` 白名单与非负整数校验，补齐旧行、新行、混合查询及非法值测试，先让查询端兼容 |
-| 2. 准入与非流式 | 0.25–0.5 | 在 `SyncTrace` 和 `sync_ingress` 接入固定边界，落实准入返回后的异常隔离和两协议统一的 HTTP 200 输出校验口径。用可控时刻验证等待、响应体读取、终态确认与结算延迟；注入准入空窗和转换故障后，原响应、收据、槽位释放与日志仍完整 |
+| 1. 字段规则、查询兼容与测试准备 | 0.25–0.5 | 锁定启用 E18 的基线。扩展 `sync_settled` 白名单与整数校验，通过新旧混读和非法值测试。按[测试准备](#阶段-1-测试准备)补齐隔离库初始化、快读、非流式样本及逐请求断言，在实施前版本 A 上验证入口可用后再接入计时 |
+| 2. 准入与非流式 | 0.25–0.5 | 在 `SyncTrace` 和 `sync_ingress` 接入固定边界，落实准入返回后的异常隔离和两协议统一的 HTTP 200 输出校验口径。用可控时刻验证等待、响应体读取、终态确认与结算延迟。注入读钟、保存与转换异常，核对原有关联字段及响应、收据、名额释放 |
 | 3. 流式 | 0.25–0.5 | 保持 `StreamDeadline` 零改动，Chat 和 Responses 复用已读取的 `now` 直接写入 `SyncTrace`。核实上游起点独立于 `StreamDeadline`、开流拒绝不记上游耗时、逐片新增读钟与投递次数均为 0，通过首段、无正文、慢读、断连、多次结算和并发隔离检查 |
-| 4. 轻量隔离验证与交接 | 0.25 | 固定候选镜像，在目标 Linux 隔离环境完成短流专项对照、非流式抽检和日志字节增量核对。清点全部受控查询目录清单、保存脱敏结果及回退步骤，补查询手册并单独给出发布判断。此阶段不直接切换准生产 |
+| 4. 轻量隔离验证与交接 | 0.25–0.5 | 固定候选镜像。在目标 Linux 隔离环境对照单片、128 片快读和慢读，抽检非流式与日志增量。清点受控查询目录、保存脱敏结果及回退步骤，补查询手册，单独评估发布。此阶段不切换准生产 |
+
+### 阶段 1 测试准备
+
+先在实施前版本 A 确认以下入口可运行。测试适配仅用于隔离环境，沿用 E18 既有模式和断言，新增场景单独选择，不给业务进程增加测试开关。
+
+1. **从空库启动。** 每个独立测试环境使用本轮专属目录与一次性 `e18_gate_test` 库。先执行 [`e18_isolated.py setup`](../../tests/maas/e18_isolated.py#L27)，按原流程生成配套快照并迁移测试库。[新库](../../maas_platform/migrations/001_initial.sql#L1)默认未暂停且原因为空，[`candidate` 前置检查](../../tests/maas/e18_gate.py#L75)要求已有测试标记。仅对已确认归属本轮的新空库，在迁移后、首次检查前经[维护接口](../../maas_platform/service.py#L747)调用 `service.pause(True, 'test_agent_e18_gate')`。回读暂停状态、原因和已排空标志。后续沿用原有恢复探针与轮末暂停流程。标记不符或归属不明时停止，不覆盖其他环境的状态，不跳过原断言。
+2. **补快读。** [原短流驱动](../../tests/maas/e18_gate.py#L278)将多片固定为慢读。复用[客户端](../../tests/maas/e18_isolated.py#L159)的 `slow` 参数，使同轮 128 片快读与慢读分别统计。按协议、片数和读取方式区分结果，核对每轮样本数及收据，避免两组覆盖。
+3. **补非流式响应。** [原成功调用](../../tests/maas/e18_isolated.py#L139)覆盖同步 OCR，[模拟上游](../../tests/maas/e18_isolated.py#L97)对非流式生成请求固定返回 Chat 成功结构。复用 [Chat](../../tests/maas/test_chat_integration.py#L77) 与 [Responses](../../tests/maas/test_responses_integration.py) 现有样本，在测试端按协议提供成功、已确认的 HTTP 400、HTTP 200 非法 JSON 和 HTTP 200 缺必填字段四种响应。拒绝样本必须实际到达模拟上游，不能用入口校验拒绝代替。保留原有 OCR 和恢复探针的成功响应。
+4. **补结果断言。** [现有检查](../../tests/maas/e18_gate.py#L290)检查丢失和事件条数，尚未验证耗时。测试端按本轮 `X-Request-ID` 关联 `sync_settled`，核对字段是否应出现、类型、数值关系、原有关联字段、状态及计量。A 不带新字段，B 按第 2 节判断。保留原有成功数和收据校验。计数探针只用于行为回归，不进入正式性能对照。
+
+非流式负例与短流对照分开执行。非法 HTTP 200 可能使 [Responses 终态未确认](../../maas_platform/sync_ingress.py#L371)，留下会影响[排空检查](../../maas_platform/maintenance.py#L24)的 `UNKNOWN`。这类样本使用独立的一次性测试库，核对 A、B 的状态和收据后按本轮清单清理，不改写业务状态或放宽短流排空断言。
 
 ## 5. 验收和回退
 
@@ -82,19 +94,28 @@
 | 场景 | 必须看到的结果 |
 |---|---|
 | 可控分段延迟 | 准入等待只增加 `admission_ms`。首段前延迟同时增加两个上游字段。首段后延迟只增加 `upstream_ms`。推迟结算不改变三项。非流式没有首段字段 |
-| 正文和终态 | 空增量、心跳和用量不触发首段。首段只取一次。覆盖两协议正常、截断、无正文、非法终态及响应拒绝。非流式 HTTP 200 但 JSON 非法或 `chat_output` / `response_output` 失败（`OUTPUT_INVALID`）时两协议统一省略 `upstream_ms`；流式开流被拒仅记 `admission_ms`。适用字段齐全，两项上游时间同时出现时满足 `first_output_ms ≤ upstream_ms` |
+| 正文和终态 | 空增量、心跳和用量不触发首段。首段只取一次。覆盖两协议正常、截断、无正文、非法终态及响应拒绝。非流式 HTTP 200 但 JSON 非法或 `chat_output` / `response_output` 失败（`OUTPUT_INVALID`）时两协议统一省略 `upstream_ms`。流式开流被拒仅记 `admission_ms`。适用字段齐全，两项上游时间同时出现时满足 `first_output_ms ≤ upstream_ms` |
 | 异常与清理 | 429、503、连接失败、首段和空闲超时、总超时、终态前后断连、取消、提交未确认再清理，逐项核对第 2 节。在 `_admit` 返回后立即注入诊断异常，仍能正常派发或在失败时执行 `finish` 释放槽位（无 `DISPATCHING` 泄漏）。`StreamDeadline` 原有超时语义不变。响应、超时阶段、原有事件数、写入次数、名额释放与 A 相同，不重复发送或计量 |
-| 诊断与并发 | 两笔并发使用不同节奏，不串号。注入诊断读钟或转换失败，保留原结算行。关闭诊断时行为不变。对比单片和密集小片段的新增时钟调用（为 0）、投递次数及日志大小，核对无敏感内容 |
+| 诊断与并发 | 两笔并发使用不同节奏，不串号。分别注入读钟、保存和转换异常，分别按每笔请求自己的 `request_id` 和 `attempt_ref` 查到同一原始结算行。与 A 比对关联完整性和 `stream`、`probe`、模型、提交及收据字段。故障只影响对应耗时。关闭诊断不新增读钟。启用后每笔新增读钟最多四次，单片改为 128 片时新增读钟和投递次数的差均为 0 |
 | 查询与交接 | 新旧混读、非法类型、未知字段、旧工具读新行（整行拒绝并提示证据不全）、缺行和截断均有预期结果。保留原有错误退出状态，不掩盖证据缺失 |
 
 ### 隔离对照
 
 目标 Linux 隔离环境用实施前版本 A 与仅增加本项的候选版 B，同依赖、同名额、同输入、同模拟上游和日志输出条件，均开启 E18 并走 `create_deployed_app` 部署入口。MyMacbook 结果只用于开发回归。复用 [E18 隔离条件](../../results/e18-phase4/REPRODUCE.md#隔离条件)，不连接现役库或重放客户请求。
 
-**不重复的重型验证及依据。** E19 不改动 [`diagnostics._Writer`](../../maas_platform/diagnostics.py#L247) 的队列、写线程、阻塞丢弃或退出路径，也不改动 `executor`、`observer` 进程和数据库锁内代码；且 [E18 混合压测脚本](../../tests/maas/benchmark_e18_baseline.py#L28)只测非流式和异步 OCR，不走流式路径，单笔微秒级时钟增量比环境毫秒级轮间波动低三个数量级。因此本次**不再重复 E18 的 6 轮万笔混合稳态+突发压测，也不再重复三进程 60 秒标准错误阻塞与退出试验**，沿用 [E18 收口证据](../../results/e18-phase4/CLOSEOUT.md)。
+**复用范围。** E19 沿用 [`_Writer`](../../maas_platform/diagnostics.py#L250) 的队列、后台编码写出、阻塞丢弃与退出路径，不改执行器、观察器和数据库锁内逻辑。[原混合压测](../../tests/maas/benchmark_e18_baseline.py)覆盖非流式与异步 OCR，无法检验流式正文判断的开销。沿用 [E18 已验收的阻塞与退出证据](../../results/e18-phase4/CLOSEOUT.md)，不重复万笔混合压测或三进程 60 秒堵塞试验。读钟、字段校验、编码和流式判断的实际增量尚未测得。若实施改变上述复用前提，先复评受影响的检查。
 
-- **短流专项对照。** A、B 各三轮，分别在独立目录运行 [短流用例](../../tests/maas/e18_gate.py#L278)的 `candidate --samples 40` 模式（[e18_gate.py](../../tests/maas/e18_gate.py#L41) 的 `original/reference` 使用旧工厂，不能作为本项的 A）。Chat 和 Responses 各测单片、128 片慢读，每种每轮 40 笔。由[客户端](../../tests/maas/e18_isolated.py#L159)独立记录首段 P95、最大值、最长相邻正文间隔和读完整条流的时间。单片没有相邻间隔。核实两端均产出原日志、只有 B 携带三个新字段且数值合理、无 `log_dropped`、无新增超时或异常断流、成功数与收据逐笔一致。首段 P95 增量不超过 `max(A × 5%, 2 ms)`，尾部连续三轮超过 A 三轮最高值时定向复核；最长相邻正文间隔不得持续退化。确认新增读钟和日志投递次数不随片段数增长。
-- **非流式与日志字节抽检。** 在同套隔离环境补充非流式成功、确认拒绝及非法 HTTP 200 样本，核对 `admission_ms`、`upstream_ms` 符合第 2 节边界且收据与成功数一致。保存并对比 A、B 的 API 日志字节数（不保存日志原文），确认单行远低于 4 KiB 上限且字节增幅符合 24 小时留存预算。重定向文件仅反映应用输出，实际含容器封装的增长在发布后单独核对。
+**短流专项对照。** A、B 交替各三轮。两端使用同一套已适配的测试工具、独立目录和隔离库，均走 [`candidate` 模式](../../tests/maas/e18_gate.py#L41)，每种场景 `--samples 40`。`original/reference` 走旧工厂，不作 A。每轮 Chat 和 Responses 各做以下三组，每版每轮共 240 笔，同轮补快读，不增加正式轮数。模拟上游均设 `delay=0`，不在片段间主动暂停。
+
+| 场景 | 客户端读取 | 主要检查 |
+|---|---|---|
+| 1 片 | `slow=False` | 首段响应。单片没有相邻正文间隔 |
+| 128 片连续快读 | `slow=False` | 首段、完整流读取耗时及最长相邻正文间隔。用于发现逐片处理变慢 |
+| 128 片慢读 | `slow=True`，每片主动等 2 ms | 首段、最长相邻正文间隔、终帧和清理。主动等待累计约 256 ms，不能用这组代替快读 |
+
+- **判定。** 采用[客户端计时](../../tests/maas/e18_isolated.py#L163)，从发起请求到读完流，确认终帧存在。按协议和场景分开统计每轮首段 P95、完整流 P95、最大值和最长相邻正文间隔，分别取三轮中位数。所有场景的首段 P95 和 128 片快读的完整流 P95 均要求 `B − A ≤ max(A × 5%, 2 ms)`，A、B 为对应指标的三轮中位数。同一尾部指标连续三轮高于 A 三轮最高值时定向复核，最长相邻正文间隔不得持续退化。
+- **正确性。** 两端均有原日志，B 的成功流式样本有三个有效字段，A 无新字段。正常负载无 `log_dropped`、新增超时或异常断流，成功数与收据逐笔一致。不得以计时数据缺失换取性能通过。
+- **非流式与日志字节抽检。** 按阶段 1 的隔离方式抽检两协议样本。B 的成功与[已确认拒绝](../../maas_platform/sync_ingress.py#L31)均带 `admission_ms` 和 `upstream_ms`，两种非法 HTTP 200 仅带 `admission_ms`。非流式均无 `first_output_ms`。核对 A、B 的业务结果和收据一致，拒绝与非法输出不产生成功收据。按相同样本组合统计 API 日志总字节、单行最大值和增量，仅保存脱敏汇总。核对 4 KiB 上限和 24 小时留存预算，重定向文件仅反映应用输出，容器封装后的真实增量在发布后核实。
 - **复核终点。** 记录 A 的轮间波动、B 与 A 的差和日志字节增量。只做一次正式对照，同一候选和条件最多一次定向复核。先查基线波动，不用波动覆盖主门槛或正确性失败。复核后仍超线、证据不足、字段口径不符或原日志丢失则暂缓发布。
 
 ### 后续发布条件

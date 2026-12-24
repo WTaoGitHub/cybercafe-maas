@@ -1331,6 +1331,6 @@ API、异步执行器和容量观察器复用进程内日志模块。首版记�
 
 ## E19 · 同步推理结算日志的三个耗时字段
 
-2026-12-24 · [Issue #161](https://github.com/WTaoGitHub/cybercafe-maas/issues/161) · [详细设计](E19-SYNC-INFERENCE-TIMING.md)已按评审意见修订，待确认，未实现、未部署。沿用 E18 的请求号查询和结算事件，在 `sync_settled` 增加可选的 `admission_ms`、`first_output_ms`（仅流式）和 `upstream_ms`，帮助区分准入慢、首段慢和首段后耗时长。不增加日志事件，保持 `StreamDeadline` 零改动，不改变超时、派发、计量或异步任务。
+2026-12-24 · [Issue #161](https://github.com/WTaoGitHub/cybercafe-maas/issues/161) · [详细设计](E19-SYNC-INFERENCE-TIMING.md)与实施计划已冻结，未实现、未部署。沿用 E18 的请求号查询和结算事件，在 `sync_settled` 增加可选的 `admission_ms`、`first_output_ms`（仅流式）和 `upstream_ms`，帮助区分准入慢、首段慢和首段后耗时长。不增加日志事件，保持 `StreamDeadline` 零改动，不改变超时、派发、计量或异步任务。
 
-[实施计划](E19-SYNC-INFERENCE-TIMING.md#4-实施计划)先落地字段白名单和查询端兼容，再分非流式、流式接入（落实准入空窗异常隔离与 HTTP 200 输出校验口径统一）。按[验收和回退要求](E19-SYNC-INFERENCE-TIMING.md#5-验收和回退)完成本地回归及目标 Linux 短流与非流式轻量隔离对照（不重复 E18 混合突发压测和三进程阻塞试验），升级全部受控查询目录后单独评估发布。
+[实施计划](E19-SYNC-INFERENCE-TIMING.md#4-实施计划)预计 1–2 人日。先准备隔离库、模拟响应和逐请求断言，再接入非流式与流式计时。读钟、保存及转换失败不得影响原始关联字段、派发和名额释放。按[验收和回退要求](E19-SYNC-INFERENCE-TIMING.md#5-验收和回退)在目标 Linux 隔离环境同轮对照单片、128 片快读和慢读，抽检非流式与日志增量，单独评估发布。
