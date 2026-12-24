@@ -12,7 +12,7 @@
 | [qwen4-35b-a3b-ud-iq4-xs](models/qwen4-35b-a3b-ud-iq4-xs.yaml) | 1/1 | [独立 Basalt-Ada v0.7.3-ada.5 后端](backends/basalt-ada-0735-custom.yaml)，[转换和复测](#iq4-xs) |
 | [qwen4-35b-a3b-compact-v3-strata](models/qwen4-35b-a3b-compact-v3-strata.yaml) | 0/0 | [Compact v3 的转换与验收](strata/COMPACT-V3.md)，主引擎、Q4 查找表、视觉和 DFlash2 |
 | [qwen4-35b-a3b-ud-q4-k-xl-strata](models/qwen4-35b-a3b-ud-q4-k-xl-strata.yaml) | 0/0 | [旧版 Strata 运行配置及文件准备](strata/README.md)，保留用于回退 |
-| [qwen3.5-9b-fp8](models/qwen3.5-9b-fp8.yaml) | 1/1 | ModelScope，vLLM 0.34.0-r2，MaaS Chat 与 Responses 文本 |
+| [qwen3.5-9b-fp8](models/qwen3.5-9b-fp8.yaml) | 1/1 | [只读 NFS 权重与校验](#qwen35-9b-fp8)，vLLM 0.34.0-r2，MaaS Chat 与 Responses 文本 |
 | [qwen3.5-4b](models/qwen3.5-4b.yaml) | 0/0 | 共享权重目录，vLLM 0.22.1-r1 |
 | [minicpm5-15b-a2.5b-q4-k-m](models/minicpm5-15b-a2.5b-q4-k-m.yaml) | 0/0 | ModelScope 指定 GGUF 文件、GHCR 的 llama.cpp 镜像，[源验收](https://github.com/WTaoGitHub/cybercafe-maas/issues/106) |
 | [maas-ocr](models/maas-ocr.yaml) | 0/0 | PP-OCRv4 权重随镜像，须提供清单中 image-contained/model 标记，MaaS 别名 ocr.default。[后端](backends/MaaS-Baremetal-OCR-custom.yaml)使用 `/health` |
@@ -25,6 +25,18 @@
 | [minimax-h3-fl2va-int4-pika-6step](models/minimax-h3-fl2va-int4-pika-6step.yaml) | 1/1 | 共享 FL2VA Pika 六步文件集 |
 | [minimax-h3-ref2va-int4-anyflow-4step](models/minimax-h3-ref2va-int4-anyflow-4step.yaml) | 0/0 | 共享 Ref2VA AnyFlow 四步文件集 |
 | [minimax-h3-ref2va-int4-pika-6step](models/minimax-h3-ref2va-int4-pika-6step.yaml) | 0/0 | 共享 Ref2VA Pika 六步文件集 |
+
+### Qwen3.5-9B-FP8
+
+从 [RedHatAI/Qwen3.5-9B-FP8-dynamic](https://modelscope.cn/models/RedHatAI/Qwen3.5-9B-FP8-dynamic/files?Revision=f6152a52c9db1bf564a704ae2b2c1091b9cddb0b) 固定取提交 `f6152a52c9db1bf564a704ae2b2c1091b9cddb0b` 的完整快照。原部署于 2026-12-08 下载，当时默认分支指向该提交。后续版本更换了分词器和预处理文件，需连同权重一起固定。用空目录暂存 13 个文件（含隐藏文件，共 14,026,883,299 字节），避免残留其他版本的配置。
+
+在 NFS 服务端校验，`STAGING` 指向暂存目录，`SUMS` 指向本仓库的 [SHA-256 清单](qwen3.5-9b-fp8.SHA256SUMS) 绝对路径。
+
+```sh
+(cd "$STAGING" && sha256sum --strict --check "$SUMS")
+```
+
+全部通过后，在同一文件系统将目录更名发布为 `qwen3.5-9b-fp8-f6152a52`，避免覆盖在用目录。确认 Worker 和推理容器只读可见 `/srv/maas/models/qwen3.5-9b-fp8-f6152a52`。已存在的部署通过 GPUStack 更新来源，保留模型和路由 ID。依次重建旧副本，每次确认新实例的 `local_path`、就绪状态及通过逻辑模型入口的实际推理后再继续。
 
 ## 预览、创建、验收
 
