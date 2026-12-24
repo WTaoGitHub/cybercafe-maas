@@ -162,7 +162,7 @@ worker设置GPUSTACK_CACHE_DIR到独立缓存，显式启用原生mirrored并指
 <a id="worker-image-pull"></a>
 ## 按签名从私仓拉取 Worker 镜像
 
-适用于 Linux AMD64、`worker_name_policy=gpu-external-id` 且省略 `worker_runtime` 的新克隆。发布端和两类母版需先安装本版代码，分别使用新的 `image_id` 和快照。旧快照沿用原发布。母版安装后可复用同一快照验证后续稳定补丁版（v2.3.1 起的 v2.3.x）及 v2.2.3 回退。每版仍需核对上游兼容性和真实推理，跨次版本另行评估。
+适用于 Linux AMD64、`worker_name_policy=gpu-external-id` 且省略 `worker_runtime` 的新克隆。发布端和两类母版需先安装本版代码，各母版独立使用自己的 `image_id`。旧快照沿用原发布。新母版接受 v2.3.1 起的三段式稳定版本和 v2.2.3 回退。跨次版本或主版本仍要单独验收，格式校验通过不能证明驱动、插件和推理兼容。
 
 1. 由发布人员核对原生 Worker 镜像的版本和架构，再按原摘要复制到已授权私仓的 `maas/gpustack-worker`。从私仓回读并核对清单摘要。保留回退版本。不要使用含登记插件的 Server 镜像。
 2. 在签名 manifest 中指定准确的 `gpustack_version`、`worker_image_pull_policy: "IfNotPresent"` 和 `worker_image_digest: "<endpoint>/maas/gpustack-worker@sha256:<64位小写十六进制摘要>"`。沿用上节只读授权，endpoint 必须与签名的 `registry_access.endpoint` 和母版允许列表匹配。省略拉取策略时仍要求预缓存。历史盘点工具 `inspect_worker_template.py` 只检查旧版固定缓存，无法证明新版镜像可用。
@@ -170,6 +170,28 @@ worker设置GPUSTACK_CACHE_DIR到独立缓存，显式启用原生mirrored并指
 4. 两种 GPU 各用独立克隆验证缺图下载、已有缓存、注册、标签和通过 GPUStack 的推理。回退时按 Server 实际版本重新签发匹配的旧修订。用 `python -m pytest tests/bootstrap` 复测，镜像和网络为模拟，实机结果单独记录。
 
 **已注册节点**按 [GPUStack Docker 集群升级说明](https://docs.gpustack.ai/2.3/upgrade/cluster/)评估同机重建。先通过 GPUStack 维护并排空，保留数据目录、原生身份、挂载和回退镜像。无盘引导会校验现有配置指纹，自动许可绑定开机 ID 和修订。禁止清空身份或重复领取许可来替换容器。需单独验证复用身份、原会话重新连接和失败恢复，之后再推广。
+
+## 跨版本审批和引导代码签名
+
+**只换 Worker 镜像**时，沿用已审阅的引导代码和签名。新 PC 发布人员先在隔离范围核对版本、镜像、注册、推理和回退。除已有 v2.2.3 和 v2.3.x 范围外，运行 `publisher publish` 时需额外传入 `--worker-approval /secure/approved-worker.json`。审批文件由运维人员在发布端准备，只有 `image_id`、`gpustack_version`、`worker_image_digest` 三个字段，值须与当前母版、目标版本和完整私仓摘要逐项相同。每种母版单独审批。Server 的实际版本仍须与签名版本一致。
+
+**需要改 Worker 启动逻辑**时，使用独立的 Ed25519 代码签名密钥。离线制镜设置与发布端设置都要指定 `bootstrap_update_public_key_file`。制镜工具只将公钥写入 `/etc/maas/bootstrap-update.pub`。不配置此项的旧模式拒绝代码更新。私钥由专用无登录账户保管，目录 0700、文件 0600。该账户不读取配置私钥，不加入 Docker 或 sudo 组。两把私钥由同一台机器托管，仍需保护该机的 root 权限。
+
+1. 在受限账户可读的目录放置已核验的发布源码和单份公开 manifest。清单须含明确的站点、批次、集群、架构和单一母版范围。不要把 registration 或任何私钥放进代码目录。
+2. 在已安装上述工具的受限账户环境执行下列命令。首次签发用序号 1，修改代码时使用更大的整数。命令仅生成含代码签名的 manifest，尚未切换发布。
+
+   ```sh
+   python3 -B -m maas_bootstrap.signed_update \
+     --manifest "$SCOPE_MANIFEST" --modules "$REVIEWED_SOURCE/maas_bootstrap" \
+     --signing-key "$HOME/code-signing.key" --sequence "$NEXT_SEQUENCE" \
+     --output "$NEW_MANIFEST"
+   ```
+
+3. 配置发布人员检查输出清单，按上文发布，使用 `--manifest "$NEW_MANIFEST"` 和 `--image-id`。配置私钥签署整个 manifest。原 HTTPS 接口返回代码和配置，完整响应限制为 1 MiB。切换前先用隔离发布目录验签。保持同一母版的序号连续性，禁止绕过发布工具直接改活动指针。
+4. 克隆机的固定入口先保护母版、加锁、核对配置签名和代码签名，再在本次启动的私有目录暂存允许的 Python 模块，用独立解释器运行 Worker 引导。成功后从 `applied.json` 核对 `bootstrap_sequence`、版本修订、Worker ID 和新心跳。失败时不覆盖母版代码，不自动改用旧配置，也不重复申请许可。相同序号只允许相同代码。一次开机内由本机记录序号，无盘重启后由发布端的活动记录维护连续性。
+5. **回退代码**时，把已验证的旧源码用更大序号重新签发，再以新修订发布。跨版本回退还要匹配 Server 和原生镜像。旧容器或已有身份冲突继续按维护流程处理。
+
+固定入口、验签器、系统依赖和网络边界仍随母版交付。签名代码以 root 权限运行，独立解释器只隔离模块加载。更换信任根或系统依赖时需要重新评估母版。
 
 ## 无盘 GPU 接续试点
 

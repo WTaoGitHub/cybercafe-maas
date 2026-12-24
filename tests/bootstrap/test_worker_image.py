@@ -152,3 +152,23 @@ def test_one_template_can_publish_patch_and_roll_back(release, setup, tmp_path):
     ReleaseVerifier().verify(settings, restored)
     assert restored['manifest'] == dict(previous['manifest'], config_revision='r3')
     assert not (pub.root/'active.json').exists()
+
+
+@pytest.mark.parametrize('version', ['v2.4.0', 'v3.0.0'])
+def test_new_worker_requires_exact_operator_approval(release, setup, tmp_path, version):
+    settings, signed = release
+    candidate = signed(gpustack_version=version)
+    pub, _ = publisher(setup, tmp_path)
+    image = settings.data['image_id']
+    args = candidate['manifest'], candidate['registration']
+    approval = dict(image_id=image, gpustack_version=version,
+                    worker_image_digest=candidate['manifest']['worker_image_digest'])
+    for wrong in (None, dict(approval, image_id='different'), dict(approval, gpustack_version='*'),
+                  dict(approval, worker_image_digest='wrong')):
+        with pytest.raises(BootstrapError, match='WORKER_APPROVAL_REQUIRED'):
+            pub.publish(*args, image_id=image, approval=wrong)
+        assert not (pub.root/'images').exists()
+    pub.publish(*args, image_id=image, approval=approval)
+    ReleaseVerifier().verify(settings, json.loads((pub.root/'releases/r1.json').read_text()))
+    pub.rollback('r1', 'r2', image_id=image)
+    assert json.loads((pub.root/'releases/r2.json').read_text())['manifest']['gpustack_version'] == version

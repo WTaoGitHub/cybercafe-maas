@@ -1,7 +1,7 @@
 """Operator-only immutable release publishing; no HTTP write endpoint or worker action."""
-import argparse,base64,contextlib,fcntl,hashlib,json,os,tempfile
+import argparse,base64,contextlib,fcntl,hashlib,json,os,re,tempfile
 from pathlib import Path
-from .client import BootstrapError,LocalSettings,ReleaseVerifier,canonical,configured_cluster_id,read_file,SAFE_REVISION
+from .client import BootstrapError,LocalSettings,ReleaseVerifier,canonical,configured_cluster_id,read_file,SAFE_REVISION,MAX_BYTES
 
 
 class Publisher:
@@ -42,7 +42,15 @@ class Publisher:
         finally:
             if os.path.exists(tmp):os.unlink(tmp)
 
-    def publish(self,manifest,registration,rollback_of=None,image_id=None):
+    def publish(self,manifest,registration,rollback_of=None,image_id=None,*,approval=None):
+        # Only the release operator can approve a new version/image pair. Never
+        # accept an approval from the downloaded manifest or a wildcard range.
+        version = manifest.get('gpustack_version')
+        if not isinstance(version, str) or not re.fullmatch(r'v2\.(2\.3|3\.[1-9][0-9]*)', version):
+            expected = {'image_id': image_id, 'gpustack_version': version,
+                        'worker_image_digest': manifest.get('worker_image_digest')}
+            if not image_id or approval != expected:
+                raise BootstrapError('WORKER_APPROVAL_REQUIRED')
         if self.settings.data.get('cluster_id_from_release'):
             if type(manifest.get('cluster_id')) is not int or manifest['cluster_id'] <= 0:
                 raise BootstrapError('RELEASE_SCOPE_MISMATCH')
@@ -56,7 +64,7 @@ class Publisher:
         pointer=self.root/'active.json'
         if 'model_nfs' in manifest and image_id is None:
             raise BootstrapError('PUBLISH_NFS_IMAGE_SCOPE_REQUIRED')
-        if 'worker_image_pull_policy' in manifest and image_id is None:
+        if ('worker_image_pull_policy' in manifest or 'bootstrap_update' in manifest) and image_id is None:
             raise BootstrapError('PUBLISH_IMAGE_SCOPE_INVALID')
         if image_id is not None:
             if (not isinstance(image_id,str) or not SAFE_REVISION.fullmatch(image_id)
@@ -83,6 +91,23 @@ class Publisher:
         if releases.stat().st_mode&0o077:raise BootstrapError('PUBLISH_DIRECTORY_UNTRUSTED')
         if os.geteuid()==0:os.chown(releases,*self.owner)
         raw=canonical(envelope)+b'\n';target=releases/(metadata['revision']+'.json')
+        if len(raw)>MAX_BYTES:raise BootstrapError('CONFIG_RESPONSE_TOO_LARGE')
+        if image_id and pointer.exists() and self.settings.data.get('bootstrap_update_public_key_file'):
+            # /run is cleared on every new clone. Enforce continuity here under
+            # the publish lock as well as locally during a single boot.
+            from .signed_update import check_sequence
+            active = json.loads(pointer.read_bytes())
+            if not SAFE_REVISION.fullmatch(active['revision']):
+                raise BootstrapError('ACTIVE_RELEASE_INVALID')
+            prior = releases/(active['revision']+'.json')
+            if prior.is_symlink() or prior.stat().st_size > MAX_BYTES:
+                raise BootstrapError('ACTIVE_RELEASE_INVALID')
+            data = prior.read_bytes()
+            if hashlib.sha256(data).hexdigest() != active['sha256']:
+                raise BootstrapError('ACTIVE_RELEASE_INVALID')
+            previous = json.loads(data)
+            ReleaseVerifier().verify(self.settings, previous)
+            check_sequence(previous['manifest'].get('bootstrap_update'), manifest.get('bootstrap_update'))
         if target.is_symlink():raise BootstrapError('REVISION_IMMUTABLE')
         if target.exists():
             if target.read_bytes()!=raw:raise BootstrapError('REVISION_IMMUTABLE')
@@ -109,12 +134,16 @@ def main(argv=None):
     p.add_argument('--signing-key',required=True);sub=p.add_subparsers(dest='action',required=True)
     a=sub.add_parser('publish');a.add_argument('--manifest',required=True);a.add_argument('--registration-file',required=True)
     a.add_argument('--image-id')
+    a.add_argument('--worker-approval',help='Operator-approved image_id, gpustack_version and worker_image_digest JSON')
     a=sub.add_parser('rollback');a.add_argument('--source',required=True);a.add_argument('--new-revision',required=True)
     a.add_argument('--image-id')
     a=p.parse_args(argv)
     try:
         publisher=Publisher(a.root,LocalSettings(a.settings),a.signing_key)
-        if a.action=='publish':result=publisher.publish(json.loads(read_file(a.manifest)),json.loads(read_file(a.registration_file,secret=True)),image_id=a.image_id)
+        if a.action=='publish':
+            approval=json.loads(read_file(a.worker_approval)) if a.worker_approval else None
+            result=publisher.publish(json.loads(read_file(a.manifest)),json.loads(read_file(a.registration_file,secret=True)),
+                                     image_id=a.image_id,approval=approval)
         else:result=publisher.rollback(a.source,a.new_revision,image_id=a.image_id)
         print(json.dumps(result));return 0
     except BootstrapError as e:print(json.dumps({'code':e.code}));return 1

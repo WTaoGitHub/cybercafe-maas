@@ -21,7 +21,7 @@ from pathlib import Path
 MAX_BYTES = 1024 * 1024
 SAFE_REVISION = re.compile(r'[A-Za-z0-9][A-Za-z0-9_.-]{0,79}\Z')
 IMAGE_DIGEST = re.compile(r'[a-z0-9][a-z0-9./:_-]*@sha256:[0-9a-f]{64}\Z')
-STABLE_23 = re.compile(r'v2\.3\.[1-9][0-9]*\Z')
+STABLE_VERSION = re.compile(r'v[1-9][0-9]*\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\Z')
 DISKLESS_POLICY = 'gpu-external-id'
 DEFAULT_CLUSTER_ID = 1
 TRANSIENT_IO_ERRNOS = {errno.EIO, errno.ESTALE, errno.ETIMEDOUT}
@@ -217,8 +217,10 @@ class ReleaseVerifier:
             # Legacy runtime hooks depend on a particular image layout.
             native_diskless = m['worker_name_policy'] == DISKLESS_POLICY and 'worker_runtime' not in m
             version = m['gpustack_version']
+            stable = isinstance(version, str) and STABLE_VERSION.fullmatch(version)
             if m['architecture'] != d['architecture'] or not (
-                    version in ('v2.2.3','v2.3.1') or (native_diskless and STABLE_23.fullmatch(version))):
+                    version in ('v2.2.3','v2.3.1') or (native_diskless and stable
+                    and tuple(map(int, version[1:].split('.'))) >= (2, 3, 1))):
                 raise BootstrapError('CONFIG_INCOMPATIBLE')
             if m['server_url'] not in d['allowed_server_urls'] or m['worker_data_dir'] != d['worker_data_dir']:
                 raise BootstrapError('RELEASE_TARGET_NOT_ALLOWED')
@@ -252,6 +254,9 @@ class ReleaseVerifier:
             validate_release(settings,m)
             from .execution import configuration
             configuration(m)
+            if 'bootstrap_update' in m:
+                from .signed_update import verify_update
+                verify_update(settings, m)
             # Registration material travels over verified TLS; only the public manifest is signed.
             digest = hashlib.sha256(canonical(fingerprint)).hexdigest()
             return {'revision':m['config_revision'],'fingerprint':digest,'cluster_id':m['cluster_id']}
