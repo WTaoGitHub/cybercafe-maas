@@ -176,7 +176,7 @@ class DeploymentTest(unittest.TestCase):
 
     def test_all_manifests_share_backends_and_preserve_routes(self):
         configs = sorted((ROOT / "models").glob("*.yaml"))
-        self.assertEqual(len(configs), 18)
+        self.assertEqual(len(configs), 19)
         for action in ("created", "matched"):
             for config in configs:
                 with self.subTest(config=config.stem, action=action):
@@ -200,8 +200,8 @@ class DeploymentTest(unittest.TestCase):
                     else:
                         self.assertNotIn("maas_pool_candidate", result)
         self.assertEqual(self.posts.count("/v2/inference-backends"), 11)
-        self.assertEqual(self.posts.count("/v2/models"), 18)
-        self.assertEqual(sum(m["replicas"] for m in self.rows["models"]), 6)
+        self.assertEqual(self.posts.count("/v2/models"), len(configs))
+        self.assertEqual(sum(m["replicas"] for m in self.rows["models"]), 7)
         self.assertEqual(sum(r["generic_proxy"] for r in self.rows["model-routes"]), 7)
         for r in self.rows["model-routes"]:
             policy = "allowed_principals" if r["name"].startswith("phai-") else "authed"
@@ -261,6 +261,15 @@ class DeploymentTest(unittest.TestCase):
                             ("--vision", "dynamic"), ("--ple-io", "ram")):
             self.assertEqual(args.count(flag), 1)
             self.assertEqual(args[args.index(flag) + 1], value)
+
+    def test_5070_nvfp4_only_changes_model_name_and_pack(self):
+        models = ROOT / "models"
+        baseline = models / "qwen4-35b-a3b-ud-q4-k-xl-5070.yaml"
+        target = models / "qwen4-35b-a3b-nvfp4-5070.yaml"
+        backend, model, _ = render(baseline, "registry.example", 47)
+        model.update(name=target.stem, local_path=(
+            "/srv/maas/models/qwen4-35b-a3b-nvfp4/Qwen4-35B-A3B-NVFP4.basalt"))
+        self.assertEqual(render(target, "registry.example", 47), (backend, model, None))
 
     def test_iq4_uses_independent_backend_and_two_slots_on_one_replica(self):
         iq = ROOT / "models/qwen4-35b-a3b-ud-iq4-xs.yaml"
