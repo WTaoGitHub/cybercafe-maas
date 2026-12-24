@@ -214,6 +214,8 @@ class NativeDockerWorker:
 
     def registered(self,settings,envelope,identity):
         data=Path(settings.data['worker_data_dir'])
+        if identity.get('worker_name_policy') == DISKLESS_POLICY:
+            secure_worker_bind(settings, identity)
         if not data.exists() or data.stat().st_mode&0o077:return None
         try:
             # Native GPUStack may create mode644 files; directory700 protects their contents.
@@ -314,6 +316,30 @@ def write_env(path,envelope,identity,permit=None):
         if os.path.exists(tmp):os.unlink(tmp)
 
 
+def secure_worker_bind(settings, identity):
+    """2.3.1 sets 0711 for embedded Postgres. This bind is Worker-only."""
+    root = Path(settings.data['state_dir'])
+    data = Path(settings.data['worker_data_dir'])
+    if data != root/'gpustack-worker' or not data.exists():
+        return
+    if data.resolve() != data or not root.is_absolute():
+        raise BootstrapError('NATIVE_DIRECTORY_UNTRUSTED')
+    parent = root.lstat()
+    if parent.st_uid != os.geteuid() or parent.st_mode & 0o077:
+        raise BootstrapError('NATIVE_DIRECTORY_UNTRUSTED')
+    fd = os.open(data, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        st = os.fstat(fd)
+        if st.st_uid != os.geteuid():
+            raise BootstrapError('NATIVE_DIRECTORY_UNTRUSTED')
+        if stat.S_IMODE(st.st_mode) == 0o711:
+            if read_file(data/'external_id', secret=True) != handoff.gpu_uuid(identity['gpu_uuid']).encode():
+                raise BootstrapError('LOCAL_IDENTITY_INVALID')
+            os.fchmod(fd, 0o700)
+    finally:
+        os.close(fd)
+
+
 def private_native_directory(settings):
     data=Path(settings.data['worker_data_dir'])
     if data.resolve()!=data:raise BootstrapError('NATIVE_DIRECTORY_UNTRUSTED')
@@ -333,10 +359,14 @@ def start_worker(runtime, settings, manifest):
 
 def start_diskless(runtime,state,settings,envelope,metadata,target,current,gpu,permit_fetcher):
     gpu=handoff.gpu_uuid(gpu)
+    stored=state.read('identity.json')
+    if (current and current['running'] and stored and stored.get('gpu_uuid') == gpu
+            and stored.get('session_id') == current.get('session_id')
+            and stored.get('fingerprint') == metadata['fingerprint']):
+        secure_worker_bind(settings, stored)
     runtime.check_diskless_storage(settings)
     data=private_native_directory(settings)
     external=data/'external_id'
-    stored=state.read('identity.json')
     cluster=metadata['cluster_id']
     if stored is not None:
         if (stored.get('worker_name_policy')!=DISKLESS_POLICY or stored.get('gpu_uuid')!=gpu

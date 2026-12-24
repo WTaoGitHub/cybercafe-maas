@@ -25,6 +25,7 @@ Issue正文包含当前状态、既有优先级/排期、待办、验收条件�
 | E6 | [#7 [E6] 退役自建 collector（已完成归档）](https://github.com/WTaoGitHub/cybercafe-maas/issues/7) | CLOSED |
 | E7 | [#8 [E7] GPUStack 1000 worker 部署策略与规模验证](https://github.com/WTaoGitHub/cybercafe-maas/issues/8) | OPEN |
 | E8 | [#9 [E8] GPUStack v2.3.1 适配和升级验证](https://github.com/WTaoGitHub/cybercafe-maas/issues/9) | OPEN |
+| BOOTSTRAP-INC-003 | [#163 GPUStack 2.3.1 的 0711 数据目录导致无盘引导无法确认注册](https://github.com/WTaoGitHub/cybercafe-maas/issues/163) | OPEN（第 1 次处理，原地升级现场已恢复，独立克隆自动验收待执行） |
 | E9 | [#10 [E9] 生产组件编排优化和 MaaS 入口收敛](https://github.com/WTaoGitHub/cybercafe-maas/issues/10) | OPEN（2026-12-03 [第 6 批退役与验收完成](../../results/maas-control-plane-batch6-20261203/REPORT.md)，14 个现役容器，worker 56 接入待 E9-INC-001） |
 | E10 | [#11 [E10] OCR选型、PDF文档解析与大图片优化](https://github.com/WTaoGitHub/cybercafe-maas/issues/11) | OPEN |
 | E11 | [#12 [E11] CPU OCR 纳入 GPUStack 统一管理](https://github.com/WTaoGitHub/cybercafe-maas/issues/12) | OPEN |

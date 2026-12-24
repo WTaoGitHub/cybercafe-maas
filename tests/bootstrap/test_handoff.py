@@ -444,3 +444,34 @@ def test_diskless_adopts_signed_cluster_id_from_release_across_clean_boots(diskl
                        permit_fetcher=PermitFetcher(permit(session, cluster_id=cluster_id)))
         assert result['code'] == 'APPLIED' and result['cluster_id'] == cluster_id
         assert LocalState(dynamic.data['state_dir']).read('identity.json')['cluster_id'] == cluster_id
+
+
+@pytest.mark.parametrize('case', ['native', 'wrong-gpu', 'writable', 'link', 'parent'])
+def test_worker_bind_mode_after_native_start(diskless, tmp_path, case):
+    from maas_bootstrap.client import atomic_bytes
+    from maas_bootstrap.worker import DISKLESS_POLICY
+    settings, envelope, _ = diskless
+    root = Path(settings.data['state_dir'])
+    data = root/'gpustack-worker'
+    settings.data['worker_data_dir'] = str(data)
+    root.mkdir(mode=0o700)
+    if case == 'link':
+        data.symlink_to(tmp_path/'elsewhere')
+        (tmp_path/'elsewhere').mkdir()
+    else:
+        data.mkdir()
+    atomic_bytes(data/'external_id', (OTHER_GPU if case == 'wrong-gpu' else GPU).encode())
+    data.chmod(0o777 if case == 'writable' else 0o711)
+    if case == 'parent':
+        root.chmod(0o755)
+    identity = {'gpu_uuid': GPU, 'worker_name_policy': DISKLESS_POLICY}
+    probe = NativeDockerWorker()
+    if case in ('wrong-gpu', 'link', 'parent'):
+        with pytest.raises(BootstrapError):
+            probe.registered(settings, envelope, identity)
+    else:
+        # No credentials written yet. Do not claim readiness.
+        for _ in range(2):
+            assert probe.registered(settings, envelope, identity) is None
+    expected = {'native': 0o700, 'writable': 0o777}.get(case, 0o711)
+    assert data.stat().st_mode & 0o777 == expected
