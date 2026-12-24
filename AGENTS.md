@@ -40,6 +40,7 @@
 
 所有模型都通过 GPUStack 部署。所有模型路由的 `access_policy` 默认设为 `authed`。
 
+- 部署新模型时，先将完整权重下载到 NFS 服务器，核对 worker 和推理容器通过[只读 NFS 挂载](deploy/bootstrap/clone/NFS.md)以相同路径访问权重。再在 GPUStack 中设置 `source: local_path`，将 `local_path` 指向该模型的权重路径。验收时确认各副本的推理引擎均在启动时从 NFS 加载权重。
 - 常规部署由 GPUStack 自动选卡。禁止在 `gpu_selector.gpu_ids` 中指定具体 GPU，也禁止用 `worker_selector.worker-name` 或等效方式绑定具体 worker。允许按资源类型、业务组等通用标签筛选 worker。
 - 优先使用 `gpu_selector: null`。需要指定每个副本的卡数时，设置 `gpus_per_replica` 和 `gpu_ids: []`。[清单工具](deploy/gpustack-models/README.md)会将省略的设备列表补为 `[]`。通过网页或 API 创建、修改部署时也要核对实际配置，避免 GPUStack 2.2.3 在扩容时读到 `gpu_ids: null`。
 - 只有在权重仅存于特定节点等确有必要的场景，经用户明确批准并记录原因和绑定范围后，才允许固定 worker 或 GPU。切换到共享存储等条件消除后，恢复自动调度。
