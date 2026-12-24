@@ -2,7 +2,7 @@
 
 2026-12-22 · [#156](https://github.com/WTaoGitHub/cybercafe-maas/issues/156) · [原发布标准](https://github.com/WTaoGitHub/cybercafe-maas/blob/ec3a48b49fbe4b705d238201f12affe8d435b92d/docs/framework/MAAS-LOGGING.md#8-验收与回退) · [逐轮指标](METRICS.md) · [聚合数据](measurements.json) · [复跑条件](REPRODUCE.md)
 
-**2026-12-23 [准生产已切换](LIVE.md)。** 首次启动失败后回退，生成配套能力快照后再次切换成功。两款文本模型及 [OvisOCR3 真实异步任务](LIVE.md#真实异步任务验证)验证通过，满一天留存待核查。
+**2026-12-23 [准生产已切换](LIVE.md)。** 首次启动失败后回退，生成配套能力快照后再次切换成功。两款文本模型及 [OvisOCR3 真实异步任务](LIVE.md#真实异步任务验证)验证通过，12 月 24 日[三角色 24 小时留存](LIVE.md#满一天留存验收)通过。
 
 **2026-12-23 [按修订口径评估](CLOSEOUT.md)通过五项检查，可申请发布窗口。** 仍未切换。以下保留原标准下的历史判定。
 
