@@ -139,6 +139,17 @@ python3 -B tests/deploy/qwen4_video/summarize_responses.py "$WORK/result/metrics
 2. 客户端每次等待 4 秒以测空闲读取增量，然后调用 `POST /v1/responses`。客户端首字取第一个非空 `response.output_text.delta`。输出目录保留临时回答供核查，指标单独写入 `metrics.jsonl`。JSON Schema 校验之外，还检查分段起点、顺序、中英文非空和证据数组非空。以上检查不能判断描述是否符合画面。
 3. 汇总前从 GPUStack 对应实例日志提取本轮 `[server] images=` 与 `[server] s1 done` 行，按原顺序放到 `events.txt`。脚本逐条核对 API 与引擎计数，打印全组和去掉首条后的算术平均。核验结果后清理临时数据。
 
+### 用单路 5070 复测完整窗口
+
+在能读 NFS 服务端计数的控制面使用上面的依赖和鉴权方式。使用仅允许访问 `qwen4-35b-a3b-ud-q4-k-xl-5070` 的推理密钥。输入仍为原 Q4_K_XL 的 Responses 请求，按 0 开始连续编号，每窗必须有 60 张图。可沿用[历史回读对照](../../../results/qwen4-video-20261214/NFS-EXPERTS.md)的窗口号，依次把 009、040、044、061、072、086 六个请求复制为 0.json 至 5.json，前三窗预热，后三窗计时。
+
+```sh
+python3 -B tests/deploy/qwen4_video/measure_responses.py "$WORK/input" "$WORK/warm" --blackwell --count 3 --continuous
+python3 -B tests/deploy/qwen4_video/measure_responses.py "$WORK/input" "$WORK/batch" --blackwell --start 3 --count 3 --continuous
+```
+
+`--blackwell` 仅替换请求中的模型名，核对完成事件返回的模型名，禁止同时选择 Strata。先确认独立路由唯一目标为 5070 部署。服务端总计数包括其他客户端，归因到本模型时还需用 `expert_reads.bt` 按文件采集，并核对同一模型文件的其他读者。原版 Basalt v0.11.0 的摘要使用 `pp=` 和 `tg=`，按输入和输出 token 数与客户端逐窗对齐。
+
 ### 用同一份输入验收 Strata
 
 沿用上面的输入目录和鉴权方式。先确认待测的 GPUStack 路由已就绪。三窗对照可用下节交错抽样的前 3 份请求。
