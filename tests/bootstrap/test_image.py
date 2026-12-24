@@ -88,13 +88,15 @@ def test_diskless_template_copies_only_grant_path_and_rejects_dirty_runtime(setu
     del data['cluster_id']
     data.update(state_dir='/run/maas-bootstrap',worker_data_dir='/run/maas-bootstrap/gpustack-worker',
                 worker_start_grant_file='/run/maas-start/boot-grant')
-    if automatic:data['worker_start_automatic']=True
+    if automatic:
+        data.update(worker_start_automatic=True, allowed_registry_endpoints=['registry.example.invalid:443'])
     atomic_json(cfg,data)
     grant=root/'run/maas-start/boot-grant'
     grant.parent.mkdir(parents=True);grant.write_text('fixture')
     with pytest.raises(BootstrapError,match='IMAGE_GENERALIZATION_REQUIRED'):image.build(root,cfg)
     grant.unlink()
-    image.build(root,cfg)
+    built = image.build(root,cfg)
+    assert any('IfNotPresent' in item for item in built['required_before_sealing']) == automatic
     assert not grant.exists() and not (root/'run/maas-bootstrap').exists()
     assert (root/'opt/maas/lib/maas_bootstrap/handoff.py').is_file()
     assert (root/'opt/maas/lib/maas_bootstrap/delivery.py').is_file()

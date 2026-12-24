@@ -21,6 +21,7 @@ from pathlib import Path
 MAX_BYTES = 1024 * 1024
 SAFE_REVISION = re.compile(r'[A-Za-z0-9][A-Za-z0-9_.-]{0,79}\Z')
 IMAGE_DIGEST = re.compile(r'[a-z0-9][a-z0-9./:_-]*@sha256:[0-9a-f]{64}\Z')
+STABLE_23 = re.compile(r'v2\.3\.[1-9][0-9]*\Z')
 DISKLESS_POLICY = 'gpu-external-id'
 DEFAULT_CLUSTER_ID = 1
 TRANSIENT_IO_ERRNOS = {errno.EIO, errno.ESTALE, errno.ETIMEDOUT}
@@ -213,7 +214,11 @@ class ReleaseVerifier:
             if {'execution_key', 'witness_key'} & (registration.keys() | m.keys()):
                 raise BootstrapError('RELEASE_OPTIONS_UNSUPPORTED')
             if d['image_id'] not in m['compatible_image_ids']:raise BootstrapError('CONFIG_INCOMPATIBLE')
-            if m['architecture'] != d['architecture'] or m['gpustack_version'] not in ('v2.2.3','v2.3.1'):
+            # Legacy runtime hooks depend on a particular image layout.
+            native_diskless = m['worker_name_policy'] == DISKLESS_POLICY and 'worker_runtime' not in m
+            version = m['gpustack_version']
+            if m['architecture'] != d['architecture'] or not (
+                    version in ('v2.2.3','v2.3.1') or (native_diskless and STABLE_23.fullmatch(version))):
                 raise BootstrapError('CONFIG_INCOMPATIBLE')
             if m['server_url'] not in d['allowed_server_urls'] or m['worker_data_dir'] != d['worker_data_dir']:
                 raise BootstrapError('RELEASE_TARGET_NOT_ALLOWED')
@@ -237,7 +242,12 @@ class ReleaseVerifier:
                     raise ValueError()
                 fingerprint = {'manifest':m,'token_sha256':hashlib.sha256(token.encode()).hexdigest()}
             from .registry import validate as validate_registry
-            validate_registry(settings,envelope)
+            access = validate_registry(settings,envelope)
+            if 'worker_image_pull_policy' in m:
+                if (m['worker_image_pull_policy'] != 'IfNotPresent' or not native_diskless
+                        or m['architecture'] != 'x86_64' or not access
+                        or m['worker_image_digest'].split('@')[0] != access['endpoint'] + '/maas/gpustack-worker'):
+                    raise BootstrapError('WORKER_IMAGE_PULL_NOT_ALLOWED')
             from .nfs import validate_release
             validate_release(settings,m)
             from .execution import configuration

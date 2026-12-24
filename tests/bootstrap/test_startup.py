@@ -43,6 +43,21 @@ def ready(*args, **kwargs):
     return {'code': 'BOOT_READY', 'gpu_uuid': GPU}
 
 
+def test_pull_timeout_is_retryable_within_boot_budget(boot):
+    options, _ = boot
+    budgets = []
+
+    def runner(argv, timeout):
+        budgets.append(timeout)
+        options['clock'].sleep(min(timeout, 420))
+        return 1, '{"code":"WORKER_IMAGE_PULL_TIMEOUT"}'
+
+    with pytest.raises(BootstrapError, match='BOOT_START_TIMEOUT') as failure:
+        s.start(SETTINGS, probe=ready, runner=runner, **options)
+    assert budgets == [540, 170]
+    assert failure.value.retry_boot
+
+
 def test_waiting_hostname_then_automatically_runs_boundary_before_apply(boot):
     kwargs, reports = boot
     probes = []

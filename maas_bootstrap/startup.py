@@ -22,6 +22,7 @@ TRANSIENT = {
     'BOOT_SYSTEM_WAITING', 'BOOT_START_TIMEOUT', 'BOOTSTRAP_BUSY', 'BOOTSTRAP_IO_UNAVAILABLE',
     'CONFIG_RATE_LIMITED', 'CONFIG_SERVICE_UNAVAILABLE', 'LOCAL_FILE_IO_ERROR', 'NATIVE_SERVER_UNREACHABLE',
     'REGISTRATION_UNCONFIRMED', 'WORKER_START_UNAVAILABLE',
+    'WORKER_IMAGE_PULL_TIMEOUT',
 }
 
 
@@ -155,7 +156,7 @@ def start(settings, *, config_path='/etc/maas/bootstrap.json', timeout=600, inte
                 # apply rechecks the actual host, GPU and signed configuration before registration.
                 result = child_result([sys.executable, '-m', 'maas_bootstrap.cli',
                                        '--config', str(config_path), 'apply', '--trigger', 'boot'],
-                                      remaining(deadline, 150, clock), runner)
+                                      remaining(deadline, 540, clock), runner)
                 record({**result, 'attempt': attempt})
                 return result
             except BootstrapError as error:

@@ -56,6 +56,8 @@ class Publisher:
         pointer=self.root/'active.json'
         if 'model_nfs' in manifest and image_id is None:
             raise BootstrapError('PUBLISH_NFS_IMAGE_SCOPE_REQUIRED')
+        if 'worker_image_pull_policy' in manifest and image_id is None:
+            raise BootstrapError('PUBLISH_IMAGE_SCOPE_INVALID')
         if image_id is not None:
             if (not isinstance(image_id,str) or not SAFE_REVISION.fullmatch(image_id)
                     or manifest.get('compatible_image_ids')!=[image_id]):

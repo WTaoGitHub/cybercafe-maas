@@ -48,6 +48,12 @@ def diskless(setup, tmp_path):
 @pytest.mark.parametrize('version,server,error', [
     ('v2.2.3','v2.2.3',None),
     ('v2.3.1','v2.3.1',None),
+    ('v2.3.2','v2.3.2',None),
+    ('v2.3.20','v2.3.20',None),
+    ('v2.3.2','v2.3.1','NATIVE_VERSION_MISMATCH'),
+    ('v2.3.02','v2.3.02','CONFIG_INCOMPATIBLE'),
+    ('v2.3.0','v2.3.0','CONFIG_INCOMPATIBLE'),
+    ('v2.4.0','v2.4.0','CONFIG_INCOMPATIBLE'),
     ('v2.2.3','v2.3.1','NATIVE_VERSION_MISMATCH'),
     ('v2.3.1','v2.2.3','NATIVE_VERSION_MISMATCH'),
     ('v2.3.1-rc1','v2.3.1-rc1','CONFIG_INCOMPATIBLE'),
@@ -64,7 +70,7 @@ def test_diskless_signed_version(diskless,monkeypatch,version,server,error):
     image = envelope['manifest']['worker_image_digest']
     monkeypatch.setattr(worker.platform,'machine',lambda: 'x86_64')
     monkeypatch.setattr(worker,'run',Mock(side_effect=[
-        '{"Runtimes":{"nvidia":{}}}', '', GPU+',550', json.dumps([{'RepoDigests':[image]}]), '',
+        '{"Runtimes":{"nvidia":{}}}', '', GPU+',550', '', json.dumps([{'RepoDigests':[image]}]),
     ]))
     monkeypatch.setattr(worker.socket,'create_connection',lambda *a,**kw: io.BytesIO())
     opener = Mock()

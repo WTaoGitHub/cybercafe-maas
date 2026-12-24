@@ -29,7 +29,7 @@ sudo /opt/maas/bin/maas-worker-bootstrap status
 
 普通及自动发证镜像由 `maas-worker-bootstrap.timer` 在开机满 30 秒时触发引导。服务排在网络、Docker 和供应商命名单元之后，检查主机名保护、命名结果、Docker、单张 GPU UUID 及 Bootstrap HTTPS 健康入口。条件满足即可进入网络边界检查与注册，即使供应商应用安装器仍在等待、`multi-user.target` 尚未就绪。暂时性就绪故障按原有 10 秒间隔重试，单轮预算为 600 秒。
 
-就绪后先应用网络边界，再执行 E5 `apply --trigger boot`，验签、申请许可并核对原生注册。边界和 apply 每次分别限时 45 秒和 150 秒，受本轮剩余时间约束。超时后向子进程组发送 SIGKILL，再等最多 2 秒。仍在退出的直接子进程持有同一把启动锁，后续引导遇到占锁会延后。
+就绪后先应用网络边界，再执行 E5 `apply --trigger boot`，验签、核对 Server 与镜像、申请许可并核对原生注册。边界和 apply 每次分别限时 45 秒和 540 秒，受本轮剩余时间约束。超时后向子进程组发送 SIGKILL，再等最多 2 秒。仍在退出的直接子进程持有同一把启动锁，后续引导遇到占锁会延后。
 
 含 [BOOTSTRAP-INC-001 修复](https://github.com/WTaoGitHub/cybercafe-maas/issues/78) 的镜像在同一次开机内支持多轮恢复。600 秒内仍遇到 Docker、GPU、本地只读运行时探测、配置服务或原生注册确认等暂时性故障时，boot 返回 75。systemd 在 2 分钟后重新执行整轮检查。systemd 自身的 620 秒启动超时也触发延迟重试。NFS 未决操作、身份冲突、验签失败等需要处理的状态保留原有保护。成功后服务保持 `active (exited)`。可用 `systemctl show maas-worker-bootstrap.service -p Result -p NRestarts -p ExecMainStatus`、journal 和 `/run/maas-worker-startup/last-result.json` 核对原因与次数。
 
@@ -56,8 +56,8 @@ settings示例包含试点公开地址及秘密文件路径，没有实际码。
 封版前必须另行满足：
 
 1. x86_64 Ubuntu、Python3和`cryptography==41.0.7`（优先复用Ubuntu24.04已核对的包）；Docker、NVIDIA驱动和Container Toolkit已配置可用。
-2. 正式manifest里的GPUStack v2.2.3固定摘要镜像已预缓存；客户端不会在线自动pull，也不会自动修改驱动、Docker或Toolkit。`docker image inspect`必须能匹配RepoDigest。
-   该固定镜像创建的 worker 在启动前安装 [OCR 容器限额补丁](../../../maas_bootstrap/worker_limits.py)，核对 Docker 运行时代码摘要。补丁按固定镜像摘要和启动守卫匹配 OvisOCR3、Unlimited-OCR-2 的主推理容器，并设置 CPU、内存和 swap 限额。升级镜像前须复验容器创建路径。 [OvisOCR3 配置](../../ovisocr3/README.md#build-and-configure) · [Unlimited-OCR-2 配置](../../unlimited-ocr-2/README.md)
+2. 默认预缓存签名清单指定的 Worker 镜像，核对 `docker image inspect` 的 RepoDigests。新版原生无盘母版也可按[私仓拉取流程](#worker-image-pull)准备。客户端不修改驱动、Docker 服务或 Toolkit。
+   沿用 [OCR 容器限额补丁](../../../maas_bootstrap/worker_limits.py) 的旧部署需要核对 Docker 运行时代码摘要。补丁按固定镜像摘要和启动守卫匹配 OvisOCR3、Unlimited-OCR-2 的主推理容器，并设置 CPU、内存和 swap 限额。升级镜像前须复验容器创建路径。 [OvisOCR3 配置](../../ovisocr3/README.md#build-and-configure) · [Unlimited-OCR-2 配置](../../unlimited-ocr-2/README.md)
 3. 原生状态目录、E5实例状态目录和Docker容器为空；缓存镜像允许保留。不得封入已注册token/UUID、固定worker名称、运行过的E5 identity.json。
 4. 供应商完成模板generalize及首启身份生成契约：空/`uninitialized` machine-id，克隆首次生成不同machine-id、SSH主机密钥，保留管理员公钥授权；已有SSH主机密钥会阻止本工具封版。工具不删除这些材料，也不提供批量清理命令。
 5. 已有CyberCafe/gpustack开机服务与新引导的责任边界经核对，避免两个worker自动启动。工具只拒绝已知冲突单元，**不能发现所有第三方启动钩子**，需检查供应商机制。
@@ -158,6 +158,18 @@ worker设置GPUSTACK_CACHE_DIR到独立缓存，显式启用原生mirrored并指
 启动worker前准备精确Docker certs.d证书及state_dir/registry-auth/<payload_sha256>/config.json，目录700/文件600；专用目录只读挂入worker的/run/maas-registry-auth，DOCKER_CONFIG指向它。只配置单个endpoint认证，无全局registry用户名密码env、无publisher凭据。新挂载加入mirrored ignore列表，不传入推理容器。
 
 已有worker fingerprint/布局不匹配返回NEEDS_MAINTENANCE，不自动重建或覆盖证书；证书/凭据轮换仍须显式维护，不承诺热轮换。配置拉取失败不伪称应用成功。发布新版配置前先部署客户端，新快照首启须单独验收，当前不表示已向母版安装。
+
+<a id="worker-image-pull"></a>
+## 按签名从私仓拉取 Worker 镜像
+
+适用于 Linux AMD64、`worker_name_policy=gpu-external-id` 且省略 `worker_runtime` 的新克隆。发布端和两类母版需先安装本版代码，分别使用新的 `image_id` 和快照。旧快照沿用原发布。母版安装后可复用同一快照验证后续稳定补丁版（v2.3.1 起的 v2.3.x）及 v2.2.3 回退。每版仍需核对上游兼容性和真实推理，跨次版本另行评估。
+
+1. 由发布人员核对原生 Worker 镜像的版本和架构，再按原摘要复制到已授权私仓的 `maas/gpustack-worker`。从私仓回读并核对清单摘要。保留回退版本。不要使用含登记插件的 Server 镜像。
+2. 在签名 manifest 中指定准确的 `gpustack_version`、`worker_image_pull_policy: "IfNotPresent"` 和 `worker_image_digest: "<endpoint>/maas/gpustack-worker@sha256:<64位小写十六进制摘要>"`。沿用上节只读授权，endpoint 必须与签名的 `registry_access.endpoint` 和母版允许列表匹配。省略拉取策略时仍要求预缓存。历史盘点工具 `inspect_worker_template.py` 只检查旧版固定缓存，无法证明新版镜像可用。
+3. 先在隔离范围演练[发布和回退](#配置发布与回退)。每个修订使用 `--image-id`，仅匹配一个母版。升级 Server 后再激活同版本修订。克隆通过 HTTPS 检查 Server 版本，命中缓存直接复核，确认缺失才拉取，单次最长 420 秒。摘要或平台不符、私仓不可用时不发起注册，不回退到公网。已存在的容器保持原状。
+4. 两种 GPU 各用独立克隆验证缺图下载、已有缓存、注册、标签和通过 GPUStack 的推理。回退时按 Server 实际版本重新签发匹配的旧修订。用 `python -m pytest tests/bootstrap` 复测，镜像和网络为模拟，实机结果单独记录。
+
+**已注册节点**按 [GPUStack Docker 集群升级说明](https://docs.gpustack.ai/2.3/upgrade/cluster/)评估同机重建。先通过 GPUStack 维护并排空，保留数据目录、原生身份、挂载和回退镜像。无盘引导会校验现有配置指纹，自动许可绑定开机 ID 和修订。禁止清空身份或重复领取许可来替换容器。需单独验证复用身份、原会话重新连接和失败恢复，之后再推广。
 
 ## 无盘 GPU 接续试点
 

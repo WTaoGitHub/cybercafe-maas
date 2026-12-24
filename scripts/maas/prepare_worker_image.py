@@ -143,7 +143,9 @@ def build(root,settings_path):
             'architecture':cfg['architecture'],'state_included':False,'worker_started':False,
             'hashes':{n:hashlib.sha256(b).hexdigest() for n,(b,m) in files.items() if n!='etc/maas/shared-code'},
             'required_before_sealing':['root ownership of installed files','Python3 with cryptography==41.0.7',
-                'Docker and NVIDIA Container Toolkit configured','pinned worker image cached',
+                'Docker and NVIDIA Container Toolkit configured',
+                ('pinned worker image cached or signed IfNotPresent release with approved private registry'
+                 if diskless and cfg.get('allowed_registry_endpoints') else 'pinned worker image cached'),
                 'native instance identity absent; supplier OS identity preserved for pilot',
                 'fresh clone hostname does not match tower template naming',
                 'dedicated public model root and cache prepared by bootstrap; native identity volume excluded']}

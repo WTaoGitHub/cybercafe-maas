@@ -50,6 +50,35 @@ def guard_clone_host():
         raise BootstrapError('LINUX_ROOT_REQUIRED')
 
 
+def ensure_worker_image(settings, envelope):
+    """Called after verification of the signed release and the native server."""
+    manifest = envelope['manifest']
+    image = manifest['worker_image_digest']
+    inspect = ['docker', 'image', 'inspect', image]
+    data = run(inspect, optional=True)
+    if data is None and manifest.get('worker_image_pull_policy') == 'IfNotPresent':
+        access = registry.validate(settings, envelope)
+        registry.prepare(settings, envelope)
+        try:
+            result = subprocess.run(
+                ['docker', '--config', access['auth_dir'], 'pull', '--quiet', '--platform=linux/amd64', image],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=420)
+        except subprocess.TimeoutExpired:
+            raise BootstrapError('WORKER_IMAGE_PULL_TIMEOUT') from None
+        except OSError:
+            raise BootstrapError('WORKER_IMAGE_PULL_FAILED') from None
+        if result.returncode:
+            raise BootstrapError('WORKER_IMAGE_PULL_FAILED')
+        data = run(inspect, optional=True)
+    if data is None:
+        raise BootstrapError('PINNED_WORKER_IMAGE_UNAVAILABLE')
+    row = json.loads(data)[0]
+    if image not in (row.get('RepoDigests') or []):
+        raise BootstrapError('WORKER_IMAGE_DIGEST_MISMATCH')
+    if 'worker_image_pull_policy' in manifest and (row.get('Os'), row.get('Architecture')) != ('linux', 'amd64'):
+        raise BootstrapError('WORKER_IMAGE_PLATFORM_MISMATCH')
+
+
 class NativeDockerWorker:
     def guard(self):guard_clone_host()
 
@@ -122,11 +151,6 @@ class NativeDockerWorker:
         lines=gpu.splitlines()
         if len(lines)!=1 or not lines[0].split(',')[0].strip().startswith('GPU-'):
             raise BootstrapError('SINGLE_GPU_REQUIRED')
-        image=envelope['manifest']['worker_image_digest']
-        data=run(['docker','image','inspect',image],optional=True)
-        if data is None:raise BootstrapError('PINNED_WORKER_IMAGE_UNAVAILABLE')
-        image_row=json.loads(data)[0]
-        if image not in (image_row.get('RepoDigests') or []):raise BootstrapError('WORKER_IMAGE_DIGEST_MISMATCH')
         ids=run(['docker','ps','-aq']).split()
         if ids:
             for c in json.loads(run(['docker','inspect',*ids])):
@@ -147,6 +171,7 @@ class NativeDockerWorker:
             except (OSError,ValueError,AttributeError):raise BootstrapError('NATIVE_TLS_PREFLIGHT_FAILED') from None
             if version!=envelope['manifest']['gpustack_version']:
                 raise BootstrapError('NATIVE_VERSION_MISMATCH')
+        ensure_worker_image(settings, envelope)
         return lines[0].split(',')[0].strip()
 
     def check_diskless_storage(self,settings):
@@ -166,7 +191,7 @@ class NativeDockerWorker:
              '--label',LABEL+'.fingerprint='+metadata['fingerprint'],
              '--label',LABEL+'.layout-version='+layout['version'],
              '--label',LABEL+'.layout-sha256='+layout['sha256'],
-             '--restart=no','--privileged','--gpus','all','--network','host',
+             '--pull=never','--restart=no','--privileged','--gpus','all','--network','host',
              '--ulimit','nofile=65535:65535','--env-file',str(env_file)]
         for key,value in layout['env'].items():args+=['--env',key+'='+value]
         if identity.get('session_id'):
@@ -376,10 +401,15 @@ def apply(settings,trigger='manual',fetcher=None,backend=None,timeout=30,sleeper
             if current and current['fingerprint']!=metadata['fingerprint']:
                 # Includes stopped containers: require operator maintenance/removal, never rm implicitly.
                 raise BootstrapError('NEEDS_MAINTENANCE')
-            layout_info=runtime.validate_layout(settings,envelope,current) or {}
+            # Existing layouts must match before any preparation. A fresh clone
+            # needs the image first because its defaults determine the layout.
+            if current:
+                layout_info=runtime.validate_layout(settings,envelope,current) or {}
             if 'model_nfs' in envelope['manifest']:
                 storage.prepare(settings,manifest=envelope['manifest'])
             gpu=runtime.check_environment(settings,envelope)
+            if not current:
+                layout_info=runtime.validate_layout(settings,envelope,current) or {}
             target=state.prepare(envelope,metadata)
             shutdown_credential=None
             if envelope['manifest']['worker_name_policy']==DISKLESS_POLICY:
