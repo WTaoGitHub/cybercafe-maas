@@ -15,13 +15,14 @@ from probe_nfs import read_bytes
 BASE_MODEL = "qwen4-35b-a3b-ud-q4-k-xl"
 STRATA_MODEL = BASE_MODEL + "-strata"
 BLACKWELL_MODEL = BASE_MODEL + "-5070"
+NVFP4_MODEL = "qwen4-35b-a3b-nvfp4-5070"
 
 
 def validate(body, text):
     return check_annotation(body["text"]["format"]["schema"], text)
 
 
-def measure(client, endpoint, raw, index, folder, *, idle=True, strata=False, blackwell=False):
+def measure(client, endpoint, raw, index, folder, *, idle=True, strata=False, blackwell=False, nvfp4=False):
     body = json.loads(raw)
     content = body["input"][0]["content"]
     images = len(content) - 1
@@ -29,10 +30,13 @@ def measure(client, endpoint, raw, index, folder, *, idle=True, strata=False, bl
             or any(item["type"] != "input_image" for item in content[1:])):
         raise ValueError("Check model route and image count")
     Draft202012Validator.check_schema(body["text"]["format"]["schema"])
-    if blackwell and (strata or images != 60):
+    if sum((strata, blackwell, nvfp4)) > 1:
+        raise ValueError("Select only one replay route")
+    on_5070 = blackwell or nvfp4
+    if on_5070 and images != 60:
         raise ValueError("The 5070 benchmark requires a separate route and a full 60-image window")
-    if strata or blackwell:
-        body["model"] = BLACKWELL_MODEL if blackwell else STRATA_MODEL
+    if strata or on_5070:
+        body["model"] = STRATA_MODEL if strata else (NVFP4_MODEL if nvfp4 else BLACKWELL_MODEL)
         raw = json.dumps(body, ensure_ascii=False, separators=(",", ":")).encode()
     if idle:
         baseline = read_bytes()
@@ -68,7 +72,7 @@ def measure(client, endpoint, raw, index, folder, *, idle=True, strata=False, bl
     end = read_bytes()
     if final is None or final["status"] != "completed" or first is None:
         raise RuntimeError("Incomplete Responses stream")
-    if blackwell and final["model"] != BLACKWELL_MODEL:
+    if on_5070 and final["model"] != body["model"]:
         raise RuntimeError("Unexpected model in the 5070 response")
     text = "".join(pieces)
     (folder / f"answer-{index}.txt").write_text(text)
@@ -79,7 +83,7 @@ def measure(client, endpoint, raw, index, folder, *, idle=True, strata=False, bl
                idle_bytes=before-baseline if idle else None, nfs_read_bytes=end-before,
                begin=begin, end=begin+elapsed)
     row.update(validate(body, text))
-    if strata or blackwell:
+    if strata or on_5070:
         row.update(model=body["model"], text_deltas=len(pieces), timings=timings)
     return row
 
@@ -94,6 +98,7 @@ def main():
     route = p.add_mutually_exclusive_group()
     route.add_argument("--strata", action="store_true", help="Replay the same inputs on the Strata route and record engine timings")
     route.add_argument("--blackwell", action="store_true", help="Replay full 60-image windows on the separate 5070 route")
+    route.add_argument("--nvfp4", action="store_true", help="Replay full 60-image windows on the NVFP4 5070 route")
     args = p.parse_args()
     if args.start < 0 or args.count < 1:
         p.error("Use a nonnegative start and a positive count")
@@ -114,7 +119,8 @@ def main():
         for i in indices:
             print("begin", i, flush=True)
             row = measure(client, endpoint, (args.folder / f"{i}.json").read_bytes(), i, args.output,
-                          idle=not args.continuous or i == args.start, strata=args.strata, blackwell=args.blackwell)
+                          idle=not args.continuous or i == args.start, strata=args.strata,
+                          blackwell=args.blackwell, nvfp4=args.nvfp4)
             print(json.dumps(row), file=out, flush=True)
             print(row, flush=True)
             if row["thinking"] or row["cached"]:

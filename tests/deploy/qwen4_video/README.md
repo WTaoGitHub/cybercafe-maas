@@ -148,7 +148,9 @@ python3 -B tests/deploy/qwen4_video/measure_responses.py "$WORK/input" "$WORK/wa
 python3 -B tests/deploy/qwen4_video/measure_responses.py "$WORK/input" "$WORK/batch" --blackwell --start 3 --count 3 --continuous
 ```
 
-`--blackwell` 仅替换请求中的模型名，核对完成事件返回的模型名，禁止同时选择 Strata。先确认独立路由唯一目标为 5070 部署。服务端总计数包括其他客户端，归因到本模型时还需用 `expert_reads.bt` 按文件采集，并核对同一模型文件的其他读者。原版 Basalt v0.11.0 的摘要使用 `pp=` 和 `tg=`，按输入和输出 token 数与客户端逐窗对齐。
+对照 [NVFP4](../../../deploy/gpustack-models/models/qwen4-35b-a3b-nvfp4-5070.yaml) 时，切换到仅允许访问 `qwen4-35b-a3b-nvfp4-5070` 的密钥。复用同一输入目录和顺序，将两条命令中的 `--blackwell` 换成 `--nvfp4`，输出目录改为 `nv-warm`、`nv-batch`。这两个选项与 `--strata` 三者互斥。两条 5070 路径都只替换模型名，并校验完成事件中的模型名。
+
+先确认各独立路由的唯一目标与待测部署一致。服务端总计数包括其他客户端，归因到本模型时还需用 `expert_reads.bt` 按文件采集，并核对同一模型文件的其他读者。原版 Basalt v0.11.0 的摘要使用 `pp=` 和 `tg=`，按输入和输出 token 数与客户端逐窗对齐。
 
 ### 用同一份输入验收 Strata
 
