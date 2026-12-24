@@ -59,7 +59,7 @@ server_compose config --format json | python3 -c 'import json,sys; print(json.lo
 
 - [E8 #9](https://github.com/WTaoGitHub/cybercafe-maas/issues/9) 两版均有不可达 Worker 接单记录。按决定暂缓处理，仍缺 GPUStack 逐次首派、重试与回退证据。客户如已提交可能执行的请求，不可盲重试。
 - [交互边界](ENHANCEMENTS.md#e8-231-interaction-boundary) 中旧维护程序会拒绝新版，并依赖节点 SSH。禁止简单放宽版本检查。需要 GPUStack 可鉴权的排空、终止和恢复证据。现有模型计数与维护标志不足以确认进程退出。旧拓扑预算、版本固定工具的正权重校验也不适用评分路由。
-- [E5 #6](https://github.com/WTaoGitHub/cybercafe-maas/issues/6) 早期克隆和存量 Worker 的实机证据见[验收基线](E8-ACCEPTANCE.md#baseline)。v8 首启、自动隔离和完整挂载边界仍需独立验证。PP、Ovis、Unlimited 的模型质量、真实业务负载和多网关最坏撤销时延仍待验。
+- [E5 #6](https://github.com/WTaoGitHub/cybercafe-maas/issues/6) [v8-b 两台 5070](E8-ACCEPTANCE.md#v8-b) 已通过首启和登记。4080 SUPER 的 v8 首启、自动隔离和完整挂载边界仍需独立验证。PP、Ovis、Unlimited 的模型质量、真实业务负载和多网关最坏撤销时延仍待验。
 
 <a id="preprod-231"></a>
 ## 5. 准生产升级计划与操作步骤
@@ -111,7 +111,7 @@ server_compose config --format json | python3 -c 'import json,sys; print(json.lo
 4. **先切 Server。** 只启动新卷上的单个 Server。核对健康、版本、迁移、插件及管理员接口匿名拒绝。保持登记冻结，确认已有 Worker 身份、心跳、标签、停服时的四个实例及历史模型配置。若版本不兼容或身份漂移，进入回退，不要开启第二台 Server 接管同一批节点。
 5. **切换首批 Worker。** 确认 Server 回读 v2.3.1，按[配置发布与回退](../../deploy/bootstrap/clone/README.md#配置发布与回退)仅为批准的候选范围激活 v2.3.1 修订，回读版本、镜像摘要和签名。核实旧会话已退出或隔离，恢复首批许可。配置发布不会替换已有容器。遇到 `NEEDS_MAINTENANCE` 暂停该节点，按已批准的维护流程处理，严禁强删容器、清空身份或反复申请许可。遇到 `NATIVE_VERSION_MISMATCH` 或 `CONFIG_INCOMPATIBLE` 时先核对 Server、签名、母版及镜像。
 6. **逐批验证。** 从有冗余容量的批次开始。通过 GPUStack 核对每台 Worker 的 ID、新心跳、上报版本、GPU 标签、代理模式与实例就绪数。同卡接续须保持原 Worker ID 并拒绝旧凭据。通过逻辑入口完成请求和计量核验后再处理下一台。保留各自状态与 TLS 信任。单副本容量不可用时保持相应入口关闭。先按原路由通过 GPUStack 逻辑入口和 MaaS 探测，再单独预览评分路由，保存备份、按组织获准应用并确认二次零写入。路由变更可独立撤销，不要和换卷同时做。
-7. **恢复服务。** 以停服前确认的 3 个模型、4 个就绪实例为准，模型 11、20、28 分别为 2、1、1，模型 17 保持 0。按[业务验收](E8-ACCEPTANCE.md#service)分别核准客户入口、调节器写入、克隆登记和版本发布。
+7. **恢复服务。** 停服前确认的 3 个模型、4 个实例已于 16:44 恢复。此后用户将模型 28 调至 2 副本，保留该调整，模型 17 保持 0。按[业务验收](E8-ACCEPTANCE.md#service)分别核准客户入口、调节器写入、克隆登记和版本发布。双副本视频作业查询未通过，暂不放行该入口。
 
 <a id="rollback-231"></a>
 ### 停止与恢复
