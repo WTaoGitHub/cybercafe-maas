@@ -1,0 +1,11 @@
+backend_name: basalt-blackwell-custom
+default_version: v0.11.0-cu130
+health_check_path: /health
+version_configs:
+  v0.11.0-cu130:
+    image_name: <REGISTRY>/maas/basalt@sha256:d0b38e4cb4d4e19199d54f48e9d99be7d9951e5d661a996aa2aa8936933a2cc8
+    entrypoint: /opt/basalt/launch
+    run_command: --model {{model_path}} --alias {{model_name}} --host {{worker_ip}} --port {{port}} --web-host 127.0.0.1 --web-port
+      0 --health-loading 503 --image-remote-only --request-lines
+    custom_framework: cuda
+    env: null

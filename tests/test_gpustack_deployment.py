@@ -176,7 +176,7 @@ class DeploymentTest(unittest.TestCase):
 
     def test_all_manifests_share_backends_and_preserve_routes(self):
         configs = sorted((ROOT / "models").glob("*.yaml"))
-        self.assertEqual(len(configs), 17)
+        self.assertEqual(len(configs), 18)
         for action in ("created", "matched"):
             for config in configs:
                 with self.subTest(config=config.stem, action=action):
@@ -199,9 +199,9 @@ class DeploymentTest(unittest.TestCase):
                             self.assertNotIn("ready_slots_per_replica", pool)
                     else:
                         self.assertNotIn("maas_pool_candidate", result)
-        self.assertEqual(self.posts.count("/v2/inference-backends"), 10)
-        self.assertEqual(self.posts.count("/v2/models"), 17)
-        self.assertEqual(sum(m["replicas"] for m in self.rows["models"]), 5)
+        self.assertEqual(self.posts.count("/v2/inference-backends"), 11)
+        self.assertEqual(self.posts.count("/v2/models"), 18)
+        self.assertEqual(sum(m["replicas"] for m in self.rows["models"]), 6)
         self.assertEqual(sum(r["generic_proxy"] for r in self.rows["model-routes"]), 7)
         for r in self.rows["model-routes"]:
             policy = "allowed_principals" if r["name"].startswith("phai-") else "authed"
@@ -244,6 +244,23 @@ class DeploymentTest(unittest.TestCase):
         self.model["env"] = {override: "/readyz"}
         self.assertEqual(self.apply()["action"], "created")
         self.assertEqual(self.rows["models"][0]["env"][override], "/readyz")
+
+    def test_5070_shares_only_the_q4_pack_with_the_ada_deployment(self):
+        name = "qwen4-35b-a3b-ud-q4-k-xl"
+        _, ada, _ = render(ROOT / f"models/{name}.yaml", "registry.example", 47)
+        backend, model, maas = render(ROOT / f"models/{name}-5070.yaml", "registry.example", 47)
+        self.assertEqual(model["local_path"], ada["local_path"])
+        self.assertEqual(model["name"], name + "-5070")
+        self.assertTrue(model["enable_model_route"])
+        self.assertIsNone(maas)
+        self.assertEqual(backend["backend_name"], "basalt-blackwell-custom")
+        self.assertEqual(model["worker_selector"], {"gpu-model": "5070"})
+        self.assertIsNone(model["gpu_selector"])
+        args = model["backend_parameters"]
+        for flag, value in (("--max-running", "1"), ("--max-context", "33792"),
+                            ("--vision", "dynamic"), ("--ple-io", "ram")):
+            self.assertEqual(args.count(flag), 1)
+            self.assertEqual(args[args.index(flag) + 1], value)
 
     def test_iq4_uses_independent_backend_and_two_slots_on_one_replica(self):
         iq = ROOT / "models/qwen4-35b-a3b-ud-iq4-xs.yaml"
