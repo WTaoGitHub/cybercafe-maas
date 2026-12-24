@@ -1,4 +1,3 @@
-import ipaddress
 from pathlib import Path
 import re
 import shlex
@@ -12,16 +11,22 @@ def test_static_nfs_network_is_consistent_and_readonly():
     exports = [line for line in (ROOT / 'maas-models.exports.example').read_text().splitlines()
                if line and not line.startswith('#')]
     assert len(exports) == 1
-    path, client = exports[0].split()
+    path, *clients = exports[0].split()
     assert path == '/root/maas/data/modelsWeights'
-    source, options = client.split('(', 1)
-    assert ipaddress.IPv4Network(source, strict=True) == ipaddress.IPv4Network('10.11.0.0/16')
-    flags = set(options.rstrip(')').split(','))
-    assert {'ro', 'subtree_check', 'root_squash', 'all_squash'} <= flags
-    assert not {'rw', 'no_root_squash', 'no_all_squash', 'no_subtree_check'} & flags
+    sources = ['10.11.31.0/24', '10.222.0.0/21']
+    assert [client.split('(', 1)[0] for client in clients] == sources
+    for client in clients:
+        options = client.split('(', 1)[1]
+        assert options.endswith(')')
+        flags = set(options[:-1].split(','))
+        assert {'ro', 'sync', 'fsid=0', 'subtree_check', 'root_squash', 'all_squash'} <= flags
+        assert not {'rw', 'no_root_squash', 'no_all_squash', 'no_subtree_check'} & flags
 
     dropin = (ROOT / '20-maas-model-nfs-network.conf.example').read_text()
-    assert re.findall(r'-C MAAS-MODEL-NFS -s (\S+) -j RETURN', dropin) == [source]
+    assert re.findall(r'-C MAAS-MODEL-NFS -s (\S+) -j RETURN', dropin) == sources
+    assert re.findall(r'-I MAAS-MODEL-NFS (\d+) -s (\S+) -j RETURN', dropin) == [
+        (str(index), source) for index, source in enumerate(sources, 1)
+    ]
     assert '-C MAAS-MODEL-NFS -p tcp -j REJECT --reject-with tcp-reset' in dropin
     assert '-j ACCEPT' not in dropin
     for line in dropin.splitlines():

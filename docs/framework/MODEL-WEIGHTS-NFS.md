@@ -42,11 +42,11 @@ NFS节点的宿主挂载点统一为`/srv/maas/models`。`/srv/maas/model-cache`
 
 ### worker准入与NFS授权来源（2026-11-17用户补充）
 
-**用户最新决定：继续采用静态名单，默认允许`10.11.x.x`，对应`10.11.0.0/16`。** NFS export和2049/TCP规则已实际同步为该网段，保留只读、root_squash和all_squash；原001/005逐IP条目已移除。其他IPv4来源仍被拒绝，IPv6和2049/UDP限制保持。网段内新节点不再需要逐IP加入名单，仍须核对真实出口、路由和读取；网段外来源须另行明确授权。
+2026-12-24 起，新 PC 的 NFS 导出、TCP 2049 防火墙与 worker 入口网关使用[相同的两个静态网段](../../deploy/bootstrap/nfs-server/README.md)。只读、`root_squash`、`all_squash` 和 IPv6、UDP 限制保持。网段内新节点无需逐 IP 加入名单，仍须核对实际出口、路由和读取。网段外来源须另行明确授权。
 
-当前默认worker接入仍由已认证批次、签名发布范围、GPU UUID和短期会话许可控制，`auto_enroll_gpus`已启用；未发现独立worker源IP名单。此次只更新NFS静态授权，不改变worker准入或发证，不强制仅镜像节点挂载NFS。
+当前默认worker接入仍由已认证批次、签名发布范围、GPU UUID和短期会话许可控制，`auto_enroll_gpus`已启用；未发现独立worker源IP名单。此次只更新网关和 NFS 来源范围，不改变worker准入或发证，不强制仅镜像节点挂载NFS。
 
-此前“worker准入为唯一来源并自动同步NFS”的建议暂缓，当前不实施，也不作为本轮继续验收的前置条件。若以后恢复该联动，应在准入通过后、worker容器创建/启动前授权，并区分GPU UUID、上报IP与实际出口，不等待Ready或直接信任转发头。当前静态网段已[实际应用并验证](../../results/maas-nfs-static-cidr-20261117/REPORT.md)，由[Issue #6](https://github.com/WTaoGitHub/cybercafe-maas/issues/6)跟踪。
+此前“worker准入为唯一来源并自动同步NFS”的建议暂缓，当前不实施，也不作为本轮继续验收的前置条件。若以后恢复该联动，应在准入通过后、worker容器创建/启动前授权，并区分GPU UUID、上报IP与实际出口，不等待Ready或直接信任转发头。最初的单网段策略已[实际应用并验证](../../results/maas-nfs-static-cidr-20261117/REPORT.md)，由[Issue #6](https://github.com/WTaoGitHub/cybercafe-maas/issues/6)跟踪。
 
 ## 挂载与启动契约
 

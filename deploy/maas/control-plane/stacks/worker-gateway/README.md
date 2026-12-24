@@ -8,7 +8,9 @@
 | diskless | worker 网地址的 18444、18841 | GPUStack 原生 HTTPS 和 WebSocket、无盘 Bootstrap TLS 透传。保留签名关机预告。 |
 | registry | 127.0.0.1:18443 | TLS、分别校验读者和发布者，转发到仓库后端 |
 
-以原有监听的实际地址和 ACL 执行 `render.py`，把配置输出到专用目录。分别传入 `--worker-address`、`--ordinary-http-clients`、`--ordinary-stream-clients`、`--diskless-stream-clients`。相同类型有多个原网段时重复传入。无盘原生 HTTPS 由现役证书目录中的 `clients.conf` 管理。启动时使用主机发布登记中 `worker_gateway` 的 Compose 文件、有序环境文件和原容器回退清单。渲染目录和回退材料保存在受控发布路径。
+新 PC 的五个 worker 入口仅允许 `10.222.0.0/21` 和 `10.11.31.0/24`，与[模型 NFS](../../../../bootstrap/nfs-server/README.md)一致。执行 `render.py` 时用 `--worker-address` 指定监听地址。`--ordinary-http-clients`、`--ordinary-stream-clients`、`--diskless-stream-clients` 每项均传两次，每次传一个网段。无盘 HTTPS 单独读取现役证书目录的 `clients.conf`，也要写入这两个网段。18443 和 18840 共用普通 TCP 来源名单，无需单独放行。回环仓库入口保持本机访问。
+
+启动时使用主机发布登记中 `worker_gateway` 的 Compose 文件、有序环境文件和原容器回退清单。渲染目录和回退材料保存在受控发布路径。
 
 ## 切换和原机回退
 

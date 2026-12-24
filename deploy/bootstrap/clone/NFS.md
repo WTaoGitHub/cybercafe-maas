@@ -34,7 +34,7 @@ Tower 已更新通用引导和启用开关，母版保护、固定 worker 镜像
 
 管理员提供可达的NFS地址、指定目录的只读export、允许的客户端网络和读取权限。只共享模型目录，不导出`/root`、暂存目录或管理凭据。模型导入/发布/回收仍是独立管理工作。若NFSv4导出使用了不同的客户端路径，必须先核对真实export，不能凭服务器磁盘路径猜测。
 
-用户最新决定保留静态名单，默认允许`10.11.x.x`即`10.11.0.0/16`。服务端export与2049/TCP规则已同步该网段，网段内真实出口无需逐IP扩白；其他网段须另行明确授权，IPv6/UDP和只读限制保持。worker准入仍使用原批次/GPU UUID/短期许可，自动同步NFS的建议暂缓，不增加本轮验收门槛。详见[当前授权约定](../../../docs/framework/MODEL-WEIGHTS-NFS.md#worker准入与nfs授权来源2026-11-17用户补充)及[实际应用结果](../../../results/maas-nfs-static-cidr-20261117/REPORT.md)。
+模型 NFS 和控制平面 worker 网关使用同一份[静态网段范围](../nfs-server/README.md)。按服务端看到的实际出口核验，网段外须另行授权。worker 准入和发证保持独立。
 
 本次[服务端配置](../nfs-server/README.md)将该模型目录设为NFSv4根，客户端source使用`<新PC地址>:/`；示例已按此更新。物理目录仍是`/root/maas/data/modelsWeights`，不会为了遍历它而放开`/root`权限。
 

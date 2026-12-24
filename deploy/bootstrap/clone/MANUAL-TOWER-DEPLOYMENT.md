@@ -575,4 +575,4 @@ model-storage-v1已在独立新克隆完成容器维护、身份保持、只读�
 
 ### 34.2 静态NFS网段范围（用户后续决定）
 
-NFS仍使用静态名单，默认允许`10.11.x.x`，即`10.11.0.0/16`；worker准入自动同步暂缓。服务端export与2049/TCP已实际应用同一网段，替代原001/005逐IP条目；保留只读/squash、IPv6/UDP限制及原INPUT策略。005实际读取和原生Ready、001现有运行时、网段外拒绝和规则幂等通过，无NFS/Docker/VM重启。此为服务端策略更新，母版客户端不变；后续网段内新VPC无需逐IP扩白，网段外出口须另行明确授权。详见[应用及验证](../../../results/maas-nfs-static-cidr-20261117/REPORT.md)。
+新 VPC 的出口须同时符合 [NFS 与 worker 网关授权范围](../nfs-server/README.md)。只调整服务端网段时无需重新制作母版。验收时核对真实出口和只读文件摘要。参见[首次静态网段验证记录](../../../results/maas-nfs-static-cidr-20261117/REPORT.md)。
