@@ -1,0 +1,33 @@
+// Usage and fields in README.md. Times are monotonic nanoseconds on the NFS server.
+kfunc:nfsd:__traceiter_nfsd_read_done /0/ { exit(); }
+rawtracepoint:nfsd_read_start
+{
+    $i = ((struct svc_fh *)arg1)->fh_dentry->d_inode;
+    if ($i->i_ino == $1 && $i->i_sb->s_dev == $2) {
+        $ip = *(uint32 *)(arg0 + offsetof(struct svc_rqst, rq_addr) + 4);
+        if ($ip == $3) {
+            @start[arg0, arg2] = nsecs;
+            @starts = count();
+        }
+    }
+}
+rawtracepoint:nfsd_read_done
+{
+    $i = ((struct svc_fh *)arg1)->fh_dentry->d_inode;
+    if ($i->i_ino == $1 && $i->i_sb->s_dev == $2) {
+        $ip = *(uint32 *)(arg0 + offsetof(struct svc_rqst, rq_addr) + 4);
+        if ($ip == $3) {
+            $end = nsecs;
+            $start = @start[arg0, arg2];
+            delete(@start[arg0, arg2]);
+            if ($start == 0) { @unmatched = count(); }
+            if (arg3 > 0) {
+                printf("%llu %llu %u %llu\n", $end, arg2, (uint32)arg3, $start);
+                @bytes = sum((uint64)arg3);
+                @reads = count();
+            } else { @empty_or_error = count(); }
+        }
+    }
+}
+BEGIN { printf("READY\n"); }
+END { clear(@start); }

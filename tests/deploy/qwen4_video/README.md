@@ -300,3 +300,17 @@ python3 -B expert_reads.py "$PACK" "$RUN/batch" "$RUN/events" "$RUN/clock"
 ```
 
 脚本从文件头读取 experts 段的起止偏移，按第一窗发出到最后一窗结束截取完成事件。每次读取只计与专家段相交的部分，累计字节减去这些区间的并集长度即为重复字节。统计按批次去重，包括跨窗重复及文件预读。对照 `file_bytes` 和 `server_bytes` 排查其他流量及漏采，后者覆盖整个 NFS 服务端。若没有事件且无法确认探针有效，应报告缺测。
+
+### 区分不同 worker 的模型读取并记录服务端耗时
+
+[文件读取计时探针](expert_read_latency.bt)用于同一权重文件被多个客户端读取时的单路复测。沿用上一节的设备号、inode、权限与时钟检查。还需核对 `nfsd_read_start` 和 `nfsd_read_done` 的前四个参数一致，并确认 NFS 服务端看到的客户端是该实例在 GPUStack 中登记的 IPv4 地址。要求小端主机、无地址转换且同一客户端没有其他任务读取该文件。
+
+在上节的 `set --` 后执行以下命令，`WORKER_IP` 取本次副本的地址。看到事件文件中的 READY 再开始回放，结束后按 Ctrl+C 停止探针。检查标准错误，并将逐笔读取次数与字节数分别同末尾的 `@reads` 和 `@bytes` 核对。若 `@starts` 与 `@reads` 不等，或 `@unmatched`、`@empty_or_error` 非零，需单独报告差异。开始时间以请求指针和偏移为键，重复开始会覆盖前值。此时可按已核对的成功完成事件计量字节，配对时长只能作为线索，不能据此判断慢请求的原因。
+
+```sh
+ip=$(python3 -B -c 'import socket, sys; print(int.from_bytes(socket.inet_aton(sys.argv[1]), "little"))' "$WORKER_IP")
+BPFTRACE_PERF_RB_PAGES=256 bpftrace -q -B line expert_read_latency.bt "$1" "$2" "$ip" > "$RUN/timed" 2> "$RUN/timed-errors"
+awk '/^[0-9]+ / {print $1, $2, $3}' "$RUN/timed" > "$RUN/events"
+```
+
+每笔四列依次为完成时间、文件偏移、读取字节数、开始时间。时间单位为单调时钟纳秒。第一列减第四列是 NFS 服务端处理时间，不含网络往返或客户端等待。并行读取的区间有重叠，需要取并集后再与输出间隔比较。原始文件仅在本次工作目录内分析。
