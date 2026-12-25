@@ -256,13 +256,14 @@ class DeploymentTest(unittest.TestCase):
         self.assertEqual(backend["backend_name"], "basalt-blackwell-custom")
         self.assertEqual(model["worker_selector"], {"gpu-model": "5070"})
         self.assertIsNone(model["gpu_selector"])
-        self.assertEqual(model["env"]["GPUSTACK_MODEL_VRAM_CLAIM"], str(11 * 2**30))
+        self.assertEqual(model["env"]["GPUSTACK_MODEL_VRAM_CLAIM"], str(11520 * 2**20))
+        self.assertEqual(model["env"]["GPUSTACK_MODEL_RAM_CLAIM"], str(28 * 2**30))
         args = model["backend_parameters"]
         self.assertNotIn("--adapt-swaps", args)
         self.assertEqual(args.count("--media-cache"), 1)
         for flag, value in (("--max-running", "1"), ("--max-context", "33792"),
-                            ("--prefill", "8192"), ("--ram-reserve-mib", "4096"),
-                            ("--vram-reserve-mib", "544"), ("--vision", "dynamic"),
+                            ("--prefill", "8192"), ("--ram-reserve-mib", "1024"),
+                            ("--vram-reserve-mib", "288"), ("--vision", "dynamic"),
                             ("--ple-io", "direct"), ("--ple-row-cache", "16777216"),
                             ("--vision-cache-mib", "2048")):
             self.assertEqual(args.count(flag), 1)
@@ -275,9 +276,11 @@ class DeploymentTest(unittest.TestCase):
         backend, model, _ = render(baseline, "registry.example", 47)
         model.update(name=target.stem, local_path=(
             "/srv/maas/models/qwen4-35b-a3b-nvfp4/Qwen4-35B-A3B-NVFP4.basalt"))
+        model["env"]["GPUSTACK_MODEL_VRAM_CLAIM"] = str(11 * 2**30)
         args = model["backend_parameters"]
         for flag, value in (("--max-running", "2"), ("--kv", "nvfp4"), ("--kv-pool", "on"),
-                            ("--ple-io", "ram"), ("--ram-reserve-mib", "512"), ("--prefill", "11232")):
+                            ("--ple-io", "ram"), ("--ram-reserve-mib", "512"),
+                            ("--vram-reserve-mib", "544"), ("--prefill", "11232")):
             args[args.index(flag) + 1] = value
         args.remove("--media-cache")
         for flag in ("--ple-row-cache", "--vision-cache-mib"):

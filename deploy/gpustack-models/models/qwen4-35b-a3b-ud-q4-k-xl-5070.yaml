@@ -36,9 +36,9 @@ model:
   - --ple-io
   - direct
   - --ram-reserve-mib
-  - '4096'
+  - '1024'
   - --vram-reserve-mib
-  - '544'
+  - '288'
   - --allowed-host
   - api.openai.com
   - --prefill
@@ -52,7 +52,7 @@ model:
   - --vision-cache-mib
   - '2048'
   env:
-    GPUSTACK_MODEL_VRAM_CLAIM: '11811160064'
+    GPUSTACK_MODEL_VRAM_CLAIM: '12079595520'
     GPUSTACK_MODEL_RUNTIME_UID: '10001'
     GPUSTACK_MODEL_RUNTIME_GID: '10001'
     GPUSTACK_MODEL_RAM_CLAIM: '30064771072'
