@@ -1,10 +1,12 @@
-"""Offline checks for the serial 5070 replay. See README.md for the dataset and commands."""
+"""Offline checks for the 5070 replays. See README.md for the dataset and commands."""
 import hashlib
 import json
+from threading import Barrier
 from unittest.mock import MagicMock
 
 import pytest
 
+import measure_concurrent as concurrent
 import measure_responses as replay
 
 
@@ -40,3 +42,35 @@ def test_short_window_requires_batch_and_correct_route(option, model, monkeypatc
     with pytest.raises(RuntimeError, match="Unexpected model"):
         replay.measure(*args, idle=False, full_batch=True, **{option: True})
     assert json.loads(client.post.call_args.kwargs["data"]) == dict(body, model=model)
+
+
+def test_concurrent_nvfp4_checks_input_and_counts_overlapping_reads_once(tmp_path, monkeypatch):
+    payloads = [str(i).encode() for i in range(150)]
+    for i, raw in enumerate(payloads):
+        (tmp_path / f"{i}.json").write_bytes(raw)
+    output = tmp_path / "batch"
+    args = (tmp_path, output, 2, 150, "unused", "unused")
+    with pytest.raises(ValueError, match="original 150-window"):
+        concurrent.run(*args, nvfp4=True)
+    assert not output.exists()
+
+    hashes = "".join(hashlib.sha256(raw).hexdigest() for raw in payloads)
+    monkeypatch.setattr(concurrent, "INPUTS_150_SHA256", hashlib.sha256(hashes.encode()).hexdigest())
+    monkeypatch.setattr(concurrent, "read_bytes", iter([0, 0, 42, 42]).__next__)
+    monkeypatch.setattr(concurrent.time, "sleep", lambda _: None)
+    both_started = Barrier(2, timeout=5)
+
+    def fake_measure(client, endpoint, raw, index, folder, *, idle, nvfp4, full_batch):
+        assert nvfp4 and full_batch and not idle and raw == payloads[index]
+        if index < 2:
+            both_started.wait()
+        return dict(index=index, begin=1, end=2, client_s=1, input_tokens=2, output_tokens=1, cached=0,
+                    thinking=0, nfs_read_bytes=42, idle_bytes=None, ordered=index != 1)
+
+    monkeypatch.setattr(concurrent, "measure", fake_measure)
+    concurrent.run(*args, nvfp4=True)
+    batch = json.loads((output / "batch.json").read_text())
+    rows = [json.loads(line) for line in (output / "metrics.jsonl").read_text().splitlines()]
+    assert sorted(r["index"] for r in rows) == list(range(150))
+    assert sum(r["ordered"] for r in rows) == 149
+    assert batch["nfs_bytes"] == 42 and all("nfs_read_bytes" not in r for r in rows)

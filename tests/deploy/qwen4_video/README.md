@@ -224,6 +224,16 @@ python3 -B tests/deploy/qwen4_video/measure_responses.py "$WORK/built/input" "$W
 
 通过 GPUStack 截取本轮 150 对图片与完成日志，用上面的 `summarize_responses.py` 逐条核对。对照时使用全部 150 窗，首字和整窗 P95 均取升序第 143 项。服务端总读量包含其他客户端，另用下文的 `expert_reads.bt` 针对目标权重文件计数。
 
+#### RTX 5070 NVFP4 的 150 窗双路对照
+
+在 GPUStack 上从单路清单出发，保留单副本和 `--kv-pool full`。A 组只把 `--max-running` 改成 2，B 组在 A 的基础上把 `--kv int8` 改成 `--kv nvfp4`。两组均用 NVFP4 权重。每次重新加载后通过 GPUStack 日志确认实际参数、两个槽位和只读 NFS 挂载。沿用上节原始输入和鉴权，分别指定新的输出路径。
+
+```sh
+python3 -B tests/deploy/qwen4_video/measure_concurrent.py "$WORK/built/input" "$WORK/nv-A" --workers 2 --count 150 --nvfp4
+```
+
+`--nvfp4` 校验 150 窗整批摘要，按原顺序分配给空闲的客户端，并逐窗核对响应模型名。每轮计时前按单路 D-warm 的顺序串行预热 009、040、044、014、021、042、063、061、072、086、110、144、076、146，编号从 1 开始。预热另计。正式批次的服务端读量只取整批计数差，另用文件探针按整批起止时间统计目标权重读取。按下节方法核对并发日志，统计结构通过率时同时检查 `schema_ok`、`ordered`、`bilingual` 和 `evidence_present`，保留异常窗口。测试完成后恢复原单路参数并核验。
+
 ### 同一批 30 窗的并发对照
 
 沿用 150 窗的原始输入并固定顺序。下列编号从 1 开始，对应 `built/input/{编号减一}.json`。30 个窗口中含上轮质量复核的 15 窗，合计 1,496 图次。可在私有工作目录用以下命令选出相同请求。
