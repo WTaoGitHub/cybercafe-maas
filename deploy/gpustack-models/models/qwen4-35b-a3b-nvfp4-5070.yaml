@@ -20,11 +20,11 @@ model:
   - --max-context
   - '33792'
   - --max-running
-  - '1'
+  - '2'
   - --kv
-  - int8
+  - nvfp4
   - --kv-pool
-  - full
+  - 'on'
   - --drafter
   - dflash2
   - --spec
@@ -36,13 +36,13 @@ model:
   - --ple-io
   - ram
   - --ram-reserve-mib
-  - '768'
+  - '512'
   - --vram-reserve-mib
   - '544'
   - --allowed-host
   - api.openai.com
   - --prefill
-  - '9216'
+  - '11232'
   - --prompt-cache
   - '0'
   - --grammar

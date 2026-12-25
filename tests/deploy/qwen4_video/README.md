@@ -214,7 +214,7 @@ python3 -B tests/deploy/qwen4_video/summarize_responses.py "$WORK/result/metrics
 
 #### RTX 5070 的 150 窗单路对照
 
-复用上述原始请求目录。使用仅限目标路由的推理密钥，确认模型单实例、`--max-running 1`，沿用热实例，不额外预热。[5070 NVFP4 清单](../../../deploy/gpustack-models/models/qwen4-35b-a3b-nvfp4-5070.yaml)使用 `--prefill 9216 --adapt-swaps 16 --ram-reserve-mib 768`。复现 2026-12-24 的历史基线时用 `--prefill 4096 --ram-reserve-mib 1024` 并省略 `--adapt-swaps`。两组都保留 `--ple-io ram`。运行以下命令，输出目录须为新路径。
+复用上述原始请求目录。使用仅限目标路由的推理密钥，确认模型单实例、`--max-running 1`，沿用热实例，不额外预热。[历史单路清单](https://github.com/WTaoGitHub/cybercafe-maas/blob/9f9ff010c6f8b627de60087a0fd18fc27aab0d15/deploy/gpustack-models/models/qwen4-35b-a3b-nvfp4-5070.yaml)使用 `--kv int8 --kv-pool full` 和 `--prefill 9216 --adapt-swaps 16 --ram-reserve-mib 768`。复现 2026-12-24 的历史基线时用 `--prefill 4096 --ram-reserve-mib 1024` 并省略 `--adapt-swaps`。两组都保留 `--ple-io ram`。运行以下命令，输出目录须为新路径。
 
 ```sh
 python3 -B tests/deploy/qwen4_video/measure_responses.py "$WORK/built/input" "$WORK/nv150" --count 150 --continuous --nvfp4
@@ -226,13 +226,15 @@ python3 -B tests/deploy/qwen4_video/measure_responses.py "$WORK/built/input" "$W
 
 #### RTX 5070 NVFP4 的 150 窗双路对照
 
-在 GPUStack 上从单路清单出发，保留单副本和 `--kv-pool full`。A 组只把 `--max-running` 改成 2，B 组在 A 的基础上把 `--kv int8` 改成 `--kv nvfp4`。两组均用 NVFP4 权重。每次重新加载后通过 GPUStack 日志确认实际参数、两个槽位和只读 NFS 挂载。沿用上节原始输入和鉴权，分别指定新的输出路径。
+日常复测使用[正式 G 组清单](../../../deploy/gpustack-models/models/qwen4-35b-a3b-nvfp4-5070.yaml)。在 GPUStack 核对单副本、`--max-running 2 --kv nvfp4 --kv-pool on --prefill 11232 --ram-reserve-mib 512`，每路上下文 33,792。记录加载完成时间，冷加载读量与请求期读量分开统计。
+
+复现历史 A、B 时从上节的单路清单出发，保留单副本和 `--kv-pool full`。A 组只把 `--max-running` 改成 2，B 组在 A 的基础上把 `--kv int8` 改成 `--kv nvfp4`。两组均用 NVFP4 权重。每次重新加载后通过 GPUStack 日志确认实际参数、两个槽位和只读 NFS 挂载。沿用上节原始输入和鉴权，分别指定新的输出路径。
 
 ```sh
-python3 -B tests/deploy/qwen4_video/measure_concurrent.py "$WORK/built/input" "$WORK/nv-A" --workers 2 --count 150 --nvfp4
+python3 -B tests/deploy/qwen4_video/measure_concurrent.py "$WORK/built/input" "$WORK/nv-G" --workers 2 --count 150 --nvfp4
 ```
 
-`--nvfp4` 校验 150 窗整批摘要，按原顺序分配给空闲的客户端，并逐窗核对响应模型名。每轮计时前按单路 D-warm 的顺序串行预热 009、040、044、014、021、042、063、061、072、086、110、144、076、146，编号从 1 开始。预热另计。正式批次的服务端读量只取整批计数差，另用文件探针按整批起止时间统计目标权重读取。按下节方法核对并发日志，统计结构通过率时同时检查 `schema_ok`、`ordered`、`bilingual` 和 `evidence_present`，保留异常窗口。测试完成后恢复原单路参数并核验。
+`--nvfp4` 校验 150 窗整批摘要，按原顺序分配给空闲的客户端，并逐窗核对响应模型名。每轮计时前按单路 D-warm 的顺序串行预热 009、040、044、014、021、042、063、061、072、086、110、144、076、146，编号从 1 开始。预热另计。正式批次的服务端读量只取整批计数差，另用文件探针按整批起止时间统计目标权重读取。按下节方法核对并发日志，统计结构通过率时同时检查 `schema_ok`、`ordered`、`bilingual` 和 `evidence_present`，保留异常窗口。如为历史对照临时修改配置，结束后恢复测试前的部署并核验。正式 G 组复测保留双路。
 
 ### 同一批 30 窗的并发对照
 

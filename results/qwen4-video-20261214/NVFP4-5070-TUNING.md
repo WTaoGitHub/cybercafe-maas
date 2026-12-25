@@ -2,7 +2,7 @@
 
 **保留 D 组。** 输入分块上限调到 9,216，每轮专家交换上限设为 16，主机内存预留改为 768 MiB。2026-12-25 最终连续 150 窗用时 14 分 18.04 秒，比[原 NVFP4 基线](NVFP4-5070-150.md)少 2 分 22.72 秒。吞吐提高 16.6%，请求期未观测到 NFS 回读。**150 窗均自然结束，149 窗通过标注检查。** 第 116 窗有重复的分段起点。两次 D 组各有一窗出现这个问题，保留顺序校验。
 
-[部署清单](../../deploy/gpustack-models/models/qwen4-35b-a3b-nvfp4-5070.yaml) · [逐窗记录](nvfp4-5070-tuning.csv) · [资源采样](nvfp4-5070-tuning-resources.csv) · [原始对照数据](nvfp4-5070-150.csv) · [任务 #164](https://github.com/WTaoGitHub/cybercafe-maas/issues/164)
+[部署清单](https://github.com/WTaoGitHub/cybercafe-maas/blob/9f9ff010c6f8b627de60087a0fd18fc27aab0d15/deploy/gpustack-models/models/qwen4-35b-a3b-nvfp4-5070.yaml) · [逐窗记录](nvfp4-5070-tuning.csv) · [资源采样](nvfp4-5070-tuning-resources.csv) · [原始对照数据](nvfp4-5070-150.csv) · [任务 #164](https://github.com/WTaoGitHub/cybercafe-maas/issues/164)
 
 ## 同一批 150 窗
 

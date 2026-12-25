@@ -268,7 +268,7 @@ class DeploymentTest(unittest.TestCase):
             self.assertEqual(args.count(flag), 1)
             self.assertEqual(args[args.index(flag) + 1], value)
 
-    def test_5070_nvfp4_keeps_the_lookup_table_in_ram_and_limits_expert_swaps(self):
+    def test_5070_nvfp4_uses_two_slots_with_on_demand_kv_and_ram_lookup_table(self):
         models = ROOT / "models"
         baseline = models / "qwen4-35b-a3b-ud-q4-k-xl-5070.yaml"
         target = models / "qwen4-35b-a3b-nvfp4-5070.yaml"
@@ -276,7 +276,8 @@ class DeploymentTest(unittest.TestCase):
         model.update(name=target.stem, local_path=(
             "/srv/maas/models/qwen4-35b-a3b-nvfp4/Qwen4-35B-A3B-NVFP4.basalt"))
         args = model["backend_parameters"]
-        for flag, value in (("--ple-io", "ram"), ("--ram-reserve-mib", "768"), ("--prefill", "9216")):
+        for flag, value in (("--max-running", "2"), ("--kv", "nvfp4"), ("--kv-pool", "on"),
+                            ("--ple-io", "ram"), ("--ram-reserve-mib", "512"), ("--prefill", "11232")):
             args[args.index(flag) + 1] = value
         args.remove("--media-cache")
         for flag in ("--ple-row-cache", "--vision-cache-mib"):

@@ -61,7 +61,7 @@ Basalt 会按输入选择一部分子网络参与运算，这些子网络叫专�
 
 2026-12-25 由 MyMacbook 发起，在新 PC 通过准生产 GPUStack v2.3.1 的 Responses 逻辑路由 32 执行。模型 30 为 Basalt Blackwell v0.11.0 官方 Qwen4-35B-A3B-NVFP4。单副本按 5070 类型自动调度到 worker 11，RTX 5070 12 GB、32 GB 内存、无本地存储。B 复用[同日实测](NVFP4-5070-DUAL.md)，各组各一轮，未清理系统缓存。
 
-1. 以[原单路清单](../../deploy/gpustack-models/models/qwen4-35b-a3b-nvfp4-5070.yaml)为起点，统一设 `--max-running 2 --kv nvfp4`，除 G 外均用 `--kv-pool full`。每路上下文 33,792，保留动态视觉、DFlash2、验证窗口 8、每轮专家交换上限 16、显存预留 544 MiB、温度 0、种子 42、输出上限 8,192。按表调整 `--ram-reserve-mib` 和 `--prefill`。
+1. 以[原单路清单](https://github.com/WTaoGitHub/cybercafe-maas/blob/9f9ff010c6f8b627de60087a0fd18fc27aab0d15/deploy/gpustack-models/models/qwen4-35b-a3b-nvfp4-5070.yaml)为起点，统一设 `--max-running 2 --kv nvfp4`，除 G 外均用 `--kv-pool full`。每路上下文 33,792，保留动态视觉、DFlash2、验证窗口 8、每轮专家交换上限 16、显存预留 544 MiB、温度 0、种子 42、输出上限 8,192。按表调整 `--ram-reserve-mib` 和 `--prefill`。
 2. 按[已有双路步骤](../../tests/deploy/qwen4_video/README.md#rtx-5070-nvfp4-的-150-窗双路对照)准备输入，每次加载完成后串行预热相同的 14 窗，然后以 `--workers 2 --count 150 --nvfp4` 回放。整批输入摘要一致，共 7,480 图次、3,122,594 输入 token，含 2,872,320 图像 token。按窗口号分发，允许乱序完成。
 3. 整批从第一个请求发出计到最后一个流结束。首字指客户端收到首段非空正文，整窗计至响应流结束。P95 取升序第 143 项。按第 50、100 个响应结束时刻划分时段。内存取 GPUStack 约每 2 秒采样的整机和整卡已用量，包含紧邻请求的采样点，可能漏掉瞬时尖峰。
 4. 在 NFS 服务端以[文件探针](../../tests/deploy/qwen4_video/expert_reads.bt)按设备和文件编号过滤读取完成事件。正式批仅此部署使用目标文件。逐笔字节数与内核独立计数核对，再按[文件区间](../../tests/deploy/qwen4_video/expert_reads.py)求并集并用端点扫描复算。重复量为总量减去并集长度。同一笔读取只统计一次。共享 NFS 服务端总数另列，含其他任务。文件量使用十进制 GB 和 MB，内存使用二进制 GiB。
