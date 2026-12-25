@@ -266,7 +266,7 @@ class DeploymentTest(unittest.TestCase):
             self.assertEqual(args.count(flag), 1)
             self.assertEqual(args[args.index(flag) + 1], value)
 
-    def test_5070_nvfp4_keeps_the_lookup_table_in_ram(self):
+    def test_5070_nvfp4_keeps_the_lookup_table_in_ram_and_limits_expert_swaps(self):
         models = ROOT / "models"
         baseline = models / "qwen4-35b-a3b-ud-q4-k-xl-5070.yaml"
         target = models / "qwen4-35b-a3b-nvfp4-5070.yaml"
@@ -274,7 +274,9 @@ class DeploymentTest(unittest.TestCase):
         model.update(name=target.stem, local_path=(
             "/srv/maas/models/qwen4-35b-a3b-nvfp4/Qwen4-35B-A3B-NVFP4.basalt"))
         args = model["backend_parameters"]
-        args[args.index("--ple-io") + 1] = "ram"
+        for flag, value in (("--ple-io", "ram"), ("--ram-reserve-mib", "768"), ("--prefill", "9216")):
+            args[args.index(flag) + 1] = value
+        args.extend(["--adapt-swaps", "16"])
         self.assertEqual(render(target, "registry.example", 47), (backend, model, None))
 
     def test_iq4_uses_independent_backend_and_two_slots_on_one_replica(self):

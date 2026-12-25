@@ -214,7 +214,7 @@ python3 -B tests/deploy/qwen4_video/summarize_responses.py "$WORK/result/metrics
 
 #### RTX 5070 的 150 窗单路对照
 
-复用上述原始请求目录。使用仅限目标路由的推理密钥，确认模型单实例、`--max-running 1`，沿用热实例，不额外预热。NVFP4 保留 [5070 清单](../../../deploy/gpustack-models/models/qwen4-35b-a3b-nvfp4-5070.yaml)的 1,024 MiB 内存预留。运行以下命令，输出目录须为新路径。
+复用上述原始请求目录。使用仅限目标路由的推理密钥，确认模型单实例、`--max-running 1`，沿用热实例，不额外预热。[5070 NVFP4 清单](../../../deploy/gpustack-models/models/qwen4-35b-a3b-nvfp4-5070.yaml)使用 `--prefill 9216 --adapt-swaps 16 --ram-reserve-mib 768`。复现 2026-12-24 的历史基线时用 `--prefill 4096 --ram-reserve-mib 1024` 并省略 `--adapt-swaps`。两组都保留 `--ple-io ram`。运行以下命令，输出目录须为新路径。
 
 ```sh
 python3 -B tests/deploy/qwen4_video/measure_responses.py "$WORK/built/input" "$WORK/nv150" --count 150 --continuous --nvfp4

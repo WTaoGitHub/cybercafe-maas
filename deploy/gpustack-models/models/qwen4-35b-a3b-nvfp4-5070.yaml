@@ -36,16 +36,18 @@ model:
   - --ple-io
   - ram
   - --ram-reserve-mib
-  - '1024'
+  - '768'
   - --vram-reserve-mib
   - '544'
   - --allowed-host
   - api.openai.com
   - --prefill
-  - '4096'
+  - '9216'
   - --prompt-cache
   - '0'
   - --grammar
+  - --adapt-swaps
+  - '16'
   env:
     GPUSTACK_MODEL_VRAM_CLAIM: '11811160064'
     GPUSTACK_MODEL_RUNTIME_UID: '10001'
