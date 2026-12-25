@@ -9,7 +9,7 @@
 | 部署清单 | 源副本 | 目标环境需要准备 |
 |---|---|---|
 | [qwen4-35b-a3b-ud-q4-k-xl](models/qwen4-35b-a3b-ud-q4-k-xl.yaml) | 1/1 | [方案 C 配置与 4070 Ti 对照](../../results/qwen4-video-20261214/README.md)，Basalt-Ada，已合入 BF16 视觉投影和 DFlash2 的 [模型包](https://github.com/WTaoGitHub/cybercafe-maas/issues/130#issuecomment-7688159277) |
-| [qwen4-35b-a3b-ud-q4-k-xl-5070](models/qwen4-35b-a3b-ud-q4-k-xl-5070.yaml) | 1/1 | GPUStack 2.3.1，[原版 Basalt v0.11.0](backends/basalt-blackwell-custom.yaml)，复用上行只读 NFS 权重。按 `gpu-model=5070` 自动选卡，单路 33,792，使用 `--ple-io direct` 按需读取词组查找表，给专家权重留出更多内存。独立同名鉴权路由，不加入 Ada 路由或 MaaS 目录。[60 图复测](../../tests/deploy/qwen4_video/README.md#用单路-5070-复测完整窗口) |
+| [qwen4-35b-a3b-ud-q4-k-xl-5070](models/qwen4-35b-a3b-ud-q4-k-xl-5070.yaml) | 1/1 | GPUStack 2.3.1，[原版 Basalt v0.11.0](backends/basalt-blackwell-custom.yaml)，复用上行只读 NFS 权重。按 `gpu-model=5070` 自动选卡，单路 33,792，分块 8192，主机预留 4096 MiB。`--ple-io direct` 按需查表并缓存 16,777,216 行，启用图片内存缓存，视觉特征缓存预算 2048 MiB。独立同名鉴权路由，不加入 Ada 路由或 MaaS 目录。[60 图复测](../../tests/deploy/qwen4_video/README.md#用单路-5070-复测完整窗口) |
 | [qwen4-35b-a3b-nvfp4-5070](models/qwen4-35b-a3b-nvfp4-5070.yaml) | 1/1 | [Basalt 官方 NVFP4](https://huggingface.co/jesdga/Qwen4-35B-A3B-Basalt/blob/main/Qwen4-35B-A3B-NVFP4.basalt)，与上行共用 Blackwell 后端和调度标签。`--ple-io ram` 将查找表常驻内存。单路视频标注使用 `--prefill 9216 --adapt-swaps 16 --ram-reserve-mib 768`。独立鉴权路由，见 [#164](https://github.com/WTaoGitHub/cybercafe-maas/issues/164) |
 | [qwen4-35b-a3b-ud-iq4-xs](models/qwen4-35b-a3b-ud-iq4-xs.yaml) | 1/1 | [独立 Basalt-Ada v0.7.3-ada.5 后端](backends/basalt-ada-0735-custom.yaml)，[转换和复测](#iq4-xs) |
 | [qwen4-35b-a3b-compact-v3-strata](models/qwen4-35b-a3b-compact-v3-strata.yaml) | 0/0 | [Compact v3 的转换与验收](strata/COMPACT-V3.md)，主引擎、Q4 查找表、视觉和 DFlash2 |

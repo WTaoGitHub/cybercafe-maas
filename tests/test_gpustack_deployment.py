@@ -259,10 +259,12 @@ class DeploymentTest(unittest.TestCase):
         self.assertEqual(model["env"]["GPUSTACK_MODEL_VRAM_CLAIM"], str(11 * 2**30))
         args = model["backend_parameters"]
         self.assertNotIn("--adapt-swaps", args)
+        self.assertEqual(args.count("--media-cache"), 1)
         for flag, value in (("--max-running", "1"), ("--max-context", "33792"),
-                            ("--prefill", "4096"), ("--ram-reserve-mib", "1024"),
+                            ("--prefill", "8192"), ("--ram-reserve-mib", "4096"),
                             ("--vram-reserve-mib", "544"), ("--vision", "dynamic"),
-                            ("--ple-io", "direct")):
+                            ("--ple-io", "direct"), ("--ple-row-cache", "16777216"),
+                            ("--vision-cache-mib", "2048")):
             self.assertEqual(args.count(flag), 1)
             self.assertEqual(args[args.index(flag) + 1], value)
 
@@ -276,6 +278,10 @@ class DeploymentTest(unittest.TestCase):
         args = model["backend_parameters"]
         for flag, value in (("--ple-io", "ram"), ("--ram-reserve-mib", "768"), ("--prefill", "9216")):
             args[args.index(flag) + 1] = value
+        args.remove("--media-cache")
+        for flag in ("--ple-row-cache", "--vision-cache-mib"):
+            start = args.index(flag)
+            del args[start:start + 2]
         args.extend(["--adapt-swaps", "16"])
         self.assertEqual(render(target, "registry.example", 47), (backend, model, None))
 
