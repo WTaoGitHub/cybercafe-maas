@@ -34,7 +34,7 @@ model:
   - --reasoning-effort
   - none
   - --ple-io
-  - ram
+  - direct
   - --ram-reserve-mib
   - '1024'
   - --vram-reserve-mib

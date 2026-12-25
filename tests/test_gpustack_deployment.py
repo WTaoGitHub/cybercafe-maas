@@ -256,19 +256,25 @@ class DeploymentTest(unittest.TestCase):
         self.assertEqual(backend["backend_name"], "basalt-blackwell-custom")
         self.assertEqual(model["worker_selector"], {"gpu-model": "5070"})
         self.assertIsNone(model["gpu_selector"])
+        self.assertEqual(model["env"]["GPUSTACK_MODEL_VRAM_CLAIM"], str(11 * 2**30))
         args = model["backend_parameters"]
+        self.assertNotIn("--adapt-swaps", args)
         for flag, value in (("--max-running", "1"), ("--max-context", "33792"),
-                            ("--vision", "dynamic"), ("--ple-io", "ram")):
+                            ("--prefill", "4096"), ("--ram-reserve-mib", "1024"),
+                            ("--vram-reserve-mib", "544"), ("--vision", "dynamic"),
+                            ("--ple-io", "direct")):
             self.assertEqual(args.count(flag), 1)
             self.assertEqual(args[args.index(flag) + 1], value)
 
-    def test_5070_nvfp4_only_changes_model_name_and_pack(self):
+    def test_5070_nvfp4_keeps_the_lookup_table_in_ram(self):
         models = ROOT / "models"
         baseline = models / "qwen4-35b-a3b-ud-q4-k-xl-5070.yaml"
         target = models / "qwen4-35b-a3b-nvfp4-5070.yaml"
         backend, model, _ = render(baseline, "registry.example", 47)
         model.update(name=target.stem, local_path=(
             "/srv/maas/models/qwen4-35b-a3b-nvfp4/Qwen4-35B-A3B-NVFP4.basalt"))
+        args = model["backend_parameters"]
+        args[args.index("--ple-io") + 1] = "ram"
         self.assertEqual(render(target, "registry.example", 47), (backend, model, None))
 
     def test_iq4_uses_independent_backend_and_two_slots_on_one_replica(self):
