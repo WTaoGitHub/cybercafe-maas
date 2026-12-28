@@ -15,7 +15,7 @@ Issue正文包含当前状态、既有优先级/排期、待办、验收条件�
 | API-INC-003 | [#155 Qwen4 公网非流式长输出约 30 秒返回 502，MaaS 仍在推理](https://github.com/WTaoGitHub/cybercafe-maas/issues/155) | OPEN（[KC 统一入口和区域入口超时实测](../../results/qwen4-output-20261222/KC.md)，待下游核对转发、超时与计量） |
 | API-INC-004 | [#167 Qwen4 NVFP4 公网 Chat 和 Responses 均返回 404](https://github.com/WTaoGitHub/cybercafe-maas/issues/167) | OPEN（[MaaS 私网已验收](../framework/MODEL-DETAIL.md#nvfp4-5070)。公网测试凭据下，流式和非流式均提示计价目录未收录，待公网维护方核对计价与授权） |
 | Q4CHAT-INC-001 | [#152 Qwen4 两次读图超过引擎可借用显存](https://github.com/WTaoGitHub/cybercafe-maas/issues/152) | CLOSED（[原图和缩小图对照](https://github.com/WTaoGitHub/cybercafe-maas/issues/152#issuecomment-7837162352) · [MaaS 单张 600 万像素限制](../api/MULTIMODAL.md#限制与错误) · [准生产验收](https://github.com/WTaoGitHub/cybercafe-maas/issues/152#issuecomment-7900354310)） |
-| Q4CHAT-INC-003 | [#165 Lite-EDL 306 窗中 135 窗缺英文描述](https://github.com/WTaoGitHub/cybercafe-maas/issues/165) | OPEN（[输出上限和非流式结构诊断已上线](../../results/responses-20261215/STRUCTURE-TRACE-20261228.md)，待异常样本复核） |
+| Q4CHAT-INC-003 | [#165 Lite-EDL 306 窗中 135 窗缺英文描述](https://github.com/WTaoGitHub/cybercafe-maas/issues/165) | OPEN（[输出上限和非流式结构诊断已上线](../../results/responses-20261215/STRUCTURE-TRACE-20261228.md)，[非流式 2048 双入口对照](../../results/responses-20261215/CHAT-2048-20261228.md)复现 3 次截断，未复现完整结果缺英文描述或证据格式错误） |
 | E1 | [#2 [E1] 逐 worker 排空与突发故障隔离](https://github.com/WTaoGitHub/cybercafe-maas/issues/2) | OPEN |
 | E2 | [#3 [E2] 批次处理与结果打包服务](https://github.com/WTaoGitHub/cybercafe-maas/issues/3) | OPEN |
 | E3 | [#4 [E3] 完成多执行器并发、显存预算与容量验收](https://github.com/WTaoGitHub/cybercafe-maas/issues/4) | OPEN（基础试点通过，TUNE停于T4选型） |
