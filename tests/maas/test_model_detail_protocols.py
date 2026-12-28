@@ -16,7 +16,7 @@ from maas_platform.documents import validate_pdf_dpi
 from maas_platform.errors import ServiceError
 from maas_platform.model_detail import ModelDetail, build_capabilities, context_window, validate_protocol
 from maas_platform.model_ids import PUBLIC_MODEL_IDS
-from maas_platform.responses_connector import TEXT_MODEL, VISION_CHAT_MODEL, responses_input
+from maas_platform.responses_connector import TEXT_MODEL, VISION_CHAT_MODEL, VISION_CHAT_MODELS, responses_input
 from maas_platform.schemas import ListedModel
 
 
@@ -27,7 +27,7 @@ TASKS = '/maas/v1/tasks'
 OCR = '/maas/v1/ocr'
 PP, OVIS, DOCUMENT = 'ocr.default', 'ocr.ovisocr3', 'document.unlimited-ocr-2'
 PROFILES = {
-    TEXT_MODEL: ('gpustack.chat', 60), VISION_CHAT_MODEL: ('gpustack.responses', 300),
+    TEXT_MODEL: ('gpustack.chat', 60), **{key: ('gpustack.responses', 300) for key in VISION_CHAT_MODELS},
     PP: ('gpustack.ocr', 25), OVIS: ('gpustack.ovisocr3', 60), DOCUMENT: ('gpustack.document_ocr', 600),
 }
 MIB = 1024**2
@@ -36,7 +36,7 @@ MIB = 1024**2
 def capabilities(name, *, meta=None, runtime=None, byte_limit=10 * MIB):
     driver, budget = PROFILES[name]
     model = {'driver': driver, 'max_runtime_s': runtime if runtime is not None else budget}
-    if name == VISION_CHAT_MODEL:
+    if name in VISION_CHAT_MODELS:
         model['streaming'] = dict(first_output_timeout_s=120, idle_timeout_s=120)
     settings = SimpleNamespace(max_input_bytes=byte_limit)
     return build_capabilities(name, model, context_window(meta), settings).model_dump(exclude_none=True)
@@ -85,10 +85,10 @@ def test_text_capabilities():
         optional=['instructions', 'stream', 'max_output_tokens', 'temperature', 'top_p'])
 
 
-@pytest.mark.parametrize('name', [TEXT_MODEL, VISION_CHAT_MODEL])
+@pytest.mark.parametrize('name', [TEXT_MODEL, *VISION_CHAT_MODELS])
 def test_generation_limits_match_both_protocols(name):
     result = capabilities(name)
-    if name == VISION_CHAT_MODEL:
+    if name in VISION_CHAT_MODELS:
         assert 'max_output_tokens' not in result['limits']
         high, invalid = 30960, 0
     else:
@@ -111,7 +111,7 @@ def test_generation_limits_match_both_protocols(name):
         responses_input(dict(response, max_output_tokens=invalid), 1024)
 
 
-@pytest.mark.parametrize('name', [TEXT_MODEL, VISION_CHAT_MODEL])
+@pytest.mark.parametrize('name', [TEXT_MODEL, *VISION_CHAT_MODELS])
 def test_generation_options_match_inference_validators(name):
     endpoints = capabilities(name)['endpoints']
     chat = dict(model=name, messages=[{'role': 'user', 'content': 'Hello'}])

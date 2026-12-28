@@ -6,13 +6,15 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_valida
 
 from .consumer_ocr import MAX_PIXELS, decode_base64, validate_image
 from .errors import ServiceError
-from .model_ids import external_model_id
 
 RESPONSES_DRIVER = 'gpustack.responses'
 TEXT_MODEL = 'qwen3.5-9b-fp8'
 VISION_CHAT_MODEL = 'qwen4-35b-a3b-ud-q4-k-xl'
-VISION_MODELS = (VISION_CHAT_MODEL, 'qwen4-35b-a3b-ud-iq4-xs')
-Q4_K_XL_MAX_PIXELS = 6_000_000
+NVFP4_MODEL = 'qwen4-35b-a3b-nvfp4-5070'
+VISION_CHAT_MODELS = (VISION_CHAT_MODEL, NVFP4_MODEL)
+IQ4_XS = 'qwen4-35b-a3b-ud-iq4-xs'
+VISION_MODELS = (*VISION_CHAT_MODELS, IQ4_XS)
+VISION_CHAT_MAX_PIXELS = 6_000_000
 TEXT_OUTPUT_TOKENS = 2048
 IQ4_XS_OUTPUT_TOKENS = 8192
 DEFAULT_OUTPUT_TOKENS = 512
@@ -156,7 +158,7 @@ class SchemaNode(StrictModel):
 
 
 def image_pixel_limit(model):
-    return Q4_K_XL_MAX_PIXELS if model == VISION_CHAT_MODEL else MAX_PIXELS
+    return VISION_CHAT_MAX_PIXELS if model in VISION_CHAT_MODELS else MAX_PIXELS
 
 
 def validate_inline_images(urls, byte_limit, param, *, model):
@@ -171,8 +173,8 @@ def validate_inline_images(urls, byte_limit, param, *, model):
 
 
 def fixed_output_limit(model: str) -> int | None:
-    """Only the public Q4_K_XL route delegates the entire output budget to the engine."""
-    if model == VISION_CHAT_MODEL:
+    """Each public Qwen4 route delegates the entire output budget to the engine."""
+    if model in VISION_CHAT_MODELS:
         return None
     return IQ4_XS_OUTPUT_TOKENS if model in VISION_MODELS else TEXT_OUTPUT_TOKENS
 
@@ -197,8 +199,8 @@ def responses_input(body, byte_limit):
         raise invalid('max_output_tokens', f'This model supports at most {limit} output tokens')
     if req.seed is not None and not vision:
         raise invalid('seed', 'Seed is supported only on Qwen4')
-    if req.text and isinstance(req.text.format, JsonObjectFormat) and req.model != VISION_CHAT_MODEL:
-        raise invalid('text.format', f'JSON object mode requires {external_model_id(VISION_CHAT_MODEL)}')
+    if req.text and isinstance(req.text.format, JsonObjectFormat) and req.model not in VISION_CHAT_MODELS:
+        raise invalid('text.format', 'JSON object mode requires a Qwen4 model with Chat support')
     if req.text and isinstance(req.text.format, SchemaFormat):
         if not vision:
             raise invalid('text.format', 'JSON Schema requires a Qwen4 model')
@@ -214,7 +216,7 @@ def responses_input(body, byte_limit):
                         continue
                     if not vision:
                         raise invalid('input', 'This model accepts only text')
-                    if req.model == VISION_CHAT_MODEL and msg.role not in RESPONSE_IMAGE_ROLES:
+                    if req.model in VISION_CHAT_MODELS and msg.role not in RESPONSE_IMAGE_ROLES:
                         raise invalid('input', 'Only user and assistant messages may contain images')
                     urls.append(part.image_url)
         validate_inline_images(urls, byte_limit, 'input', model=req.model)
@@ -232,7 +234,7 @@ def response_metering_success(obj, *, probe=False):
     if obj['status'] == 'completed':
         return True
     details = obj.get('incomplete_details')
-    return (not probe and obj['status'] == 'incomplete' and obj['model'] in (TEXT_MODEL, VISION_CHAT_MODEL)
+    return (not probe and obj['status'] == 'incomplete' and obj['model'] in (TEXT_MODEL, *VISION_CHAT_MODELS)
             and isinstance(details, dict) and details.get('reason') == 'max_output_tokens')
 
 

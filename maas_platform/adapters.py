@@ -99,7 +99,7 @@ from .ocr_connector import OCRAdapter
 from .document_ocr import DocumentOCRAdapter
 from .ovis_ocr import OvisOCRAdapter
 from .chat_connector import CHAT_DRIVER, ChatAdapter
-from .responses_connector import RESPONSES_DRIVER, TEXT_MODEL, VISION_CHAT_MODEL, VISION_MODELS
+from .responses_connector import RESPONSES_DRIVER, TEXT_MODEL, VISION_CHAT_MODELS, VISION_MODELS
 
 _REGISTRY = {'mock': EchoAdapter(), 'local.sha256': DigestAdapter(), 'gpustack.ocr': OCRAdapter(),
              'gpustack.document_ocr': DocumentOCRAdapter(), 'gpustack.ovisocr3': OvisOCRAdapter(),
@@ -128,7 +128,7 @@ def sync_protocol(name: str, driver: str) -> SyncProtocol:
     if driver == CHAT_DRIVER:
         return SyncProtocol('text', name == TEXT_MODEL)
     if driver == RESPONSES_DRIVER:
-        return SyncProtocol('vision' if name == VISION_CHAT_MODEL else None, name in VISION_MODELS)
+        return SyncProtocol('vision' if name in VISION_CHAT_MODELS else None, name in VISION_MODELS)
     return SyncProtocol('ocr' if driver == 'gpustack.ocr' else None, False)
 
 

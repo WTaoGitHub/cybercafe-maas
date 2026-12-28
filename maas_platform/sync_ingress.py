@@ -16,7 +16,7 @@ from .capacity_admission import Admission, follows_ready_capacity, unavailable
 from .capacity_trace import Decisions, record_transport
 from .chat_connector import chat_input, chat_output, vision_chat_input
 from .chat_stream import ChatStreamResponse, StreamDeadline, SyncStreamResponse, check_finish
-from .responses_connector import TEXT_MODEL, VISION_CHAT_MODEL, response_metering_success, response_output, responses_input
+from .responses_connector import TEXT_MODEL, VISION_CHAT_MODELS, response_metering_success, response_output, responses_input
 from .responses_stream import ResponsesStreamResponse
 from .controller_capacity import local_slots
 from .errors import ServiceError
@@ -33,7 +33,7 @@ TERMINAL_HTTP_STATUSES = (200, 400, 401, 403, 404, 413, 415, 422)
 
 def _rejection(status, name, raw):
     # Match Basalt's two error envelopes without exposing upstream configuration or user content.
-    if name == VISION_CHAT_MODEL and status == 400 and len(raw) <= MAX_CONTEXT_ERROR_BYTES:
+    if name in VISION_CHAT_MODELS and status == 400 and len(raw) <= MAX_CONTEXT_ERROR_BYTES:
         try:
             error = json.loads(raw)['error']
         except (ValueError, TypeError, KeyError, RecursionError):
@@ -47,7 +47,7 @@ def _rejection(status, name, raw):
 
 async def _stream_rejection(response, name):
     raw = bytearray()
-    if (name == VISION_CHAT_MODEL and response.status_code == 400
+    if (name in VISION_CHAT_MODELS and response.status_code == 400
             and response.headers.get('content-encoding', 'identity') == 'identity'):
         try:
             async for chunk in response.aiter_bytes():

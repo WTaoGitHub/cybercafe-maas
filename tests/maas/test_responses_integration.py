@@ -12,7 +12,7 @@ from maas_platform.errors import ServiceError
 from maas_platform.metering import persist, receipt
 from maas_platform.model_ids import PUBLIC_MODEL_IDS
 from maas_platform.recovery import probe_registered_models
-from maas_platform.responses_connector import VISION_CHAT_MODEL, VISION_MODELS, responses_input
+from maas_platform.responses_connector import IQ4_XS, VISION_CHAT_MODEL, VISION_CHAT_MODELS, VISION_MODELS, responses_input
 from test_chat_integration import MODEL, ROUTE, CHAT, BODY, chat_env, apply_ready_capacity, completion, mock_upstream
 from test_chat_stream_integration import Upstream, records, response
 from test_integration import env, headers
@@ -62,8 +62,8 @@ def models(chat_env):
                       (settings.bindings_file, bindings)):
         file.write_text(json.dumps(obj))
     budget = apply_ready_capacity(service, {i: {'cluster_id': 2, 'owner_principal_id': 1, 'ready_replicas': 1}
-                                            for i in (11, 12, 13)})
-    assert budget['global'] == {'total': 3, 'sync_reserved': 3, 'async_limit': 0}
+                                            for i in (11, 12, 13, 14)})
+    assert budget['global'] == {'total': 4, 'sync_reserved': 4, 'async_limit': 0}
     service.pause(False)
     return client, service
 
@@ -111,7 +111,7 @@ def test_slow_model_authorization_allows_health_check(models, monkeypatch, path,
 
 def test_unlisted_model_remains_callable_only_when_authorized(models, monkeypatch):
     client, service = models
-    unlisted = 'qwen4-35b-a3b-ud-iq4-xs'
+    unlisted = IQ4_XS
     listed = 'qwen4-35b-a3b-ud-q4-k-xl'
     routes = [{'id': service.model(name)['upstream_model'], 'object': 'model',
                'created': 1700000000, 'owned_by': 'gpustack'} for name in (MODEL, listed, unlisted)]
@@ -143,7 +143,7 @@ def test_unlisted_model_remains_callable_only_when_authorized(models, monkeypatc
 
 @pytest.mark.parametrize('stream', [False, True])
 @pytest.mark.parametrize('requested,name', [(m, m) for m in (MODEL, *VISION_MODELS)] +
-                         [(PUBLIC_MODEL_IDS[m], m) for m in (MODEL, VISION_CHAT_MODEL)])
+                         [(PUBLIC_MODEL_IDS[m], m) for m in (MODEL, *VISION_CHAT_MODELS)])
 def test_authorized_default_thinking_and_receipt(models, stream, requested, name):
     client, service = models
     public = PUBLIC_MODEL_IDS.get(name, name)
@@ -151,7 +151,7 @@ def test_authorized_default_thinking_and_receipt(models, stream, requested, name
     payload = {**REQUEST, 'model': requested, 'stream': stream}
     if name != MODEL:
         payload.update(input=[{'role': 'user', 'content': [{'type': 'input_text', 'text': 'Check.'}] + [image()] * 60}],
-                       text={'format': SCHEMA}, max_output_tokens=8193 if name == VISION_CHAT_MODEL else 8192, seed=42)
+                       text={'format': SCHEMA}, max_output_tokens=8193 if name in VISION_CHAT_MODELS else 8192, seed=42)
         assert len(json.dumps(payload)) > 65536
 
     def upstream(req):
@@ -196,7 +196,7 @@ def test_authorized_default_thinking_and_receipt(models, stream, requested, name
         assert row['receipt'] == {**usage, 'model': name}
 
 
-@pytest.mark.parametrize('name', [MODEL, VISION_CHAT_MODEL])
+@pytest.mark.parametrize('name', [MODEL, *VISION_CHAT_MODELS])
 def test_external_ids_on_existing_receipts_and_cross_name_pagination(models, name):
     client, service = models
     public = PUBLIC_MODEL_IDS[name]
@@ -217,7 +217,7 @@ def test_external_ids_on_existing_receipts_and_cross_name_pagination(models, nam
     assert not second['has_more'] and current['id'] == r.headers['x-usage-id'] and current['model'] == public
     for spelling in (name, public):
         assert client.get(url, headers=headers(), params={'model': spelling}).json()['items'] == [expected, current]
-    if name == VISION_CHAT_MODEL:
+    if name in VISION_CHAT_MODELS:
         assert client.get(url, headers=headers(), params={'model': 'Qwen4-35B-A3B-Lite'}).json()['items'] == []
     with service.db.transaction() as db:
         assert db.execute('SELECT receipt FROM ocr_usage_records WHERE id=%s', (old['id'],)).fetchone()['receipt'] == old
@@ -229,12 +229,12 @@ def test_rejections_before_admission(models):
     assert client.post(PATH, json=REQUEST).status_code == 401
     assert client.post(PATH, json=REQUEST, headers=headers('b')).status_code == 403
     assert client.post(PATH, json={**REQUEST, 'model': 'Qwen4-35B-A3B-Lite'}, headers=headers()).status_code == 404
-    for name in (MODEL, VISION_CHAT_MODEL):
+    for name in (MODEL, *VISION_CHAT_MODELS):
         denied = client.post(PATH, json={**REQUEST, 'model': PUBLIC_MODEL_IDS[name]}, headers=headers('b'))
         assert denied.status_code == 403
     assert client.post('/gpustack/v1/responses', json=REQUEST, headers=headers()).status_code == 404
     vision = VISION_MODELS[0]
-    assert client.post(CHAT, json={**BODY, 'model': VISION_MODELS[1]}, headers=headers()).status_code == 422
+    assert client.post(CHAT, json={**BODY, 'model': IQ4_XS}, headers=headers()).status_code == 422
     assert client.post('/maas/v1/tasks', json={'model': vision, 'input': {}},
                        headers=headers(idem='reject')).json()['error']['code'] == 'ASYNC_UNSUPPORTED'
     bad = [{'store': True}, {'background': True}, {'previous_response_id': 'resp_old'}, {'tools': []},
@@ -284,7 +284,7 @@ def test_json_object_vision_responses(models, stream, truncated):
 def test_json_object_restricted_to_public_vision_model(models, stream):
     client, service = models
     mock_upstream(client, lambda _: pytest.fail('Invalid format reached GPUStack'))
-    for model in (MODEL, VISION_MODELS[1]):
+    for model in (MODEL, IQ4_XS):
         payload = {**REQUEST, 'model': model, 'stream': stream, 'text': {'format': {'type': 'json_object'}}}
         r = client.post(PATH, json=payload, headers=headers())
         assert r.status_code == 422 and r.json()['error']['param'] == 'text.format'
@@ -313,7 +313,7 @@ def test_message_roles_checked_before_admission(models, stream):
 
 
 @pytest.mark.parametrize('stream', [False, True])
-@pytest.mark.parametrize('name', [MODEL, VISION_CHAT_MODEL])
+@pytest.mark.parametrize('name', [MODEL, *VISION_CHAT_MODELS])
 @pytest.mark.parametrize('usage,reason', [
     ({'input_tokens': 2047, 'output_tokens': 1, 'total_tokens': 2048}, None),
     (None, 'UPSTREAM_USAGE_ABSENT'),
@@ -322,11 +322,11 @@ def test_message_roles_checked_before_admission(models, stream):
 def test_output_limit_records_one_success(models, stream, name, usage, reason, trace_rows):
     client, service = models
     # An incomplete structured output must remain truncated, even when metered.
-    obj = result('incomplete', usage=usage, text='{"' if name == VISION_CHAT_MODEL else 'O')
+    obj = result('incomplete', usage=usage, text='{"' if name in VISION_CHAT_MODELS else 'O')
     obj['incomplete_details'] = {'reason': 'max_output_tokens'}
     mock_upstream(client, lambda req: reply(json.loads(req.content), obj))
     payload = {**REQUEST, 'model': name, 'stream': stream, 'max_output_tokens': 512}
-    if name == VISION_CHAT_MODEL:
+    if name in VISION_CHAT_MODELS:
         payload['text'] = {'format': SCHEMA}
         payload['max_output_tokens'] = 1
     r = client.post(PATH, json=payload, headers=headers())
@@ -365,7 +365,7 @@ def test_output_limit_records_one_success(models, stream, name, usage, reason, t
     (MODEL, 'incomplete', None),
     (MODEL, 'incomplete', 'max_output_tokens'),
     (VISION_CHAT_MODEL, 'incomplete', {'reason': 'content_filter'}),
-    (VISION_MODELS[1], 'incomplete', {'reason': 'max_output_tokens'}),
+    (IQ4_XS, 'incomplete', {'reason': 'max_output_tokens'}),
 ])
 def test_terminal_non_success(models, stream, name, status, details, trace_rows):
     client, service = models
@@ -445,14 +445,14 @@ def test_9b_explicit_thinking_disabled(field, value):
 
 @pytest.mark.parametrize('stream', [False, True])
 @pytest.mark.parametrize('status', ['completed', 'incomplete'])
-@pytest.mark.parametrize('name', [MODEL, VISION_CHAT_MODEL])
+@pytest.mark.parametrize('name', [MODEL, *VISION_CHAT_MODELS])
 def test_openai_sdk(models, stream, status, name):
     sdk = pytest.importorskip('openai')
     transport = pytest.importorskip('httpx2') if int(sdk.__version__.split('.')[0]) >= 3 else httpx
     client, _ = models
     payload = {**REQUEST, 'model': PUBLIC_MODEL_IDS[name]}
     text = 'OK'
-    if name == VISION_CHAT_MODEL:
+    if name in VISION_CHAT_MODELS:
         payload.update(input='Reply with JSON.', text={'format': {'type': 'json_object'}})
         text = '{"ok":true}' if status == 'completed' else '{"'
     value = result(status, text=text)
@@ -476,14 +476,14 @@ def test_openai_sdk(models, stream, status, name):
             obj = terminal.response
         assert obj.model == PUBLIC_MODEL_IDS[name]
         assert obj.status == status and obj.output_text == text and obj.usage.total_tokens == 30
-        if name == VISION_CHAT_MODEL:
+        if name in VISION_CHAT_MODELS:
             assert obj.text.format.type == 'json_object'
         if status == 'incomplete':
             assert obj.incomplete_details.reason == 'max_output_tokens'
 
 
 def test_hidden_vision_model_keeps_its_output_limit():
-    body = dict(REQUEST, model=VISION_MODELS[1], max_output_tokens=8192)
+    body = dict(REQUEST, model=IQ4_XS, max_output_tokens=8192)
     assert responses_input(body, 1024)['max_output_tokens'] == 8192
     with pytest.raises(ServiceError) as exc:
         responses_input(dict(body, max_output_tokens=8193), 1024)

@@ -11,7 +11,7 @@ from .consumer_ocr import (IMAGE_TYPES, SHORTCUT_SOURCES, AsyncConsumerOCRReques
                            supports_shortcut)
 from .limits import EDGE_JSON_BYTES, json_body_limits
 from .responses_connector import (DEFAULT_OUTPUT_TOKENS, MAX_INLINE_IMAGES, RESPONSE_IMAGE_ROLES,
-                                  TEXT_MODEL, VISION_CHAT_MODEL, VISION_MODELS,
+                                  TEXT_MODEL, VISION_CHAT_MODELS, VISION_MODELS,
                                   ResponsesRequest, fixed_output_limit, image_pixel_limit)
 from .schemas import TASK_DETAIL_PATH, ListedModel, TaskCreate, default_task_timeout
 
@@ -222,7 +222,7 @@ def build_capabilities(name: str, model: dict, context_window_tokens: int | None
         formats = ['text', 'json_object', 'json_schema'] if vision else ['text']
         limits.update(max_output_tokens=fixed_output_limit(name),
                       default_output_tokens=DEFAULT_OUTPUT_TOKENS)
-        if name in (TEXT_MODEL, VISION_CHAT_MODEL):
+        if name in (TEXT_MODEL, *VISION_CHAT_MODELS):
             limits['context_window_tokens'] = context_window_tokens
     elif driver == 'gpustack.document_ocr':
         inputs, formats = ['image', 'pdf'], ['document_json']

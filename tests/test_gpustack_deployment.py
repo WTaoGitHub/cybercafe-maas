@@ -190,7 +190,7 @@ class DeploymentTest(unittest.TestCase):
                         pool = result["maas_pool_candidate"]
                         self.assertEqual(pool["model_id"], result["model_id"])
                         self.assertEqual(pool["routes"], {alias: result["route_id"]})
-                        if alias in ("qwen4-35b-a3b-ud-iq4-xs", "qwen4-35b-a3b-ud-q4-k-xl"):
+                        if args[2]["catalog"][alias]["driver"] == "gpustack.responses":
                             self.assertEqual(pool["ready_slots_per_replica"], 2)
                             params = args[1]["backend_parameters"]
                             self.assertEqual(int(params[params.index("--max-running") + 1]),
@@ -287,7 +287,12 @@ class DeploymentTest(unittest.TestCase):
             start = args.index(flag)
             del args[start:start + 2]
         args.extend(["--adapt-swaps", "16"])
-        self.assertEqual(render(target, "registry.example", 47), (backend, model, None))
+        actual_backend, actual_model, maas = render(target, "registry.example", 47)
+        self.assertEqual((actual_backend, actual_model), (backend, model))
+        entry = maas["catalog"][target.stem]
+        self.assertEqual(entry["upstream_model"], model["name"])
+        self.assertEqual(entry["driver"], "gpustack.responses")
+        self.assertEqual(maas["pool"]["ready_slots_per_replica"], int(args[args.index("--max-running") + 1]))
 
     def test_iq4_uses_independent_backend_and_two_slots_on_one_replica(self):
         iq = ROOT / "models/qwen4-35b-a3b-ud-iq4-xs.yaml"
