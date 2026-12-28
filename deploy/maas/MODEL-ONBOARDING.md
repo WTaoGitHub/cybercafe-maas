@@ -123,6 +123,8 @@ API 校验快照摘要、名称、目录、协议文件和生效配置后一次�
 
 在 [model_id_mappings.json](../../maas_platform/model_id_mappings.json) 中以 [model_ids.py](../../maas_platform/model_ids.py) 已声明的内部 ID 为键，每项填写一个对外 ID。使用扁平 JSON 对象，无需配置别名。未配置的模型沿用已有规则。请求区分大小写，名称冲突检查忽略大小写。新名称不得占用其他模型的现役、隐藏或历史名称。
 
+下例仅列现役目录中的映射。配置中还为 `qwen4-35b-a3b-nvfp4-5070` 预留了 `Qwen4-35B-A3B-Lite-EDL-NVFP4`。预留名称不会将模型加入 MaaS 目录。
+
 ```json
 {
   "qwen4-35b-a3b-ud-q4-k-xl": "Qwen4-35B-A3B-Lite-EDL",

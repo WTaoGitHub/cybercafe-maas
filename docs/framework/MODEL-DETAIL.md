@@ -192,7 +192,9 @@ if "/maas/v1/responses" in endpoints:
 | `qwen3.5-9b-fp8` | `Qwen3.5-9B-FP8-POA` | `qwen3.5-9b-fp8` |
 | `qwen4-35b-a3b-ud-q4-k-xl` | `Qwen4-35B-A3B-Lite-EDL` | `qwen4-35b-a3b-ud-q4-k-xl` |
 
-另有隐藏测试款占用其目录键。完整目录的 6 个逻辑模型共有 11 个活动拼写。按 [#141](https://github.com/WTaoGitHub/cybercafe-maas/issues/141) 切换后，原输入名 `Qwen4-35B-A3B-Lite` 仅保留历史占位，不再用于调用或筛选收据。第 5 节的首版验收记录沿用当时的名称和数量。
+含隐藏测试款在内，现役目录的 6 个逻辑模型共有 11 个活动拼写。[5070 NVFP4](../../deploy/gpustack-models/models/qwen4-35b-a3b-nvfp4-5070.yaml) 的内部 ID `qwen4-35b-a3b-nvfp4-5070` 和对外 ID `Qwen4-35B-A3B-Lite-EDL-NVFP4` 仅在[映射配置](../../maas_platform/model_id_mappings.json)中预留，未加入 MaaS 目录。
+
+按 [#141](https://github.com/WTaoGitHub/cybercafe-maas/issues/141) 切换后，原输入名 `Qwen4-35B-A3B-Lite` 仅保留历史占位，不再用于调用或筛选收据。第 5 节的首版验收记录沿用当时的名称和数量。
 
 - **名字格式**。建议新名称采用 1–128 个 ASCII 字符，完整匹配 `[A-Za-z0-9][A-Za-z0-9._-]{0,127}`。推荐小写、连字符分隔，按需包含系列、版本、规模和量化规格。保留现有大小写。不得自动截断、去空格或拼接路由前缀。上游路由可单独存放完整名称，例如带组织前缀的路由无需用作客户 ID。
 - **登记时忽略大小写检查冲突，调用时区分大小写**。`pp-ocrv4` 不可新增，查询它也不会自动命中 `PP-OCRv4`。同一归属下完全相同的 K 与标准 ID 只占一份名称。重复书写同一别名、别名形成链或环、仅大小写不同的第二个名称均拒绝。
