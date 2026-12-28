@@ -56,7 +56,7 @@ def test_complete_static_declarations_and_precise_inputs(tmp_path):
     keys = [*PUBLIC_MODEL_IDS, *UNLISTED_MODELS]
     data = dict.fromkeys(keys, MODEL)
     catalog = load_catalog(write(tmp_path / 'catalog', data))
-    assert len(catalog) == 6 and len(catalog.exact) == len(catalog.names) == 11
+    assert len(catalog) == 7 and len(catalog.exact) == len(catalog.names) == 13
     for key, external in EXTERNAL_MODEL_IDS.items():
         assert catalog.exact[external] == catalog.exact[key] == input_model_id(external) == key
         assert catalog.public[key] == external_model_id(key) == external
@@ -71,6 +71,20 @@ def test_complete_static_declarations_and_precise_inputs(tmp_path):
     assert not build_catalog({}).exact
     custom = build_catalog({'internal': MODEL}, declarations=[('internal', 'external', False)], aliases=[])
     assert custom.exact == {'external': 'internal'}
+
+
+def test_nvfp4_external_id_is_reserved_until_catalog_entry_exists():
+    key = 'qwen4-35b-a3b-nvfp4-5070'
+    external = 'Qwen4-35B-A3B-Lite-EDL-NVFP4'
+    q4 = 'qwen4-35b-a3b-ud-q4-k-xl'
+    catalog = build_catalog({q4: MODEL})
+    assert catalog.public == {q4: 'Qwen4-35B-A3B-Lite-EDL'}
+    for name in (key, external):
+        assert catalog.names[name]['status'] == 'reserved'
+        assert name not in catalog.exact
+    active = build_catalog({q4: MODEL, key: MODEL}, history=[('previous', catalog.names)])
+    assert active.public[key] == external
+    assert active.exact[external] == active.exact[key] == key
 
 
 @pytest.mark.parametrize('bad', ['a b', ' a', 'a\n', 'x/y', '..', '-a', '中文', 'x' * 129, '', None])
