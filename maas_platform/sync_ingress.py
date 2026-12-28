@@ -298,6 +298,9 @@ class SyncIngress:
         elif body.get('stream') and (not generation_chat or probe):
             raise ServiceError('SYNC_INPUT', 'Streaming is unsupported for this request', 422)
         await run_in_threadpool(self.service.auth.authorize, who, name, model)
+        original = body
+        if trace is not None and (responses or generation_chat):
+            trace.incoming(body, responses)
         if responses:
             body = await run_in_threadpool(responses_input, body, self.service.settings.max_input_bytes)
         elif protocol.chat == 'vision':
@@ -327,7 +330,7 @@ class SyncIngress:
         if trace is not None:
             trace.admitted(token, name, body.get('stream', False), probe)
         if body.get('stream'):
-            return await self._open_stream(body, route, token, key, model, runtime, request_id, endpoint, responses, trace)
+            return await self._open_stream(body, route, token, key, model, runtime, request_id, endpoint, responses, trace, original)
         confirmed=True;successful=False;metering=None
         usage_exempt_reason = None
         guarded=model.get('execution_guard',False)
@@ -337,13 +340,16 @@ class SyncIngress:
         try:
             if prepare_input:
                 body=await self.prepare(prepare_input)
+            payload = {**body, 'model': route}
+            if trace is not None and (responses or generation_chat):
+                trace.outgoing(original, payload)
             confirmed=False
             async with asyncio.timeout(runtime):
                 async with self.client_factory(trust_env=False,follow_redirects=False,timeout=_transport_timeout(self.service.settings, runtime)) as client:
                     if getattr(self.service.settings, 'capacity_policy_file', None):
                         record_transport('sync', token)
                     async with client.stream('POST',endpoint,
-                        headers=headers,json={**body,'model':route}) as response:
+                        headers=headers,json=payload) as response:
                         if trace is not None:
                             trace.fields['upstream_status'] = response.status_code
                         gpu_ended = False
@@ -387,6 +393,8 @@ class SyncIngress:
                                 if envelope.get('model') != external_model_id(name):
                                     envelope['model'] = external_model_id(name)
                                     raw = json.dumps(envelope, ensure_ascii=False).encode()
+                        if trace is not None and (responses or generation_chat):
+                            trace.final(envelope, responses)
                         output=map_output(bytes(raw)) if map_output else bytes(raw)
                         if len(output)>self.service.settings.max_output_bytes:
                             raise ServiceError('OUTPUT_SIZE','Converted inference output exceeds limit',502)
@@ -416,13 +424,15 @@ class SyncIngress:
                                                  usage_exempt_reason=usage_exempt_reason, trace=trace)
             check_finish(result, successful and not probe)
 
-    async def _open_stream(self, body, route, token, key, model, runtime, request_id, endpoint, responses, trace):
+    async def _open_stream(self, body, route, token, key, model, runtime, request_id, endpoint, responses, trace, original):
         settings = self.service.settings
         deadline = StreamDeadline(asyncio.get_running_loop().time(), runtime, model.get('streaming'))
         include_usage = body.get('stream_options', {}).get('include_usage', False)
         payload = {**body, 'model': route}
         if not responses:
             payload['stream_options'] = {'include_usage': True}
+        if trace is not None:
+            trace.outgoing(original, payload)
         stack = AsyncExitStack()
         confirmed = True
         try:

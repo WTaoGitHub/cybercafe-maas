@@ -40,6 +40,8 @@ class ResponsesStreamResponse(SyncStreamResponse):
                     obj['model'] = self.external_name
                 if kind in ('response.completed', 'response.incomplete', 'response.failed'):
                     response_output(obj, self.name, kind.split('.')[1])
+                    if self.trace is not None:
+                        self.trace.final(obj, True)
                     success = response_metering_success(obj)
                     usage = None
                     if success:
@@ -53,6 +55,8 @@ class ResponsesStreamResponse(SyncStreamResponse):
                     return
                 if kind == 'response.output_text.delta':
                     self.deadline.progress(frame.get('delta'), asyncio.get_running_loop().time())
+                    if self.trace is not None:
+                        self.trace.delta(frame.get('delta'))
                 yield encode_event(frame)
         except ServiceError as exc:
             error = exc.code

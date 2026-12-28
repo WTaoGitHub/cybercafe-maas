@@ -26,6 +26,9 @@ _TIMES = {'decision_at', 'start_at', 'observed_at', 'detected_at', 'commit_ack_a
 _TASK = {'task_id', 'attempt', 'attempt_ref', 'task_state', 'model'}
 _RESULT = {'attempt_ref', 'commit', 'receipt', 'model', 'upstream_status', 'terminal',
            'timeout_phase', 'code', 'stage', 'probe', 'stream', 'exc_type', 'exc_location'}
+INPUT_FIELDS = {'protocol', 'in_format', 'in_schema', 'in_strict'}
+_FORMAT = {'missing', 'text', 'json_object', 'json_schema', 'invalid'}
+_OUTPUT = {'out_format', 'out_schema', 'out_strict', 'schema_equal', 'fence', 'final_fence', 'finish'}
 _FIELDS = {
     PUBLISHED: {'generation', 'observed_at', 'detected_at', 'commit_ack_at', 'global', 'pools'},
     ADMISSION: _PAIRS | set(IDS) | {'generation', 'decision', 'decision_at', 'pool_sync_waiting',
@@ -35,8 +38,8 @@ _FIELDS = {
     'task_claimed': _TASK,
     'task_deferred': _TASK | {'reason', 'attempt_state'},
     'task_settled': _TASK | _RESULT | {'request_id', 'attempt_state', 'backend_state'},
-    'sync_settled': _RESULT | {'request_id', 'sync_state', 'outcome'},
-    'operation_failed': set(IDS) | {'attempt', 'stage', 'code', 'status', 'exc_type', 'exc_location',
+    'sync_settled': _RESULT | INPUT_FIELDS | _OUTPUT | {'request_id', 'sync_state', 'outcome'},
+    'operation_failed': set(IDS) | INPUT_FIELDS | {'attempt', 'stage', 'code', 'status', 'exc_type', 'exc_location',
                                     'model', 'timeout_phase', 'upstream_status', 'stream', 'probe'},
     'log_dropped': {'reason', 'count'},
 }
@@ -61,6 +64,9 @@ _DROPS = {'full', 'invalid', 'enqueue', 'encode', 'oversize', 'write', 'overflow
 _ERRORS = (KeyError, ValueError, TypeError, RuntimeError, AttributeError, IndexError, OSError, AssertionError)
 _STATES = {'DISPATCHING', 'COMPLETED', 'UNKNOWN', 'RESOLVED'}
 _ENUM = {
+    'protocol': {'chat', 'responses'},
+    'in_format': _FORMAT, 'out_format': _FORMAT,
+    'finish': {'stop', 'length', 'completed', 'incomplete', 'failed'},
     'basis': {'available_memory', 'unmeasured_memory', 'file_descriptors'},
     'alert': {'BACKEND_QUARANTINED', 'DISK_LOW', 'STORAGE_QUOTA_NEAR', 'QUEUE_NEAR_FULL', 'QUEUE_WAIT',
               'MAINTENANCE_PAUSED', 'OBSERVABILITY_UNAVAILABLE'},
@@ -177,7 +183,8 @@ def _field(event, key, value, models, pools, sources):
                 module = _package_module(name)
                 if module and module.__file__ == _PACKAGE + name:
                     return value
-    if key in ('created', 'stream', 'probe', 'terminal') and type(value) is bool:
+    if key in ('created', 'stream', 'probe', 'terminal', 'in_schema', 'out_schema', 'in_strict',
+               'out_strict', 'schema_equal', 'fence', 'final_fence') and type(value) is bool:
         return value
     if key in ('attempt', 'generation', 'count', 'pool_sync_waiting', 'slots', 'pid', 'legacy_slots',
                'legacy_global_limit', 'legacy_project_limit', 'expired', 'orphans') and _uint(value):

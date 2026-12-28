@@ -147,6 +147,8 @@ def create_app(settings=None, auth=None, *, deployed=False):
         def fields():
             facts = failure(exc, getattr(request.state, 'failure_stage', None))
             facts.update(request_id=request.state.request_id, status=status)
+            if trace is not None:
+                facts.update({k: v for k, v in trace.fields.items() if k in diagnostics.INPUT_FIELDS})
             if hasattr(request.state, 'submitted_id'):
                 facts['task_id'] = request.state.submitted_id
             return facts
