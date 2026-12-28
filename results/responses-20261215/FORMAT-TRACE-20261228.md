@@ -2,7 +2,36 @@
 
 2026-12-28 北京时间 · MyMacbook、新 PC 准生产 · [#144 公网结构化输出](https://github.com/WTaoGitHub/cybercafe-maas/issues/144) · [#156 诊断日志](https://github.com/WTaoGitHub/cybercafe-maas/issues/156)
 
-**60 次业务调用未复现围栏。另两条主动要求围栏的阳性对照均命中，62 次日志判断与客户端原文一致。** 这验证了本轮检测和比对方法，第三方历史异常尚无同一请求的证据。
+**手工按协议组包的 60 次业务调用未复现围栏。另两条主动要求围栏的阳性对照均命中，62 次日志判断与客户端原文一致。** 随后的[第三方 EvalScope 复测](#evalscope-live)出现围栏，MaaS 入站的格式约束也发生了变化。
+
+<a id="evalscope-live"></a>
+## 第三方 EvalScope 复测
+
+11:35:10–11:41:28，从 MyMacbook 只读核对新 PC 上两台 KC 服务实例、MaaS 私网入口配置、结算日志与用量记录。未另发推理请求。下表只统计该时段先后进入 KC 的前 60 条多图业务样本，排除两条输入为 24 token 的短请求。测试还在进行，不能据此计算整轮复现率。
+
+| 公网 Responses | KC 收到 | MaaS 收到 | GPUStack 返回正文含三个连续反引号 |
+|---|---|---|---:|
+| 11:00 手工构造 | Responses | 15 条 Chat 均有 `response_format.json_schema` | 0/15 |
+| 11:35 第三方复测 | Responses | 60 条 Chat 均无有效 `response_format` | 53/60 |
+
+1. KC 按请求号关联 `POST /v1/responses`、`keycompute_server::handlers::responses` 和用量记录。两轮使用同一 KC 上游账号和 MaaS 地址，提供方均为 `openai`。两个节点的该地址都解析到新 PC 的 [MaaS 私网入口](../../deploy/maas/CONTAINER-HTTP.md)。运行中的 Nginx 对 Chat 和 Responses 共用转发规则，保留原路径和请求体。[MaaS 两个处理函数](../../maas_platform/api.py#L207)区分入口，在[参数校验与转换前](../../maas_platform/sync_ingress.py#L303)记录格式。由此将协议转换定位在 KC 的 Responses 处理到发往 MaaS 之间。未取得与部署镜像完全匹配的 KC 源码，无法指定具体转换函数。
+2. KC 没有记录 MaaS 请求号。按同模型、起止时间窗（两端各放宽 250 毫秒）、输入和输出用量唯一匹配，再按执行摘要核对结算。每 15 条的输入 token 分布与[附件对照](EVALSCOPE-20261228.md)一致，均为 308,262。四组分别命中 14、13、13、13 次。60 条均为流式、入站与出站上限 8,192、`in_format=out_format=missing`、正常结束。围栏来自 GPUStack 返回正文，未对第三方客户端原文做 JSON 校验。仅凭这些记录无法证明第三方实际发送了 `text.format`，也无法核对 KC 映射前后的 Schema 是否逐字段一致。
+3. 离线抽取 EvalScope 官方提交 `b460abfa` 的 [Responses 请求构造](https://github.com/modelscope/evalscope/blob/b460abfaed70716c7fd43736e4809750f232728c/evalscope/perf/plugin/api/openai_responses_api.py#L34-L47)与[参数合并](https://github.com/modelscope/evalscope/blob/b460abfaed70716c7fd43736e4809750f232728c/evalscope/perf/plugin/api/openai_responses_api.py#L240-L262)逻辑，按 [line_by_line 字典输入](https://github.com/modelscope/evalscope/blob/b460abfaed70716c7fd43736e4809750f232728c/evalscope/perf/plugin/datasets/line_by_line.py#L70-L92)逐行复核。未用模板或额外参数。原始 15 行的 `messages` 均转成 `input`，顶层 `response_format` 均原样保留，均未生成 `text.format`。只传消息列表时两种格式字段都没有。显式展开为 `text.format` 后 15 份 Schema 都能保留。此验证未运行第三方的完整客户端，实际版本和参数未知。
+
+若第三方版本与上述一致，可在对应轮次的 `benchmark_data.db` 只读执行以下查询。[发包代码](https://github.com/modelscope/evalscope/blob/b460abfaed70716c7fd43736e4809750f232728c/evalscope/perf/plugin/api/openai_responses_api.py#L79-L90)将发出的 JSON 字符串交给[结果库](https://github.com/modelscope/evalscope/blob/b460abfaed70716c7fd43736e4809750f232728c/evalscope/perf/utils/db_util.py#L93-L107)。查询只返回分组计数，无需提供图片、提示词或完整数据库。
+
+```sql
+SELECT json_extract(request, '$.text.format.type') AS responses_type,
+       json_type(request, '$.text.format.schema') AS responses_schema,
+       json_extract(request, '$.response_format.type') AS chat_type,
+       json_type(request, '$.response_format.json_schema.schema') AS chat_schema,
+       count(*) AS requests
+FROM result
+WHERE json_valid(request)
+GROUP BY 1, 2, 3, 4;
+```
+
+若只有 Chat 约束，应先改用 Chat 接口或在发往 Responses 前显式转换。若异常请求确实带有合法的 `text.format`，再按请求号请 KC 维护方核对该笔入站与转换结果。
 
 ## 业务复测
 
