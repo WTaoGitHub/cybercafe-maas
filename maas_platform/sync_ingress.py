@@ -409,7 +409,7 @@ class SyncIngress:
                                                  tokens_only=responses or generation_chat)
                         response_headers={'Cache-Control':'no-store'}
                         if metering:response_headers['X-Usage-ID']=metering['id']
-                        return Response(output,media_type='application/json',headers=response_headers)
+                        reply = Response(output,media_type='application/json',headers=response_headers)
         except (httpx.HTTPError,TimeoutError) as exc:
             if _connection_failure(exc):
                 confirmed = True
@@ -423,6 +423,9 @@ class SyncIngress:
                 result = await run_in_threadpool(self.finish, token, confirmed, successful, metering=metering,
                                                  usage_exempt_reason=usage_exempt_reason, trace=trace)
             check_finish(result, successful and not probe)
+        if trace is not None and (responses or generation_chat):
+            trace.structure(original, envelope, responses)
+        return reply
 
     async def _open_stream(self, body, route, token, key, model, runtime, request_id, endpoint, responses, trace, original):
         settings = self.service.settings

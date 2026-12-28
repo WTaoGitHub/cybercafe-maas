@@ -11,6 +11,8 @@ import time
 from contextvars import ContextVar
 from datetime import datetime, timezone
 
+from .structure_trace import ERROR_KINDS, MAX_ERRORS
+
 QUEUE_SIZE = 1024
 MAX_POOLS = 128
 PUBLISHED = 'capacity_published'
@@ -28,7 +30,9 @@ _RESULT = {'attempt_ref', 'commit', 'receipt', 'model', 'upstream_status', 'term
            'timeout_phase', 'code', 'stage', 'probe', 'stream', 'exc_type', 'exc_location'}
 INPUT_FIELDS = {'protocol', 'in_format', 'in_schema', 'in_strict'}
 _FORMAT = {'missing', 'text', 'json_object', 'json_schema', 'invalid'}
-_OUTPUT = {'out_format', 'out_schema', 'out_strict', 'schema_equal', 'fence', 'final_fence', 'finish'}
+_OUTPUT = {'in_max_tokens', 'out_max_tokens', 'json_valid', 'schema_valid', 'schema_error_count',
+           'schema_error_kind', 'structure_skip', 'out_format', 'out_schema', 'out_strict',
+           'schema_equal', 'fence', 'final_fence', 'finish'}
 _FIELDS = {
     PUBLISHED: {'generation', 'observed_at', 'detected_at', 'commit_ack_at', 'global', 'pools'},
     ADMISSION: _PAIRS | set(IDS) | {'generation', 'decision', 'decision_at', 'pool_sync_waiting',
@@ -64,6 +68,7 @@ _DROPS = {'full', 'invalid', 'enqueue', 'encode', 'oversize', 'write', 'overflow
 _ERRORS = (KeyError, ValueError, TypeError, RuntimeError, AttributeError, IndexError, OSError, AssertionError)
 _STATES = {'DISPATCHING', 'COMPLETED', 'UNKNOWN', 'RESOLVED'}
 _ENUM = {
+    'schema_error_kind': ERROR_KINDS, 'structure_skip': {'limit', 'no_text', 'error'},
     'protocol': {'chat', 'responses'},
     'in_format': _FORMAT, 'out_format': _FORMAT,
     'finish': {'stop', 'length', 'completed', 'incomplete', 'failed'},
@@ -184,7 +189,11 @@ def _field(event, key, value, models, pools, sources):
                 if module and module.__file__ == _PACKAGE + name:
                     return value
     if key in ('created', 'stream', 'probe', 'terminal', 'in_schema', 'out_schema', 'in_strict',
-               'out_strict', 'schema_equal', 'fence', 'final_fence') and type(value) is bool:
+               'out_strict', 'schema_equal', 'fence', 'final_fence', 'json_valid', 'schema_valid') and type(value) is bool:
+        return value
+    if key in ('in_max_tokens', 'out_max_tokens') and _uint(value) and value > 0:
+        return value
+    if key == 'schema_error_count' and _uint(value) and value <= MAX_ERRORS:
         return value
     if key in ('attempt', 'generation', 'count', 'pool_sync_waiting', 'slots', 'pid', 'legacy_slots',
                'legacy_global_limit', 'legacy_project_limit', 'expired', 'orphans') and _uint(value):

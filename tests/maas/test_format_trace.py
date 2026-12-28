@@ -75,6 +75,8 @@ def test_format_boundary(models, trace_rows, monkeypatch, responses, stream, mod
     assert row['protocol'] == ('responses' if responses else 'chat')
     assert row['finish'] == ('completed' if responses else 'stop') and row['terminal']
     assert row['fence'] == (mode != 'clean')
+    assert 'in_max_tokens' not in row and row['out_max_tokens'] == 512
+    assert ('json_valid' in row) == (not stream and mode != 'missing')
     if responses and stream:
         assert row['final_fence'] == row['fence']
     for side, present in [('in', mode != 'missing'), ('out', mode not in ('missing', 'dropped'))]:
@@ -142,3 +144,132 @@ def test_cut_stream_is_not_clean(models, trace_rows):
     row, = trace_rows('sync_settled')
     assert row['in_format'] == row['out_format'] == 'missing'
     assert 'finish' not in row and 'fence' not in row and not row.get('terminal')
+
+
+@pytest.mark.parametrize('responses', [False, True])
+@pytest.mark.parametrize('case', ['valid', 'missing', 'cut', 'object', 'error', 'large'])
+def test_nonstream_structure(models, trace_rows, monkeypatch, responses, case):
+    from maas_platform import inference_trace
+    client, _ = models
+    fmt = {'type': 'json_object'} if case == 'object' else SCHEMA if responses else FORMAT
+    if responses:
+        payload = dict(model=BODY['model'], input=SECRET, text={'format': fmt}, max_output_tokens=2048)
+    else:
+        payload = dict(BODY, response_format=fmt, max_completion_tokens=2048)
+    text = {'cut': '{"ok":', 'missing': json.dumps({SECRET: True}),
+            'large': ' ' * 65536 + '{}', 'object': '{}'}.get(case, '{"ok":true}')
+    if case == 'error':
+        def broken(*args):
+            raise RuntimeError(SECRET)
+        monkeypatch.setattr(inference_trace, 'inspect_text', broken)
+
+    def upstream(req):
+        assert json.loads(req.content)['max_output_tokens' if responses else 'max_tokens'] == 2048
+        if responses:
+            obj = result(text=text[:3])
+            obj['output'][0]['content'].append(dict(type='output_text', text=text[3:]))
+            if case == 'cut':
+                obj.update(status='incomplete', incomplete_details={'reason': 'max_output_tokens'})
+        else:
+            obj = completion().json()
+            obj['choices'][0]['message']['content'] = text
+            if case == 'cut':
+                obj['choices'][0]['finish_reason'] = 'length'
+        return httpx.Response(200, json=obj)
+
+    mock_upstream(client, upstream)
+    r = client.post(PATH if responses else CHAT, headers=headers(), json=payload)
+    assert r.status_code == 200 and r.headers['x-usage-id']
+    actual = (''.join(p['text'] for p in r.json()['output'][0]['content']) if responses
+              else r.json()['choices'][0]['message']['content'])
+    assert actual == text
+    row, = trace_rows('sync_settled')
+    assert row['receipt'] == 'written' and SECRET not in str(row)
+    assert row['in_max_tokens'] == row['out_max_tokens'] == 2048
+    assert _parse(json.dumps(row))['out_max_tokens'] == 2048
+    if case in ('error', 'large'):
+        assert row['structure_skip'] == ('error' if case == 'error' else 'limit')
+        assert 'json_valid' not in row and 'schema_valid' not in row
+    else:
+        assert row['json_valid'] is (case != 'cut')
+        if case in ('object', 'cut'):
+            assert 'schema_valid' not in row
+            if case == 'cut':
+                assert row['finish'] == ('incomplete' if responses else 'length')
+        else:
+            assert row['schema_valid'] is (case == 'valid')
+            assert row['schema_error_count'] == (0 if case == 'valid' else 2)
+            if case == 'missing':
+                assert row['schema_error_kind'] == 'required'
+
+
+def test_trace_structure_budget_and_whitelist():
+    from maas_platform.structure_trace import inspect_text, MAX_ERRORS
+    rule = dict(type='array', items=dict(type='string', enum=['x']))
+    assert inspect_text(['NaN'], rule) == dict(json_valid=False)
+    assert inspect_text([], rule) == dict(structure_skip='no_text')
+    assert inspect_text([json.dumps(['x'] * 8192)], rule) == dict(json_valid=True, structure_skip='limit')
+    assert inspect_text([json.dumps([True] * 20)], rule)['schema_error_count'] == MAX_ERRORS
+    for key, value in [('schema_error_count', MAX_ERRORS + 1), ('schema_error_kind', SECRET),
+                       ('json_valid', 1), ('schema_valid', SECRET), ('structure_skip', SECRET),
+                       ('in_max_tokens', True), ('out_max_tokens', -1)]:
+        with pytest.raises(ValueError):
+            diagnostics.snapshot('sync_settled', {key: value})
+
+
+def test_trace_output_limit_alias_and_default():
+    t = SyncTrace('req')
+    t.incoming({'max_tokens': 123}, False)
+    t.outgoing({}, {'max_tokens': 456})
+    assert t.fields['in_max_tokens'] == 123 and t.fields['out_max_tokens'] == 456
+    t = SyncTrace('req')
+    t.incoming({}, True)
+    t.outgoing({}, {'max_output_tokens': 512})
+    assert 'in_max_tokens' not in t.fields and t.fields['out_max_tokens'] == 512
+
+
+def test_schema_subset_against_reference():
+    """Optional independent check with the video evaluation environment's jsonschema package."""
+    from maas_platform.structure_trace import inspect_text
+    from maas_platform.responses_connector import check_schema
+    validator = pytest.importorskip('jsonschema').Draft202012Validator
+    rules = [
+        dict(type='object', properties={'x': dict(type='boolean')}, required=['x'], additionalProperties=False),
+        dict(type='array', prefixItems=[dict(type='integer')], items=dict(type='string'), minItems=1, maxItems=2),
+        dict(type='string', minLength=1, maxLength=2), dict(type='integer', minimum=0, maximum=2),
+        dict(type='number', enum=[1, 2]), dict(type='boolean', enum=[True]), dict(type='null'),
+    ]
+    for rule in rules:
+        check_schema(rule)
+        for obj in (True, False, 0, 1, 1.0, 1.5, -1, 3, None, '', '中', 'ABC', [], [1], [1, 'a'], [1, 1],
+                    [True, 1, 2], {}, {'x': 0}, {'x': False}, {'y': 1}):
+            row = inspect_text([json.dumps(obj)], rule)
+            assert row['schema_valid'] == validator(rule).is_valid(obj), (rule, obj)
+
+
+def test_annotation_schema_errors_follow_incoming_rules():
+    segment = dict(type='object', properties={
+        'description_en': dict(type='string', minLength=1),
+        'evidence': dict(type='array', items=dict(type='string', enum=['frame']), minItems=1)},
+        required=['description_en', 'evidence'])
+    schema = dict(type='array', prefixItems=[segment], items=segment)
+    original = {'response_format': {'type': 'json_schema', 'json_schema': {'schema': schema}}}
+    good = dict(description_en=SECRET, evidence=['frame'])
+    for bad, kind in [({'evidence': ['frame']}, 'required'), (dict(good, description_en=''), 'minLength'),
+                      (dict(good, evidence=SECRET), 'type'), (dict(good, evidence=['other']), 'enum')]:
+        trace = SyncTrace('req')
+        trace.incoming(original, False)
+        trace.outgoing(original, {})
+        trace.structure(original, {'choices': [{'message': {'content': json.dumps([good, bad])}}]}, False)
+        assert trace.fields['schema_error_kind'] == kind and trace.fields['schema_error_count'] == 1
+        assert SECRET not in str(trace.fields)
+
+
+def test_decoder_resource_limit_is_unknown(monkeypatch):
+    from maas_platform.structure_trace import inspect_text
+
+    def exhausted(*args, **kwargs):
+        raise RecursionError
+
+    monkeypatch.setattr(json, 'loads', exhausted)
+    assert inspect_text(['[]'], None) == {'structure_skip': 'limit'}

@@ -4,6 +4,7 @@ import json
 from . import diagnostics as diag
 from .capacity_trace import attempt_ref, task_fields
 from .errors import ServiceError
+from .structure_trace import inspect_text
 
 
 def failure_stage(code, status=None):
@@ -36,6 +37,10 @@ def failure(exc, stage=None):
 
 
 def _format(body, responses, prefix, fields):
+    limit = (body.get('max_output_tokens') if responses else
+             body.get('max_completion_tokens') or body.get('max_tokens'))
+    if type(limit) is int and 0 < limit < 2**63:
+        fields[prefix + '_max_tokens'] = limit
     container = body.get('text') if responses else body
     key = 'format' if responses else 'response_format'
     value = container.get(key) if isinstance(container, dict) else None
@@ -131,6 +136,21 @@ class SyncTrace:
                 self.finish_text(choice['finish_reason'])
         except Exception:
             pass
+
+    def structure(self, original, envelope, responses):
+        # Evaluate the caller's contract even if adaptation dropped or changed it.
+        if self.fields.get('in_format') not in ('json_schema', 'json_object'):
+            return
+        try:
+            schema = _format(original, responses, 'in', {})
+            if responses:
+                parts = (part['text'] for msg in envelope['output'] if msg.get('type') == 'message'
+                         for part in msg['content'] if part.get('type') == 'output_text')
+            else:
+                parts = [envelope['choices'][0]['message'].get('content')]
+            self.fields.update(inspect_text(parts, schema))
+        except Exception:
+            self.fields['structure_skip'] = 'error'
 
     def admitted(self, token, name, stream, probe):
         try:
