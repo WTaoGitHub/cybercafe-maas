@@ -86,7 +86,7 @@ curl --fail-with-body --show-error \
 
 - 在线以 GPUStack 的 `ready` 状态为准。区间包含起点，结束时间为区间边界。全天持续在线且观测覆盖整天时，区间为当天 00:00 至次日 00:00。
 - 模型清单表示区间内观测到在该 GPU 上运行过的部署。同一部署的多个副本合并。部署 ID 是字符串。逻辑名未映射时为 `null`，仍保留部署 ID 和部署名。
-- 两款 [Qwen 模型](README.md#qwen-模型-id)的 `logical_model_name` 返回当前对外 ID。改名后重新查询历史日报，这个字段会随映射变化。封存数据、`gpustack_deployment_id` 和 `gpustack_deployment_name` 保持不变。
+- 三款 [Qwen 模型](README.md#qwen-模型-id)的 `logical_model_name` 返回当前对外 ID。改名后重新查询历史日报，这个字段会随映射变化。封存数据、`gpustack_deployment_id` 和 `gpustack_deployment_name` 保持不变。
 - `records: []` 表示日报已生成，但没有可交付的在线区间。`models: []` 表示该区间没有观测到运行中的模型。采集断档时，空档、空数组均不足以证明 GPU 离线或没有部署。整日无有效观测时日报不可查询。
 
 - `coverage.covered_seconds` 是该自然日内有效观测的累计秒数。同一会话中相邻观测间隔不超过 120 秒才计入，断线或跨会话空档不计。即使没有 GPU 在线，有效观测仍计入覆盖。

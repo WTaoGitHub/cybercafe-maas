@@ -8,11 +8,13 @@
 
 **生成客户端时请注意**　`POST /maas/v1/chat/completions` 的 `operationId` 从 `maasChatOCR` 改为 `createChatCompletion`。HTTP 路径和请求格式不变。若生成工具按 `operationId` 命名方法，重新生成后请同步更新调用处。
 
-两款 [Qwen 模型](README.md#qwen-模型-id)的请求可使用内部或对外 ID，响应统一返回对外 ID。若客户端按枚举值校验响应的 `model`，请更新生成的类型和流式分片校验。
+三款 [Qwen 模型](README.md#qwen-模型-id)的请求可使用内部或对外 ID，响应统一返回对外 ID。若客户端按枚举值校验响应的 `model`，请更新生成的类型和流式分片校验。
 
 ## 按模型组选择请求示例
 
 导入统一规范后，在对应的 POST 操作下选择请求示例。下表列出示例键，预览工具也可能显示中文标题。表中路径相对于 `/maas/v1`。
+
+调用 `Qwen4-35B-A3B-Lite-EDL-NVFP4` 时可直接选择 `visionNVFP4`。Chat 示例提交蓝、红两张图片并指定 JSON 结构，Responses 示例提交纯文本。其他多模态示例也可替换 `model` 使用。
 
 用 `Qwen4-35B-A3B-Lite-EDL` 调用 `/responses` 时，双图示例 `visionJsonObject` 只要求 JSON 对象，`visionSchema` 还约束字段。给 `visionJsonObject` 加上 `"stream": true` 可对照 `visionJsonObjectStream` 查看流式结果。
 
@@ -64,16 +66,16 @@ Chat 的 `textChat`、`textChatStream`、`visionChat`、`visionChatStream` 和 `
 3. 展开 `POST /maas/v1/responses`，选择 `text` 试用 `Qwen3.5-9B-FP8-POA` 的文本生成。使用 `Qwen4-35B-A3B-Lite-EDL` 时，选择 `stream` 查看流式文本，选择 `visionSchema` 按指定格式生成 JSON。`visionSchema` 内嵌两张纯色 PNG。每次执行都会发起真实推理。
 4. “Try it out” 要求浏览器能访问目标地址并信任证书。若受跨域策略限制，用 [curl 或 Python](RESPONSES.md#快速开始)。遇到代理错误先检查 HTTP 状态和 `Content-Type`，部分错误页可能为 HTML。
 
-**`Qwen4-35B-A3B-Lite-EDL` 图片限制**　Responses 和 Chat 每次请求最多支持 60 张图片，所有图片经 Base64 解码后的文件大小合计不能超过 10 MiB。图片和文字都占用[单次请求的上下文](MULTIMODAL.md#单次请求的输出预算)。
+**两款 Qwen4 的图片限制**　Responses 和 Chat 每次请求最多支持 60 张图片，所有图片经 Base64 解码后的文件大小合计不能超过 10 MiB。图片和文字都占用[单次请求的上下文](MULTIMODAL.md#单次请求的输出预算)。
 
 在 `POST /maas/v1/chat/completions` 下选 `visionChat`，可直接提交蓝、红两张内嵌图片。预期 `choices[0].message.content` 是包含 `first` 和 `second` 的 JSON 字符串。`visionChatStream` 使用相同输入并请求用量分片。见[双图示例](MULTIMODAL.md#chat-completions)。
 
-[同步时限](README.md#生成模型同步超时)按模型区分，`Qwen3.5-9B-FP8-POA` 为 60 秒，`Qwen4-35B-A3B-Lite-EDL` 为 300 秒。两款模型的流式首次正文和后续正文停顿分别限 30 秒和 120 秒。客户端总超时还需留出上传、等待准入和传输时间。
+[同步时限](README.md#生成模型同步超时)按模型区分，`Qwen3.5-9B-FP8-POA` 为 60 秒，两款 Qwen4 均为 300 秒。流式请求等待首次正文和后续正文的时限相同，Qwen3.5 每次最多等 30 秒，Qwen4 每次最多等 120 秒。客户端总超时还需留出上传、等待准入和传输时间。
 
 ### 生成客户端时注意可选字段
 
 - 同步推理遇到 [429 或 503](README.md#同步推理的-429-和-503) 时，同时检查 HTTP 状态、`error.code` 和 `error.retryable`。`503 CAPACITY_UNAVAILABLE` 表示尚未派发，可有限退避重试。`503 UNKNOWN_BACKEND_ACTIVITY` 和 `503 SERVICE_UNAVAILABLE` 均返回 `retryable=false`，禁止自动重发。对接旧版服务时，即使后者提示可重试，也请先核对收据。
-- `Qwen3.5-9B-FP8-POA` 和 `Qwen4-35B-A3B-Lite-EDL` 的 Chat 响应中，`id`、`created` 和 `choices[0].index` 在非流式响应和流式分片中均可省略。非流式先检查 `message.content` 是否为字符串，再读取正文。
+- 三款 Qwen 模型的 Chat 响应中，`id`、`created` 和 `choices[0].index` 在非流式响应和流式分片中均可省略。非流式先检查 `message.content` 是否为字符串，再读取正文。
 - Chat 流中先检查 `error`。普通分片含 `object`、`model`、`choices`。仅当 `choices` 非空时读取 `choices[0].delta`，其中的 `content` 也可能缺失。用量分片的 `choices` 为空数组。
 - Responses 非流式响应和流式终态中的 `response` 对象都含 `id`、`object`、`model`、`status`、`output`。仅 `completed` 保证至少一条消息含字符串正文。其他输出项可能缺字段。
 - Responses 的非终态 `response.*` 事件只保证 `type`。快照、序号、索引和增量正文等都可能缺失。若提供非空 `response`，MaaS 检查 `id` 并写入 `model`。
@@ -97,7 +99,7 @@ Responses 因 `max_output_tokens` 截断时，在发送 `response.incomplete` �
 
 无号调用仍正常计量。可按收据 ID、任务 ID 查最终收据，或用 `GET /maas/v1/usages` 按 `source_type`（`task` 或 `sync`）及 `model` 筛选。`start_time` 和 `end_time` 限定含起点、不含终点的入账时间窗口。翻页时将上一页的 `next_cursor` 原样传给 `cursor`，保持筛选条件不变。定时对账请[重叠拉取并按收据 ID 去重](README.md#用量列表分页与对账)。
 
-仅任务详情 `GET /maas/v1/tasks/{ident}` 支持 `usage_type` 筛选（`images` 或 `tokens`）。省略时返回完整的最终收据，尚无最终收据时 `usage` 为 `null`。`Qwen3.5-9B-FP8-POA` 和 `Qwen4-35B-A3B-Lite-EDL` 的 Chat 和 Responses 共用 `TextChatUsage`，只计输入、输出 token，PP-OCRv4 的 token 用量状态为 `unavailable`。
+仅任务详情 `GET /maas/v1/tasks/{ident}` 支持 `usage_type` 筛选（`images` 或 `tokens`）。省略时返回完整的最终收据，尚无最终收据时 `usage` 为 `null`。三款 Qwen 模型的 Chat 和 Responses 共用 `TextChatUsage`，只计输入、输出 token，PP-OCRv4 的 token 用量状态为 `unavailable`。
 
 ## 生成和校验
 

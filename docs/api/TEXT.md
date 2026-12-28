@@ -4,7 +4,7 @@
 
 ## 支持的模型
 
-`Qwen3.5-9B-FP8-POA` 只接收文本。Chat 和 Responses 均支持流式和非流式，思考模式固定关闭。两种接口共享[并发额度](RESPONSES.md#模型与额度)，每个请求独立计算上下文用量。token 是模型处理文本的计量单位。需要图片或指定 JSON 结构时，请使用 [`Qwen4-35B-A3B-Lite-EDL`](MULTIMODAL.md)。
+`Qwen3.5-9B-FP8-POA` 只接收文本。Chat 和 Responses 均支持流式和非流式，思考模式固定关闭。两种接口共享[并发额度](RESPONSES.md#模型与额度)，每个请求独立计算上下文用量。token 是模型处理文本的计量单位。需要图片或指定 JSON 结构时，请选择[支持多模态的 Qwen4](MULTIMODAL.md)。
 
 Chat 和 Responses 的[同步时限均为 60 秒](README.md#生成模型同步超时)。流式首次正文与后续正文停顿各限 30 秒，持续输出不会延长总时限。客户端总超时还需留出上传、等待准入和网络传输时间。
 

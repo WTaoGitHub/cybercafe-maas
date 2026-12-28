@@ -191,8 +191,9 @@ if "/maas/v1/responses" in endpoints:
 | `document.unlimited-ocr-2` | `Unlimited-OCR-2` | `document.unlimited-ocr-2` |
 | `qwen3.5-9b-fp8` | `Qwen3.5-9B-FP8-POA` | `qwen3.5-9b-fp8` |
 | `qwen4-35b-a3b-ud-q4-k-xl` | `Qwen4-35B-A3B-Lite-EDL` | `qwen4-35b-a3b-ud-q4-k-xl` |
+| `qwen4-35b-a3b-nvfp4-5070` | `Qwen4-35B-A3B-Lite-EDL-NVFP4` | `qwen4-35b-a3b-nvfp4-5070` |
 
-含隐藏测试款在内，现役目录的 6 个逻辑模型共有 11 个活动拼写。[5070 NVFP4](../../deploy/gpustack-models/models/qwen4-35b-a3b-nvfp4-5070.yaml) 的内部 ID `qwen4-35b-a3b-nvfp4-5070` 和对外 ID `Qwen4-35B-A3B-Lite-EDL-NVFP4` 仅在[映射配置](../../maas_platform/model_id_mappings.json)中预留，未加入 MaaS 目录。
+含隐藏测试款在内，现役目录的 7 个逻辑模型共有 13 个活动拼写。
 
 按 [#141](https://github.com/WTaoGitHub/cybercafe-maas/issues/141) 切换后，原输入名 `Qwen4-35B-A3B-Lite` 仅保留历史占位，不再用于调用或筛选收据。第 5 节的首版验收记录沿用当时的名称和数量。
 
@@ -209,7 +210,7 @@ if "/maas/v1/responses" in endpoints:
 2. **校验声明**。[对外 ID 配置](../../maas_platform/model_id_mappings.json)以已知 K 为键，每项只接受一个名称。未配置的模型沿用现有 ID 规则。为兼容已有发布记录，Qwen 保留 K 的 `key+id` 记录，复用 `alias` 角色登记对外 ID 的归属，配置不接受别名列表。本环境缺席的已知模型只保留名称。绑定和容量策略仍使用 K。
 3. **登记所有名字**。对每条记录用小写 ASCII 名称查占用表。拼写相同且属于同一 K 的合法多角色合并，其他碰撞均输出两端来源和原因，阻止发布。对外 ID 必须能按精确拼写反查到原 K。
 4. **比较版本**。新增、原归属升级、退役和恢复须有明确操作意图。新增命中任何已占名称即失败。升级必须基于原 K 和上一版摘要，不允许交换标准 ID、隐式抢占或在同一次更新中先删再复用。校验历史占位后才允许生成运行时索引。
-5. **验证使用方**。列表、详情、推理和用量筛选共享同一归属关系。[两款 Qwen](../api/README.md#qwen-模型-id) 的响应和历史收据按当前映射展示。已存记录仍使用 K，幂等指纹、模型指纹和授权范围不变。
+5. **验证使用方**。列表、详情、推理和用量筛选共享同一归属关系。[三款 Qwen](../api/README.md#qwen-模型-id) 的响应和历史收据按当前映射展示。已存记录仍使用 K，幂等指纹、模型指纹和授权范围不变。
 
 下列伪代码只展示冲突判断。登记前已校验角色、声明重复及历史状态。
 
@@ -333,3 +334,14 @@ for owner in active_catalog:
 | 运维与日报 | 现役 `in_flight_by_model` 采样观察到两个对外 ID。40 份已封存日报均无这两款模型的逻辑 ID，逐份比对封存内容无变化。在隔离库构造包含两款模型的日报，验证 `logical_model_name` 返回对外 ID，部署标识及原始记录不变。 |
 
 **验证边界**　实机推理经现役 MaaS 本机 API 和 GPUStack 完成。控制机访问下游专用入口超时，未验证下游网关的转发与计价。仍转发旧 Lite 的调用方需要更新映射。
+
+<a id="nvfp4-5070"></a>
+### 5.6 Qwen4 NVFP4 接入验收（2026-12-28，北京时间）
+
+[接入任务 #166](https://github.com/WTaoGitHub/cybercafe-maas/issues/166) 复用 [GPUStack 2.3.1 已部署的 5070 双路实例](../../results/qwen4-video-20261214/NVFP4-5070-G-REPLAY.md)。MyMacbook 核对新 PC 上的 NFS 权重摘要、引擎参数和鉴权路由，使用现役 MaaS 镜像叠加 [ID 映射](https://github.com/WTaoGitHub/cybercafe-maas/commit/2ecdd572) 和 [多模态适配器](https://github.com/WTaoGitHub/cybercafe-maas/commit/ca2ec838)。候选目录只新增 NVFP4。保留旧模型的授权、能力快照内容和容量。发布摘要前缀为 `bc41c2654dbd`，回退目录为 `f2ca91ca7d00`，回退保留新增名称归属。
+
+10:46:09 暂停接单，在途为零。API、执行器、容量观察器和日报服务加载同一目录。确认每个就绪副本 2 路、全站同步额度从 24 增至 26 后启用新策略。三款在线模型均通过恢复探针，10:46:15 恢复接单。
+
+复测使用有权限的 MaaS 私网测试客户端，给每笔请求设置唯一的 `X-Request-ID`。Chat 使用 [OpenAPI](../api/OPENAPI.md) 的 `visionNVFP4` 双图示例，Responses 使用 `visionSchema` 并替换模型名。分别以内部和对外 ID 调用流式和非流式，流式 Chat 设置 `stream_options.include_usage=true`。并发峰值为 2，8 次均返回 HTTP 200，正文 JSON 均正确识别蓝、红顺序。两种名称查到相同详情，响应及流式事件使用对外 ID。按请求号查得 8 张独立收据，逐笔查询及两种名称筛选均一致，输入输出 token 与推理结果相符。两个接口各申请 33,792 个输出 token，均因加上输入后超出上下文而返回 400，未计量。
+
+本次沿用已就绪的 GPUStack 副本，未重建副本或验收下游公网网关。已按请求号和执行记录清理本轮验收数据，保留维护事件和原有历史记录。
