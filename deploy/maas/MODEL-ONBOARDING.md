@@ -37,12 +37,12 @@ PP、Ovis、Unlimited 以及后续 GPU 模型共用执行守卫和宿主机见�
 | PP-OCRv4 兼容服务 | `gpustack.ocr` | 支持原同步 Chat 入口和异步任务；成功按图片计量 |
 | 已固定版本的 Unlimited-OCR-2 文档服务 | `gpustack.document_ocr` | 异步 PDF/图片 artifact；成功按页计量；token 用量保持 unavailable |
 | OvisOCR3 单图多模态识别 | `gpustack.ovisocr3` | 异步单张 PNG/JPEG（`artifact_id`、`image_base64` 或 `image_url`）及可选 `prompt`；支持 `max_tokens`、`temperature`、`response_format`；结果为 `text`；成功按图片计量，token 取上游返回值 |
-| Qwen4 多图及结构化输出 | `gpustack.responses` | 同步 `/maas/v1/responses`，Q4_K_XL 还支持 `/maas/v1/chat/completions`。维护恢复走短文本 Responses 探针。每款独立容量池，使用 `gpustack_ready` 和 `ready_slots_per_replica: 2`，每个就绪副本两路，与引擎 `--max-running 2` 一致。 |
+| Qwen4 多图及结构化输出 | `gpustack.responses` | 同步 `/maas/v1/responses`，Q4_K_XL 和 NVFP4 还支持 `/maas/v1/chat/completions`。维护恢复走短文本 Responses 探针。每款独立容量池，使用 `gpustack_ready` 和 `ready_slots_per_replica: 2`，每个就绪副本两路，与引擎 `--max-running 2` 一致。 |
 | 纯文本对话 | `gpustack.chat` | 同步 `/maas/v1/chat/completions`，Qwen3.5-9B FP8 还支持 `/maas/v1/responses`。成功收据记录上游 token 用量，维护恢复使用短文本探针。 |
 
 ## 接入步骤
 
-[Responses](../../docs/api/README.md#34-responses) 仅对通过原生预检的三款模型开放。9B 与原 Chat 共用目录条目和容量池，两款 Qwen4 分别使用独立条目。三款默认关闭思考，成功时只计输入与输出 token。
+[Responses](../../docs/api/README.md#34-responses) 与 Chat 在同一模型内共用目录条目和容量池。Qwen3.5 9B、Qwen4 Q4_K_XL 和 [Qwen4 NVFP4](../gpustack-models/models/qwen4-35b-a3b-nvfp4-5070.yaml) 分别使用独立条目。隐藏的 IQ4_XS 仅支持 Responses。各模型默认关闭思考，成功时只计输入与输出 token。
 
 对于 `qwen3.5-9b-fp8`，以同名目录条目绑定 GPUStack 逻辑路由，登记实际发布的模型版本和执行期限。CPU/GPU 容量仍由 `gpustack_ready` 策略按实际就绪副本计额。纯文本池的全部额度用于同步请求，异步额度为零。原生路由授权和 MaaS 模型绑定均通过后才会派发。 [适配跟踪 #109](https://github.com/WTaoGitHub/cybercafe-maas/issues/109)
 
@@ -123,15 +123,18 @@ API 校验快照摘要、名称、目录、协议文件和生效配置后一次�
 
 在 [model_id_mappings.json](../../maas_platform/model_id_mappings.json) 中以 [model_ids.py](../../maas_platform/model_ids.py) 已声明的内部 ID 为键，每项填写一个对外 ID。使用扁平 JSON 对象，无需配置别名。未配置的模型沿用已有规则。请求区分大小写，名称冲突检查忽略大小写。新名称不得占用其他模型的现役、隐藏或历史名称。
 
+下例列出现役目录的映射。仅预留名称不会将模型加入 MaaS 目录。
+
 ```json
 {
   "qwen4-35b-a3b-ud-q4-k-xl": "Qwen4-35B-A3B-Lite-EDL",
+  "qwen4-35b-a3b-nvfp4-5070": "Qwen4-35B-A3B-Lite-EDL-NVFP4",
   "qwen3.5-9b-fp8": "Qwen3.5-9B-FP8-POA"
 }
 ```
 
 1. 保持目录键、`revision`、GPUStack 路由、绑定与容量策略不变。同步更新[客户示例](../../docs/api/README.md#qwen-模型-id)并[生成和校验 OpenAPI](../../docs/api/OPENAPI.md#生成和校验)。提前通知调用方切换，旧输入名 `Qwen4-35B-A3B-Lite` 从活动名称中移除，随原发布记录保留占位。
-2. 映射打入候选镜像，进程启动时读取。按上文用同版代码对完整目录执行 `preflight`，核对名称和新快照。部署未变时可复用验收记录，省略 `--acceptance`。若 `changes.upgrade` 仅含以上两个键，发布命令将首次示例的 `--add` 一项替换为 `--upgrade qwen4-35b-a3b-ud-q4-k-xl --upgrade qwen3.5-9b-fp8`，其余材料与本次预检一致。
+2. 映射打入候选镜像，进程启动时读取。按上文用同版代码对完整目录执行 `preflight`，核对名称和新快照。部署未变时可复用验收记录，省略 `--acceptance`。若 `changes.upgrade` 仅含 Q4_K_XL 和 9B 两个键，发布命令将首次示例的 `--add` 一项替换为 `--upgrade qwen4-35b-a3b-ud-q4-k-xl --upgrade qwen3.5-9b-fp8`，其余材料与本次预检一致。
 3. 同批切换 API、执行器、容量观察器、日报等所有目录使用方的镜像、目录和名称记录，API 同步加载配套快照。回退按上文使用目标镜像内的映射和对应快照，保留新增名称的历史归属。
 4. 分别用内部和对外 ID 验证详情、Chat、Responses、用量筛选。列表、详情、推理响应（含流式）和历史收据都应显示当前对外 ID，`revision` 不变。核对日报与派发限制的模型维度，部署名和池名保持原值。
 

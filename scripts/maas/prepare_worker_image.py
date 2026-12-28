@@ -102,8 +102,17 @@ def build(root,settings_path):
         'etc/maas/release-signing.pub':(pub,0o644),
     }
     if shutdown_cert is not None:files['etc/maas/shutdown-events-ca.crt']=(shutdown_cert,0o644)
+    if 'bootstrap_update_public_key_file' in settings.data:
+        if not diskless:
+            raise BootstrapError('DISKLESS_RELEASE_INVALID')
+        from maas_bootstrap.signed_update import update_key
+        key = update_key(settings)
+        cfg['bootstrap_update_public_key_file'] = '/etc/maas/bootstrap-update.pub'
+        files['etc/maas/bootstrap-update.pub'] = (
+            key.public_bytes(serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo), 0o644)
+        files['etc/maas/bootstrap.json'] = (json.dumps(cfg,indent=2).encode()+b'\n',0o600)
     for name in ('__init__.py','client.py','storage.py','nfs.py','registry.py','handoff.py','execution.py',
-                 'worker.py','worker_limits.py','cli.py','startup.py','clone_boundary.py','shutdown_auth.py','shutdown_events.py'):
+                 'worker.py','worker_limits.py','cli.py','startup.py','signed_update.py','clone_boundary.py','shutdown_auth.py','shutdown_events.py'):
         files['opt/maas/lib/maas_bootstrap/'+name]=((REPO/'maas_bootstrap'/name).read_bytes(),0o644)
     for name,dest,mode in (
         ('maas-worker-bootstrap','opt/maas/bin/maas-worker-bootstrap',0o755),
@@ -143,7 +152,9 @@ def build(root,settings_path):
             'architecture':cfg['architecture'],'state_included':False,'worker_started':False,
             'hashes':{n:hashlib.sha256(b).hexdigest() for n,(b,m) in files.items() if n!='etc/maas/shared-code'},
             'required_before_sealing':['root ownership of installed files','Python3 with cryptography==41.0.7',
-                'Docker and NVIDIA Container Toolkit configured','pinned worker image cached',
+                'Docker and NVIDIA Container Toolkit configured',
+                ('pinned worker image cached or signed IfNotPresent release with approved private registry'
+                 if diskless and cfg.get('allowed_registry_endpoints') else 'pinned worker image cached'),
                 'native instance identity absent; supplier OS identity preserved for pilot',
                 'fresh clone hostname does not match tower template naming',
                 'dedicated public model root and cache prepared by bootstrap; native identity volume excluded']}

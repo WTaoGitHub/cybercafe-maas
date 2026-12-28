@@ -116,8 +116,32 @@
 - 复用[服务端请求号和异常处理](../../maas_platform/api.py#L120)。鉴权、校验、准入失败只记录已知错误。入口代理在到达应用前产生的拒绝不在覆盖范围。禁止额外读取或缓存请求、响应，禁止在 `call_next` 返回时认定流已完成。
 - [`finish`](../../maas_platform/sync_ingress.py#L213)仅暂存 `UPDATE … RETURNING` 的真实状态和本次是否执行收据写入。事务正常退出后才能确认。保留原返回值和异常，不能把返回值当作成功标志。`COMPLETED` 可伴随 `REJECTED`。提交确认丢失后，清理路径的空更新不能覆盖原来的未知结果。
 - 非流式或开流失败，在原收尾、释放已取得的并发名额后记录摘要，也覆盖未启用本地名额限制的路径。正常开流时把记录责任交给该流的响应对象，入口不重复记录。
-- [Chat](../../maas_platform/chat_stream.py#L147)沿用合法结束原因加 `[DONE]` 的判断。[Responses](../../maas_platform/responses_stream.py#L43)沿用类型化终态及[截断计量规则](../../maas_platform/responses_connector.py#L230)。直接复用解析结果和超时阶段，不增加逐片回调、计时、编码或日志。**从 `finish` 返回到设置 `settled` 再到发出终帧之间，不插入日志调用。**
+- [Chat](../../maas_platform/chat_stream.py#L147)沿用合法结束原因加 `[DONE]` 的判断。[Responses](../../maas_platform/responses_stream.py#L43)沿用类型化终态及[截断计量规则](../../maas_platform/responses_connector.py#L230)。直接复用解析结果和超时阶段。[格式诊断](#format-trace)在已解析的正文上更新计数和标记，不增加逐片计时、编码或日志。**从 `finish` 返回到设置 `settled` 再到发出终帧之间，不插入日志调用。**
 - 最外层清理完成后再尝试发一条摘要，保持[关闭流、必要时补结算、释放名额](../../maas_platform/chat_stream.py#L107)的顺序。断开、超时或取消只记录实际观察到的事实。日志不再次调用 `finish`、发送响应、修改超时或释放名额。已写入收据也不能证明客户收到了终帧。
+
+<a id="format-trace"></a>
+#### 4.3.1 Chat 与 Responses 格式诊断（2026-12-28）
+
+[公网代码围栏排障 #144](https://github.com/WTaoGitHub/cybercafe-maas/issues/144) 扩展了首版字段。按[查询步骤](#6-按标识分步排障)找到同一请求的 `sync_settled`，先确认协议、终态与日志完整性。鉴权后若校验失败，`operation_failed` 仅能提供已知的入站信息。
+
+| 字段 | 观测位置及解释 |
+|---|---|
+| `protocol` | MaaS 实际入口，取 `chat` 或 `responses`。公网可能转换协议，按到达 MaaS 的格式分析。 |
+| `in_format`、`out_format` | 分别从校验前请求和准备发往 GPUStack 的请求读取 Chat 的 `response_format` 或 Responses 的 `text.format`。取 `missing`、`text`、`json_object`、`json_schema` 或 `invalid`。 |
+| `in_schema`、`out_schema`、`in_strict`、`out_strict` | 前两项表示相应位置是否有 Schema 对象。后两项仅在值是布尔量时出现，入站省略后可能由校验器补成 `false`。 |
+| `schema_equal` | 两端都有 Schema 对象时按排序后的 JSON 比较定义。名称、严格模式及协议另行判断。日志不保存 Schema 或摘要值。 |
+| `fence`、`final_fence` | GPUStack 返回的助手正文中是否出现连续三个反引号。流式按正文增量检测，额外状态仅含命中标记和末尾反引号计数。Responses 流式再单列终态正文的 `final_fence`。反引号可能位于合法 JSON 字符串内，业务仍须直接解析原文。 |
+| `finish`、`terminal` | Chat 正常结束为 `stop`，截断为 `length`，流式另需收到 `[DONE]`。Responses 取 `completed`、`incomplete` 或 `failed`。同时检查 `terminal=true`。断流时不能将缺失的检测结果当作 `false`。 |
+| `in_max_tokens`、`out_max_tokens` | 进入 MaaS 和准备发往 GPUStack 时的申请值。Chat 合并读取 `max_completion_tokens` 或 `max_tokens`，Responses 读取 `max_output_tokens`。省略时入站无值，出站可见默认值。只记录小于 2⁶³ 的正整数。实际输出量查收据。 |
+| `json_valid` | 非流式 `json_object` 和 `json_schema` 的助手正文能否直接解析为 JSON。Responses 按顺序拼接消息的 `output_text`。不剥离代码围栏。 |
+| `schema_valid`、`schema_error_kind`、`schema_error_count` | 非流式 `json_schema` 在 JSON 可解析时对照**入站**定义检查。记录是否符合、首个违反的规则和违反次数，16 表示至少 16 次。成功时计数为 0，省略错误类别。 |
+| `structure_skip` | `no_text` 表示无可用正文，`limit` 表示超出检查预算或解析器资源限制，`error` 表示诊断异常。未完成的检查不填布尔值。 |
+
+排查 [#165](https://github.com/WTaoGitHub/cybercafe-maas/issues/165) 时先查结束原因和输出上限，再区分 JSON 无法解析、可解析但不符合规则、通过入站规则但客户校验失败。例如 `required` 只表明缺少必填键，不能指出缺哪个键。若入站定义没有要求英文描述，或仅要求字符串，校验通过也不能证明描述存在且为英文。需结合同一请求的客户校验路径与脱敏样本。新字段不能追溯上线前的请求。
+
+**归因边界**。调用方预期传 Schema 而入站缺失时，核对调用方实际请求及公网转换。入站有而出站缺失或定义变化时，检查 MaaS 适配和组包。两端一致且 GPUStack 原文命中时，可确认围栏在返回 MaaS 前已经出现，尚需核对 GPUStack 与引擎的约束执行。正常终态未命中而客户原文命中时，先核对同一请求的 MaaS 输出、网关转发和客户端拼接。出站字段不证明引擎采用了约束，结算成功也不证明客户收到全部内容。
+
+流式仅在现有解析路径上更新标量，不逐片输出或缓存正文。非流式在结算后、返回前执行[有界检查](../../maas_platform/structure_trace.py)，仅覆盖 [SchemaNode 支持的规则](../../maas_platform/responses_connector.py)。正文最多 65,536 个字符、512 个文本片段，累计检查节点、对象键、必填项与枚举候选的预算为 16,384。诊断不改变响应、计量与重试决定，不输出字段名、路径、值或异常原文。运行[隔离回归](../../tests/maas/test_format_trace.py)需要专用可清空的 PostgreSQL 测试库，按模块说明设置 `MAAS_TEST_DATABASE_URL` 后在仓库根目录执行 `python -m pytest -q tests/maas/test_format_trace.py`。安装 `jsonschema>=4.18` 可额外与 Draft 2020-12 校验器对照。
 
 ### 4.4 异步
 

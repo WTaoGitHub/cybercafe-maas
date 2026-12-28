@@ -1,4 +1,4 @@
-"""Exercise worker handoff and stale-client fencing in a disposable v2.2.3 server."""
+"""Exercise worker handoff and stale-client fencing in a disposable GPUStack server."""
 
 import asyncio
 import os
@@ -33,7 +33,7 @@ async def main():
         base_url=BASE, trust_env=False, timeout=10
     ) as admin:
         assert os.environ["MAAS_WORKER_HANDOFF_MODE"] == "required"
-        assert check(admin.get("/version"))["version"] == "v2.2.3"
+        assert check(admin.get("/version"))["version"] == os.environ.get("EXPECTED_GPUSTACK_VERSION", "v2.2.3")
         check(admin.post("/auth/login", data={"username": "admin",
                                              "password": os.environ["GPUSTACK_BOOTSTRAP_PASSWORD"]}))
         assert check(admin.get("/v2/clusters"))["items"] == [] and workers(admin) == [], "Fresh lab only"
@@ -139,7 +139,8 @@ async def main():
         assert new["id"] == worker_id
         token_b = (new_folder / "worker_token").read_text().strip()
         uuid_b = (new_folder / "worker_uuid").read_text().strip()
-        assert token_b != token_a and uuid_b != uuid_a
+        assert token_b != token_a, "token unchanged"
+        assert uuid_b != uuid_a, "UUID unchanged"
         post(HEARTBEAT, token_b, expected=204)
         old_status["status"]["gpu_devices"][0]["name"] = "NVIDIA GeForce RTX 4070"
         post(STATUS, token_b, old_status, 409)

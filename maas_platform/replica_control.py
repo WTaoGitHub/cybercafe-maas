@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 
 from .replica_contract import ControlPolicyFile
+from .replica_apply import serializer_for
 from .replica_writer_v2 import ReconcileWriter
 
 
@@ -38,9 +39,10 @@ async def control(command, writer, policy, expected, *, refresh):
         if writer.journal.read() is not None:
             raise ValueError('Resolve the pending write before adoption')
         async with asyncio.timeout(12):
-            if (await writer.request('GET', '/version')).get('version') != 'v2.2.3':
-                raise ValueError('Unapproved GPUStack version')
+            serialize = serializer_for((await writer.request('GET', '/version')).get('version'))
             models = {ident: await writer.request('GET', f'/v2/models/{ident}') for ident in policy.models}
+            for row in models.values():
+                serialize(row)
         if refresh() is not policy or writer.journal.read() is not None:
             raise ValueError('Policy or pending write changed')
         writer.state.adopt(policy, models, expected_targets=expected, pending_guard=writer.journal.read)

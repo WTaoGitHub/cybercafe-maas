@@ -12,10 +12,10 @@ from openapi_spec_validator import validate_spec
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
-from maas_platform.chat_connector import VISION_CHAT_MODEL, chat_input, vision_chat_input
+from maas_platform.chat_connector import chat_input, vision_chat_input
 from maas_platform.config import Settings
 from maas_platform.model_ids import input_model_id
-from maas_platform.responses_connector import TEXT_MODEL, responses_input
+from maas_platform.responses_connector import TEXT_MODEL, VISION_CHAT_MODELS, responses_input
 from maas_platform.schemas import TASK_DETAIL_PATH
 
 SINGLE_SCHEMA_KEYS = (
@@ -308,7 +308,7 @@ def validate_qwen_request(path, body):
         return responses_input(body, Settings.max_input_bytes)
     if body['model'] == TEXT_MODEL:
         return chat_input(body)
-    if body['model'] == VISION_CHAT_MODEL:
+    if body['model'] in VISION_CHAT_MODELS:
         return vision_chat_input(body, Settings.max_input_bytes)
 
 

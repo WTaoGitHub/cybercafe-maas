@@ -9,10 +9,12 @@
 | 部署清单 | 源副本 | 目标环境需要准备 |
 |---|---|---|
 | [qwen4-35b-a3b-ud-q4-k-xl](models/qwen4-35b-a3b-ud-q4-k-xl.yaml) | 1/1 | [方案 C 配置与 4070 Ti 对照](../../results/qwen4-video-20261214/README.md)，Basalt-Ada，已合入 BF16 视觉投影和 DFlash2 的 [模型包](https://github.com/WTaoGitHub/cybercafe-maas/issues/130#issuecomment-7688159277) |
+| [qwen4-35b-a3b-ud-q4-k-xl-5070](models/qwen4-35b-a3b-ud-q4-k-xl-5070.yaml) | 1/1 | GPUStack 2.3.1，[原版 Basalt v0.11.0](backends/basalt-blackwell-custom.yaml)，复用上行只读 NFS 权重。按 `gpu-model=5070` 自动选卡，单路 33,792，分块 8192，GPUStack 申请显存 11.25 GiB、主机内存 28 GiB，Basalt 预留显存 288 MiB、主机内存 1024 MiB。`--ple-io direct` 按需查表并缓存 16,777,216 行，启用图片内存缓存，视觉特征缓存预算 2048 MiB。独立同名鉴权路由，不加入 Ada 路由或 MaaS 目录。[60 图复测](../../tests/deploy/qwen4_video/README.md#用单路-5070-复测完整窗口) |
+| [qwen4-35b-a3b-nvfp4-5070](models/qwen4-35b-a3b-nvfp4-5070.yaml) | 1/1 | [Basalt 官方 NVFP4](https://huggingface.co/jesdga/Qwen4-35B-A3B-Basalt/blob/main/Qwen4-35B-A3B-NVFP4.basalt)，与上行共用 Blackwell 后端和调度标签。`--ple-io ram` 将查找表常驻内存。[G 组双路视频标注](../../results/qwen4-video-20261214/NVFP4-5070-DUAL-TUNING.md)使用 `--max-running 2 --kv nvfp4 --kv-pool on --prefill 11232 --adapt-swaps 16 --ram-reserve-mib 512`，单副本、每路上下文 33,792。独立鉴权路由，MaaS 使用 `Qwen4-35B-A3B-Lite-EDL-NVFP4`，支持 [Chat 和 Responses](../../docs/api/MULTIMODAL.md)。部署见 [#164](https://github.com/WTaoGitHub/cybercafe-maas/issues/164) |
 | [qwen4-35b-a3b-ud-iq4-xs](models/qwen4-35b-a3b-ud-iq4-xs.yaml) | 1/1 | [独立 Basalt-Ada v0.7.3-ada.5 后端](backends/basalt-ada-0735-custom.yaml)，[转换和复测](#iq4-xs) |
 | [qwen4-35b-a3b-compact-v3-strata](models/qwen4-35b-a3b-compact-v3-strata.yaml) | 0/0 | [Compact v3 的转换与验收](strata/COMPACT-V3.md)，主引擎、Q4 查找表、视觉和 DFlash2 |
 | [qwen4-35b-a3b-ud-q4-k-xl-strata](models/qwen4-35b-a3b-ud-q4-k-xl-strata.yaml) | 0/0 | [旧版 Strata 运行配置及文件准备](strata/README.md)，保留用于回退 |
-| [qwen3.5-9b-fp8](models/qwen3.5-9b-fp8.yaml) | 1/1 | ModelScope，vLLM 0.34.0-r2，MaaS Chat 与 Responses 文本 |
+| [qwen3.5-9b-fp8](models/qwen3.5-9b-fp8.yaml) | 1/1 | [只读 NFS 权重与校验](#qwen35-9b-fp8)，vLLM 0.34.0-r2，MaaS Chat 与 Responses 文本 |
 | [qwen3.5-4b](models/qwen3.5-4b.yaml) | 0/0 | 共享权重目录，vLLM 0.22.1-r1 |
 | [minicpm5-15b-a2.5b-q4-k-m](models/minicpm5-15b-a2.5b-q4-k-m.yaml) | 0/0 | ModelScope 指定 GGUF 文件、GHCR 的 llama.cpp 镜像，[源验收](https://github.com/WTaoGitHub/cybercafe-maas/issues/106) |
 | [maas-ocr](models/maas-ocr.yaml) | 0/0 | PP-OCRv4 权重随镜像，须提供清单中 image-contained/model 标记，MaaS 别名 ocr.default。[后端](backends/MaaS-Baremetal-OCR-custom.yaml)使用 `/health` |
@@ -25,6 +27,18 @@
 | [minimax-h3-fl2va-int4-pika-6step](models/minimax-h3-fl2va-int4-pika-6step.yaml) | 1/1 | 共享 FL2VA Pika 六步文件集 |
 | [minimax-h3-ref2va-int4-anyflow-4step](models/minimax-h3-ref2va-int4-anyflow-4step.yaml) | 0/0 | 共享 Ref2VA AnyFlow 四步文件集 |
 | [minimax-h3-ref2va-int4-pika-6step](models/minimax-h3-ref2va-int4-pika-6step.yaml) | 0/0 | 共享 Ref2VA Pika 六步文件集 |
+
+### Qwen3.5-9B-FP8
+
+从 [RedHatAI/Qwen3.5-9B-FP8-dynamic](https://modelscope.cn/models/RedHatAI/Qwen3.5-9B-FP8-dynamic/files?Revision=f6152a52c9db1bf564a704ae2b2c1091b9cddb0b) 固定取提交 `f6152a52c9db1bf564a704ae2b2c1091b9cddb0b` 的完整快照。原部署于 2026-12-08 下载，当时默认分支指向该提交。后续版本更换了分词器和预处理文件，需连同权重一起固定。用空目录暂存 13 个文件（含隐藏文件，共 14,026,883,299 字节），避免残留其他版本的配置。
+
+在 NFS 服务端校验，`STAGING` 指向暂存目录，`SUMS` 指向本仓库的 [SHA-256 清单](qwen3.5-9b-fp8.SHA256SUMS) 绝对路径。
+
+```sh
+(cd "$STAGING" && sha256sum --strict --check "$SUMS")
+```
+
+全部通过后，在同一文件系统将目录更名发布为 `qwen3.5-9b-fp8-f6152a52`，避免覆盖在用目录。确认 Worker 和推理容器只读可见 `/srv/maas/models/qwen3.5-9b-fp8-f6152a52`。已存在的部署通过 GPUStack 更新来源，保留模型和路由 ID。依次重建旧副本，每次确认新实例的 `local_path`、就绪状态及通过逻辑模型入口的实际推理后再继续。
 
 ## 预览、创建、验收
 
@@ -39,7 +53,7 @@ python3 -B deploy/gpustack-models/apply.py \
   --registry registry.example:5000 --cluster-id 42
 ```
 
-目标需有 GPUStack v2.2.3 Docker 集群和兼容的 Ready worker。源环境使用 RTX 4080 SUPER 16 GB、驱动 580.95.05、CUDA 13.0。核对每份清单的显存申报和实际主机内存。例如 Phai 在原试点需要至少 26 GiB 可用主机内存。调度申报不保证运行峰值。
+目标需有 GPUStack v2.2.3 或 v2.3.1 Docker 集群和兼容的 Ready worker。源环境使用 RTX 4080 SUPER 16 GB、驱动 580.95.05、CUDA 13.0。核对每份清单的显存申报和实际主机内存。例如 Phai 在原试点需要至少 26 GiB 可用主机内存。调度申报不保证运行峰值。
 
 - 镜像层和权重文件需独立提供。私仓按 `<REGISTRY>` 后面的路径和不可变摘要准备镜像及全部层，核对 worker 拉取权限和 TLS 信任。MiniCPM 使用固定的公共 GHCR 摘要，可省略 `--registry`。权重来源为 ModelScope 时需要网络或缓存，源部署未锁定仓库提交，严格复现前需核验权重快照。
 - 对 `local_path`，目标 worker 和推理容器必须能读取相同路径的文件，核验 [NFS 挂载](../bootstrap/clone/NFS.md)、标记文件及各模型权重清单。复制路径名不会传送文件。若更换目录，同步检查 `backend_parameters` 里的路径和镜像中的搜索路径。
@@ -82,6 +96,23 @@ cmd=(python3 -B deploy/gpustack-models/apply.py
 - 6 个已接入 MaaS 的模型带 `maas` 段。应用后返回目录和容量池候选，自动填入目标模型、路由、归属及集群 ID。9B 源目录 revision 名仍含 0.22.1-r1，新环境示例按实际 0.34.0-r2 命名。按[接入手册](../maas/MODEL-ONBOARDING.md#接入步骤)确定发布版本、独立配置授权和计量。原并发为源配置，目标硬件未验收前先按每副本 1 路验证。脚本不写 MaaS。
 
 新增同类模型时，在 `models/` 复制一份同类清单，修改模型名、权重、参数、路由策略及副本数，引用已有后端或新增对应的 `backends/<backend>.yaml`。无 MaaS 接入时删除 `maas` 段。先离线渲染、再只读预览。使用 `python3 -B tests/test_gpustack_deployment.py -v` 做内存回归。当前归档已逐项核对脱敏源配置并模拟两轮应用，新环境下载、初始化、推理和容量仍待实机验收。
+
+## v2.3.1 发布与路由补查
+
+`apply.py --apply` 在新版还需传 `--route-backups "$PRIVATE_DIR"`，指定本环境独占的 0700 目录。预览返回 `configure_route` 时暂不发布。新版在输出 MaaS 候选配置前检查同名、同属、单本地目标，改为权重 0、scoring、least-load、关闭会话亲和及 fail_open。旧版仍校验权重 100。只有完成回读、就绪和调用验证后才向客户开放。
+
+批量处理前确认组织 ID，预览并人工核对有特殊要求的路由。自定义亲和若与系统默认值完全一致，接口无法区分，须用 `--exclude 路由ID` 显式排除，并避免对该路由执行清单应用。多目标、回退、外部提供方、自定义插件等进入 review。工具仅使用 GPUStack 管理 API。
+
+```sh
+routes() {
+  python3 -B deploy/gpustack-models/reconcile_routes.py --url "$GPUSTACK_URL" \
+    --key-file "$GPUSTACK_API_KEY_FILE" --owner "$OWNER_ID" --route-backups "$PRIVATE_DIR" "$@"
+}
+routes
+routes --apply --watch
+```
+
+监听进程启动和周期重连时全量核对，期间按路由事件复查。用服务管理器监督进程，检查 review 和退出状态。手工发布前另跑一次预览。更新前重读并备份，API 没有原子比较写入，避免并行编辑。回退先停监听和发布，选取本环境对应 ID 且包含前后状态的备份，执行 `routes --restore "$BACKUP" --apply`。发现配置漂移或只有写前记录时停止，人工比对后再处理。回退后保持监听关闭或排除该路由，避免策略重新生效。
 
 <a id="iq4-xs"></a>
 ## Qwen4 UD-IQ4_XS 单卡部署

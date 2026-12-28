@@ -139,6 +139,19 @@ python3 -B tests/deploy/qwen4_video/summarize_responses.py "$WORK/result/metrics
 2. 客户端每次等待 4 秒以测空闲读取增量，然后调用 `POST /v1/responses`。客户端首字取第一个非空 `response.output_text.delta`。输出目录保留临时回答供核查，指标单独写入 `metrics.jsonl`。JSON Schema 校验之外，还检查分段起点、顺序、中英文非空和证据数组非空。以上检查不能判断描述是否符合画面。
 3. 汇总前从 GPUStack 对应实例日志提取本轮 `[server] images=` 与 `[server] s1 done` 行，按原顺序放到 `events.txt`。脚本逐条核对 API 与引擎计数，打印全组和去掉首条后的算术平均。核验结果后清理临时数据。
 
+### 用单路 5070 复测完整窗口
+
+在能读 NFS 服务端计数的控制面使用上面的依赖和鉴权方式。使用仅允许访问 `qwen4-35b-a3b-ud-q4-k-xl-5070` 的推理密钥。输入仍为原 Q4_K_XL 的 Responses 请求，按 0 开始连续编号。短批复测每窗必须有 60 张图，含短窗口的整批回放见[连续测试 150 个不同窗口](#连续测试-150-个不同窗口)。可沿用[历史回读对照](../../../results/qwen4-video-20261214/NFS-EXPERTS.md)的窗口号，依次把 009、040、044、061、072、086 六个请求复制为 0.json 至 5.json，前三窗预热，后三窗计时。
+
+```sh
+python3 -B tests/deploy/qwen4_video/measure_responses.py "$WORK/input" "$WORK/warm" --blackwell --count 3 --continuous
+python3 -B tests/deploy/qwen4_video/measure_responses.py "$WORK/input" "$WORK/batch" --blackwell --start 3 --count 3 --continuous
+```
+
+对照 [NVFP4](../../../deploy/gpustack-models/models/qwen4-35b-a3b-nvfp4-5070.yaml) 时，切换到仅允许访问 `qwen4-35b-a3b-nvfp4-5070` 的密钥。复用同一输入目录和顺序，将两条命令中的 `--blackwell` 换成 `--nvfp4`，输出目录改为 `nv-warm`、`nv-batch`。这两个选项与 `--strata` 三者互斥。两条 5070 路径都只替换模型名，并校验完成事件中的模型名。
+
+先确认各独立路由的唯一目标与待测部署一致。服务端总计数包括其他客户端，归因到本模型时还需用 `expert_reads.bt` 按文件采集，并核对同一模型文件的其他读者。原版 Basalt v0.11.0 的摘要使用 `pp=` 和 `tg=`，按输入和输出 token 数与客户端逐窗对齐。
+
 ### 用同一份输入验收 Strata
 
 沿用上面的输入目录和鉴权方式。先确认待测的 GPUStack 路由已就绪。三窗对照可用下节交错抽样的前 3 份请求。
@@ -198,6 +211,30 @@ python3 -B tests/deploy/qwen4_video/summarize_responses.py "$WORK/result/metrics
 从 19 部家务视频和 12 部工厂视频开头各取一段，另从前 10 部工厂视频第 90 秒起各取一段。41 段均不重叠，按 4 fps 抽帧，缩放、补边后编码为 768 × 504 JPEG。每 48 张目标帧切一窗，最后一窗按剩余长度切分。前后最多各 6 张辅助帧。为对齐参考组总数，第一段工厂视频在目标区间结束后多留 6 张后文。编号按 60 fps 的逻辑时间轴从 0 起，每张加 15。每窗都用原包的 `create_request` 构造提示词和约束。程序按视频散列与起点的组合、以及有序目标帧序列分别去重，允许相邻窗口复用辅助帧。分机传输时只需发送 input 和相应来源及许可文件。
 
 按上节方法导出 150 对日志。每条用请求中的实际图片数核对引擎日志，兼容旧版 60 图指标。复审时通过 `built/manifest.json` 中的 index 对应 `result/answer-{index}.txt` 和 `built/{clip}/{file}`，时间加 offset_s 对应原片时间，不同片段会出现相同帧号。仅私下留存选定的原始标注、对应帧和来源说明。
+
+#### RTX 5070 的 150 窗单路对照
+
+复用上述原始请求目录。使用仅限目标路由的推理密钥，确认模型单实例、`--max-running 1`，沿用热实例，不额外预热。[历史单路清单](https://github.com/WTaoGitHub/cybercafe-maas/blob/9f9ff010c6f8b627de60087a0fd18fc27aab0d15/deploy/gpustack-models/models/qwen4-35b-a3b-nvfp4-5070.yaml)使用 `--kv int8 --kv-pool full` 和 `--prefill 9216 --adapt-swaps 16 --ram-reserve-mib 768`。复现 2026-12-24 的历史基线时用 `--prefill 4096 --ram-reserve-mib 1024` 并省略 `--adapt-swaps`。两组都保留 `--ple-io ram`。运行以下命令，输出目录须为新路径。
+
+```sh
+python3 -B tests/deploy/qwen4_video/measure_responses.py "$WORK/built/input" "$WORK/nv150" --count 150 --continuous --nvfp4
+```
+
+使用 `--nvfp4` 或 `--blackwell` 从 0 开始回放 150 窗时，脚本先按编号拼接每个原始请求的 SHA-256 小写十六进制字符串，对拼接结果再计算 SHA-256。仅在与固定数据集一致时允许重放短窗口。整批包括 68 个 60 图窗口和 82 个较短窗口。安装 pytest、requests 和 jsonschema 后，可在仓库根目录用 `python3 -B -m pytest -q tests/deploy/qwen4_video/test_measure_responses.py` 离线检查顺序和路由校验。
+
+通过 GPUStack 截取本轮 150 对图片与完成日志，用上面的 `summarize_responses.py` 逐条核对。对照时使用全部 150 窗，首字和整窗 P95 均取升序第 143 项。服务端总读量包含其他客户端，另用下文的 `expert_reads.bt` 针对目标权重文件计数。
+
+#### RTX 5070 NVFP4 的 150 窗双路对照
+
+日常复测使用[正式 G 组清单](../../../deploy/gpustack-models/models/qwen4-35b-a3b-nvfp4-5070.yaml)。在 GPUStack 核对单副本、`--max-running 2 --kv nvfp4 --kv-pool on --prefill 11232 --ram-reserve-mib 512`，每路上下文 33,792。记录加载完成时间，冷加载读量与请求期读量分开统计。
+
+复现历史 A、B 时从上节的单路清单出发，保留单副本和 `--kv-pool full`。A 组只把 `--max-running` 改成 2，B 组在 A 的基础上把 `--kv int8` 改成 `--kv nvfp4`。两组均用 NVFP4 权重。每次重新加载后通过 GPUStack 日志确认实际参数、两个槽位和只读 NFS 挂载。沿用上节原始输入和鉴权，分别指定新的输出路径。
+
+```sh
+python3 -B tests/deploy/qwen4_video/measure_concurrent.py "$WORK/built/input" "$WORK/nv-G" --workers 2 --count 150 --nvfp4
+```
+
+`--nvfp4` 校验 150 窗整批摘要，按原顺序分配给空闲的客户端，并逐窗核对响应模型名。每轮计时前按单路 D-warm 的顺序串行预热 009、040、044、014、021、042、063、061、072、086、110、144、076、146，编号从 1 开始。预热另计。正式批次的服务端读量只取整批计数差，另用文件探针按整批起止时间统计目标权重读取。按下节方法核对并发日志，统计结构通过率时同时检查 `schema_ok`、`ordered`、`bilingual` 和 `evidence_present`，保留异常窗口。如为历史对照临时修改配置，结束后恢复测试前的部署并核验。正式 G 组复测保留双路。
 
 ### 同一批 30 窗的并发对照
 
@@ -265,3 +302,29 @@ python3 -B expert_reads.py "$PACK" "$RUN/batch" "$RUN/events" "$RUN/clock"
 ```
 
 脚本从文件头读取 experts 段的起止偏移，按第一窗发出到最后一窗结束截取完成事件。每次读取只计与专家段相交的部分，累计字节减去这些区间的并集长度即为重复字节。统计按批次去重，包括跨窗重复及文件预读。对照 `file_bytes` 和 `server_bytes` 排查其他流量及漏采，后者覆盖整个 NFS 服务端。若没有事件且无法确认探针有效，应报告缺测。
+
+### 区分不同 worker 的模型读取并记录服务端耗时
+
+[文件读取计时探针](expert_read_latency.bt)用于同一权重文件被多个客户端读取时的单路复测。沿用上一节的设备号、inode、权限与时钟检查。还需核对 `nfsd_read_start` 和 `nfsd_read_done` 的前四个参数一致，并确认 NFS 服务端看到的客户端是该实例在 GPUStack 中登记的 IPv4 地址。要求小端主机、无地址转换且同一客户端没有其他任务读取该文件。
+
+在上节的 `set --` 后执行以下命令，`WORKER_IP` 取本次副本的地址。看到事件文件中的 READY 再开始回放，结束后按 Ctrl+C 停止探针。检查标准错误，并将逐笔读取次数与字节数分别同末尾的 `@reads` 和 `@bytes` 核对。若 `@starts` 与 `@reads` 不等，或 `@unmatched`、`@empty_or_error` 非零，需单独报告差异。开始时间以请求指针和偏移为键，重复开始会覆盖前值。此时可按已核对的成功完成事件计量字节，配对时长只能作为线索，不能据此判断慢请求的原因。
+
+```sh
+ip=$(python3 -B -c 'import socket, sys; print(int.from_bytes(socket.inet_aton(sys.argv[1]), "little"))' "$WORKER_IP")
+BPFTRACE_PERF_RB_PAGES=256 bpftrace -q -B line expert_read_latency.bt "$1" "$2" "$ip" > "$RUN/timed" 2> "$RUN/timed-errors"
+awk '/^[0-9]+ / {print $1, $2, $3}' "$RUN/timed" > "$RUN/events"
+```
+
+每笔四列依次为完成时间、文件偏移、读取字节数、开始时间。时间单位为单调时钟纳秒。第一列减第四列是 NFS 服务端处理时间，不含网络往返或客户端等待。并行读取的区间有重叠，需要取并集后再与输出间隔比较。原始文件仅在本次工作目录内分析。
+
+### 估算 PLE 行缓存冲突的范围
+
+[ple_cache_bound.py](ple_cache_bound.py) 只适用于原版 Basalt v0.11.0 的 `--ple-io direct`。PLE 根据相邻 token 组合查找向量，缓存以行为单位，NFS 记录的是 4 KiB 文件页。需要 Python 3.10+、空缓存启动到回放结束的完整事件、经核对的表偏移和行宽。沿用上节客户端过滤，单个实例运行，所有读取都要经过该 NFS 服务端。先核对完成次数、字节数和丢事件记录。缺少启动阶段或多个进程混用时不可据此作淘汰判断。
+
+在本目录运行，输入为上一节的四列事件文件或剔除第四列的完成记录。下例只适用于本项目当前 35B UD-Q4_K_XL 包，换包需要重新核对 `gguf` 段起点、`per_layer_token_embd.weight` 的相对偏移、长度和行数。
+
+```sh
+python3 -B ple_cache_bound.py "$RUN/timed" --start 24949522432 --length 11520258048 --width 72 --rows 16777216
+```
+
+算法按[八路缓存实现](https://github.com/jesdga95/basalt/blob/v0.11.0/src/ngram/ple_reader.cpp#L45-L100)将读取页覆盖的所有行映射到缓存组。每组可存八行。若组内候选超过八行，则把涉及该组的页在首次读取后的每次读取都记为可能与淘汰有关。跨页行只统计一次。结果 `candidate_rows` 是候选行总数，`possible_overflow_sets` 是可能超出八行的组数，`possible_eviction_reads` 是可能与淘汰有关的重复页读取次数。该方法包含保活读取、同一页中实际未用的行和以后才会访问的行，会高估冲突。它既不能给出真实命中率，也不能预测扩容后的耗时。

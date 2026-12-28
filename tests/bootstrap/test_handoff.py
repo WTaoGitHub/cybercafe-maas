@@ -45,6 +45,55 @@ def diskless(setup, tmp_path):
     return settings,envelope,sign
 
 
+@pytest.mark.parametrize('version,server,error', [
+    ('v2.2.3','v2.2.3',None),
+    ('v2.3.1','v2.3.1',None),
+    ('v2.3.2','v2.3.2',None),
+    ('v2.3.20','v2.3.20',None),
+    ('v2.3.2','v2.3.1','NATIVE_VERSION_MISMATCH'),
+    ('v2.3.02','v2.3.02','CONFIG_INCOMPATIBLE'),
+    ('v2.3.0','v2.3.0','CONFIG_INCOMPATIBLE'),
+    ('v2.4.0','v2.4.0',None),
+    ('v3.0.0','v3.0.0',None),
+    ('v3.0.0','v2.4.0','NATIVE_VERSION_MISMATCH'),
+    ('v3.0.0-rc1','v3.0.0-rc1','CONFIG_INCOMPATIBLE'),
+    ('v3.0','v3.0','CONFIG_INCOMPATIBLE'),
+    ('v2.2.3','v2.3.1','NATIVE_VERSION_MISMATCH'),
+    ('v2.3.1','v2.2.3','NATIVE_VERSION_MISMATCH'),
+    ('v2.3.1-rc1','v2.3.1-rc1','CONFIG_INCOMPATIBLE'),
+    ('v2.3.1',None,'NATIVE_TLS_PREFLIGHT_FAILED'),
+])
+def test_diskless_signed_version(diskless,monkeypatch,version,server,error):
+    import ssl
+    from unittest.mock import Mock
+    from maas_bootstrap import worker
+
+    settings,base,sign = diskless
+    envelope = sign(dict(base['manifest'],gpustack_version=version))
+    envelope['registration'].pop('token')
+    image = envelope['manifest']['worker_image_digest']
+    monkeypatch.setattr(worker.platform,'machine',lambda: 'x86_64')
+    monkeypatch.setattr(worker,'run',Mock(side_effect=[
+        '{"Runtimes":{"nvidia":{}}}', '', GPU+',550', '', json.dumps([{'RepoDigests':[image]}]),
+    ]))
+    monkeypatch.setattr(worker.socket,'create_connection',lambda *a,**kw: io.BytesIO())
+    opener = Mock()
+    if server is None:
+        opener.open.side_effect = ssl.SSLCertVerificationError()
+    else:
+        opener.open.return_value = io.BytesIO(json.dumps({'version':server}).encode())
+    monkeypatch.setattr(worker,'https_opener',lambda settings: opener)
+
+    def check():
+        ReleaseVerifier().verify(settings,envelope)
+        return NativeDockerWorker().check_environment(settings,envelope)
+    if error:
+        with pytest.raises(BootstrapError,match=error):
+            check()
+    else:
+        assert check()==GPU
+
+
 class Native:
     def __init__(self, uncertain=False):
         self.calls = []
@@ -258,6 +307,54 @@ def test_running_apply_reuses_identity_and_exited_worker_requires_reprovision(di
     assert runtime.creates==runtime.starts==p.calls==1
 
 
+def test_231_created_container_recovers_without_replacing_identity(diskless, monkeypatch):
+    settings, base, sign = diskless
+    envelope = sign(dict(base['manifest'], gpustack_version='v2.3.1'))
+    envelope['registration'].pop('token')
+    runtime = Runtime()
+    permits = PermitFetcher(permit(str(uuid4())))
+    state = LocalState(settings.data['state_dir'])
+
+    def run(trigger):
+        return apply(settings, trigger, Fetcher(envelope), runtime, permit_fetcher=permits)
+
+    def failed_start():
+        raise BootstrapError('DOCKER_START_FAILED')
+
+    with monkeypatch.context() as patch:
+        patch.setattr(runtime, 'start', failed_start)
+        with pytest.raises(BootstrapError, match='DOCKER_START_FAILED'):
+            run('boot')
+    identity = state.read('identity.json')
+    assert identity['worker_id'] == 41 and state.read('applied.json') is None
+    assert not list(state.root.rglob('worker.env'))
+    assert run('manual')['code'] == 'APPLIED'
+    assert run('boot')['code'] == 'UNCHANGED'
+    assert state.read('identity.json') == identity
+    assert runtime.creates == runtime.starts == 1 and permits.calls == 2
+
+
+def test_231_config_outage_keeps_committed_worker(diskless, monkeypatch):
+    from unittest.mock import Mock
+    from maas_bootstrap import client
+
+    settings, base, sign = diskless
+    envelope = sign(dict(base['manifest'], gpustack_version='v2.3.1'))
+    envelope['registration'].pop('token')
+    runtime = Runtime()
+    permits = PermitFetcher(permit(str(uuid4())))
+    committed = apply(settings, 'boot', Fetcher(envelope), runtime, permit_fetcher=permits)
+    opener = Mock()
+    opener.open.side_effect = TimeoutError()
+    monkeypatch.setattr(client, 'https_opener', lambda _: opener)
+    fetcher = client.HTTPSConfigFetcher(sleeper=lambda _: None)
+    with pytest.raises(BootstrapError, match='CONFIG_SERVICE_UNAVAILABLE'):
+        apply(settings, 'manual', fetcher, runtime, permit_fetcher=permits)
+    assert opener.open.call_count == 3
+    assert LocalState(settings.data['state_dir']).read('applied.json') == committed
+    assert runtime.container['running'] and runtime.creates == runtime.starts == permits.calls == 1
+
+
 def test_boot_recovers_after_io_stall_outlasts_first_window(diskless, boot, monkeypatch):
     from maas_bootstrap import cli, startup
 
@@ -347,3 +444,34 @@ def test_diskless_adopts_signed_cluster_id_from_release_across_clean_boots(diskl
                        permit_fetcher=PermitFetcher(permit(session, cluster_id=cluster_id)))
         assert result['code'] == 'APPLIED' and result['cluster_id'] == cluster_id
         assert LocalState(dynamic.data['state_dir']).read('identity.json')['cluster_id'] == cluster_id
+
+
+@pytest.mark.parametrize('case', ['native', 'wrong-gpu', 'writable', 'link', 'parent'])
+def test_worker_bind_mode_after_native_start(diskless, tmp_path, case):
+    from maas_bootstrap.client import atomic_bytes
+    from maas_bootstrap.worker import DISKLESS_POLICY
+    settings, envelope, _ = diskless
+    root = Path(settings.data['state_dir'])
+    data = root/'gpustack-worker'
+    settings.data['worker_data_dir'] = str(data)
+    root.mkdir(mode=0o700)
+    if case == 'link':
+        data.symlink_to(tmp_path/'elsewhere')
+        (tmp_path/'elsewhere').mkdir()
+    else:
+        data.mkdir()
+    atomic_bytes(data/'external_id', (OTHER_GPU if case == 'wrong-gpu' else GPU).encode())
+    data.chmod(0o777 if case == 'writable' else 0o711)
+    if case == 'parent':
+        root.chmod(0o755)
+    identity = {'gpu_uuid': GPU, 'worker_name_policy': DISKLESS_POLICY}
+    probe = NativeDockerWorker()
+    if case in ('wrong-gpu', 'link', 'parent'):
+        with pytest.raises(BootstrapError):
+            probe.registered(settings, envelope, identity)
+    else:
+        # No credentials written yet. Do not claim readiness.
+        for _ in range(2):
+            assert probe.registered(settings, envelope, identity) is None
+    expected = {'native': 0o700, 'writable': 0o777}.get(case, 0o711)
+    assert data.stat().st_mode & 0o777 == expected

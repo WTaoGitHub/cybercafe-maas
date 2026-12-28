@@ -105,7 +105,7 @@ def test_docker_create_pins_image_and_never_puts_token_in_arguments(setup,monkey
     NativeDockerWorker().create(s,e,{'fingerprint':'a'*64},{},tmp_path/'private-env')
     args=calls[-1]
     assert args[:2]==['docker','create'] and args[-1]==e['manifest']['worker_image_digest']
-    assert '--restart=no' in args and '--env-file' in args
+    assert '--pull=never' in args and '--restart=no' in args and '--env-file' in args
     assert TOKEN not in ' '.join(args) and '--server-url' not in args
 
 

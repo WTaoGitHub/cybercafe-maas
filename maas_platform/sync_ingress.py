@@ -16,7 +16,7 @@ from .capacity_admission import Admission, follows_ready_capacity, unavailable
 from .capacity_trace import Decisions, record_transport
 from .chat_connector import chat_input, chat_output, vision_chat_input
 from .chat_stream import ChatStreamResponse, StreamDeadline, SyncStreamResponse, check_finish
-from .responses_connector import TEXT_MODEL, VISION_CHAT_MODEL, response_metering_success, response_output, responses_input
+from .responses_connector import TEXT_MODEL, VISION_CHAT_MODELS, response_metering_success, response_output, responses_input
 from .responses_stream import ResponsesStreamResponse
 from .controller_capacity import local_slots
 from .errors import ServiceError
@@ -33,7 +33,7 @@ TERMINAL_HTTP_STATUSES = (200, 400, 401, 403, 404, 413, 415, 422)
 
 def _rejection(status, name, raw):
     # Match Basalt's two error envelopes without exposing upstream configuration or user content.
-    if name == VISION_CHAT_MODEL and status == 400 and len(raw) <= MAX_CONTEXT_ERROR_BYTES:
+    if name in VISION_CHAT_MODELS and status == 400 and len(raw) <= MAX_CONTEXT_ERROR_BYTES:
         try:
             error = json.loads(raw)['error']
         except (ValueError, TypeError, KeyError, RecursionError):
@@ -47,7 +47,7 @@ def _rejection(status, name, raw):
 
 async def _stream_rejection(response, name):
     raw = bytearray()
-    if (name == VISION_CHAT_MODEL and response.status_code == 400
+    if (name in VISION_CHAT_MODELS and response.status_code == 400
             and response.headers.get('content-encoding', 'identity') == 'identity'):
         try:
             async for chunk in response.aiter_bytes():
@@ -298,6 +298,9 @@ class SyncIngress:
         elif body.get('stream') and (not generation_chat or probe):
             raise ServiceError('SYNC_INPUT', 'Streaming is unsupported for this request', 422)
         await run_in_threadpool(self.service.auth.authorize, who, name, model)
+        original = body
+        if trace is not None and (responses or generation_chat):
+            trace.incoming(body, responses)
         if responses:
             body = await run_in_threadpool(responses_input, body, self.service.settings.max_input_bytes)
         elif protocol.chat == 'vision':
@@ -327,7 +330,7 @@ class SyncIngress:
         if trace is not None:
             trace.admitted(token, name, body.get('stream', False), probe)
         if body.get('stream'):
-            return await self._open_stream(body, route, token, key, model, runtime, request_id, endpoint, responses, trace)
+            return await self._open_stream(body, route, token, key, model, runtime, request_id, endpoint, responses, trace, original)
         confirmed=True;successful=False;metering=None
         usage_exempt_reason = None
         guarded=model.get('execution_guard',False)
@@ -337,13 +340,16 @@ class SyncIngress:
         try:
             if prepare_input:
                 body=await self.prepare(prepare_input)
+            payload = {**body, 'model': route}
+            if trace is not None and (responses or generation_chat):
+                trace.outgoing(original, payload)
             confirmed=False
             async with asyncio.timeout(runtime):
                 async with self.client_factory(trust_env=False,follow_redirects=False,timeout=_transport_timeout(self.service.settings, runtime)) as client:
                     if getattr(self.service.settings, 'capacity_policy_file', None):
                         record_transport('sync', token)
                     async with client.stream('POST',endpoint,
-                        headers=headers,json={**body,'model':route}) as response:
+                        headers=headers,json=payload) as response:
                         if trace is not None:
                             trace.fields['upstream_status'] = response.status_code
                         gpu_ended = False
@@ -387,6 +393,8 @@ class SyncIngress:
                                 if envelope.get('model') != external_model_id(name):
                                     envelope['model'] = external_model_id(name)
                                     raw = json.dumps(envelope, ensure_ascii=False).encode()
+                        if trace is not None and (responses or generation_chat):
+                            trace.final(envelope, responses)
                         output=map_output(bytes(raw)) if map_output else bytes(raw)
                         if len(output)>self.service.settings.max_output_bytes:
                             raise ServiceError('OUTPUT_SIZE','Converted inference output exceeds limit',502)
@@ -401,7 +409,7 @@ class SyncIngress:
                                                  tokens_only=responses or generation_chat)
                         response_headers={'Cache-Control':'no-store'}
                         if metering:response_headers['X-Usage-ID']=metering['id']
-                        return Response(output,media_type='application/json',headers=response_headers)
+                        reply = Response(output,media_type='application/json',headers=response_headers)
         except (httpx.HTTPError,TimeoutError) as exc:
             if _connection_failure(exc):
                 confirmed = True
@@ -415,14 +423,19 @@ class SyncIngress:
                 result = await run_in_threadpool(self.finish, token, confirmed, successful, metering=metering,
                                                  usage_exempt_reason=usage_exempt_reason, trace=trace)
             check_finish(result, successful and not probe)
+        if trace is not None and (responses or generation_chat):
+            trace.structure(original, envelope, responses)
+        return reply
 
-    async def _open_stream(self, body, route, token, key, model, runtime, request_id, endpoint, responses, trace):
+    async def _open_stream(self, body, route, token, key, model, runtime, request_id, endpoint, responses, trace, original):
         settings = self.service.settings
         deadline = StreamDeadline(asyncio.get_running_loop().time(), runtime, model.get('streaming'))
         include_usage = body.get('stream_options', {}).get('include_usage', False)
         payload = {**body, 'model': route}
         if not responses:
             payload['stream_options'] = {'include_usage': True}
+        if trace is not None:
+            trace.outgoing(original, payload)
         stack = AsyncExitStack()
         confirmed = True
         try:

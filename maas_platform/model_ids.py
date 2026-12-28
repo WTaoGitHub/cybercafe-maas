@@ -14,6 +14,7 @@ _DECLARATIONS = (
     ('ocr.ovisocr3', 'OvisOCR3', True),
     ('qwen3.5-9b-fp8', 'qwen3.5-9b-fp8', False),
     ('qwen4-35b-a3b-ud-q4-k-xl', 'qwen4-35b-a3b-ud-q4-k-xl', False),
+    ('qwen4-35b-a3b-nvfp4-5070', 'qwen4-35b-a3b-nvfp4-5070', False),
     ('qwen4-35b-a3b-ud-iq4-xs', 'qwen4-35b-a3b-ud-iq4-xs', False),
 )
 # Discovery only. Explicit calls still require normal authorization.

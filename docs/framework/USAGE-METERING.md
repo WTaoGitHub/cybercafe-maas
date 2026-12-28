@@ -62,9 +62,9 @@
 
 沿用[收据结构](../../maas_platform/metering.py)。`id` 是永久去重依据，`source_type + source_id` 标识唯一执行来源，库内的 `model + revision` 固定执行时的内部模型 ID 及版本。模型改名、下架和价格变动都不重写历史。结果文件过期不删除收据。
 
-按 [#141](https://github.com/WTaoGitHub/cybercafe-maas/issues/141)，[两款 Qwen](../api/README.md#qwen-模型-id) 的用量筛选接受内部 ID 或当前对外 ID。这两款模型的收据（包括历史收据）统一用当前对外 ID 展示 `model`，`revision`、收据 ID 和用量不变。
+按 [#141](https://github.com/WTaoGitHub/cybercafe-maas/issues/141)，[三款 Qwen](../api/README.md#qwen-模型-id) 的用量筛选接受内部 ID 或当前对外 ID。这三款模型的收据（包括历史收据）统一用当前对外 ID 展示 `model`，`revision`、收据 ID 和用量不变。
 
-**按请求号查询沿用现有收据的模型名。** [响应映射表](../../maas_platform/model_id_mappings.json)目前只改写上述两款 Qwen。[异步提交](../../maas_platform/api.py#L245)将 `PP-OCRv4` 归一为 `ocr.default`，[生成收据](../../maas_platform/worker.py#L157)时使用任务保存的模型名，[按收据 ID 查询](../../maas_platform/api.py#L337)时仍返回 `ocr.default`。`OvisOCR3` 和 `Unlimited-OCR-2` 同样沿用[客户手册中的兼容名称](../api/README.md#按调用方式查找)。
+**按请求号查询沿用现有收据的模型名。** [响应映射表](../../maas_platform/model_id_mappings.json)在现役目录中只改写上述三款 Qwen。[异步提交](../../maas_platform/api.py#L245)将 `PP-OCRv4` 归一为 `ocr.default`，[生成收据](../../maas_platform/worker.py#L157)时使用任务保存的模型名，[按收据 ID 查询](../../maas_platform/api.py#L337)时仍返回 `ocr.default`。`OvisOCR3` 和 `Unlimited-OCR-2` 同样沿用[客户手册中的兼容名称](../api/README.md#按调用方式查找)。
 
 `source_type` 沿用现有的 `sync` 和 `task`。新查询只返回 `sync`，无需传入该字段。已有列表仍可返回两类收据。
 

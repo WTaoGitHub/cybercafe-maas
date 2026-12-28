@@ -11,7 +11,7 @@
 
 | 模型组与调用示例 | `model` 完整名称 | 推理接口 | 输入与结果 |
 |---|---|---|---|
-| [多模态生成](MULTIMODAL.md) | `Qwen4-35B-A3B-Lite-EDL` | Responses、[Chat](MULTIMODAL.md#chat-completions) | 文本可附图，返回文本或符合指定结构的 JSON |
+| [多模态生成](MULTIMODAL.md) | `Qwen4-35B-A3B-Lite-EDL`、`Qwen4-35B-A3B-Lite-EDL-NVFP4` | Responses、[Chat](MULTIMODAL.md#chat-completions) | 文本可附图，返回文本或符合指定结构的 JSON |
 | [纯文本生成](TEXT.md) | `Qwen3.5-9B-FP8-POA` | Responses、Chat | 纯文本，支持流式和非流式 |
 | [通用文字识别](CONSUMER-OCR.md) | `PP-OCRv4` | Chat、`/maas/v1/ocr`、`/maas/v1/tasks` | 单张图片，返回文字、行坐标和置信度 |
 | [单图信息提取](EXTRACTION.md) | `OvisOCR3` | `/maas/v1/tasks` | 单张图片和可选提示词，返回文本或 JSON 字符串 |
@@ -26,6 +26,7 @@ Chat 指 `/maas/v1/chat/completions`，Responses 指 `/maas/v1/responses`。**�
 | 对外 ID（请求与响应） | 兼容的内部 ID（仅请求） |
 |---|---|
 | `Qwen4-35B-A3B-Lite-EDL` | `qwen4-35b-a3b-ud-q4-k-xl` |
+| `Qwen4-35B-A3B-Lite-EDL-NVFP4` | `qwen4-35b-a3b-nvfp4-5070` |
 | `Qwen3.5-9B-FP8-POA` | `qwen3.5-9b-fp8` |
 
 无论请求使用哪一列，模型列表和详情的 `id`、推理响应和收据的 `model` 均返回对外 ID。流式 Chat 的每个分片（包括用量分片）和 Responses 事件中每个 `response.model` 也遵循此规则。原输入名 `Qwen4-35B-A3B-Lite` 已停用，请改用 `Qwen4-35B-A3B-Lite-EDL`。
@@ -47,7 +48,7 @@ Chat 指 `/maas/v1/chat/completions`，Responses 指 `/maas/v1/responses`。**�
 
 ### 文本生成协议对照
 
-[`Qwen3.5-9B-FP8-POA`](TEXT.md#文本-chat) 和 [`Qwen4-35B-A3B-Lite-EDL`](MULTIMODAL.md#chat-completions) 均支持 Chat 和 [Responses](RESPONSES.md)。同一模型的两种协议共享并发额度。流式响应通过同一连接逐段发送事件，需按协议判断是否成功结束。
+[`Qwen3.5-9B-FP8-POA`](TEXT.md#文本-chat) 和[两款 Qwen4](MULTIMODAL.md#chat-completions) 均支持 Chat 和 [Responses](RESPONSES.md)。同一模型的两种协议共享并发额度。流式响应通过同一连接逐段发送事件，需按协议判断是否成功结束。
 
 | 协议 | 请求字段 | 非流式正文 | 流式正文 | 流式成功标记 |
 |---|---|---|---|---|
@@ -66,6 +67,7 @@ Chat 指 `/maas/v1/chat/completions`，Responses 指 `/maas/v1/responses`。**�
 |---|---:|---:|---:|
 | `Qwen3.5-9B-FP8-POA` | 60 秒 | 30 秒 | 30 秒 |
 | `Qwen4-35B-A3B-Lite-EDL` | 300 秒 | 120 秒 | 120 秒 |
+| `Qwen4-35B-A3B-Lite-EDL-NVFP4` | 300 秒 | 120 秒 | 120 秒 |
 
 MaaS 调用 GPUStack 时开始计算总时限，包含建立连接、发送输入、等待和读取结果。非流式请求可以用完整段时间等待最终响应。流式请求还要满足两个条件。
 
@@ -352,7 +354,7 @@ UNKNOWN不是任务查询的 status，而是内部远端活动状态；任务可
 | 项目 | 限制或行为 |
 |---|---|
 | 请求体 | Chat、Responses、`/maas/v1/ocr` 和 `/maas/v1/tasks` 的整个 JSON 请求体默认最多 20 MiB，包含 Base64 编码开销。任务使用 URL 或 `artifact_id` 时上限相同 |
-| 图片 | `Qwen4-35B-A3B-Lite-EDL` 的 Chat 和 Responses [每张最多 600 万像素](MULTIMODAL.md#限制与错误)，每次最多 60 张，解码后合计不超过 10 MiB。OCR 和文档解析的单张 PNG/JPEG 最多 2,000 万像素，文件默认最多 10 MiB |
+| 图片 | 两款 Qwen4 的 Chat 和 Responses [每张最多 600 万像素](MULTIMODAL.md#限制与错误)，每次最多 60 张，解码后合计不超过 10 MiB。OCR 和文档解析的单张 PNG/JPEG 最多 2,000 万像素，文件默认最多 10 MiB |
 | PDF | 无加密 PDF，1–10 页。文件上传或 `document_url` 下载最多 90 MiB，URL 下载总时限 10 秒。`document_base64` 解码后默认最多 10 MiB |
 | 并发 | 见[生成模型的并发额度](RESPONSES.md#模型与额度)。同步额度满时可能返回 `429 SYNC_CAPACITY`。异步队列满时返回 `429 QUEUE_FULL`，排队时间计入任务总期限 |
 | 输入及结果文件 | 默认分别从上传或创建时起保留 24 小时，过期下载返回 410。活动任务引用保护只影响清理，不延长客户下载期限 |
@@ -458,7 +460,7 @@ Chat 和 Responses 没有幂等去重，重发可能重复执行并产生多笔�
 | 异步任务 ID | `GET /maas/v1/tasks/{ident}/usage` |
 | 无请求号且丢失收据 ID，或批量对账 | `GET /maas/v1/usages`，按入账时间、模型及来源筛选 |
 
-token 是模型处理文本和图片的计量单位。`Qwen3.5-9B-FP8-POA` 和 `Qwen4-35B-A3B-Lite-EDL` 的 Chat 与 Responses 都使用 `TextChatUsage` 收据，只记录输入和输出 token。按模型查询时，结果包含该模型两种协议的收据。`Qwen4-35B-A3B-Lite-EDL` 的图片用量计入输入 token。
+token 是模型处理文本和图片的计量单位。三款 Qwen 模型的 Chat 与 Responses 都使用 `TextChatUsage` 收据，只记录输入和输出 token。按模型查询时，结果包含该模型两种协议的收据。两款 Qwen4 的图片用量计入输入 token。
 
 **历史收据**　单笔和列表查询都按[当前对外 ID](#qwen-模型-id)展示 Qwen 的 `model`。改名后重新查询同一笔收据，`model` 可能变化，收据 `id`、执行版本 `revision` 和用量保持不变。请按收据 `id` 去重。
 

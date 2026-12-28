@@ -18,7 +18,7 @@ from maas_platform.model_detail import ModelDetail
 from maas_platform.model_ids import MODEL_ID_PATTERN, UNLISTED_MODELS, external_model_id
 from maas_platform.responses_connector import (
     DEFAULT_OUTPUT_TOKENS, MAX_INLINE_IMAGES, RESPONSE_IMAGE_ROLES, TEXT_MODEL as TEXT_KEY, TEXT_OUTPUT_TOKENS,
-    Q4_K_XL_MAX_PIXELS, VISION_MODELS, ResponsesRequest, SchemaNode,
+    VISION_CHAT_MAX_PIXELS, VISION_CHAT_MODELS, VISION_MODELS, NVFP4_MODEL, ResponsesRequest, SchemaNode,
 )
 from maas_platform.ocr_connector import OCRInput, OCRParameters, OCRResult
 from maas_platform.schemas import (
@@ -39,7 +39,9 @@ TEXT_MODEL = external_model_id(TEXT_KEY)
 VISION_CHAT_MODEL = external_model_id(VISION_CHAT_KEY)
 LISTED_VISION_KEYS = [key for key in VISION_MODELS if key not in UNLISTED_MODELS]
 LISTED_VISION_MODELS = [external_model_id(key) for key in LISTED_VISION_KEYS]
-GENERATION_MODELS = f'`{TEXT_MODEL}` 和 `{VISION_CHAT_MODEL}`'
+NVFP4_ID = external_model_id(NVFP4_MODEL)
+VISION_NAMES = '、'.join(f'`{name}`' for name in LISTED_VISION_MODELS)
+GENERATION_MODELS = f'`{TEXT_MODEL}`、{VISION_NAMES}'
 HTTP_SERVER_URL = 'http://maas-service:18831'
 
 
@@ -380,12 +382,11 @@ S['ChatRequest']['properties']['model']['enum'] = ['PP-OCRv4', 'ocr.default']
 text_chat['properties']['model'].update(enum=request_ids(TEXT_KEY), examples=[TEXT_MODEL])
 vision_chat = VisionChatRequest.model_json_schema(ref_template='#/components/schemas/{model}')
 S.update(vision_chat.pop('$defs'))
-vision_chat['properties']['model'].pop('const')
-vision_chat['properties']['model'].update(enum=request_ids(VISION_CHAT_KEY), examples=[VISION_CHAT_MODEL])
+vision_chat['properties']['model'].update(enum=request_ids(*VISION_CHAT_MODELS), examples=LISTED_VISION_MODELS)
 S['VisionChatRequest'] = vision_chat
 text_chat['title'] = 'TextChatRequest'
 text_chat['description'] = f'{TEXT_MODEL} 纯文本 Chat。至少包含一条 user 消息。默认输出普通文本，不接受 response_format。'
-vision_chat['description'] = f'{VISION_CHAT_MODEL} 文本或多图 Chat。至少包含一条 user 消息，图片只允许放在 user 消息中。'
+vision_chat['description'] = f'{VISION_NAMES} 文本或多图 Chat。至少包含一条 user 消息，图片只允许放在 user 消息中。'
 
 
 def describe_fields(schema, **descriptions):
@@ -414,29 +415,29 @@ for name, field in [('ChatImageURL', 'url'), ('InputImage', 'image_url')]:
     image_field.update(
         pattern='^data:image/(jpeg|png);base64,[A-Za-z0-9+/]{4,}={0,2}$',
         description='内嵌静态 JPEG/PNG 的 Base64 data URL，媒体类型必须与文件一致。不支持远程地址或文件 ID。'
-                    f'每次请求合计最多 60 张，每张宽 × 高最多 {Q4_K_XL_MAX_PIXELS:,} 像素。解码后文件总计最多 10 MiB，JSON 请求体默认最多 20 MiB。')
+                    f'每次请求合计最多 60 张，每张宽 × 高最多 {VISION_CHAT_MAX_PIXELS:,} 像素。解码后文件总计最多 10 MiB，JSON 请求体默认最多 20 MiB。')
     describe_fields(S[name], detail='图片细节级别。可省略、传 null 或指定 auto。')
 
 S['Message']['description'] = f'{TEXT_MODEL} Chat 文本消息。'
-S['VisionMessage']['description'] = f'{VISION_CHAT_MODEL} Chat 消息。system 和 assistant 仅接受文本。'
+S['VisionMessage']['description'] = f'{VISION_NAMES} Chat 消息。system 和 assistant 仅接受文本。'
 for name in ('Message', 'VisionMessage'):
     describe_fields(S[name], role='消息角色。Chat 支持 system、user 和 assistant。',
                     content='非空字符串或非空文本项数组。' if name == 'Message' else
                             '非空字符串或 1–128 个内容项。user 消息可混合 text 和 image_url，图片放在 image_url.url。')
-S['InputImage']['description'] = f'{VISION_CHAT_MODEL} Responses 图片项。image_url 直接填写字符串。'
+S['InputImage']['description'] = f'{VISION_NAMES} Responses 图片项。image_url 直接填写字符串。'
 describe_fields(S['InputImage'], type='图片项，固定为 input_image。')
 S['InputText']['description'] = 'Responses 文本项。'
 describe_fields(S['InputText'], type='文本项，固定为 input_text。', text='非空正文。')
 S['ResponseMessage']['description'] = f'Responses 输入消息。{TEXT_MODEL} 只支持文本。'
 describe_fields(S['ResponseMessage'], type='可省略，显式指定时使用 message。',
                 role='支持 user、system、developer 和 assistant。system 和 developer 仅接受文本。',
-                content=f'非空字符串或 1–128 个内容项。{VISION_CHAT_MODEL} 的 user 和 assistant 消息可混合 input_text 和 input_image。')
+                content=f'非空字符串或 1–128 个内容项。{VISION_NAMES} 的 user 和 assistant 消息可混合 input_text 和 input_image。')
 
 # SchemaNode validates one object at a time. Its model validator rejects explicit null
 # constraints, and check_schema walks these three child positions recursively.
 node = SchemaNode.model_json_schema()
 node.update(title='QwenSchemaNode', description=(
-    f'{VISION_CHAT_MODEL} 结构化输出支持的 JSON Schema 子集。每个节点都要声明单个 type，未列出的关键字均不支持。'
+    f'{VISION_NAMES} 结构化输出支持的 JSON Schema 子集。每个节点都要声明单个 type，未列出的关键字均不支持。'
     '可选约束请直接省略。下限不得超过上限。MaaS 检查整份定义的大小（最多 64 KiB）、深度（最多 12 层）和节点数（最多 512）。'))
 for key, prop in node['properties'].items():
     if 'anyOf' in prop:
@@ -450,7 +451,7 @@ node_props['required'].update(uniqueItems=True, description='字段名不得重�
 S['QwenSchemaNode'] = node
 for name, location in [('SchemaSpec', 'response_format.json_schema'), ('SchemaFormat', 'text.format')]:
     fmt = S[name]
-    fmt['description'] = f'{VISION_CHAT_MODEL} 结构化输出配置，放在 {location}。'
+    fmt['description'] = f'{VISION_NAMES} 结构化输出配置，放在 {location}。'
     fmt['properties']['schema'] = {**ref('QwenSchemaNode'),
         'description': '输出结构定义。不要使用 $ref、$defs、pattern、format、const、oneOf、anyOf 或 allOf。'}
     describe_fields(fmt, name='名称由 1–64 个英文字母、数字、下划线或连字符组成。',
@@ -497,7 +498,7 @@ TEXT_LIMITS = (
     '已无生成空间，返回 `400 UPSTREAM_REJECTED`，请缩短输入。\n'
 )
 VISION_BUDGET = (
-    f'{VISION_CHAT_MODEL} 的上下文上限为 33,792 token。MaaS 接受正整数，由引擎检查输入（含图片和消息模板）与申请的输出之和，另预留 8 个位置。超出时返回 400 UPSTREAM_REJECTED，请缩短输入或调低输出上限。'
+    f'{VISION_NAMES} 的上下文上限为 33,792 token。MaaS 接受正整数，由引擎检查输入（含图片和消息模板）与申请的输出之和，另预留 8 个位置。超出时返回 400 UPSTREAM_REJECTED，请缩短输入或调低输出上限。'
 )
 VISION_LIMITS = (
     '- Chat 与 Responses 在每个就绪实例上共享 2 路并发。\n'
@@ -517,7 +518,7 @@ text_chat['allOf'].append({
 SEED_DESCRIPTION = (
     '随机种子为 0–2147483647 的整数，省略或传 null 时不指定种子。固定种子可提高重复请求的输出一致性，但不保证逐字复现。'
 )
-VISION_SEED = f'仅 {VISION_CHAT_MODEL} 支持。{SEED_DESCRIPTION}'
+VISION_SEED = f'仅 {VISION_NAMES} 支持。{SEED_DESCRIPTION}'
 describe_fields(vision_chat, seed=VISION_SEED, response_format='默认普通文本。可选 text、json_object 或 json_schema。'
                 '使用 json_object 时请在提示词中要求输出 JSON。结构定义放在 response_format.json_schema.schema。')
 
@@ -527,17 +528,17 @@ responses_request['properties']['model']['enum'] = request_ids(TEXT_KEY, *LISTED
 responses_request['properties']['store']['const'] = False
 describe_fields(responses_request,
     input=f'非空字符串或 1–128 条消息。{TEXT_MODEL} 的消息数组必须包含 user 消息且仅接受文本。'
-          f'{VISION_CHAT_MODEL} 的消息数组可省略 user 消息，仅 user 和 assistant 消息可含图片，'
+          f'{VISION_NAMES} 的消息数组可省略 user 消息，仅 user 和 assistant 消息可含图片，'
           '每次请求合计最多 60 张。违反角色限制时 MaaS 在派发前返回 422 SYNC_INPUT，param 为 input。',
     instructions='可选的非空指令字符串，用于指定本次回复的要求。',
     max_output_tokens='请求上限为正整数，默认 512。' + TEXT_BUDGET + VISION_BUDGET,
     store='仅允许 false（默认值），不保存响应，不支持按 ID 续聊。',
-    text=f'默认普通文本。{TEXT_MODEL} 仅支持 text.format.type=text，{VISION_CHAT_MODEL} 还支持 json_object 和 json_schema。',
+    text=f'默认普通文本。{TEXT_MODEL} 仅支持 text.format.type=text，{VISION_NAMES} 还支持 json_object 和 json_schema。',
     reasoning='默认关闭思考，仅支持 effort=none。不能与 chat_template_kwargs 同时传入对象，空对象也算已传入。',
     chat_template_kwargs='MaaS 扩展，仅支持 enable_thinking=false。不能与 reasoning 同时传入对象。',
     seed=VISION_SEED)
 S['ResponseText']['description'] = 'Responses 输出格式配置。'
-describe_fields(S['ResponseText'], format=f'普通文本使用 text。{VISION_CHAT_MODEL} 如需生成 JSON 对象，传 {{"type":"json_object"}}。'
+describe_fields(S['ResponseText'], format=f'普通文本使用 text。{VISION_NAMES} 如需生成 JSON 对象，传 {{"type":"json_object"}}。'
                 '要求固定字段时使用 json_schema，结构定义放在 text.format.schema。')
 describe_fields(S['JsonObjectFormat'], type='固定为 json_object。请在提示词中说明需要的 JSON 字段，完整生成后再解析。')
 S['ResponseReasoning']['description'] = 'Responses 思考配置。'
@@ -566,7 +567,7 @@ def turn_counts(description):
 
 S['ResponseInputTokensDetails'] = obj({
     'cached_tokens': response_count('复用缓存的输入 token 数，已计入 input_tokens。'),
-    'cache_write_tokens': response_count(f'写入缓存的输入 token 数。{TEXT_MODEL} 可返回，{VISION_CHAT_MODEL} 可省略。'),
+    'cache_write_tokens': response_count(f'写入缓存的输入 token 数。{TEXT_MODEL} 可返回，{VISION_NAMES} 可省略。'),
     'input_tokens_per_turn': turn_counts(f'{TEXT_MODEL} 按轮次报告的输入 token 数，可为空数组。'),
     'cached_tokens_per_turn': turn_counts(f'{TEXT_MODEL} 按轮次报告的缓存命中 token 数。'),
 }, additionalProperties=True)
@@ -588,10 +589,10 @@ S['ResponseUsage'] = obj({
 
 S['ResponseOutputText'] = obj({
     'type': {'const': 'output_text'},
-    'text': string(f'生成正文。{VISION_CHAT_MODEL} 使用 JSON Schema 时仍为字符串，仅在 completed 后解析拼接的 JSON。'),
+    'text': string(f'生成正文。{VISION_NAMES} 使用 JSON Schema 时仍为字符串，仅在 completed 后解析拼接的 JSON。'),
     'annotations': {'type': 'array', 'items': {'type': 'object'}, 'description': '正文注释，通常为空数组。'},
     'logprobs': {'type': ['array', 'null'], 'items': {'type': 'object'},
-                 'description': f'逐 token 对数概率。{TEXT_MODEL} 可返回 null，{VISION_CHAT_MODEL} 可返回空数组。'},
+                 'description': f'逐 token 对数概率。{TEXT_MODEL} 可返回 null，{VISION_NAMES} 可返回空数组。'},
 }, additionalProperties=True)
 
 
@@ -621,14 +622,14 @@ S['ResponseError'] = obj({
 }, ['code', 'message'], additionalProperties=True,
     description='HTTP 200 且 status=failed 时，MaaS 统一返回此错误，隐藏上游错误详情。')
 S['ResponseReasoningConfig'] = obj({
-    'effort': {'type': ['string', 'null'], 'description': f'{TEXT_MODEL} 可返回 none，{VISION_CHAT_MODEL} 可返回 null。仅支持关闭思考。'},
+    'effort': {'type': ['string', 'null'], 'description': f'{TEXT_MODEL} 可返回 none，{VISION_NAMES} 可返回 null。仅支持关闭思考。'},
     'summary': {'type': ['string', 'null'], 'description': '上游报告的思考摘要配置。'},
 }, additionalProperties=True)
 S['ResponseTextConfig'] = obj({
     'format': obj({
         'type': {'enum': ['text', 'json_object', 'json_schema']},
         'name': {'type': 'string'},
-        'schema': {'type': 'object', 'description': f'{VISION_CHAT_MODEL} 回显的 JSON Schema。'},
+        'schema': {'type': 'object', 'description': f'{VISION_NAMES} 回显的 JSON Schema。'},
         'strict': {'type': 'boolean'},
     }, additionalProperties=True),
 }, additionalProperties=True, description='输出格式配置。正文位于 output 中。')
@@ -637,13 +638,13 @@ S['ModelResponse'] = obj({
     'id': string('上游生成结果标识。查询成功收据请使用响应头 X-Usage-ID。', minLength=1),
     'object': {'const': 'response'},
     'created_at': {'type': 'number', 'description': '创建时间（Unix 秒）。'},
-    'completed_at': {'type': ['number', 'null'], 'description': f'完成时间（Unix 秒）。{VISION_CHAT_MODEL} 完成时可返回。'},
+    'completed_at': {'type': ['number', 'null'], 'description': f'完成时间（Unix 秒）。{VISION_NAMES} 完成时可返回。'},
     'model': string('当前对外模型 ID。', enum=[TEXT_MODEL, *LISTED_VISION_MODELS]),
     'status': {'enum': ['completed', 'incomplete', 'failed'],
                'description': 'completed 和因 max_output_tokens 截断的 incomplete 均产生成功收据。只有 completed 表示生成完整结束。'},
     'incomplete_details': {'anyOf': [ref('ResponseIncompleteDetails'), {'type': 'null'}]},
     'error': {'type': ['object', 'null'],
-              'description': f'失败时必填。正常完成时 {TEXT_MODEL} 可省略，{VISION_CHAT_MODEL} 可返回 null。'},
+              'description': f'失败时必填。正常完成时 {TEXT_MODEL} 可省略，{VISION_NAMES} 可返回 null。'},
     'output': {'type': 'array', 'items': response_item('message', 'ResponseOutputMessage'),
                'description': '依次拼接各 message 的 content 中所有 output_text 项的 text。SDK 的 output_text 是便捷属性。'},
     'usage': {'anyOf': [ref('ResponseUsage'), {'type': 'null'}],
@@ -695,7 +696,7 @@ S['ChatCompletionMessage'] = obj({
     'role': {'const': 'assistant'},
     'content': {
         'type': ['string', 'null'],
-        'description': f'普通文本为字符串。{VISION_CHAT_MODEL} 使用 json_object 或 json_schema 时，正文为 JSON 字符串。'
+        'description': f'普通文本为字符串。{VISION_NAMES} 使用 json_object 或 json_schema 时，正文为 JSON 字符串。'
                        '仅在 finish_reason=stop 且正文非空时解析，length 表示内容可能被截断。',
     },
     'refusal': {'type': ['string', 'null'], 'description': '拒绝回答时的说明。'},
@@ -710,7 +711,7 @@ S['ChatChoice'] = obj({
     'index': {'type': 'integer', 'minimum': 0, 'description': '结果在 choices 数组中的序号，从 0 开始。'},
     'message': ref('ChatCompletionMessage'),
     'finish_reason': string('stop 表示正常结束，length 表示达到生成长度上限。', enum=['stop', 'length']),
-    'logprobs': {'type': ['object', 'null'], 'description': f'生成 token 的对数概率信息。{TEXT_MODEL} 可返回 null，{VISION_CHAT_MODEL} 可省略此字段。'},
+    'logprobs': {'type': ['object', 'null'], 'description': f'生成 token 的对数概率信息。{TEXT_MODEL} 可返回 null，{VISION_NAMES} 可省略此字段。'},
 }, ['message', 'finish_reason'], additionalProperties=True)
 
 S['ChatCompletionUsage'] = obj({
@@ -743,10 +744,10 @@ S['ChatCompletionTimings'] = obj({
         ('draft_n', 'integer', '推理引擎提出的候选 token 数。'),
         ('draft_n_accepted', 'integer', '模型接受的候选 token 数。'),
     )
-}, additionalProperties=True, description=f'{VISION_CHAT_MODEL} 推理引擎的可选性能统计，字段随引擎和版本变化。'
+}, additionalProperties=True, description=f'{VISION_NAMES} 推理引擎的可选性能统计，字段随引擎和版本变化。'
                                           '仅供性能分析，不用于计费，也不代表端到端请求耗时。')
 
-chat_models = [TEXT_MODEL, VISION_CHAT_MODEL]
+chat_models = [TEXT_MODEL, *LISTED_VISION_MODELS]
 S['ChatResponse'] = obj({
     'id': string('本次生成的唯一标识。'),
     'object': {'const': 'chat.completion'},
@@ -867,7 +868,7 @@ S['ChatChunkChoice'] = obj({
     'delta': ref('ChatChunkDelta'),
     'finish_reason': {'type': ['string', 'null'], 'enum': ['stop', 'length', None],
                       'description': '省略或 null 表示仍在生成。stop 表示正常结束，length 表示达到长度上限，正文可能被截断。'},
-    'logprobs': {'type': ['object', 'null'], 'description': f'对数概率信息。{TEXT_MODEL} 可返回 null，{VISION_CHAT_MODEL} 可省略。'},
+    'logprobs': {'type': ['object', 'null'], 'description': f'对数概率信息。{TEXT_MODEL} 可返回 null，{VISION_NAMES} 可省略。'},
 }, ['delta'], additionalProperties=True)
 S['ChatCompletionChunk'] = obj({
     'id': string('上游生成标识，可省略。不同分片的非空字符串 ID 冲突时仍透传，收据的 token 计数标记为不可用。'),
@@ -878,7 +879,7 @@ S['ChatCompletionChunk'] = obj({
                 'description': '生成分片只有一项，用量分片为空数组。先检查数组长度再读取第一项。'},
     'usage': {'anyOf': [ref('ChatStreamUsage'), {'type': 'null'}],
               'description': '生成分片可携带上游用量。choices 为空数组时必须有 usage 键，值可能为 null 或只有部分字段。'},
-    'timings': {**ref('ChatCompletionTimings'), 'description': f'{VISION_CHAT_MODEL} 可在生成结束分片顶层返回，与 include_usage 无关。'},
+    'timings': {**ref('ChatCompletionTimings'), 'description': f'{VISION_NAMES} 可在生成结束分片顶层返回，与 include_usage 无关。'},
     'service_tier': {'type': ['string', 'null'], 'description': '上游报告的服务等级。'},
     'system_fingerprint': string('上游推理后端配置的指纹。', deprecated=True),
 }, ['object', 'model', 'choices'], additionalProperties=True,
@@ -894,7 +895,7 @@ S['ChatStreamError'] = obj({
 # Keep the historical OCR shape without letting it accept malformed Qwen responses.
 S['OCRChatResponse'] = obj(
     {
-        'model': {'not': {'enum': request_ids(TEXT_KEY, VISION_CHAT_KEY)}},
+        'model': {'not': {'enum': request_ids(TEXT_KEY, *VISION_CHAT_MODELS)}},
         'choices': {
             'type': 'array',
             'description': '上游 Chat 响应；通常读取首个 choice。',
@@ -1135,7 +1136,7 @@ P = {}
 
 SYNC_RETRY_GUIDE = (
     '\n\n### 生成请求的同步超时与重试\n\n'
-    f'- MaaS 按模型设置调用 GPUStack 的总时限。{TEXT_MODEL} 为 60 秒，{VISION_CHAT_MODEL} 为 300 秒。'
+    f'- MaaS 按模型设置调用 GPUStack 的总时限。{TEXT_MODEL} 为 60 秒，{VISION_NAMES} 为 300 秒。'
     '流式首段正文和后续正文停顿各限 30 秒（9B）或 120 秒（Qwen4），心跳与空事件不重置计时，持续输出也不延长总时限。客户端总超时应另留上传、等待准入和网络传输时间。长请求可减少输入或调低输出上限。\n'
     '- 超时时可读取 `timeout_phase` 判断阶段。连接失败且明确未派发时返回 HTTP 503 `UPSTREAM_CONNECT_FAILED`。'
     '超时且无法确认推理结果时，非流式或开流前返回 HTTP 503 `UNKNOWN_BACKEND_ACTIVITY`。'
@@ -1174,20 +1175,20 @@ SYNC_ERRORS = {
             '请重新确认模型配置，禁止自动重发。', [
         ('MODEL_REVISION_CHANGED', '模型配置已变化', 'Registered model configuration changed'),
     ]),
-    '413': ('PayloadTooLarge', f'缩小请求体（默认 20 MiB）。{VISION_CHAT_MODEL} 图片解码后合计最多 10 MiB，每张宽 × 高最多 {Q4_K_XL_MAX_PIXELS:,} 像素。', [
+    '413': ('PayloadTooLarge', f'缩小请求体（默认 20 MiB）。{VISION_NAMES} 图片解码后合计最多 10 MiB，每张宽 × 高最多 {VISION_CHAT_MAX_PIXELS:,} 像素。', [
         ('REQUEST_SIZE', 'JSON 请求体超限', 'JSON request exceeds configured limit'),
         ('INPUT_SIZE', '图片解码后总大小超限', 'Image exceeds decoded byte limit'),
-        ('IMAGE_PIXELS', 'Qwen4 单张图片像素超限', f'Image exceeds {Q4_K_XL_MAX_PIXELS:,} pixels'),
+        ('IMAGE_PIXELS', 'Qwen4 单张图片像素超限', f'Image exceeds {VISION_CHAT_MAX_PIXELS:,} pixels'),
     ]),
-    '415': ('UnsupportedMediaType', f'`IMAGE_FORMAT` 表示图片未通过 MaaS 校验。{VISION_CHAT_MODEL} 请使用静态 JPEG 或 PNG，'
+    '415': ('UnsupportedMediaType', f'`IMAGE_FORMAT` 表示图片未通过 MaaS 校验。{VISION_NAMES} 请使用静态 JPEG 或 PNG，'
             '确保 data URL 声明与图片内容一致。`UPSTREAM_REJECTED` 表示推理上游返回了 415，'
             'MaaS 保留该状态码并返回统一错误体。', [
         ('IMAGE_FORMAT', '图片媒体类型不支持', 'Unsupported data URL media type'),
         ('UPSTREAM_REJECTED', '推理上游返回 415', 'Inference rejected by upstream'),
     ]),
     '422': ('UnprocessableEntity', '`SYNC_INPUT` 表示 JSON、消息或生成参数无效，`SYNC_UNSUPPORTED` 表示模型不支持此接口。'
-            f'{TEXT_MODEL} 仅接受文本。{VISION_CHAT_MODEL} 遇到 `IMAGE_BASE64` 或 `IMAGE_INVALID` 时检查编码和图片内容。', [
-        ('SYNC_INPUT', f'{VISION_CHAT_MODEL} 请求开启思考', 'Qwen4 only supports thinking disabled'),
+            f'{TEXT_MODEL} 仅接受文本。{VISION_NAMES} 遇到 `IMAGE_BASE64` 或 `IMAGE_INVALID` 时检查编码和图片内容。', [
+        ('SYNC_INPUT', f'{VISION_NAMES} 请求开启思考', 'Qwen4 only supports thinking disabled'),
         ('IMAGE_BASE64', '图片编码无效', 'Invalid base64 image'),
         ('IMAGE_INVALID', '图片数据无效', 'Input must be a valid PNG or JPEG'),
     ]),
@@ -1359,7 +1360,7 @@ add(
     '若只超过调整后的有效上限，则返回 `400 UPSTREAM_REJECTED`。例如输入 2047 token、请求上限 512 时，'
     '`min_tokens=1` 可生成 1 个 token，`min_tokens=2` 会被拒绝。Chat 不回显有效上限。'
     'OpenAI Python SDK 通过 `extra_body` 传递 `min_tokens`。\n\n'
-    f'### `{VISION_CHAT_MODEL}` · 文本与多图\n\n'
+    f'### {VISION_NAMES} · 文本与多图\n\n'
     '- 为兼容 OpenAI Chat Completions 的消息格式，只允许在 `user` 消息中放图片。'
     '如果 `assistant` 历史消息需要带图，请改用 `POST /maas/v1/responses`，将图片作为 `input_image` 传入。\n'
     '- 在 `messages[].content` 中按顺序放 `text` 和 `image_url`，图片使用 `image_url.url` 内嵌 JPEG/PNG。每次最多 60 张，解码后合计 10 MiB，请求体默认 20 MiB。\n'
@@ -1550,6 +1551,7 @@ def color_image(color):
 text_input = {'model': TEXT_MODEL, 'input': sum_prompt, 'max_output_tokens': 64, 'temperature': 0}
 vision_input = {'model': LISTED_VISION_MODELS[0], 'input': sum_prompt, 'max_output_tokens': 32, 'temperature': 0}
 response_examples = {
+    'visionNVFP4': {'summary': f'{NVFP4_ID} 非流式文本', 'value': {**vision_input, 'model': NVFP4_ID}},
     'text': {'summary': f'{TEXT_MODEL} 非流式文本', 'value': text_input},
     'textHistory': {'summary': f'{TEXT_MODEL} 用 instructions 和消息历史继续对话', 'value': {
         'model': TEXT_MODEL, 'instructions': '只回答数字。', 'input': [
@@ -1614,6 +1616,8 @@ chat_vision = {
                    'properties': {'first': {'type': 'string'}, 'second': {'type': 'string'}},
                    'required': ['first', 'second']}}},
 }
+chat_examples['visionNVFP4'] = {'summary': f'{NVFP4_ID} 多图输入，按指定格式生成 JSON',
+                                'value': {**chat_vision, 'model': NVFP4_ID}}
 chat_examples['visionChat'] = {'summary': f'{VISION_CHAT_MODEL} Chat 多图输入，按指定格式生成 JSON', 'value': chat_vision}
 chat_examples['visionChatStream'] = {
     'summary': f'{VISION_CHAT_MODEL} Chat 多图输入，流式返回 JSON 和用量',
@@ -1627,7 +1631,7 @@ add(
     f'{TEXT_LIMITS}'
     '- 响应字段 `max_output_tokens` 可回显有效上限。实测输入 2047 token，默认上限缩至 1，'
     '生成 1 个 token 后返回 `incomplete`，原因为 `max_output_tokens`。实际生成量见 `usage.output_tokens`。\n\n'
-    f'### `{VISION_CHAT_MODEL}` · 文本与多图\n\n'
+    f'### {VISION_NAMES} · 文本与多图\n\n'
     '- `input` 传消息数组时可省略 `user` 消息。只有 `user` 和 `assistant` 消息可含图片，`system` 和 `developer` 仅接受文本。'
     '违反角色限制时 MaaS 在派发前返回 `422 SYNC_INPUT`，`error.param=input`。\n'
     '- 若只要求 JSON 对象，传 `"text":{"format":{"type":"json_object"}}`，在提示词中要求 JSON。'
@@ -2355,7 +2359,7 @@ doc = {
             '以下路径省略了 `/maas/v1` 前缀。模型名和兼容名共用同一授权。'
             f'下文的生成模型为 {GENERATION_MODELS}。请求时将对应的完整 ID 填入 `model`。\n\n'
             '文本和多模态生成的响应示例用于说明字段和读取方式，标识、时间、用量、性能数据和分片仅作示意。\n\n'
-            f'### 多模态生成 · `{VISION_CHAT_MODEL}`\n\n'
+            f'### 多模态生成 · {VISION_NAMES}\n\n'
             '两个接口都支持多图输入，按指定格式生成 JSON。每次请求最多支持 60 张图片，'
             '所有图片经 Base64 解码后的文件大小合计不能超过 10 MiB。双图示例依次使用蓝色和红色图片。\n\n'
             '- `POST /responses` 选 `visionSchema` 查看多图输入示例，选 `stream` 查看流式生成文本的示例。\n'
@@ -2391,7 +2395,7 @@ doc = {
             '```\n\n'
             '创建任务时，内嵌 Base64、传入文件 URL 或引用 `artifact_id` 均适用同一上限。通过 URL 下载或通过 ID 引用的文件另按下方文件大小限制计算。\n\n'
             '### 2. 图片大小和像素限制\n\n'
-            f'- {VISION_CHAT_MODEL} 的 Chat 和 Responses 逐张检查图片，宽 × 高最多 `{Q4_K_XL_MAX_PIXELS:,}` 像素。'
+            f'- {VISION_NAMES} 的 Chat 和 Responses 逐张检查图片，宽 × 高最多 `{VISION_CHAT_MAX_PIXELS:,}` 像素。'
             '任一张超限，整次请求返回 `413 IMAGE_PIXELS`。请先缩小该图的宽高。\n'
             '- 异步任务的 PNG、JPEG 图片默认最多 `10 MiB`（10,485,760 字节），宽 × 高不得超过 `20,000,000` 像素。\n'
             '- 内嵌 Base64 按解码后的大小计算，同时须满足 JSON 请求体限制。\n'

@@ -1,4 +1,4 @@
-"""Pre-enroll a diskless GPUStack v2.2.3 Docker worker through MaaS."""
+"""Pre-enroll a diskless GPUStack Docker worker through MaaS."""
 
 from hmac import compare_digest
 import logging
@@ -116,7 +116,7 @@ class WorkerEnrollmentPlugin(Plugin):
         if cluster_scope is None and key_file is None and handoff_mode == "off":
             return
         try:
-            if cluster_scope is None or key_file is None or __version__.removeprefix("v") != "2.2.3":
+            if cluster_scope is None or key_file is None or __version__.removeprefix("v") not in {"2.2.3", "2.3.1"}:
                 raise ValueError("Invalid enrollment configuration")
             cluster_id = int(cluster_scope)
             key = Path(key_file).read_bytes().strip()

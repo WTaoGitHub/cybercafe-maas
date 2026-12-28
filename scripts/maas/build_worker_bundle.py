@@ -9,7 +9,7 @@ LEGACY_TRUST_FILES = (
 )
 SOURCES=[
  'maas_bootstrap/__init__.py','maas_bootstrap/client.py','maas_bootstrap/storage.py','maas_bootstrap/nfs.py','maas_bootstrap/registry.py','maas_bootstrap/handoff.py','maas_bootstrap/worker.py','maas_bootstrap/cli.py',
- 'maas_bootstrap/execution.py','maas_bootstrap/worker_limits.py',
+ 'maas_bootstrap/execution.py','maas_bootstrap/worker_limits.py','maas_bootstrap/signed_update.py',
  'maas_bootstrap/delivery.py','maas_bootstrap/enrollment.py','maas_bootstrap/startup.py','maas_bootstrap/clone_boundary.py',
  'maas_bootstrap/shutdown_auth.py','maas_bootstrap/shutdown_events.py',
  'maas_bootstrap/service.py','maas_bootstrap/publisher.py',

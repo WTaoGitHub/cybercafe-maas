@@ -7,8 +7,8 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_valida
 from .errors import ServiceError
 from .model_ids import external_model_id
 from .responses_connector import (DEFAULT_OUTPUT_TOKENS, TEXT_OUTPUT_TOKENS,
-                                  TEXT_MODEL, VISION_CHAT_MODEL, JsonObjectFormat, SamplingSeed,
-                                  SchemaSpec, TextFormat, check_schema, validate_inline_images)
+                                  TEXT_MODEL, VISION_CHAT_MODEL, NVFP4_MODEL, JsonObjectFormat,
+                                  SamplingSeed, SchemaSpec, TextFormat, check_schema, validate_inline_images)
 
 
 CHAT_DRIVER = 'gpustack.chat'
@@ -104,7 +104,7 @@ class ChatSchemaFormat(ChatModel):
 
 
 class VisionChatRequest(ChatOptions):
-    model: Literal[VISION_CHAT_MODEL]
+    model: Literal[VISION_CHAT_MODEL, NVFP4_MODEL]
     messages: Annotated[list[VisionMessage], Field(min_length=1, max_length=128)]
     max_tokens: VisionOutputTokens | None = None
     max_completion_tokens: VisionOutputTokens | None = None

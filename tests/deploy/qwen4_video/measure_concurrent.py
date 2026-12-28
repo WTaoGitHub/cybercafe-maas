@@ -11,14 +11,16 @@ from urllib.parse import urlsplit
 
 import requests
 
-from measure_responses import measure
+from measure_responses import INPUTS_150_SHA256, measure
 from probe_nfs import read_bytes
 
 
-def run(folder, output, workers, count, endpoint, key):
-    output.mkdir(mode=0o700)
+def run(folder, output, workers, count, endpoint, key, *, nvfp4=False):
     inputs = [(folder / f"{i}.json").read_bytes() for i in range(count)]
     signature = hashlib.sha256("".join(hashlib.sha256(b).hexdigest() for b in inputs).encode()).hexdigest()
+    if nvfp4 and (count != 150 or signature != INPUTS_150_SHA256):
+        raise ValueError("NVFP4 requires the original 150-window dataset in order")
+    output.mkdir(mode=0o700)
     print("inputs", signature, flush=True)
     lock = threading.Lock()
     stopped = threading.Event()
@@ -37,7 +39,8 @@ def run(folder, output, workers, count, endpoint, key):
                     return
                 i, payload = task
                 try:
-                    row = measure(client, endpoint, payload, i, output, idle=False)
+                    row = measure(client, endpoint, payload, i, output, idle=False,
+                                  nvfp4=nvfp4, full_batch=nvfp4)
                     # Overlapping per-request server counters would count reads multiple times.
                     del row["nfs_read_bytes"], row["idle_bytes"]
                     with lock:
@@ -82,6 +85,7 @@ def main():
     p.add_argument("output", type=Path)
     p.add_argument("--workers", type=int, required=True, choices=(1, 2, 4, 8))
     p.add_argument("--count", type=int, default=30)
+    p.add_argument("--nvfp4", action="store_true", help="Replay the verified 150-window batch on the NVFP4 5070 route")
     args = p.parse_args()
     endpoint = os.environ["GPUSTACK_URL"].rstrip("/") + "/v1/responses"
     url = urlsplit(endpoint)
@@ -90,7 +94,7 @@ def main():
     if args.count < args.workers:
         p.error("Provide at least one request for each worker")
     key = Path(os.environ["GPUSTACK_KEY_FILE"]).read_text().strip()
-    run(args.folder, args.output, args.workers, args.count, endpoint, key)
+    run(args.folder, args.output, args.workers, args.count, endpoint, key, nvfp4=args.nvfp4)
 
 
 if __name__ == "__main__":

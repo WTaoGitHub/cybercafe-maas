@@ -5,6 +5,7 @@ import logging
 import math
 import os
 from pathlib import Path
+from types import SimpleNamespace
 import time
 import json
 from urllib.error import HTTPError, URLError
@@ -12,9 +13,10 @@ from urllib.error import HTTPError, URLError
 from maas_replica_apply import LocalManagement, ManagementConnectUnavailable
 from maas_replica_execution import Action, Executor, PendingWrite, WriteNotSent, inflight, validate_action
 from maas_replica_native import NativeAdapter
+from maas_replica_planner import placement_issue
 from maas_replica_policy import integer
 from maas_replica_pressure import PressureGate
-from .replica_apply import model_settings
+from .replica_apply import serializer_for
 from .replica_state import ControlState
 from .replica_native_proof import approved as native_pending_removal_approved
 
@@ -133,20 +135,23 @@ class ReconcileWriter:
             if action.after < action.before and observer.pending_control is not None:
                 observer.pending_control.confirm(action, await adapter.read())
 
-        adapter = NativeAdapter(self.request, revision=policy.revision, cluster_id=self.cluster,
-                                owner_id=policy.owner, model_ids=policy.models,
-                                grow_only=False, serializer=model_settings)
-        if self.journal.read() is not None:
-            # Read-only recovery remains possible while paused/Observe; never resubmit.
-            if (await self.request('GET', '/version')).get('version') != 'v2.2.3':
-                raise ValueError('Unapproved GPUStack version')
-            return await Executor(self.journal, adapter.read, adapter.write,
-                                  on_confirm=confirm, read_timeout=12).recover()
-        if policy.execution.get('mode') != 'apply':
+        pending = self.journal.read()
+        if pending is None and policy.execution.get('mode') != 'apply':
             return 'observe'
         view = observer.view
-        if view is None or not view['stable']:
+        if pending is None and (view is None or not view['stable']):
             return 'waiting_for_stable_snapshot'
+        version = (await self.request('GET', '/version')).get('version')
+        serialize = serializer_for(version)
+        adapter = NativeAdapter(self.request, revision=policy.revision, cluster_id=self.cluster,
+                                owner_id=policy.owner, model_ids=policy.models,
+                                grow_only=False, serializer=serialize)
+        if pending is not None:
+            # Read-only recovery remains possible while paused/Observe; never resubmit.
+            return await Executor(self.journal, adapter.read, adapter.write,
+                                  on_confirm=confirm, read_timeout=12).recover()
+        for row in view['models'].values():
+            serialize(row)
         reason = self.state.check(policy, view['models'])
         if reason != 'adopted':
             return reason
@@ -168,13 +173,14 @@ class ReconcileWriter:
             states = {row['state'] for row in plan.get('pending_control', {}).values()}
             return ('pending_observation' if states & {'observing', 'reanalyzing'} else
                     'pending_hold' if states & {'holding', 'holding_minimum'} else 'idle')
-        version = await self.request('GET', '/version')
-        if version.get('version') != 'v2.2.3':
-            raise ValueError('Unapproved GPUStack version')
 
         async def checked_request(method, path, body=None):
-            if method == 'GET' and action.after < action.before and path == f'/v2/models/{action.model_id}':
-                return await downscale_preflight(self.request, path)
+            if method == 'GET' and path == f'/v2/models/{action.model_id}':
+                row = (await downscale_preflight(self.request, path) if action.after < action.before
+                       else await self.request(method, path, body))
+                if placement_issue(SimpleNamespace(**row)):
+                    raise WriteNotSent('deployment_changed_before_dispatch')
+                return row
             if method == 'PUT':
                 # The native API requires ModelUpdate settings. Enforce that
                 # every echoed setting is from this fresh snapshot and that
@@ -182,7 +188,7 @@ class ReconcileWriter:
                 expected_row = view['models'].get(action.model_id)
                 if (path != f'/v2/models/{action.model_id}' or not isinstance(body, dict)
                         or type(body.get('replicas')) is not int or body['replicas'] != action.after
-                        or body != {**model_settings(expected_row), 'replicas': action.after}):
+                        or body != {**serialize(expected_row), 'replicas': action.after}):
                     raise WriteNotSent('non_replica_update_rejected')
                 try:
                     unchanged = refresh() is policy
@@ -259,7 +265,7 @@ class ReconcileWriter:
         def proof_for(ident):
             return native_pending_removal_approved(self.native_proof, getattr(self.request, 'url', ''),
                     view['models'][ident], [r for r in view['instances'].values() if r['model_id'] == ident],
-                    pending_offline_ids=snapshot.deployments[ident].pending_offline_ids)
+                    version=version, pending_offline_ids=snapshot.deployments[ident].pending_offline_ids)
 
         action = None; pending_contraction = False; missing_proof = False
         waiting_for_retry = False

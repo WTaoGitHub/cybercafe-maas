@@ -207,6 +207,10 @@ class ChatStreamResponse(SyncStreamResponse):
                     break
                 self.deadline.progress(choice['delta'].get('content'), asyncio.get_running_loop().time())
                 terminal_choice = choice.get('finish_reason') is not None
+                if self.trace is not None:
+                    self.trace.delta(choice['delta'].get('content'))
+                    if terminal_choice:
+                        self.trace.finish_text(choice['finish_reason'])
                 yield sse_event(frame)
         except ServiceError as exc:
             error = exc.code

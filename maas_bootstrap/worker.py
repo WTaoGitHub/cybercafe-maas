@@ -50,6 +50,35 @@ def guard_clone_host():
         raise BootstrapError('LINUX_ROOT_REQUIRED')
 
 
+def ensure_worker_image(settings, envelope):
+    """Called after verification of the signed release and the native server."""
+    manifest = envelope['manifest']
+    image = manifest['worker_image_digest']
+    inspect = ['docker', 'image', 'inspect', image]
+    data = run(inspect, optional=True)
+    if data is None and manifest.get('worker_image_pull_policy') == 'IfNotPresent':
+        access = registry.validate(settings, envelope)
+        registry.prepare(settings, envelope)
+        try:
+            result = subprocess.run(
+                ['docker', '--config', access['auth_dir'], 'pull', '--quiet', '--platform=linux/amd64', image],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=420)
+        except subprocess.TimeoutExpired:
+            raise BootstrapError('WORKER_IMAGE_PULL_TIMEOUT') from None
+        except OSError:
+            raise BootstrapError('WORKER_IMAGE_PULL_FAILED') from None
+        if result.returncode:
+            raise BootstrapError('WORKER_IMAGE_PULL_FAILED')
+        data = run(inspect, optional=True)
+    if data is None:
+        raise BootstrapError('PINNED_WORKER_IMAGE_UNAVAILABLE')
+    row = json.loads(data)[0]
+    if image not in (row.get('RepoDigests') or []):
+        raise BootstrapError('WORKER_IMAGE_DIGEST_MISMATCH')
+    if 'worker_image_pull_policy' in manifest and (row.get('Os'), row.get('Architecture')) != ('linux', 'amd64'):
+        raise BootstrapError('WORKER_IMAGE_PLATFORM_MISMATCH')
+
+
 class NativeDockerWorker:
     def guard(self):guard_clone_host()
 
@@ -122,11 +151,6 @@ class NativeDockerWorker:
         lines=gpu.splitlines()
         if len(lines)!=1 or not lines[0].split(',')[0].strip().startswith('GPU-'):
             raise BootstrapError('SINGLE_GPU_REQUIRED')
-        image=envelope['manifest']['worker_image_digest']
-        data=run(['docker','image','inspect',image],optional=True)
-        if data is None:raise BootstrapError('PINNED_WORKER_IMAGE_UNAVAILABLE')
-        image_row=json.loads(data)[0]
-        if image not in (image_row.get('RepoDigests') or []):raise BootstrapError('WORKER_IMAGE_DIGEST_MISMATCH')
         ids=run(['docker','ps','-aq']).split()
         if ids:
             for c in json.loads(run(['docker','inspect',*ids])):
@@ -143,8 +167,11 @@ class NativeDockerWorker:
         if envelope['manifest']['worker_name_policy']==DISKLESS_POLICY:
             try:
                 with https_opener(settings).open(envelope['manifest']['server_url']+'/version',timeout=3) as response:
-                    if json.loads(response.read(1024)).get('version')!='v2.2.3':raise ValueError()
+                    version=json.loads(response.read(1024)).get('version')
             except (OSError,ValueError,AttributeError):raise BootstrapError('NATIVE_TLS_PREFLIGHT_FAILED') from None
+            if version!=envelope['manifest']['gpustack_version']:
+                raise BootstrapError('NATIVE_VERSION_MISMATCH')
+        ensure_worker_image(settings, envelope)
         return lines[0].split(',')[0].strip()
 
     def check_diskless_storage(self,settings):
@@ -164,7 +191,7 @@ class NativeDockerWorker:
              '--label',LABEL+'.fingerprint='+metadata['fingerprint'],
              '--label',LABEL+'.layout-version='+layout['version'],
              '--label',LABEL+'.layout-sha256='+layout['sha256'],
-             '--restart=no','--privileged','--gpus','all','--network','host',
+             '--pull=never','--restart=no','--privileged','--gpus','all','--network','host',
              '--ulimit','nofile=65535:65535','--env-file',str(env_file)]
         for key,value in layout['env'].items():args+=['--env',key+'='+value]
         if identity.get('session_id'):
@@ -187,6 +214,8 @@ class NativeDockerWorker:
 
     def registered(self,settings,envelope,identity):
         data=Path(settings.data['worker_data_dir'])
+        if identity.get('worker_name_policy') == DISKLESS_POLICY:
+            secure_worker_bind(settings, identity)
         if not data.exists() or data.stat().st_mode&0o077:return None
         try:
             # Native GPUStack may create mode644 files; directory700 protects their contents.
@@ -287,6 +316,30 @@ def write_env(path,envelope,identity,permit=None):
         if os.path.exists(tmp):os.unlink(tmp)
 
 
+def secure_worker_bind(settings, identity):
+    """2.3.1 sets 0711 for embedded Postgres. This bind is Worker-only."""
+    root = Path(settings.data['state_dir'])
+    data = Path(settings.data['worker_data_dir'])
+    if data != root/'gpustack-worker' or not data.exists():
+        return
+    if data.resolve() != data or not root.is_absolute():
+        raise BootstrapError('NATIVE_DIRECTORY_UNTRUSTED')
+    parent = root.lstat()
+    if parent.st_uid != os.geteuid() or parent.st_mode & 0o077:
+        raise BootstrapError('NATIVE_DIRECTORY_UNTRUSTED')
+    fd = os.open(data, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        st = os.fstat(fd)
+        if st.st_uid != os.geteuid():
+            raise BootstrapError('NATIVE_DIRECTORY_UNTRUSTED')
+        if stat.S_IMODE(st.st_mode) == 0o711:
+            if read_file(data/'external_id', secret=True) != handoff.gpu_uuid(identity['gpu_uuid']).encode():
+                raise BootstrapError('LOCAL_IDENTITY_INVALID')
+            os.fchmod(fd, 0o700)
+    finally:
+        os.close(fd)
+
+
 def private_native_directory(settings):
     data=Path(settings.data['worker_data_dir'])
     if data.resolve()!=data:raise BootstrapError('NATIVE_DIRECTORY_UNTRUSTED')
@@ -306,10 +359,14 @@ def start_worker(runtime, settings, manifest):
 
 def start_diskless(runtime,state,settings,envelope,metadata,target,current,gpu,permit_fetcher):
     gpu=handoff.gpu_uuid(gpu)
+    stored=state.read('identity.json')
+    if (current and current['running'] and stored and stored.get('gpu_uuid') == gpu
+            and stored.get('session_id') == current.get('session_id')
+            and stored.get('fingerprint') == metadata['fingerprint']):
+        secure_worker_bind(settings, stored)
     runtime.check_diskless_storage(settings)
     data=private_native_directory(settings)
     external=data/'external_id'
-    stored=state.read('identity.json')
     cluster=metadata['cluster_id']
     if stored is not None:
         if (stored.get('worker_name_policy')!=DISKLESS_POLICY or stored.get('gpu_uuid')!=gpu
@@ -362,54 +419,83 @@ def apply(settings,trigger='manual',fetcher=None,backend=None,timeout=30,sleeper
     if trigger not in ('boot','manual'):raise BootstrapError('TRIGGER_INVALID')
     runtime=backend or NativeDockerWorker();runtime.guard()
     state=LocalState(settings.data['state_dir'])
-    with state.lock():
+    with state.lock() as lock_fd:
         try:
             envelope=(fetcher or HTTPSConfigFetcher()).fetch(settings)
             metadata=ReleaseVerifier().verify(settings,envelope)
             current=runtime.inspect()
-            was_running=bool(current and current['running'])
             applied=state.read('applied.json')
             if applied and applied['cluster_id']!=metadata['cluster_id']:
                 raise BootstrapError('NATIVE_CLUSTER_CHANGE_REQUIRES_REPROVISION')
             if current and current['fingerprint']!=metadata['fingerprint']:
                 # Includes stopped containers: require operator maintenance/removal, never rm implicitly.
                 raise BootstrapError('NEEDS_MAINTENANCE')
-            layout_info=runtime.validate_layout(settings,envelope,current) or {}
-            if 'model_nfs' in envelope['manifest']:
-                storage.prepare(settings,manifest=envelope['manifest'])
-            gpu=runtime.check_environment(settings,envelope)
-            target=state.prepare(envelope,metadata)
-            shutdown_credential=None
-            if envelope['manifest']['worker_name_policy']==DISKLESS_POLICY:
-                identity,shutdown_credential=start_diskless(runtime,state,settings,envelope,metadata,target,current,gpu,
-                                                            permit_fetcher or handoff.WorkerStartFetcher())
-            else:
-                identity=identity_for(state,settings,metadata['cluster_id'])
-                if current is None:
-                    env=target.parent/'worker.env';write_env(env,envelope,identity)
-                    runtime.create(settings,envelope,metadata,identity,env)
-                    # Recover a start failure using this owned container, not another docker create.
-                    start_worker(runtime,settings,envelope['manifest'])
-                elif not current['running']:
-                    start_worker(runtime,settings,envelope['manifest'])
-            deadline=time.monotonic()+timeout
-            while True:
-                registration=runtime.registered(settings,envelope,identity)
-                if registration:break
-                if time.monotonic()>=deadline:raise BootstrapError('REGISTRATION_UNCONFIRMED')
-                sleeper(min(1,max(0,deadline-time.monotonic())))
-            code='UNCHANGED' if was_running and applied and applied['fingerprint']==metadata['fingerprint'] else 'APPLIED'
-            result={'code':code,'trigger':trigger,**metadata,**registration,**layout_info}
-            if identity.get('session_id'):result.update(session_id=identity['session_id'],gpu_uuid=identity['gpu_uuid'])
-            if settings.data.get('shutdown_events') is not None:
-                try:
-                    from .shutdown_events import prepare as prepare_shutdown
-                    result['shutdown_event']=prepare_shutdown(settings,identity,shutdown_credential)['code']
-                except Exception:
-                    result['shutdown_event']='SHUTDOWN_EVENT_PREPARE_UNAVAILABLE'
-            atomic_json(state.root/'applied.json',result)
-            atomic_json(state.root/'last-result.json',result)
-            return result
+            if settings.data.get('bootstrap_update_public_key_file'):
+                from .signed_update import check_sequence, launch
+                package = envelope['manifest'].get('bootstrap_update')
+                check_sequence(state.read('bootstrap-code.json'), package)
+                if package is not None:
+                    job = dict(settings=dict(data=settings.data, base=settings.base), trigger=trigger,
+                               envelope=envelope, metadata=metadata, current=current, applied=applied, timeout=timeout)
+                    launch(state, package, lock_fd, job)
+                    result = state.read('applied.json')
+                    if (not result or result.get('fingerprint') != metadata['fingerprint']
+                            or result.get('code') not in ('APPLIED', 'UNCHANGED')):
+                        raise BootstrapError('BOOTSTRAP_UPDATE_START_FAILED')
+                    atomic_json(state.root/'bootstrap-code.json', {k: package[k] for k in ('sequence','sha256')})
+                    return result
+            return apply_verified(settings, state, runtime, trigger, envelope, metadata, current,
+                                  applied, timeout, sleeper, permit_fetcher)
         except BootstrapError as e:
             atomic_json(state.root/'last-result.json',{'code':e.code,'trigger':trigger})
             raise
+
+
+def apply_verified(settings, state, runtime, trigger, envelope, metadata, current, applied,
+                   timeout=30, sleeper=time.sleep, permit_fetcher=None):
+    """Worker implementation entered under the fixed launcher's lock and verified configuration."""
+    was_running = bool(current and current['running'])
+    # Existing layouts must match before any preparation. A fresh clone
+    # needs the image first because its defaults determine the layout.
+    if current:
+        layout_info=runtime.validate_layout(settings,envelope,current) or {}
+    if 'model_nfs' in envelope['manifest']:
+        storage.prepare(settings,manifest=envelope['manifest'])
+    gpu=runtime.check_environment(settings,envelope)
+    if not current:
+        layout_info=runtime.validate_layout(settings,envelope,current) or {}
+    target=state.prepare(envelope,metadata)
+    shutdown_credential=None
+    if envelope['manifest']['worker_name_policy']==DISKLESS_POLICY:
+        identity,shutdown_credential=start_diskless(runtime,state,settings,envelope,metadata,target,current,gpu,
+                                                    permit_fetcher or handoff.WorkerStartFetcher())
+    else:
+        identity=identity_for(state,settings,metadata['cluster_id'])
+        if current is None:
+            env=target.parent/'worker.env';write_env(env,envelope,identity)
+            runtime.create(settings,envelope,metadata,identity,env)
+            # Recover a start failure using this owned container, not another docker create.
+            start_worker(runtime,settings,envelope['manifest'])
+        elif not current['running']:
+            start_worker(runtime,settings,envelope['manifest'])
+    deadline=time.monotonic()+timeout
+    while True:
+        registration=runtime.registered(settings,envelope,identity)
+        if registration:break
+        if time.monotonic()>=deadline:raise BootstrapError('REGISTRATION_UNCONFIRMED')
+        sleeper(min(1,max(0,deadline-time.monotonic())))
+    code='UNCHANGED' if was_running and applied and applied['fingerprint']==metadata['fingerprint'] else 'APPLIED'
+    result={'code':code,'trigger':trigger,**metadata,**registration,**layout_info}
+    if identity.get('session_id'):result.update(session_id=identity['session_id'],gpu_uuid=identity['gpu_uuid'])
+    if settings.data.get('shutdown_events') is not None:
+        try:
+            from .shutdown_events import prepare as prepare_shutdown
+            result['shutdown_event']=prepare_shutdown(settings,identity,shutdown_credential)['code']
+        except Exception:
+            result['shutdown_event']='SHUTDOWN_EVENT_PREPARE_UNAVAILABLE'
+    if 'bootstrap_update' in envelope['manifest']:
+        package = envelope['manifest']['bootstrap_update']
+        result['bootstrap_sequence'] = package['sequence']
+    atomic_json(state.root/'applied.json',result)
+    atomic_json(state.root/'last-result.json',result)
+    return result

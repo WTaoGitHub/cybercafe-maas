@@ -14,7 +14,8 @@ from maas_platform.consumer_ocr import AsyncConsumerOCRRequest
 from maas_platform.errors import ServiceError
 from maas_platform.metering import UsageType, tokens_from_response
 from maas_platform.model_ids import external_model_id, external_record, input_model_id
-from maas_platform.responses_connector import RESPONSES_DRIVER, TEXT_MODEL, response_metering_success, response_output
+from maas_platform.responses_connector import (NVFP4_MODEL, RESPONSES_DRIVER, TEXT_MODEL,
+                                               response_metering_success, response_output)
 from maas_platform.schemas import TaskDetail
 from scripts.api.validate_openapi import (
     check_schema_keywords, edge_allows, resolve, validate_chat_stream, validate_qwen_request, validate_response_example,
@@ -24,6 +25,7 @@ from scripts.api.validate_openapi import (
 
 TEXT_ID = external_model_id(TEXT_MODEL)
 VISION_ID = external_model_id(VISION_CHAT_MODEL)
+NVFP4_ID = external_model_id(NVFP4_MODEL)
 
 
 def test_task_detail_schema_matches_runtime_envelope():
@@ -236,19 +238,20 @@ def test_customer_docs_only_advertise_listed_qwen_models():
     for name in ('openapi.json', 'openapi.yaml', 'README.md', 'RESPONSES.md', 'MULTIMODAL.md', 'OPENAPI.md', 'TEXT.md'):
         assert 'qwen4-35b-a3b-ud-iq4-xs' not in (docs / name).read_text(), name
     spec = json.loads((docs / 'openapi.json').read_text())
-    expected = {TEXT_ID, VISION_ID}
+    expected = {TEXT_ID, VISION_ID, NVFP4_ID}
     schemas = spec['components']['schemas']
     for schema in ('ChatResponse', 'ChatCompletionChunk', 'ModelResponse', 'ResponseInProgressSnapshot'):
         assert set(schemas[schema]['properties']['model']['enum']) == expected
-    assert set(schemas['ResponsesRequest']['properties']['model']['enum']) == expected | {TEXT_MODEL, VISION_CHAT_MODEL}
-    for schema, internal in (('TextChatRequest', TEXT_MODEL), ('VisionChatRequest', VISION_CHAT_MODEL)):
-        assert set(schemas[schema]['properties']['model']['enum']) == {internal, external_model_id(internal)}
+    assert set(schemas['ResponsesRequest']['properties']['model']['enum']) == expected | {TEXT_MODEL, VISION_CHAT_MODEL, NVFP4_MODEL}
+    assert set(schemas['TextChatRequest']['properties']['model']['enum']) == {TEXT_MODEL, TEXT_ID}
+    assert set(schemas['VisionChatRequest']['properties']['model']['enum']) == {
+        VISION_CHAT_MODEL, VISION_ID, NVFP4_MODEL, NVFP4_ID}
     examples = spec['paths']['/maas/v1/responses']['post']['requestBody']['content']['application/json']['examples']
     assert {e['value']['model'] for e in examples.values()} == expected
     receipt_model = Draft202012Validator(schemas['TextChatUsage']['properties']['model'])
-    for name in (TEXT_ID, VISION_ID, 'historical-model'):
+    for name in (TEXT_ID, VISION_ID, NVFP4_ID, 'historical-model'):
         receipt_model.validate(name)
-    for name in (TEXT_MODEL, VISION_CHAT_MODEL):
+    for name in (TEXT_MODEL, VISION_CHAT_MODEL, NVFP4_MODEL):
         assert not receipt_model.is_valid(name)
 
 
@@ -503,14 +506,14 @@ def qwen_requests():
         media = spec['paths'][path]['post']['requestBody']['content']['application/json']
         validator = Draft202012Validator({'components': spec['components'], **media['schema']})
         examples = {name: ex['value'] for name, ex in media['examples'].items()
-                    if ex['value']['model'] in (TEXT_ID, VISION_ID)}
+                    if ex['value']['model'] in (TEXT_ID, VISION_ID, NVFP4_ID)}
         contracts[path] = validator, examples
     return contracts
 
 
 def test_qwen_request_examples(qwen_requests):
     for path, (validator, examples) in qwen_requests.items():
-        assert len(examples) == (10 if path == CHAT else 11)
+        assert len(examples) == (11 if path == CHAT else 12)
         assert examples['visionSeed']['seed'] == 42
         assert not validator.is_valid({**examples['visionText'], 'model': 'Qwen4-35B-A3B-Lite'})
         for name, body in examples.items():
