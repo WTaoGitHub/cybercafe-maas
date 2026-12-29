@@ -258,3 +258,48 @@ def test_timeout_upgrade_reuses_verified_deployment_and_rebuilds_details(tmp_pat
     assert detail.limits.execution_timeout_seconds == 300
     for endpoint in detail.endpoints.values():
         assert endpoint.streaming_timeouts.model_dump() == {'first_output_seconds': 120, 'idle_seconds': 90}
+
+
+def test_replace_in_place_and_independent_add_then_rollback(tmp_path):
+    old = publish(tmp_path, {QWEN: GEN}, {QWEN: record()}, '--add', QWEN)
+    updated = dict(GEN, revision='p6')
+    proof = record(model=updated, context=49152, weights='b' * 64, quantization='q4-k-xl',
+                   backend_parameters=['--max-context', '49152', '--prefill', '7680'])
+    current = publish(tmp_path, {QWEN: updated, PP: OCR}, {QWEN: proof, PP: record(PP, OCR)},
+                      '--replace', QWEN, '--add', PP)
+    assert current['changes']['replace'] == [QWEN] and current['changes']['add'] == [PP]
+    assert not current['changes']['upgrade']
+    assert all(current['names'][n] == claim for n, claim in old['names'].items()
+               if claim['owner'] == QWEN)
+    assert load(tmp_path).models[QWEN].limits.context_window_tokens == 49152
+    assert read_object(tmp_path / 'current/release.json')['deployments'][QWEN] == proof
+    with pytest.raises(ValueError, match='new logical key'):
+        publish(tmp_path, {QWEN: GEN, PP: OCR}, {QWEN: record()}, '--upgrade', QWEN)
+    restored = publish(tmp_path, None, None, '--rollback', old['candidate'])
+    assert restored['capabilities_sha256'] == old['capabilities_sha256']
+    assert load(tmp_path).models[QWEN].limits.context_window_tokens == 33792
+    assert PP in read_object(tmp_path / 'current/release.json')['deployments']
+    publish(tmp_path, None, None, '--rollback', current['candidate'])
+    assert load(tmp_path).models[QWEN].limits.context_window_tokens == 49152
+
+
+def test_replace_requires_current_service_revision_and_matching_evidence(tmp_path):
+    updated = dict(GEN, revision='p6')
+    proof = record(model=updated, context=49152)
+    with pytest.raises(ValueError, match='active verified'):
+        publish(tmp_path, {QWEN: updated}, {QWEN: proof}, '--replace', QWEN)
+    initial = publish(tmp_path, {QWEN: GEN}, {QWEN: record()}, '--add', QWEN)
+    for model, evidence, message in (
+        (GEN, proof, 'new revision'), (updated, None, 'new deployment evidence'),
+        (updated, record(), 'stale deployment'),
+        (updated, record(model=updated, context={}), 'reduce or discard'),
+        (updated, record(model=updated, context=2048), 'reduce or discard'),
+    ):
+        with pytest.raises(ValueError, match=message):
+            publish(tmp_path, {QWEN: model}, {QWEN: evidence} if evidence else None, '--replace', QWEN)
+    with pytest.raises(ValueError, match='operation mismatch'):
+        publish(tmp_path, {QWEN: updated}, {QWEN: proof}, '--replace', QWEN, '--upgrade', QWEN)
+    assert (tmp_path / 'current').resolve().name == initial['candidate']
+    publish(tmp_path, {}, None, '--retire', QWEN)
+    with pytest.raises(ValueError, match='active verified'):
+        publish(tmp_path, {QWEN: updated}, {QWEN: proof}, '--replace', QWEN)

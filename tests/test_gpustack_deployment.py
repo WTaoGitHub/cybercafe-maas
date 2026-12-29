@@ -259,7 +259,7 @@ class DeploymentTest(unittest.TestCase):
         self.assertEqual(model["worker_selector"], {"gpu-model": "4080-super"})
         self.assertIsNone(model["gpu_selector"])
         self.assertEqual(model["access_policy"], "authed")
-        candidate = maas["catalog"][name + "-p6"]
+        candidate = maas["catalog"][name]
         self.assertEqual(candidate["upstream_model"], name)
         self.assertEqual(candidate["revision"], f"{name}-basalt-{version}")
         params = model["backend_parameters"]

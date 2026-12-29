@@ -17,7 +17,7 @@ from maas_platform.model_ids import (
 from maas_platform.model_snapshot import build_snapshot, load_snapshot
 from scripts.maas.accept_model import source_digest
 
-ACTIONS = ('add', 'upgrade', 'retire', 'restore')
+ACTIONS = ('add', 'replace', 'upgrade', 'retire', 'restore')
 
 
 def release_path(root, revision):
@@ -153,7 +153,7 @@ def changes(previous, previous_names, catalog, history):
     }
 
 
-def merge_evidence(deployments, key, entry, *, historical=False):
+def validate_evidence(key, entry):
     fields = {'source_sha256', 'fixed_sha256', 'context_window_tokens', 'verified_at'}
     if (not valid_model_id(key) or not isinstance(entry, dict) or entry.keys() != fields
             or any(not isinstance(entry[k], str) or not re.fullmatch('[a-f0-9]{64}', entry[k])
@@ -163,12 +163,20 @@ def merge_evidence(deployments, key, entry, *, historical=False):
     context = entry['context_window_tokens']
     if context is not None and (type(context) is not int or context <= 0):
         raise ValueError(f'{key}: invalid verified context')
+
+
+def merge_evidence(deployments, key, entry, *, historical=False, replace=False):
+    validate_evidence(key, entry)
+    context = entry['context_window_tokens']
     old = deployments.get(key)
     if old:
         previous = old['context_window_tokens']
-        if (old['fixed_sha256'] != entry['fixed_sha256']
+        if replace:
+            if previous is not None and (context is None or context < previous):
+                raise ValueError(f'{key}: replacement cannot reduce or discard verified context')
+        elif (old['fixed_sha256'] != entry['fixed_sha256']
                 or (previous is not None and context is not None and previous != context)):
-            raise ValueError(f'{key}: deployment parameters changed, use a new logical key and ID')
+            raise ValueError(f'{key}: deployment changed, use --replace or a new logical key and ID')
         if historical:
             if previous is None and context is not None:
                 deployments[key] = {**old, 'context_window_tokens': context}
@@ -178,14 +186,16 @@ def merge_evidence(deployments, key, entry, *, historical=False):
     deployments[key] = entry
 
 
-def check_deployments(catalog, deployments, paths):
+def check_deployments(catalog, deployments, paths, replacements):
     supplied = set()
     for path in paths:
         for key, row in read_object(path, private=True).items():
             if key in supplied or key not in catalog or not catalog[key].get('upstream_model'):
                 raise ValueError(f'{path}: duplicate or unknown deployment evidence')
             supplied.add(key)
-            merge_evidence(deployments, key, row)
+            merge_evidence(deployments, key, row, replace=key in replacements)
+    if replacements - supplied:
+        raise ValueError('replacement requires new deployment evidence')
     routes = {}
     for key, model in catalog.items():
         route = model.get('upstream_model')
@@ -201,6 +211,18 @@ def check_deployments(catalog, deployments, paths):
             raise ValueError(f'{key}: inconsistent evidence for a shared deployment')
 
 
+def validate_replacements(keys, previous, previous_names, catalog, deployments):
+    before, after = active_names(previous_names), active_names(catalog.names)
+    for key in keys:
+        old, new = previous.get(key), catalog.get(key)
+        if not old or not new or key not in deployments or not new.get('upstream_model'):
+            raise ValueError(f'{key}: replacement requires an active verified network model')
+        if old['driver'] != new['driver'] or before.get(key) != after.get(key):
+            raise ValueError(f'{key}: replacement must preserve the driver and service names')
+        if not new.get('revision') or new['revision'] == old.get('revision'):
+            raise ValueError(f'{key}: replacement requires a new revision')
+
+
 def prepare(args):
     base, previous, previous_names, deployments = current_release(args.root)
     if args.base is not None and args.base != base:
@@ -212,15 +234,24 @@ def prepare(args):
         sources = {key: target for key in data}
         history.append((target, names))
         for key, entry in accepted.items():
-            # Restore the former binding without forgetting facts confirmed later.
-            merge_evidence(deployments, key, entry, historical=True)
-            if key in data:
-                deployments[key] = {**entry, 'context_window_tokens': deployments[key]['context_window_tokens']}
+            # Recover active bindings from this exact archived release. Keep
+            # later knowledge for the same deployment and all retired services.
+            if key not in deployments:
+                merge_evidence(deployments, key, entry, historical=True)
+            elif key in data:
+                current = deployments[key]
+                validate_evidence(key, entry)
+                if (entry['fixed_sha256'] == current['fixed_sha256']
+                        and entry['context_window_tokens'] is None):
+                    entry = {**entry, 'context_window_tokens': current['context_window_tokens']}
+                deployments[key] = entry
     else:
         data, sources = merge_catalogs(args.catalog)
     catalog = build_catalog(data, sources=sources, history=history)
     checked, settings = validate_links(args, catalog)
-    check_deployments(catalog, deployments, args.acceptance)
+    replacements = set(args.replace)
+    validate_replacements(replacements, previous, previous_names, catalog, deployments)
+    check_deployments(catalog, deployments, args.acceptance, replacements)
     if args.rollback:
         # The archived response may predate verification of an optional limit.
         # Use the digest-checked snapshot without publishing new details.
@@ -233,6 +264,8 @@ def prepare(args):
     else:
         snapshot = build_snapshot(catalog, settings, deployments)
     actions = changes(previous, previous_names, catalog, history)
+    actions['replace'] = sorted(replacements)
+    actions['upgrade'] = [k for k in actions['upgrade'] if k not in replacements]
     if args.command == 'publish' and not args.rollback:
         if any(sorted(getattr(args, op)) != actions[op] for op in ACTIONS):
             raise ValueError(f'operation mismatch; review intended changes: {actions}')

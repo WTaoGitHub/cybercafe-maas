@@ -34,7 +34,7 @@
 
 1. 核对 UD-Q4_K_XL 模型包的 SHA-256 为 `dba365e090735ae673ea8f5e549df14061c7a5d22c940a105f1dded7834dc669`。下载 [Basalt-Ada Linux x64 发行包](https://github.com/KurrynDev13/Basalt-Ada/releases/download/v0.11.0-ada.4/basalt-v0.11.0-ada.4-linux-x64.tar.gz)，核对 SHA-256 为 `0258247fa0a26674d17897e8fc4cff3ed19ba062d4b3d620472878fd556a3c6c`。在 NFS 权重根目录新建 `basalt-ada-v0.11.0-ada.4-linux-x64`，解包时去掉一层顶级目录，保留可执行权限。确认容器内 UID 10001 能从只读挂载执行 `/srv/maas/models/basalt-ada-v0.11.0-ada.4-linux-x64/bin/basalt`。
 2. 独立后端复用 Basalt v0.11.0 CUDA 13.0 镜像中的依赖，实际启动 NFS 上的 Ada 版。GPUStack 仅按 `gpu-model=4080-super` 自动调度。单副本双路，`--ple-io ram --kv int8 --prefill 7680 --ram-reserve-mib 320 --vram-reserve-mib 448`。加载后通过鉴权路由预热并复测双路 46K 多图请求，核对请求期间的专家回读。清单不会自动预热。
-3. 原 GPUStack 路由名不变。`maas.catalog` 中的 `-p6` 目录键仅为候选。原 MaaS ID 的快照仍为 33,792。发布 49,152 时按[模型 ID 规则](../../docs/framework/MODEL-DETAIL.md)单独验收、授权并生成快照，不能覆盖旧条目。
+3. GPUStack 路由名和 MaaS 目录键均沿用 `qwen4-35b-a3b-ud-q4-k-xl`。按[原位替换流程](../maas/MODEL-ONBOARDING.md#原位替换与独立新增)用新版本验收文件发布 49,152 上下文，保持对外 ID 与授权。
 
 ### Qwen3.5-9B-FP8
 
