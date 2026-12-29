@@ -85,15 +85,19 @@ def request(client, url, payload, schema, row):
         row.update(check_annotation(schema, "".join(parts)))
 
 
-def replay(items, url, key, dest, duration):
+def replay(items, url, key, dest, duration, *, count=None):
+    if count is not None and (duration or not 1 <= count <= len(items)):
+        raise ValueError("Use a fixed count within the input set or a duration")
     dest.mkdir(mode=0o700)
     lock = threading.Lock()
     stop = threading.Event()
     counter = 0
     failures = 0
-    warm = not duration
+    warm = not duration and count is None
     if warm:
         items = [next(x for x in items if x[0] == w) for w in (9, 40, 44)]
+    elif count is not None:
+        items = items[:count]
 
     def consume(worker):
         nonlocal counter, failures
@@ -102,7 +106,7 @@ def replay(items, url, key, dest, duration):
             client.headers.update({"Authorization": "Bearer " + key, "Content-Type": "application/json"})
             while not stop.is_set():
                 with lock:
-                    if (warm and counter == len(items)) or (not warm and time.monotonic() >= deadline):
+                    if (not duration and counter == len(items)) or (duration and time.monotonic() >= deadline):
                         return
                     idx = counter
                     counter += 1
@@ -123,6 +127,8 @@ def replay(items, url, key, dest, duration):
         before = read_bytes()
         start = time.monotonic()
         meta = dict(start_wall=time.time(), start_mono=start, duration=duration, before=before)
+        if count is not None:
+            meta["count"] = count
         (dest / "start.json").write_text(json.dumps(meta))
         deadline = start + duration
         jobs = [pool.submit(consume, i) for i in (1, 2)]
@@ -140,11 +146,15 @@ if __name__ == "__main__":
     parser.add_argument("input", type=Path)
     parser.add_argument("model")
     parser.add_argument("output", type=Path)
-    parser.add_argument("--seconds", type=int, default=0, help="0 sends only three warm-up requests")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--seconds", type=int, default=0, help="0 sends only three warm-up requests")
+    mode.add_argument("--count", type=int, choices=range(1, 69), metavar="N",
+                      help="send the first N windows once, without warm-up (1 to 68)")
     args = parser.parse_args()
     base = os.environ["GPUSTACK_URL"].rstrip("/")
     u = urlsplit(base)
     if args.seconds < 0 or not (u.scheme == "https" or (u.scheme == "http" and u.hostname in ("localhost", "127.0.0.1", "::1"))):
         parser.error("Use a nonnegative duration and HTTPS or loopback HTTP")
     key = Path(os.environ["GPUSTACK_KEY_FILE"]).read_text().strip()
-    replay(list(inputs(args.input, args.model)), base + "/v1/responses", key, args.output, args.seconds)
+    replay(list(inputs(args.input, args.model)), base + "/v1/responses", key, args.output, args.seconds,
+           count=args.count)

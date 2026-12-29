@@ -23,12 +23,16 @@ cd tests/deploy/qwen4_video
 python3 -B prepare_d2.py "$INPUT" "$RUN/near"
 python3 -B soak_d2.py "$RUN/near" "$MODEL" "$RUN/warm"
 # 检查预热的 metrics.jsonl 和 GPUStack 实例日志，再开始计时。
+# 筛选时各组在预热后各跑一遍相同的前 10 窗，长稳时单独预热后直接计时。
+python3 -B soak_d2.py "$RUN/near" "$MODEL" "$RUN/short" --count 10
 python3 -B soak_d2.py "$RUN/near" "$MODEL" "$RUN/soak" --seconds 3600
 ```
 
 [prepare_d2.py](prepare_d2.py) 校验原始摘要，选 68 个完整 60 图窗口。每帧按比例放大、居中补黑边到 1024 × 736，重新编码为 JPEG，申请输出 3,072。逐窗检查 JPEG 总量及请求体大小。D2 预期为 46,004 输入 token，其中图片 44,160。实际计数依赖引擎、模板和模型版本，换部署时先复核。
 
 [soak_d2.py](soak_d2.py) 预热发送 009、040、044。正数时长按原编号顺序循环，两个客户端各自收到完整响应后立即取下一窗，不重试。计时到期后等在途请求结束。创建输出目录下的 `STOP` 文件，或连续三次出现协议失败，都会提前停止派发。输出达到上限、标注顺序或其他结构检查失败单独记录。结束后核对 `end.json` 的 `stopped` 和 `issued`，逐条检查 `metrics.jsonl` 的终态、token 计数和标注字段。`worker` 为客户端编号，`gap_s` 为相邻两次非空正文增量之间的最大间隔。脚本不保存回答原文。
+
+`--count N` 与 `--seconds` 互斥。固定窗数模式从清单开头按顺序派发 1 至 68 个不同窗口，两路共享总数，不另发预热。核对 `end.json` 的 `issued` 等于 `count` 且 `stopped` 为假。以整批完成数除以 `end_mono - start_mono` 计算吞吐，同时比较输出长度、首段等待和标注通过数。
 
 `start.json` 和 `end.json` 中的读取计数为全站累计值。要区分本模型与其他任务，加载前另启[按客户端和权重文件过滤的探针](#区分不同-worker-的模型读取并记录服务端耗时)，按两个文件中的单调时钟秒数截取读取完成事件。另通过 GPUStack 采样主机和 GPU 内存、实例 ID 和重启计数，并在结束后用实例日志核对输入、输出和完成记录。
 
