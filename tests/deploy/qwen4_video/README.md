@@ -46,6 +46,15 @@ python3 -B -m pytest -q tests/deploy/qwen4_video/test_soak_chat.py
 
 如需验收同实例长稳，在 GPUStack 记录实例、重启次数和卡号，每分钟采样实例状态、worker 内存与显存，按正式发起时间对齐每小时数据。单独说明缺样、重启和实例替换。运行前登记测试目录、进程及凭据归属。运行后按服务端请求 ID、准入记录和[用量列表](../../../docs/api/README.md#用量列表分页与对账)核对预热和正式请求，按项目约定清理可确认归属本轮的资源。
 
+## 比较 Basalt 启动时的内存和显存
+
+仅用于 GPUStack 的独立测试副本，不提交推理。需要 Linux 容器内的 Python 3、NVML、可读的进程状态、cgroup v2 统计、默认的 `~/.cache/basalt/*/engine.log` 和原镜像的 `/opt/basalt/launch`。cgroup 是 Linux 为一组进程统计和限制资源的机制。使用单卡容器，确保可见设备 0 是实际分配的 GPU。
+
+1. 执行 `python3 -B tests/deploy/qwen4_video/startup_memory_entrypoint.py --entrypoint`，把完整输出作为临时后端各版本的 `entrypoint`。沿用相同的命令模板、健康检查和[双路参数](../../../deploy/gpustack-models/models/qwen4-35b-a3b-nvfp4-5070.yaml)。两个版本分别引用各自的镜像摘要。保留自动选卡、独立鉴权路径和单副本，关闭出错重启。
+2. 从 GPUStack 记录启动前的 worker 内存和显存。启动后核对实际 worker、镜像、参数和只读挂载。就绪后等约 12 秒，从 `GET /v2/model-instances/{id}/logs?follow=false&tail=5000` 提取采样。先将副本缩为零，核对实例退出和显存释放，再切换版本。调度到不同机器时不能作为同机对照。结束后删除临时部署、路由和后端。
+3. 只提取行首为 `BMS ` 的数字行。第一列是相对探针启动的毫秒数，后续依次为 `MemTotal MemAvailable MemFree Cached Shmem AnonPages SUnreclaim PageTables Mlocked Unevictable`、NVML 整卡已用显存、同用户进程（不含采样器）的 `RssAnon RssFile RssShmem VmLck VmPin Threads` 之和、容器 `anon file shmem kernel pagetables slab_unreclaimable`。除线程数外均为 KiB，缺失的系统或容器字段记为 -1。进程、容器、主机是重叠口径。整机已用内存按 `MemTotal - MemAvailable` 计算。
+4. 前 65 秒约每 0.2 秒采样，之后约每 0.6 秒。用 `BME` 的毫秒数对齐启动日志，按 `RAM floor`、`expert cache auto` 和 `lendable slots` 等事件核对引擎瞬时读数。日志观察时间可能晚于实际分配。NVML 初始化可能改变首次显存读数。入口到 20 分钟会终止测试服务，测试后不能用它长期接单。仅归档脱敏后的数字和对照结果。
+
 ## 通过 GPUStack 查看 Basalt-Ada 启动时的专家副本
 
 适用 GPUStack 2.2.3 和 [Basalt-Ada v0.7.3-ada.2 自定义后端](../../../deploy/gpustack-models/backends/basalt-ada-custom.yaml)。模型容器内需有 `/bin/sh`、`awk`、`sleep`，且引擎日志位于当前用户的 `.cache/basalt` 目录。此方法需要重新加载模型，适合已安排的测试时段。无需提交推理请求。
