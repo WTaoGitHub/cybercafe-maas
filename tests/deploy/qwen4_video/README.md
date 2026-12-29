@@ -14,6 +14,24 @@ python3 -B tests/deploy/qwen4_video/probe_context.py "$MODEL" 40960
 
 脚本共发送 4 次 Chat 请求。先用短文本测量模板开销，再并发提交两条重复文本，分别用满窗口和少用一个位置。两条均申请 16 个输出 token，另给引擎预留 8 个位置，检查实际输入计数、自然停止和回答 OK。最后对较长输入申请 17 个输出 token，检查 HTTP 400 和上下文超限原因。该测试只验证请求边界，不能证明长文本理解能力或长输出稳定性。实际并行情况需另查 GPUStack 实例日志。
 
+## D2 双路近 48K 多图长稳
+
+在有权读取 NFS 服务端计数的 Linux 控制面运行，使用 Python 3.10+、Pillow（本轮为 10.2.0）、requests、jsonschema。先按[连续测试 150 个不同窗口](#连续测试-150-个不同窗口)取得原始请求目录 `INPUT`，在权限受限的独立目录 `RUN` 中准备数据。输入包含真实视频帧，使用后清理。用 GPUStack 独立鉴权路由 `MODEL`，设 `GPUSTACK_URL` 为 GPUStack 根地址（HTTPS 或本机回环，不带 /v1），`GPUSTACK_KEY_FILE` 指向仅授权此路由的密钥文件。脚本不改部署。
+
+```sh
+cd tests/deploy/qwen4_video
+python3 -B prepare_d2.py "$INPUT" "$RUN/near"
+python3 -B soak_d2.py "$RUN/near" "$MODEL" "$RUN/warm"
+# 检查预热的 metrics.jsonl 和 GPUStack 实例日志，再开始计时。
+python3 -B soak_d2.py "$RUN/near" "$MODEL" "$RUN/soak" --seconds 3600
+```
+
+[prepare_d2.py](prepare_d2.py) 校验原始摘要，选 68 个完整 60 图窗口。每帧按比例放大、居中补黑边到 1024 × 736，重新编码为 JPEG，申请输出 3,072。逐窗检查 JPEG 总量及请求体大小。D2 预期为 46,004 输入 token，其中图片 44,160。实际计数依赖引擎、模板和模型版本，换部署时先复核。
+
+[soak_d2.py](soak_d2.py) 预热发送 009、040、044。正数时长按原编号顺序循环，两个客户端各自收到完整响应后立即取下一窗，不重试。计时到期后等在途请求结束。创建输出目录下的 `STOP` 文件，或连续三次出现协议失败，都会提前停止派发。输出达到上限、标注顺序或其他结构检查失败单独记录。结束后核对 `end.json` 的 `stopped` 和 `issued`，逐条检查 `metrics.jsonl` 的终态、token 计数和标注字段。`worker` 为客户端编号，`gap_s` 为相邻两次非空正文增量之间的最大间隔。脚本不保存回答原文。
+
+`start.json` 和 `end.json` 中的读取计数为全站累计值。要区分本模型与其他任务，加载前另启[按客户端和权重文件过滤的探针](#区分不同-worker-的模型读取并记录服务端耗时)，按两个文件中的单调时钟秒数截取读取完成事件。另通过 GPUStack 采样主机和 GPU 内存、实例 ID 和重启计数，并在结束后用实例日志核对输入、输出和完成记录。
+
 ## 制作公网与局域网通用压测包
 
 从仓库根目录运行。需要 Python 3.10+。KIT 指向[首轮压测](../../../results/qwen4-lan-20261216/README.md)的私有原包，包含 Chat 请求目录 input、manifest.json、wh.md、vox.md 和 LICENSE。ZIP 指向 Git 跟踪范围外的新文件。打包器核对原始 15 窗请求摘要，按白名单写入测试包。原始数据、压测结果和凭据均需私下保管。
