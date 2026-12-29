@@ -4,6 +4,16 @@
 
 下文介绍 GPUStack 接口的单路和并发复测。运行会占用已部署的模型实例并产生推理计量。先确认测试时段和访问权限，使用独立的临时目录。脚本不会改模型配置。
 
+## 双路上下文边界
+
+在 GPUStack 上用独立鉴权路由部署 Basalt-Ada Qwen4，关闭思考，设置两路并发。用 Python 3.10+ 标准库运行 [probe_context.py](probe_context.py)。设置 `GPUSTACK_URL` 为 GPUStack 根地址（HTTPS 或本机回环，不含 /v1），`GPUSTACK_KEY_FILE` 指向仅授权该路由的推理密钥文件，`MODEL` 为逻辑路由名。最后一个参数为每路实际配置的上下文长度，可选 33792、40960、49152。
+
+```sh
+python3 -B tests/deploy/qwen4_video/probe_context.py "$MODEL" 40960
+```
+
+脚本共发送 4 次 Chat 请求。先用短文本测量模板开销，再并发提交两条重复文本，分别用满窗口和少用一个位置。两条均申请 16 个输出 token，另给引擎预留 8 个位置，检查实际输入计数、自然停止和回答 OK。最后对较长输入申请 17 个输出 token，检查 HTTP 400 和上下文超限原因。该测试只验证请求边界，不能证明长文本理解能力或长输出稳定性。实际并行情况需另查 GPUStack 实例日志。
+
 ## 制作公网与局域网通用压测包
 
 从仓库根目录运行。需要 Python 3.10+。KIT 指向[首轮压测](../../../results/qwen4-lan-20261216/README.md)的私有原包，包含 Chat 请求目录 input、manifest.json、wh.md、vox.md 和 LICENSE。ZIP 指向 Git 跟踪范围外的新文件。打包器核对原始 15 窗请求摘要，按白名单写入测试包。原始数据、压测结果和凭据均需私下保管。
