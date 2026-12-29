@@ -13,7 +13,7 @@
     "json_schema"
   ],
   "limits": {
-    "context_window_tokens": 33792,
+    "context_window_tokens": 49152,
     "default_output_tokens": 512,
     "max_request_bytes": 20971520,
     "image_types": [

@@ -45,7 +45,7 @@ def capabilities(name, *, meta=None, runtime=None, byte_limit=10 * MIB):
 @pytest.mark.parametrize('name,example,size', [(VISION_CHAT_MODEL, 'qwen4', 1138), (PP, 'pp-ocrv4', 1138)])
 def test_accepted_examples(name, example, size):
     expected = json.loads((EXAMPLES / (example + '.json')).read_text())
-    snapshot = capabilities(name, meta={'n_ctx': 33792, 'private': 'hidden'})
+    snapshot = capabilities(name, meta={'n_ctx': 49152, 'private': 'hidden'})
     assert set(snapshot).isdisjoint(ListedModel.model_fields)
     listed = ListedModel(id=PUBLIC_MODEL_IDS.get(name, name), object='model',
                          created=expected['created'], owned_by='gpustack')

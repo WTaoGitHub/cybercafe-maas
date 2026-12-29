@@ -92,7 +92,7 @@ if "/maas/v1/responses" in endpoints:
 **限制的计算口径**。字节均为 B，时间均为秒，图像像素按宽 × 高计算。
 
 - `max_request_bytes` 是含 Base64 开销的完整 JSON 请求体上限，取应用与受控入口已知上限的较小值。`image_types`、`max_images`、`max_total_image_bytes`、`max_pixels_per_image` 分别约束静态图片类型、单次张数、解码后文件合计字节及单张像素。上传文件与 URL 来源另受各自入口约束。
-- `context_window_tokens` 表示输入与输出合计可用的上下文长度。token 是模型处理文字或图片时使用的计数单位。`max_output_tokens` 限制可申请的输出长度，`default_output_tokens` 是省略时的有效值。Qwen4 Q4_K_XL 的详情省略固定上限 `limits.max_output_tokens`，保留各入口的输出参数。Basalt-Ada 预留 8 个位置，申请 8,192 时，输入和模板最多占 33,792 − 8 − 8,192 = 25,592。长输入、超时和提前结束都可能缩短实际输出。
+- `context_window_tokens` 表示输入与输出合计可用的上下文长度。token 是模型处理文字或图片时使用的计数单位。`max_output_tokens` 限制可申请的输出长度，`default_output_tokens` 是省略时的有效值。Qwen4 Q4_K_XL 的详情省略固定上限 `limits.max_output_tokens`，保留各入口的输出参数。Basalt-Ada 预留 8 个位置，申请 8,192 时，输入和模板最多占 49,152 − 8 − 8,192 = 40,952。长输入、超时和提前结束都可能缩短实际输出。
 - `execution_timeout_seconds` 是同步推理时限或异步单次执行预算。配置了 `streaming` 的同步生成模型取 `max_runtime_s`，旧目录仍取 `min(max_runtime_s, 120)`。流式输出不延长总时限。异步还受任务剩余期限约束。若同模型两种模式的预算将来不一致，公共层省略该字段，分别写入入口，禁止将一个入口的值套给另一个。
 
 **兼容与体积**。不提供 `alias` / `aliases`、额外展示名、完整 Schema、请求示例、实时容量、价格或内部部署信息。扩展字段允许向后兼容地增加，客户端应忽略未知字段。Python SDK 可读 `model_extra`，Node.js 在运行时保留扩展，TypeScript 需自定义扩展类型。两份示例按紧凑 UTF-8 序列化均为 1,138 字节，较移除三个标准字段的版本各增加 60 字节。文件为便于阅读保留缩进。此大小用于回归对照，不截断合法响应。
@@ -101,6 +101,8 @@ if "/maas/v1/responses" in endpoints:
 ## 3. 发布时生成能力快照，查询时检查可见性
 
 ### 3.1 哪些变化需要新 ID
+
+[Qwen4 P6 上线实例](../../results/qwen4-video-20261214/ADA-4080S-P6-LIVE.md#maas-原位替换验收)沿用服务身份，验收了从 33,792 到 49,152 的替换。
 
 能力快照记录某一版 MaaS 对每个逻辑模型提供的调用方式、参数和限制。模型的部署参数可以长期固定，MaaS 接受的参数仍会演进。例如 Qwen4 在原 ID 下先后支持了 [Responses 的 JSON 对象输出](https://github.com/WTaoGitHub/cybercafe-maas/issues/136)和 [Chat 的 `seed`](https://github.com/WTaoGitHub/cybercafe-maas/issues/139)。客户在单次请求中调整 `seed` 或 `temperature` 不影响模型 ID 和快照。
 
@@ -132,7 +134,7 @@ if "/maas/v1/responses" in endpoints:
 | 信息 | 唯一来源与生成规则 |
 |---|---|
 | 身份、别名和授权 | 查询时使用[名称映射](../../maas_platform/model_ids.py)、有效目录、凭据绑定、GPUStack 目录及鉴权。服务端不输出上游路由或别名清单 |
-| 上下文长度 | 部署验收时仅对语义已确认的生成模型读取 `meta.n_ctx` 或 `meta.max_model_len`。前者在 Qwen4 实测 33792，后者在 Qwen3.5 实测 2048。仅接受正整数，排除布尔值。两者都有时须同值。首次取值缺失、无效、字段冲突或证据不足时，省略该可选字段并记录原因。不得从输出上限、宣传值或旧副本信息猜测。与已验收值明确不符时阻止原 ID 发布 |
+| 上下文长度 | 部署验收时仅对语义已确认的生成模型读取 `meta.n_ctx` 或 `meta.max_model_len`。前者在 Qwen4 P6 实测 49152、NVFP4 实测 33792，后者在 Qwen3.5 实测 2048。仅接受正整数，排除布尔值。两者都有时须同值。首次取值缺失、无效、字段冲突或证据不足时，省略该可选字段并记录原因。不得从输出上限、宣传值或旧副本信息猜测。与已验收值明确不符时阻止原 ID 发布 |
 | 入口与流式能力 | 从 [SyncIngress](../../maas_platform/sync_ingress.py) 现有的逻辑名、驱动及协议条件提取共同判断，异步入口复用适配器与 `/ocr` 专属条件。不能按 GPUStack 的 `llm` 分类推断 |
 | 入参和格式 | 由 [Chat](../../maas_platform/chat_connector.py)、[Responses](../../maas_platform/responses_connector.py)、[OCR](../../maas_platform/ocr_connector.py)、[快捷 OCR](../../maas_platform/consumer_ocr.py)、[任务](../../maas_platform/schemas.py) 的请求类读取类型、必填项和默认值。把现有校验函数中的模型条件、互斥组、有效默认值抽成可共享常量或纯函数，供校验、详情和 [OpenAPI 导出](../../scripts/api/export_openapi.py)共同使用 |
 | 资源及时间限制 | [部署配置](../../maas_platform/config.py)、[请求体中间件](../../maas_platform/limits.py)、图片校验、[任务受理逻辑](../../maas_platform/service.py)及每个目录项的 `max_runtime_s`。按来源和协议计算实际限制 |

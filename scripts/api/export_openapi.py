@@ -498,13 +498,13 @@ TEXT_LIMITS = (
     '已无生成空间，返回 `400 UPSTREAM_REJECTED`，请缩短输入。\n'
 )
 VISION_BUDGET = (
-    f'{VISION_NAMES} 的上下文上限为 33,792 token。MaaS 接受正整数，由引擎检查输入（含图片和消息模板）与申请的输出之和，另预留 8 个位置。超出时返回 400 UPSTREAM_REJECTED，请缩短输入或调低输出上限。'
+    f'`{VISION_CHAT_MODEL}` 每路上下文为 49,152 token，`{NVFP4_ID}` 为 33,792 token。MaaS 接受正整数，由引擎检查输入（含图片和消息模板）与申请的输出之和，另预留 8 个位置。超出时返回 400 UPSTREAM_REJECTED，请缩短输入或调低输出上限。'
 )
 VISION_LIMITS = (
     '- Chat 与 Responses 在每个就绪实例上共享 2 路并发。\n'
     f'- {VISION_BUDGET}\n'
-    '- 输出上限默认为 512。申请 8,192 token 时，输入最多可占 25,592。'
-    '例如，若 60 张图连同文字和模板共占 24,884 token，最多可申请 8,900。图片张数相同，输入量也可能不同。\n'
+    '- 输出上限默认为 512。申请 8,192 token 时，EDL 输入上限为 40,952，EDL-NVFP4 为 25,592。'
+    '例如，若 60 张图连同文字和模板共占 24,884 token，EDL 最多可申请 24,260，EDL-NVFP4 最多可申请 8,900。图片张数相同，输入量也可能不同。\n'
 )
 for field in CHAT_TOKEN_LIMITS:
     text_chat['properties'][field]['description'] += TEXT_BUDGET
