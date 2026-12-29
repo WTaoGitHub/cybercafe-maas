@@ -1,0 +1,17 @@
+group,case,requested_output,input_tokens,output_tokens,code,elapsed_s,ok
+Ashort,calibrate,16,129,2,200,0.4162,True
+Ashort,limit,16,33768,2,200,6.9394,True
+Ashort,one_less,16,33767,2,200,3.5482,True
+Ashort,overflow,17,,,400,0.0831,
+Bshort,calibrate,16,129,2,200,0.3978,True
+Bshort,limit,16,33768,2,200,8.4506,True
+Bshort,one_less,16,33767,2,200,4.2753,True
+Bshort,overflow,17,,,400,0.046,
+Cshort,calibrate,16,129,2,200,0.3869,True
+Cshort,limit,16,40936,2,200,9.7618,True
+Cshort,one_less,16,40935,2,200,4.8984,True
+Cshort,overflow,17,,,400,0.0597,
+Dshort,calibrate,16,129,2,200,0.3875,True
+Dshort,limit,16,49128,2,200,12.1341,True
+Dshort,one_less,16,49127,2,200,6.24,True
+Dshort,overflow,17,,,400,0.1177,
