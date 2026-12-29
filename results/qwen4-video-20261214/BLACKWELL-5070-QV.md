@@ -4,7 +4,7 @@
 
 **优先复验 U，正式路由恢复 N。** 若允许在接单前做一次真实图片预热，U 在随后零回读的五组里正式三窗最快，平均 14.49 秒，最低可用内存 1.767 GiB。若首窗也必须零回读，六组均未达标。本轮没有把候选组设为正式配置，也没有启动 150 窗长测。
 
-[逐窗 CSV](BLACKWELL-5070-QV.csv) · [阶段总结](BLACKWELL-5070-SUMMARY.md) · [N 清单](../../deploy/gpustack-models/models/qwen4-35b-a3b-ud-q4-k-xl-5070.yaml) · [历史 N 的 150 窗](BLACKWELL-5070-N-150.md) · [任务 #130](https://github.com/WTaoGitHub/cybercafe-maas/issues/130)
+[逐窗 CSV](BLACKWELL-5070-QV.csv) · [阶段总结](BLACKWELL-5070-SUMMARY.md) · [N 清单](https://github.com/WTaoGitHub/cybercafe-maas/blob/44d8192d2a51b15f6c516b9a7c057fb0e88b6e0c/deploy/gpustack-models/models/qwen4-35b-a3b-ud-q4-k-xl-5070.yaml) · [历史 N 的 150 窗](BLACKWELL-5070-N-150.md) · [任务 #130](https://github.com/WTaoGitHub/cybercafe-maas/issues/130)
 
 ## 同一批 60 图请求
 

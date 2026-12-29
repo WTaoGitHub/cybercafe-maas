@@ -182,14 +182,18 @@ python3 -B tests/deploy/qwen4_video/summarize_responses.py "$WORK/result/metrics
 
 ### 用单路 5070 复测完整窗口
 
-在能读 NFS 服务端计数的控制面使用上面的依赖和鉴权方式。使用仅允许访问 `qwen4-35b-a3b-ud-q4-k-xl-5070` 的推理密钥。输入仍为原 Q4_K_XL 的 Responses 请求，按 0 开始连续编号。短批复测每窗必须有 60 张图，含短窗口的整批回放见[连续测试 150 个不同窗口](#连续测试-150-个不同窗口)。可沿用[历史回读对照](../../../results/qwen4-video-20261214/NFS-EXPERTS.md)的窗口号，依次把 009、040、044、061、072、086 六个请求复制为 0.json 至 5.json，前三窗预热，后三窗计时。
+在能读 NFS 服务端计数的控制面使用上面的依赖和鉴权方式。使用仅允许访问 `qwen4-35b-a3b-ud-q4-k-xl-5070` 的推理密钥。输入仍为原 Q4_K_XL 的 Responses 请求，按 0 开始连续编号。短批复测每窗必须有 60 张图，含短窗口的整批回放见[连续测试 150 个不同窗口](#连续测试-150-个不同窗口)。可沿用[历史回读对照](../../../results/qwen4-video-20261214/NFS-EXPERTS.md)的窗口号，依次把 009、040、044、061、072、086 六个请求复制为 0.json 至 5.json。
+
+单路 Q4 的 [U 配置](../../../deploy/gpustack-models/models/qwen4-35b-a3b-ud-q4-k-xl-5070.yaml)每次重新加载后，先通过 GPUStack 确认实例、路由就绪且引擎已输出权重加载完成记录。用 009 预热一次，040 起的五窗全部计入验收。只在同一实例连续执行，期间监测整机可用内存，保留至少 512 MiB。预热结束至最后一窗结束（含请求间隔），按该 worker 及模型文件过滤的 NFS 读取须为 0 字节。从加载期就启动探针，用实际读取确认过滤条件生效，单独统计预热读量。若路由已经接收其他请求，不能将下列第一窗视为冷启动后的首次预热。
 
 ```sh
-python3 -B tests/deploy/qwen4_video/measure_responses.py "$WORK/input" "$WORK/warm" --blackwell --count 3 --continuous
-python3 -B tests/deploy/qwen4_video/measure_responses.py "$WORK/input" "$WORK/batch" --blackwell --start 3 --count 3 --continuous
+python3 -B tests/deploy/qwen4_video/measure_responses.py "$WORK/input" "$WORK/warm" --blackwell --count 1 --continuous
+python3 -B tests/deploy/qwen4_video/measure_responses.py "$WORK/input" "$WORK/batch" --blackwell --start 1 --count 5 --continuous
 ```
 
 对照 [NVFP4](../../../deploy/gpustack-models/models/qwen4-35b-a3b-nvfp4-5070.yaml) 时，切换到仅允许访问 `qwen4-35b-a3b-nvfp4-5070` 的密钥。复用同一输入目录和顺序，将两条命令中的 `--blackwell` 换成 `--nvfp4`，输出目录改为 `nv-warm`、`nv-batch`。这两个选项与 `--strata` 三者互斥。两条 5070 路径都只替换模型名，并校验完成事件中的模型名。
+
+如需复现历史三窗预热、三窗计时的结果，分别用 `--count 3` 和 `--start 3 --count 3` 代替上述两条命令的窗口范围。该口径不用于 U 的单窗预热验收。
 
 先确认各独立路由的唯一目标与待测部署一致。服务端总计数包括其他客户端，归因到本模型时还需用 `expert_reads.bt` 按文件采集，并核对同一模型文件的其他读者。原版 Basalt v0.11.0 的摘要使用 `pp=` 和 `tg=`，按输入和输出 token 数与客户端逐窗对齐。
 

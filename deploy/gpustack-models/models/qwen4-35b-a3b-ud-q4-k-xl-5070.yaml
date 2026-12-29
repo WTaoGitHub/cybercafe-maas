@@ -22,7 +22,7 @@ model:
   - --max-running
   - '1'
   - --kv
-  - int8
+  - nvfp4
   - --kv-pool
   - full
   - --drafter
@@ -34,25 +34,24 @@ model:
   - --reasoning-effort
   - none
   - --ple-io
-  - direct
+  - ram
   - --ram-reserve-mib
-  - '1024'
+  - '512'
   - --vram-reserve-mib
-  - '288'
+  - '192'
   - --allowed-host
   - api.openai.com
   - --prefill
-  - '8192'
+  - '2048'
   - --prompt-cache
   - '0'
   - --grammar
-  - --ple-row-cache
-  - '16777216'
-  - --media-cache
   - --vision-cache-mib
-  - '2048'
+  - '0'
+  - --adapt-swaps
+  - '0'
   env:
-    GPUSTACK_MODEL_VRAM_CLAIM: '12079595520'
+    GPUSTACK_MODEL_VRAM_CLAIM: '12348030976'
     GPUSTACK_MODEL_RUNTIME_UID: '10001'
     GPUSTACK_MODEL_RUNTIME_GID: '10001'
     GPUSTACK_MODEL_RAM_CLAIM: '30064771072'

@@ -1,10 +1,12 @@
 # RTX 5070 无盘视频标注阶段总结：UD-Q4_K_XL 的性能与 NFS 回读
 
+**2026-12-29，[独立路由正式切换到 U](BLACKWELL-5070-U-LIVE.md)。** 一次 60 图预热后，五个正式窗口的专家和 PLE 回读均为 0 B，最低可用内存采样值为 2.02 GiB。下文按日期保留历次选参记录。
+
 **截至 2026-12-25，独立路由保留 N。** N 连续完成 150 窗，吞吐 7.44 窗/分钟，最低可用内存采样值 6.72 GiB。专家权重回读为零，PLE 查找表仍从共享文件系统（NFS）读取 1,042.50 MB。面向数十至上百台无盘 worker，下一阶段优先消除推理期模型回读，再比较单卡速度。
 
 **2026-12-28 更新。** [U 预热一窗后连续 150 窗零回读](BLACKWELL-5070-U-150.md)。[专家交换与输入分块复测](BLACKWELL-5070-U-TUNING.md)中，U 两次独立加载各跑 11 个 60 图正式窗，平均 14.77 和 14.32 秒，均保持零回读。13 个改参组合首个正式窗均回读专家。以预热后零回读为目标时，建议沿用 U 的 `--adapt-swaps 0 --prefill 2048`。尚不能证明所有专家永久常驻。正式路由仍为 N。
 
-[任务 #130](https://github.com/WTaoGitHub/cybercafe-maas/issues/130) · [N 部署清单](../../deploy/gpustack-models/models/qwen4-35b-a3b-ud-q4-k-xl-5070.yaml) · [150 窗报告](BLACKWELL-5070-N-150.md) · [回放方法](../../tests/deploy/qwen4_video/README.md)
+[任务 #130](https://github.com/WTaoGitHub/cybercafe-maas/issues/130) · [N 部署清单](https://github.com/WTaoGitHub/cybercafe-maas/blob/44d8192d2a51b15f6c516b9a7c057fb0e88b6e0c/deploy/gpustack-models/models/qwen4-35b-a3b-ud-q4-k-xl-5070.yaml) · [150 窗报告](BLACKWELL-5070-N-150.md) · [回放方法](../../tests/deploy/qwen4_video/README.md)
 
 ## 范围与保留配置
 

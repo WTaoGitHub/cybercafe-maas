@@ -4,7 +4,7 @@
 
 **本轮最低可用内存为 1.75 GiB，高于 512 MiB 底线。** 整机使用峰值估算 29.21 GiB，显存采样峰值 11.26 GiB。未触发保护，未观察到系统交换空间占用、内存耗尽或实例重启。测试后恢复原 N，正式路由仍会按需读取 PLE。
 
-[逐组读量和内存](blackwell-5070-u-tuning.csv) · [逐窗性能](blackwell-5070-u-tuning-windows.csv) · [历史 U 的 150 窗](BLACKWELL-5070-U-150.md) · [正式 N 清单](../../deploy/gpustack-models/models/qwen4-35b-a3b-ud-q4-k-xl-5070.yaml) · [任务 #130](https://github.com/WTaoGitHub/cybercafe-maas/issues/130)
+[逐组读量和内存](blackwell-5070-u-tuning.csv) · [逐窗性能](blackwell-5070-u-tuning-windows.csv) · [历史 U 的 150 窗](BLACKWELL-5070-U-150.md) · [历史 N 清单](https://github.com/WTaoGitHub/cybercafe-maas/blob/44d8192d2a51b15f6c516b9a7c057fb0e88b6e0c/deploy/gpustack-models/models/qwen4-35b-a3b-ud-q4-k-xl-5070.yaml) · [任务 #130](https://github.com/WTaoGitHub/cybercafe-maas/issues/130)
 
 ## 为什么预热一窗会有差别
 

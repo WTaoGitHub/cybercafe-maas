@@ -256,16 +256,19 @@ class DeploymentTest(unittest.TestCase):
         self.assertEqual(backend["backend_name"], "basalt-blackwell-custom")
         self.assertEqual(model["worker_selector"], {"gpu-model": "5070"})
         self.assertIsNone(model["gpu_selector"])
-        self.assertEqual(model["env"]["GPUSTACK_MODEL_VRAM_CLAIM"], str(11520 * 2**20))
+        self.assertEqual(model["access_policy"], "authed")
+        self.assertEqual(model["env"]["GPUSTACK_MODEL_VRAM_CLAIM"], str(11776 * 2**20))
         self.assertEqual(model["env"]["GPUSTACK_MODEL_RAM_CLAIM"], str(28 * 2**30))
         args = model["backend_parameters"]
-        self.assertNotIn("--adapt-swaps", args)
-        self.assertEqual(args.count("--media-cache"), 1)
+        self.assertNotIn("--ple-row-cache", args)
+        self.assertNotIn("--media-cache", args)
         for flag, value in (("--max-running", "1"), ("--max-context", "33792"),
-                            ("--prefill", "8192"), ("--ram-reserve-mib", "1024"),
-                            ("--vram-reserve-mib", "288"), ("--vision", "dynamic"),
-                            ("--ple-io", "direct"), ("--ple-row-cache", "16777216"),
-                            ("--vision-cache-mib", "2048")):
+                            ("--prefill", "2048"), ("--ram-reserve-mib", "512"),
+                            ("--vram-reserve-mib", "192"), ("--vision", "dynamic"),
+                            ("--kv", "nvfp4"), ("--kv-pool", "full"),
+                            ("--drafter", "dflash2"), ("--spec", "8"),
+                            ("--ple-io", "ram"), ("--adapt-swaps", "0"),
+                            ("--vision-cache-mib", "0"), ("--prompt-cache", "0")):
             self.assertEqual(args.count(flag), 1)
             self.assertEqual(args[args.index(flag) + 1], value)
 
@@ -278,15 +281,11 @@ class DeploymentTest(unittest.TestCase):
             "/srv/maas/models/qwen4-35b-a3b-nvfp4/Qwen4-35B-A3B-NVFP4.basalt"))
         model["env"]["GPUSTACK_MODEL_VRAM_CLAIM"] = str(11 * 2**30)
         args = model["backend_parameters"]
-        for flag, value in (("--max-running", "2"), ("--kv", "nvfp4"), ("--kv-pool", "on"),
-                            ("--ple-io", "ram"), ("--ram-reserve-mib", "512"),
+        for flag, value in (("--max-running", "2"), ("--kv-pool", "on"), ("--adapt-swaps", "16"),
                             ("--vram-reserve-mib", "544"), ("--prefill", "11232")):
             args[args.index(flag) + 1] = value
-        args.remove("--media-cache")
-        for flag in ("--ple-row-cache", "--vision-cache-mib"):
-            start = args.index(flag)
-            del args[start:start + 2]
-        args.extend(["--adapt-swaps", "16"])
+        start = args.index("--vision-cache-mib")
+        del args[start:start + 2]
         actual_backend, actual_model, maas = render(target, "registry.example", 47)
         self.assertEqual((actual_backend, actual_model), (backend, model))
         entry = maas["catalog"][target.stem]
