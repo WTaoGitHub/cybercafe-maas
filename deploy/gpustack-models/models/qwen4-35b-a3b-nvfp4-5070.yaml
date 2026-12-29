@@ -1,3 +1,4 @@
+# RTX 5070 NVFP4 默认使用 G 组双路配置（#164）。沿用 Basalt v0.11.0 的 CUDA 按需加载默认值。
 model:
   name: qwen4-35b-a3b-nvfp4-5070
   source: local_path
