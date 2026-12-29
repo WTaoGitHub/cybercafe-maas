@@ -2,14 +2,15 @@ model:
   name: qwen4-35b-a3b-ud-q4-k-xl
   source: local_path
   local_path: /srv/maas/models/qwen4-35b-a3b-ud-q4-k-xl/qwen4-35b-a3b-ud-q4-k-xl.basalt
-  backend: basalt-ada-custom
-  backend_version: v0.7.3-ada.2-cu130
+  backend: basalt-ada-0114-custom
+  backend_version: v0.11.0-ada.4-cu130
   categories:
   - llm
   replicas: 1
   restart_on_error: false
   placement_strategy: spread
-  worker_selector: {}
+  worker_selector:
+    gpu-model: 4080-super
   gpu_selector: null
   cpu_offloading: false
   distributed_inference_across_workers: false
@@ -17,7 +18,7 @@ model:
   access_policy: authed
   backend_parameters:
   - --max-context
-  - '33792'
+  - '49152'
   - --max-running
   - '2'
   - --kv
@@ -33,13 +34,13 @@ model:
   - --ple-io
   - ram
   - --ram-reserve-mib
-  - '768'
+  - '320'
   - --vram-reserve-mib
-  - '700'
+  - '448'
   - --allowed-host
   - api.openai.com
   - --prefill
-  - '5120'
+  - '7680'
   - --prompt-cache
   - '0'
   - --grammar
@@ -53,10 +54,10 @@ model:
   enable_model_route: true
 maas:
   catalog:
-    qwen4-35b-a3b-ud-q4-k-xl:
+    qwen4-35b-a3b-ud-q4-k-xl-p6:
       driver: gpustack.responses
       upstream_model: qwen4-35b-a3b-ud-q4-k-xl
-      revision: qwen4-35b-a3b-ud-q4-k-xl-basalt-v0.7.3-ada.2
+      revision: qwen4-35b-a3b-ud-q4-k-xl-basalt-v0.11.0-ada.4
       max_runtime_s: 300
       streaming:
         first_output_timeout_s: 120

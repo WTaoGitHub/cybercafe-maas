@@ -75,7 +75,8 @@ class DeploymentTest(unittest.TestCase):
     def test_maas_generation_budgets_stay_out_of_gpustack(self):
         for name, total, stage in (("qwen3.5-9b-fp8", 60, 30), ("qwen4-35b-a3b-ud-q4-k-xl", 300, 120)):
             _, upstream, maas = render(ROOT / f"models/{name}.yaml", "registry.example", 47)
-            entry = maas["catalog"][name]
+            entry, = maas["catalog"].values()
+            self.assertEqual(entry["upstream_model"], name)
             self.assertEqual(entry["max_runtime_s"], total)
             self.assertEqual(entry["streaming"], {"first_output_timeout_s": stage, "idle_timeout_s": stage})
             self.assertNotIn("streaming", upstream)
@@ -244,6 +245,29 @@ class DeploymentTest(unittest.TestCase):
         self.model["env"] = {override: "/readyz"}
         self.assertEqual(self.apply()["action"], "created")
         self.assertEqual(self.rows["models"][0]["env"][override], "/readyz")
+
+    def test_4080_super_p6_runs_two_48k_slots_on_one_replica(self):
+        name = "qwen4-35b-a3b-ud-q4-k-xl"
+        backend, model, maas = render(ROOT / f"models/{name}.yaml", "registry.example", 47)
+        version = "v0.11.0-ada.4"
+        self.assertEqual(model["backend"], "basalt-ada-0114-custom")
+        self.assertEqual(model["backend_version"], version + "-cu130")
+        config = backend["version_configs"][model["backend_version"]]
+        self.assertEqual(config["entrypoint"],
+                         f"/srv/maas/models/basalt-ada-{version}-linux-x64/bin/basalt serve")
+        self.assertEqual(model["replicas"], 1)
+        self.assertEqual(model["worker_selector"], {"gpu-model": "4080-super"})
+        self.assertIsNone(model["gpu_selector"])
+        self.assertEqual(model["access_policy"], "authed")
+        candidate = maas["catalog"][name + "-p6"]
+        self.assertEqual(candidate["upstream_model"], name)
+        self.assertEqual(candidate["revision"], f"{name}-basalt-{version}")
+        params = model["backend_parameters"]
+        for flag, value in (("--max-running", "2"), ("--max-context", "49152"),
+                            ("--kv", "int8"), ("--ple-io", "ram"), ("--prefill", "7680"),
+                            ("--ram-reserve-mib", "320"), ("--vram-reserve-mib", "448")):
+            self.assertEqual(params.count(flag), 1)
+            self.assertEqual(params[params.index(flag) + 1], value)
 
     def test_5070_shares_only_the_q4_pack_with_the_ada_deployment(self):
         name = "qwen4-35b-a3b-ud-q4-k-xl"
