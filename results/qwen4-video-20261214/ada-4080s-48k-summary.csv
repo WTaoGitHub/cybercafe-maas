@@ -1,0 +1,4 @@
+group,count,valid,seconds,win,p95,first95,output,output_tps,input_tps,ram_min,vram,samples,drift_ms,file_bytes,expert_bytes,unique_bytes,repeated_bytes,warm_file_bytes,warm_expert_bytes,edge_expert_bytes,pp_tps,tg_tps,hit_pct,ram_reserve_mib,vram_reserve_mib,prefill
+D1,6,6,47.672,7.5516,22.3809,10.995,6453,135.3624,3131.8991,2.0791,14.9189,26,0.0003,0,0,0,0,298536960,0,0,7869.67,152.85,95.57,512,700,5120
+D2,6,6,46.1014,7.8089,22.4005,10.9494,6083,131.9483,3238.5999,2.2832,15.165,26,0.0007,0,0,0,0,604545024,0,0,7973.17,154.87,96.13,768,448,5120
+D2long,150,150,933.2983,9.6432,19.6061,9.9815,123118,131.9171,3345.7621,2.0425,15.1768,513,0.0003,0,0,0,0,298536960,0,0,7503.53,138.6,96.23,768,448,5120
