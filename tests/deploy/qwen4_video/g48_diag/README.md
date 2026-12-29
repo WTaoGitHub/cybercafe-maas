@@ -32,3 +32,21 @@ exec /opt/basalt/launch "$@"
 - `R` 记录 pread 或 pread64 的起止微秒、表序号、当前最大位置加一、专家编号、当前位置、上一次驻留位置和返回字节数。只有命中上述文件大小、偏移和长度的完整专家读取才纳入。依据[文件回退条件](https://github.com/jesdga95/basalt/blob/v0.11.0/src/core/expert_source.cpp#L564-L574)识别缺副本的专家。观察器不读取内存副本指针，也不覆盖其他文件访问方式。
 - 输出 `*-kv.csv`、`*-loans.csv`、`*-experts.csv` 和 `*-nfs.csv`，空表略过。时间均为相对阶段起点的微秒。用 `prefill` 连接四表，借用次序从 1 开始，`client_index` 从 0 开始。请求按首段正文时间配对，不能仅凭双路提交次序推断。NFS 事件按借用时间前后各放宽 100 ms 配对，再核对偏移。`start_id` 对应起始页，`overlaps` 是单笔覆盖的专家，`range_experts` 是同次借用内连续文件范围覆盖的缺副本专家。检查区间是否均有匹配，并核对未越界的对照。脚本不会预设越界必然读文件。
 - 只归档脱敏数据。版本、输入长度、文件格式或运行方式变化后须重新验证这些假设，尤其是日志格式、借用规模、表结构和时间窗口。
+
+## 固定 KV 和部分备份的对照
+
+[compare.py](compare.py) 用于 G48-B、C、D 的多阶段对照。每组单独使用一个目录，保留 `join.py` 所需的连续 `diag` 及各阶段的 `.read` 和 `.sum`，另外保存以下文件，均不得包含请求体、凭据或模型回答。
+
+- 同一客户端兼 NFS 服务端在测试前用 Python 的 `print(time.time_ns(), time.monotonic_ns())` 保存一行到 `clock`。运行期间不能重启或跳变墙钟。
+- 每个阶段的 `阶段名.start` 和 `阶段名.end` 各写入一个 `time.time()` 秒值。两者包住整个回放，且在两个探针均就绪之后开始、任一探针退出之前结束。
+- 除 `edge` 双路文本边界以外，每个阶段目录提供 `metrics.jsonl`，使用 [原批](../measure_concurrent.py)或[长窗口](../soak_d2.py)的字段。只纳入每个请求恰好一次大块借用、输入 token 计数比引擎处理数多 1 的测试。边界阶段仅匹配有借用日志的长请求。
+
+```sh
+python3 compare.py "$B" result-b edge warm batch nearwarm short soak
+python3 compare.py "$C" result-c edge warm batch nearwarm short soak
+python3 compare.py --elastic-kv "$D" result-d edge warm batch nearwarm short soak
+```
+
+相同的单卡模型中，`--vram-elastic` 使会话 KV 在启动时完整分配，B、C 用默认分析模式。D 延续 A 的弹性 KV，启用 `--elastic-kv` 分析选项。D 的额外 KV 表中，输入分配按原生日志相差小于 200 ms、容量在输入长度至输入长度加 512 之间匹配，必须唯一。生成阶段的 `prefill` 留空。当前用例的输入借用均超过 700 个专家位置，视觉借用小于该值。脚本核对每次借用和紧随的归还，并检验客户端数量和输入长度。
+
+`planned_boundary` 是启动位置总数减去计划备份数，`backed_boundary` 减去实际备份数。`outside_plan` 和 `outside_ram` 分别统计低于这两条边界的位置数。要另外核对 `last_slot` 的逐次集合，确认是否恰好对应缺副本的专家。两个相邻输入在时间容差内可能同时出现，故仅用实测有专家文件调用的驻留表做网络事件候选，要求每笔事件时间唯一匹配、连续文件区间有偏移交集，且与独立字节计数相符。没有文件调用却出现网络读、日志缺号或匹配不唯一时，停止并检查原始记录。各阶段相对时间和序号单独计，跨表使用组别、阶段名和表序号关联。
