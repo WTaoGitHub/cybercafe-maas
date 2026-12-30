@@ -11,7 +11,7 @@ from join import experts, extract, nfs, require, save
 LEND = re.compile(r"^D48 \d+ (\d+) L a read lends cache slots for a part of (\d+) tokens \(chunk (\d+)\)", re.M)
 
 
-def match_loans(log, start, stop, clients, elastic):
+def match_loans(log, start, stop, clients, elastic, staged=False):
     # Unbacked planned slots must not be counted as RAM copies.
     slots = int(re.search(r"(\d+) in the GPU cache; adaptive swaps", log)[1])
     backed, planned = map(int, re.search(r"(\d+) of the prompt path's (\d+) lendable slots", log).groups())
@@ -36,8 +36,15 @@ def match_loans(log, start, stop, clients, elastic):
         require(serial not in events and (old_count, count, removed, lo, hi) ==
                 (before, low, before-low, low, before-1), f"unexpected suffix at {serial}")
         end, back, a, b, ac, bc, deleted, restored, *_ = tables[j+1]
-        require((back, a, b, ac, bc, deleted, restored) ==
-                (serial+1, low, before, low, before, 0, removed), f"return at {serial}")
+        if staged:
+            # With one active request Basalt can refill the suffix in several
+            # uploads. End the read interval at the first addition, before decode.
+            require((back, a, ac, deleted) == (serial+1, low, low, 0)
+                    and 0 < restored <= removed and low+restored == bc <= b <= before,
+                    f"first restore at {serial}")
+        else:
+            require((back, a, b, ac, bc, deleted, restored) ==
+                    (serial+1, low, before, low, before, 0, removed), f"return at {serial}")
         if elastic:
             # Apply only to this benchmark: every prefill follows a KV grow.
             # Generation can also grow KV, so require a close time and cell count.
@@ -60,10 +67,12 @@ def match_loans(log, start, stop, clients, elastic):
                               planned_boundary=slots-planned, backed_boundary=slots-backed,
                               outside_plan=max(0, slots-planned-low), outside_ram=max(0, slots-backed-low),
                               client_index=index, window=win, first_minus_return_us=delay)
+        if staged:
+            events[serial]["first_restored"] = restored
     return events, experts(events, reads, start), growth
 
 
-def phase(root, label, log, delta, elastic):
+def phase(root, label, log, delta, elastic, staged=False):
     run = root / label
     start = round(float(run.with_suffix(".start").read_text())*1e6)
     stop = round(float(run.with_suffix(".end").read_text())*1e6)-start
@@ -71,7 +80,7 @@ def phase(root, label, log, delta, elastic):
     if label != "edge":
         clients = sorted((json.loads(s) for s in (run/"metrics.jsonl").read_text().splitlines()),
                          key=lambda r: r["begin"]+r["first_s"])
-    events, missing, growth = match_loans(log, start, stop, clients, elastic)
+    events, missing, growth = match_loans(log, start, stop, clients, elastic, staged)
     # Adjacent loans can overlap in the cross-host timing tolerance. Only loans
     # with observed pread calls are candidates. Keep every NFS row and fail if
     # its time or its contiguous file range cannot be matched.
@@ -86,6 +95,9 @@ def phase(root, label, log, delta, elastic):
         net = [r for r in network if r["table"] == e["table"]]
         e.update(missing=len(rows), preads=sum(r["calls"] for r in rows),
                  nfs_events=len(net), nfs_bytes=sum(r["length"] for r in net))
+        if staged:
+            e["first_restore_us"] = e.pop("return_us")
+            e["first_minus_restore_us"] = e.pop("first_minus_return_us")
     print(label, len(events), "outside RAM", Counter(e["outside_ram"] for e in events.values()),
           "missing", len(missing), "network", len(network), total)
     return list(events.values()), missing, network, growth
@@ -94,6 +106,7 @@ def phase(root, label, log, delta, elastic):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--elastic-kv", action="store_true", help="allow varying expert cache capacity (G48-D)")
+    parser.add_argument("--staged-return", action="store_true", help="end each loan at first refill (S1)")
     parser.add_argument("root", type=Path)
     parser.add_argument("prefix")
     parser.add_argument("labels", nargs="+")
@@ -102,7 +115,7 @@ def main():
     wall, mono = map(int, (args.root/"clock").read_text().splitlines()[0].split())
     result = [[], [], [], []]
     for label in args.labels:
-        for rows, data in zip(result, phase(args.root, label, log, wall-mono, args.elastic_kv)):
+        for rows, data in zip(result, phase(args.root, label, log, wall-mono, args.elastic_kv, args.staged_return)):
             rows.extend(dict(phase=label, **r) for r in data)
     for suffix, rows in zip(("loans", "experts", "nfs", "kv"), result):
         save(args.prefix, suffix, rows)
