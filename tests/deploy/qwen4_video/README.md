@@ -373,3 +373,18 @@ python3 -B ple_cache_bound.py "$RUN/timed" --start 24949522432 --length 11520258
 ```
 
 算法按[八路缓存实现](https://github.com/jesdga95/basalt/blob/v0.11.0/src/ngram/ple_reader.cpp#L45-L100)将读取页覆盖的所有行映射到缓存组。每组可存八行。若组内候选超过八行，则把涉及该组的页在首次读取后的每次读取都记为可能与淘汰有关。跨页行只统计一次。结果 `candidate_rows` 是候选行总数，`possible_overflow_sets` 是可能超出八行的组数，`possible_eviction_reads` 是可能与淘汰有关的重复页读取次数。该方法包含保活读取、同一页中实际未用的行和以后才会访问的行，会高估冲突。它既不能给出真实命中率，也不能预测扩容后的耗时。
+
+### G48-D 双路分块边界与混合长度
+
+[boundary_d2.py](boundary_d2.py) 用上文校验过的原始 150 窗和 68 个 D2 窗口，经 GPUStack 的 Responses 路由测试每路 49,152、双路并发、`--prefill 11232` 的 NVFP4 部署。沿用 `soak_d2.py` 的依赖、环境变量 `GPUSTACK_URL` 和 `GPUSTACK_KEY_FILE`。指定临时测试模型名，三个输出目录必须不存在。
+
+```sh
+python3 -B boundary_d2.py "$INPUT" "$NEAR" "$MODEL" "$RUN/calibrate" calibrate
+# 将上一步打印的整数填入 ADJ，本轮为 -5
+python3 -B boundary_d2.py "$INPUT" "$NEAR" "$MODEL" "$RUN/pairs" pairs --adjustment "$ADJ"
+python3 -B boundary_d2.py "$INPUT" "$NEAR" "$MODEL" "$RUN/mixed" mixed --adjustment "$ADJ" --seconds 3600
+```
+
+- 以接口返回的输入 token 为准。60 帧 D2 共 46,004 个输入 token。把前 4 帧换成同一时刻的原尺寸图，每帧减少 352 个 token，再加带说明的文本填充，得到 44,928、44,929、44,930。33,696 用同一方法替换 35 帧。其他长度使用原始窗口或完整 D2。统一输出上限 3,072。填充和帧尺寸可能影响标注，适合测资源占用和结构，不适合评价内容准确性。
+- `pairs` 每轮两路都准备好才同时发送，等两路返回再发下一对。依次发 4、2、1 对上述三种相邻长度。`mixed` 按代码中的 24 项序列循环，两个客户端仅在首轮同步，之后谁完成谁取下一项。时间到后等在途请求完成。每次请求写入 `metrics.jsonl`，无自动重试。长度不符或响应未完成即停止。需要中止时在当前输出目录创建 `STOP`。
+- 借用越界与模型文件回读需另行[采集与对齐](g48_diag/README.md)。使用 `compare.py --elastic-kv`，每阶段单独记录同名起止时间、NFS 完成事件与独立计数。比较实际借用起点和本次启动的实际备份起点，单看网络流量无法发现命中系统文件缓存的读取。
