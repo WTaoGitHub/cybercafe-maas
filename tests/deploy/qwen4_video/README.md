@@ -388,3 +388,13 @@ python3 -B boundary_d2.py "$INPUT" "$NEAR" "$MODEL" "$RUN/mixed" mixed --adjustm
 - 以接口返回的输入 token 为准。60 帧 D2 共 46,004 个输入 token。把前 4 帧换成同一时刻的原尺寸图，每帧减少 352 个 token，再加带说明的文本填充，得到 44,928、44,929、44,930。33,696 用同一方法替换 35 帧。其他长度使用原始窗口或完整 D2。统一输出上限 3,072。填充和帧尺寸可能影响标注，适合测资源占用和结构，不适合评价内容准确性。
 - `pairs` 每轮两路都准备好才同时发送，等两路返回再发下一对。依次发 4、2、1 对上述三种相邻长度。`mixed` 按代码中的 24 项序列循环，两个客户端仅在首轮同步，之后谁完成谁取下一项。时间到后等在途请求完成。每次请求写入 `metrics.jsonl`，无自动重试。长度不符或响应未完成即停止。需要中止时在当前输出目录创建 `STOP`。
 - 借用越界与模型文件回读需另行[采集与对齐](g48_diag/README.md)。使用 `compare.py --elastic-kv`，每阶段单独记录同名起止时间、NFS 完成事件与独立计数。比较实际借用起点和本次启动的实际备份起点，单看网络流量无法发现命中系统文件缓存的读取。
+
+### G48-S1 单路混合长度
+
+沿用上节的依赖、输入、环境变量和校准步骤。先确认 GPUStack 测试路由只有一个副本，引擎使用 `--max-running 1 --max-context 49152 --kv nvfp4 --kv-pool full --prefill 9216`。原始 150 窗使用 `measure_concurrent.py --workers 1 --count 150 --nvfp4`。校准后跳过配对阶段，使用新的输出目录运行
+
+```sh
+python3 -B boundary_d2.py "$INPUT" "$NEAR" "$MODEL" "$RUN/mixed" mixed --workers 1 --adjustment "$ADJ" --seconds 3600
+```
+
+`--workers 1` 让客户端等上一条响应结束后再取下一项，仍然使用同一组 24 项循环。省略该参数时混合回放默认双路。校准只允许单路，配对只允许双路。先检查启动日志中的 KV 分配方式，看到 `elastic KV` 并发生扩容时使用 `compare.py --elastic-kv`，不要仅根据 `--kv-pool full` 判断显存已全量分配。

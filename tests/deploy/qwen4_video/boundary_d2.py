@@ -1,4 +1,4 @@
-"""Probe G48-D at the four-chunk boundary using real D2 frames. See README.md."""
+"""Replay paired or mixed-length G48 requests using real D2 frames. See README.md."""
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 import json
@@ -43,12 +43,17 @@ def payload(folder, near, model, index, target, adjustment):
     return win, data, body["text"]["format"]["schema"]
 
 
-def run(folder, near, model, base, key, dest, mode, adjustment=0, seconds=3600):
+def run(folder, near, model, base, key, dest, mode, adjustment=0, seconds=3600, *, workers=None):
+    if workers is None:
+        workers = 1 if mode == "calibrate" else 2
+    if (workers not in (1, 2) or (mode == "pairs" and workers != 2)
+            or (mode == "calibrate" and workers != 1)):
+        raise ValueError("Use one client for calibration, two for pairs, one or two for mixed")
     verify_150(folder)
     items = list(inputs(near, model))
     dest.mkdir(mode=0o700)
     lock = threading.Lock()
-    gate = threading.Barrier(2, timeout=360)
+    gate = threading.Barrier(workers, timeout=360)
     stop = threading.Event()
     counter = 0
     endpoint = base.rstrip("/") + "/v1/responses"
@@ -100,7 +105,6 @@ def run(folder, near, model, base, key, dest, mode, adjustment=0, seconds=3600):
             gate.abort()
             raise
 
-    workers = 1 if mode == "calibrate" else 2
     with (dest/"metrics.jsonl").open("x") as out, ThreadPoolExecutor(workers) as pool:
         deadline = time.monotonic() + seconds
         jobs = [pool.submit(consume, i+1) for i in range(workers)]
@@ -119,6 +123,8 @@ if __name__ == "__main__":
     parser.add_argument("mode", choices=("calibrate", "pairs", "mixed"))
     parser.add_argument("--adjustment", type=int, default=0)
     parser.add_argument("--seconds", type=int, default=3600)
+    parser.add_argument("--workers", type=int, choices=(1, 2),
+                        help="Concurrent clients (mixed defaults to two)")
     args = parser.parse_args()
     base = os.environ["GPUSTACK_URL"]
     url = urlsplit(base)
@@ -127,4 +133,5 @@ if __name__ == "__main__":
     if args.seconds < 1:
         parser.error("Use a positive duration")
     key = Path(os.environ["GPUSTACK_KEY_FILE"]).read_text().strip()
-    run(args.input, args.near, args.model, base, key, args.dest, args.mode, args.adjustment, args.seconds)
+    run(args.input, args.near, args.model, base, key, args.dest, args.mode, args.adjustment,
+        args.seconds, workers=args.workers)
