@@ -269,17 +269,21 @@ python3 -B tests/deploy/qwen4_video/measure_responses.py "$WORK/built/input" "$W
 
 通过 GPUStack 截取本轮 150 对图片与完成日志，用上面的 `summarize_responses.py` 逐条核对。对照时使用全部 150 窗，首字和整窗 P95 均取升序第 143 项。服务端总读量包含其他客户端，另用下文的 `expert_reads.bt` 针对目标权重文件计数。
 
-#### RTX 5070 NVFP4 的 150 窗双路对照
+<a id="rtx-5070-nvfp4-的-150-窗双路对照"></a>
 
-日常复测使用[正式 G 组清单](../../../deploy/gpustack-models/models/qwen4-35b-a3b-nvfp4-5070.yaml)。在 GPUStack 核对单副本、`--max-running 2 --kv nvfp4 --kv-pool on --prefill 11232 --ram-reserve-mib 512`，每路上下文 33,792。记录加载完成时间，冷加载读量与请求期读量分开统计。
+#### RTX 5070 NVFP4 的 150 窗单路与双路对照
+
+日常复测使用[正式 G48-S3 清单](../../../deploy/gpustack-models/models/qwen4-35b-a3b-nvfp4-5070.yaml)。核对 49,152 上下文、单路、`--kv-pool full --prefill 9216 --vram-elastic --vram-segment-mib 128`。按[单路复测记录](../../../results/qwen4-video-20261214/NVFP4-5070-G48-S3.md)预热，使用下方命令。
+
+复现[历史 G 组](https://github.com/WTaoGitHub/cybercafe-maas/blob/a9a4db840fdc654453ef1186ae23623ed267d747/deploy/gpustack-models/models/qwen4-35b-a3b-nvfp4-5070.yaml)时，改用独立测试部署、`--workers 2` 和新的输出目录。在 GPUStack 核对单副本、`--max-running 2 --kv nvfp4 --kv-pool on --prefill 11232 --ram-reserve-mib 512`，每路上下文 33,792。记录加载完成时间，冷加载读量与请求期读量分开统计。
 
 复现历史 A、B 时从上节的单路清单出发，保留单副本和 `--kv-pool full`。A 组只把 `--max-running` 改成 2，B 组在 A 的基础上把 `--kv int8` 改成 `--kv nvfp4`。两组均用 NVFP4 权重。每次重新加载后通过 GPUStack 日志确认实际参数、两个槽位和只读 NFS 挂载。沿用上节原始输入和鉴权，分别指定新的输出路径。
 
 ```sh
-python3 -B tests/deploy/qwen4_video/measure_concurrent.py "$WORK/built/input" "$WORK/nv-G" --workers 2 --count 150 --nvfp4
+python3 -B tests/deploy/qwen4_video/measure_concurrent.py "$WORK/built/input" "$WORK/nv-G48-S3" --workers 1 --count 150 --nvfp4
 ```
 
-`--nvfp4` 校验 150 窗整批摘要，按原顺序分配给空闲的客户端，并逐窗核对响应模型名。每轮计时前按单路 D-warm 的顺序串行预热 009、040、044、014、021、042、063、061、072、086、110、144、076、146，编号从 1 开始。预热另计。正式批次的服务端读量只取整批计数差，另用文件探针按整批起止时间统计目标权重读取。按下节方法核对并发日志，统计结构通过率时同时检查 `schema_ok`、`ordered`、`bilingual` 和 `evidence_present`，保留异常窗口。如为历史对照临时修改配置，结束后恢复测试前的部署并核验。正式 G 组复测保留双路。
+`--nvfp4` 校验 150 窗整批摘要，按原顺序分配给空闲的客户端，并逐窗核对响应模型名。每轮计时前按单路 D-warm 的顺序串行预热 009、040、044、014、021、042、063、061、072、086、110、144、076、146，编号从 1 开始。预热另计。正式批次的服务端读量只取整批计数差，另用文件探针按整批起止时间统计目标权重读取。按下节方法核对并发日志，统计结构通过率时同时检查 `schema_ok`、`ordered`、`bilingual` 和 `evidence_present`，保留异常窗口。如为历史对照临时修改配置，结束后恢复测试前的部署并核验。
 
 ### 同一批 30 窗的并发对照
 

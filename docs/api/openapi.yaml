@@ -285,13 +285,12 @@ paths:
 
         - 可选参数 `seed`（例如 `"seed": 42`）。随机种子为 0–2147483647 的整数，省略或传 null 时不指定种子。固定种子可提高重复请求的输出一致性，但不保证逐字复现。
 
-        - Chat 与 Responses 在每个就绪实例上共享 2 路并发。
+        - Chat 与 Responses 共用每个就绪实例的并发额度。EDL 为 2 路，EDL-NVFP4 为 1 路。
 
-        - `Qwen4-35B-A3B-Lite-EDL` 每路上下文为 49,152 token，`Qwen4-35B-A3B-Lite-EDL-NVFP4` 为 33,792 token。MaaS 接受正整数，由引擎检查输入（含图片和消息模板）与申请的输出之和，另预留
+        - `Qwen4-35B-A3B-Lite-EDL` 和 `Qwen4-35B-A3B-Lite-EDL-NVFP4` 每路上下文均为 49,152 token。MaaS 接受正整数，由引擎检查输入（含图片和消息模板）与申请的输出之和，另预留
         8 个位置。超出时返回 400 UPSTREAM_REJECTED，请缩短输入或调低输出上限。
 
-        - 输出上限默认为 512。申请 8,192 token 时，EDL 输入上限为 40,952，EDL-NVFP4 为 25,592。例如，若 60 张图连同文字和模板共占 24,884 token，EDL
-        最多可申请 24,260，EDL-NVFP4 最多可申请 8,900。图片张数相同，输入量也可能不同。
+        - 输出上限默认为 512。申请 8,192 token 时，两款模型的输入上限均为 40,952。例如，若 60 张图连同文字和模板共占 24,884 token，两款模型均可申请最多 24,260。图片张数相同，输入量也可能不同。
 
 
         ### 共同规则（`Qwen3.5-9B-FP8-POA`、`Qwen4-35B-A3B-Lite-EDL`、`Qwen4-35B-A3B-Lite-EDL-NVFP4`）
@@ -822,13 +821,12 @@ paths:
 
         - OpenAI Python SDK 通过 `extra_body` 传递可选参数 `seed`。随机种子为 0–2147483647 的整数，省略或传 null 时不指定种子。固定种子可提高重复请求的输出一致性，但不保证逐字复现。
 
-        - Chat 与 Responses 在每个就绪实例上共享 2 路并发。
+        - Chat 与 Responses 共用每个就绪实例的并发额度。EDL 为 2 路，EDL-NVFP4 为 1 路。
 
-        - `Qwen4-35B-A3B-Lite-EDL` 每路上下文为 49,152 token，`Qwen4-35B-A3B-Lite-EDL-NVFP4` 为 33,792 token。MaaS 接受正整数，由引擎检查输入（含图片和消息模板）与申请的输出之和，另预留
+        - `Qwen4-35B-A3B-Lite-EDL` 和 `Qwen4-35B-A3B-Lite-EDL-NVFP4` 每路上下文均为 49,152 token。MaaS 接受正整数，由引擎检查输入（含图片和消息模板）与申请的输出之和，另预留
         8 个位置。超出时返回 400 UPSTREAM_REJECTED，请缩短输入或调低输出上限。
 
-        - 输出上限默认为 512。申请 8,192 token 时，EDL 输入上限为 40,952，EDL-NVFP4 为 25,592。例如，若 60 张图连同文字和模板共占 24,884 token，EDL
-        最多可申请 24,260，EDL-NVFP4 最多可申请 8,900。图片张数相同，输入量也可能不同。
+        - 输出上限默认为 512。申请 8,192 token 时，两款模型的输入上限均为 40,952。例如，若 60 张图连同文字和模板共占 24,884 token，两款模型均可申请最多 24,260。图片张数相同，输入量也可能不同。
 
 
         ### 共同规则（`Qwen3.5-9B-FP8-POA`、`Qwen4-35B-A3B-Lite-EDL`、`Qwen4-35B-A3B-Lite-EDL-NVFP4`）
@@ -4436,9 +4434,8 @@ components:
           title: Max Output Tokens
           type: integer
           description: 请求上限为正整数，默认 512。Qwen3.5-9B-FP8-POA 的上下文上限为 2048 token。输入 token 数包含指令、历史消息和聊天模板。输入不足 2048
-            token 时，引擎自动按剩余空间调整，`有效输出上限 = min(请求上限, 2048 - 输入 token 数)`。模型可以提前结束。`Qwen4-35B-A3B-Lite-EDL` 每路上下文为
-            49,152 token，`Qwen4-35B-A3B-Lite-EDL-NVFP4` 为 33,792 token。MaaS 接受正整数，由引擎检查输入（含图片和消息模板）与申请的输出之和，另预留
-            8 个位置。超出时返回 400 UPSTREAM_REJECTED，请缩短输入或调低输出上限。
+            token 时，引擎自动按剩余空间调整，`有效输出上限 = min(请求上限, 2048 - 输入 token 数)`。模型可以提前结束。`Qwen4-35B-A3B-Lite-EDL` 和 `Qwen4-35B-A3B-Lite-EDL-NVFP4`
+            每路上下文均为 49,152 token。MaaS 接受正整数，由引擎检查输入（含图片和消息模板）与申请的输出之和，另预留 8 个位置。超出时返回 400 UPSTREAM_REJECTED，请缩短输入或调低输出上限。
         temperature:
           anyOf:
           - maximum: 2
@@ -6148,8 +6145,8 @@ components:
           title: Max Tokens
           deprecated: true
           description: OpenAI 已弃用此名称，MaaS 仍兼容。新请求建议使用 max_completion_tokens，两者共用默认上限 512。`Qwen4-35B-A3B-Lite-EDL`
-            每路上下文为 49,152 token，`Qwen4-35B-A3B-Lite-EDL-NVFP4` 为 33,792 token。MaaS 接受正整数，由引擎检查输入（含图片和消息模板）与申请的输出之和，另预留
-            8 个位置。超出时返回 400 UPSTREAM_REJECTED，请缩短输入或调低输出上限。
+            和 `Qwen4-35B-A3B-Lite-EDL-NVFP4` 每路上下文均为 49,152 token。MaaS 接受正整数，由引擎检查输入（含图片和消息模板）与申请的输出之和，另预留 8 个位置。超出时返回
+            400 UPSTREAM_REJECTED，请缩短输入或调低输出上限。
         max_completion_tokens:
           anyOf:
           - minimum: 1
@@ -6157,8 +6154,8 @@ components:
           - type: 'null'
           default: null
           title: Max Completion Tokens
-          description: 输出上限为正整数。和 max_tokens 最多指定一个非空整数，均未指定时使用 512。`Qwen4-35B-A3B-Lite-EDL` 每路上下文为 49,152 token，`Qwen4-35B-A3B-Lite-EDL-NVFP4`
-            为 33,792 token。MaaS 接受正整数，由引擎检查输入（含图片和消息模板）与申请的输出之和，另预留 8 个位置。超出时返回 400 UPSTREAM_REJECTED，请缩短输入或调低输出上限。
+          description: 输出上限为正整数。和 max_tokens 最多指定一个非空整数，均未指定时使用 512。`Qwen4-35B-A3B-Lite-EDL` 和 `Qwen4-35B-A3B-Lite-EDL-NVFP4`
+            每路上下文均为 49,152 token。MaaS 接受正整数，由引擎检查输入（含图片和消息模板）与申请的输出之和，另预留 8 个位置。超出时返回 400 UPSTREAM_REJECTED，请缩短输入或调低输出上限。
         temperature:
           anyOf:
           - maximum: 2

@@ -4,24 +4,24 @@
 
 ## 支持的模型
 
-通过 [Chat Completions](#chat-completions) 或 [Responses](#多图与-json-schema) 发送文字、一张或多张图片。两种接口都支持流式和结构化输出，每个就绪实例共用 2 路并发。需要按页解析 PDF 时用[文档解析](DOCUMENT.md)。
+通过 [Chat Completions](#chat-completions) 或 [Responses](#多图与-json-schema) 发送文字、一张或多张图片。两种接口都支持流式和结构化输出，并共用同一模型的并发额度。需要按页解析 PDF 时用[文档解析](DOCUMENT.md)。
 
 | `model` | 输入 | 输出 |
 |---|---|---|
 | `Qwen4-35B-A3B-Lite-EDL` | 文本、JPEG、PNG | 文本或 JSON，可流式 |
 | `Qwen4-35B-A3B-Lite-EDL-NVFP4` | 文本、JPEG、PNG | 文本或 JSON，可流式 |
 
-调用 NVFP4 时，将下方示例的 `model` 改为 `Qwen4-35B-A3B-Lite-EDL-NVFP4`。两款模型各有独立的并发额度，模型列表、详情、推理响应和用量收据均使用对应的对外 ID。原输入名 `Qwen4-35B-A3B-Lite` 已停用。详见 [Qwen 模型 ID](README.md#qwen-模型-id)。
+调用 NVFP4 时，将下方示例的 `model` 改为 `Qwen4-35B-A3B-Lite-EDL-NVFP4`。每个就绪实例的并发额度分别为 EDL 2 路、EDL-NVFP4 1 路。模型列表、详情、推理响应和用量收据均使用对应的对外 ID。原输入名 `Qwen4-35B-A3B-Lite` 已停用。详见 [Qwen 模型 ID](README.md#qwen-模型-id)。
 
 通过公网网关调用时，请使用该网关模型列表中的名称。网关维护独立的计价目录，若仍将已停用的名称转发至 MaaS，请联系网关维护方更新映射。
 
 ## 单次请求的输出预算
 
-`Qwen4-35B-A3B-Lite-EDL` 每路上限为 **49,152 token**，`Qwen4-35B-A3B-Lite-EDL-NVFP4` 每路上限为 **33,792 token**。token 是模型计量文字和图片的单位。两路并发时各自独立计算。
+`Qwen4-35B-A3B-Lite-EDL` 和 `Qwen4-35B-A3B-Lite-EDL-NVFP4` 每路上限均为 **49,152 token**。token 是模型计量文字和图片的单位。EDL 两路并发时各自独立计算。
 
 Chat 的 `max_completion_tokens`（兼容 `max_tokens`）和 Responses 的 `max_output_tokens` 都接受正整数，默认 512。两款模型都由 Basalt 引擎在套用消息模板、处理图片和文字后检查整笔请求，并预留 8 个位置。
 
-**可申请的输出上限 = 该模型每路上限 − 实际输入 token 数 − 8**。申请 8,192 时，EDL 输入最多 40,952，EDL-NVFP4 输入最多 25,592。EDL 实测输入 46,004 时，最多可申请 3,140。即使只需回答一个字母，引擎也会按申请值检查。超限时返回 `400 UPSTREAM_REJECTED`，提示上下文不足。请缩短输入或降低申请值后再提交。
+**可申请的输出上限 = 该模型每路上限 − 实际输入 token 数 − 8**。申请 8,192 时，两款模型的输入上限均为 40,952。EDL 实测输入 46,004 时，最多可申请 3,140。即使只需回答一个字母，引擎也会按申请值检查。超限时返回 `400 UPSTREAM_REJECTED`，提示上下文不足。请缩短输入或降低申请值后再提交。
 
 **60 张图能否生成 8,192 token，取决于实际输入量。** 下表为此前每路 33,792 时的历史数据。[同一请求的对照测试](../../results/qwen4-video-20261214/STRATA.md)中，Strata 将 JSON Schema 写入提示词，因此比该次测试的 Basalt-Ada 多计了 1,936 token。
 

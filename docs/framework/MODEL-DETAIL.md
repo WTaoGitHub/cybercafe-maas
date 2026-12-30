@@ -134,7 +134,7 @@ if "/maas/v1/responses" in endpoints:
 | 信息 | 唯一来源与生成规则 |
 |---|---|
 | 身份、别名和授权 | 查询时使用[名称映射](../../maas_platform/model_ids.py)、有效目录、凭据绑定、GPUStack 目录及鉴权。服务端不输出上游路由或别名清单 |
-| 上下文长度 | 部署验收时仅对语义已确认的生成模型读取 `meta.n_ctx` 或 `meta.max_model_len`。前者在 Qwen4 P6 实测 49152、NVFP4 实测 33792，后者在 Qwen3.5 实测 2048。仅接受正整数，排除布尔值。两者都有时须同值。首次取值缺失、无效、字段冲突或证据不足时，省略该可选字段并记录原因。不得从输出上限、宣传值或旧副本信息猜测。与已验收值明确不符时阻止原 ID 发布 |
+| 上下文长度 | 部署验收时仅对语义已确认的生成模型读取 `meta.n_ctx` 或 `meta.max_model_len`。前者在 Qwen4 P6 和 NVFP4 G48-S3 均实测 49152，后者在 Qwen3.5 实测 2048。仅接受正整数，排除布尔值。两者都有时须同值。首次取值缺失、无效、字段冲突或证据不足时，省略该可选字段并记录原因。不得从输出上限、宣传值或旧副本信息猜测。与已验收值明确不符时阻止原 ID 发布 |
 | 入口与流式能力 | 从 [SyncIngress](../../maas_platform/sync_ingress.py) 现有的逻辑名、驱动及协议条件提取共同判断，异步入口复用适配器与 `/ocr` 专属条件。不能按 GPUStack 的 `llm` 分类推断 |
 | 入参和格式 | 由 [Chat](../../maas_platform/chat_connector.py)、[Responses](../../maas_platform/responses_connector.py)、[OCR](../../maas_platform/ocr_connector.py)、[快捷 OCR](../../maas_platform/consumer_ocr.py)、[任务](../../maas_platform/schemas.py) 的请求类读取类型、必填项和默认值。把现有校验函数中的模型条件、互斥组、有效默认值抽成可共享常量或纯函数，供校验、详情和 [OpenAPI 导出](../../scripts/api/export_openapi.py)共同使用 |
 | 资源及时间限制 | [部署配置](../../maas_platform/config.py)、[请求体中间件](../../maas_platform/limits.py)、图片校验、[任务受理逻辑](../../maas_platform/service.py)及每个目录项的 `max_runtime_s`。按来源和协议计算实际限制 |
@@ -348,3 +348,14 @@ for owner in active_catalog:
 复测使用有权限的 MaaS 私网测试客户端，给每笔请求设置唯一的 `X-Request-ID`。Chat 使用 [OpenAPI](../api/OPENAPI.md) 的 `visionNVFP4` 双图示例，Responses 使用 `visionSchema` 并替换模型名。分别以内部和对外 ID 调用流式和非流式，流式 Chat 设置 `stream_options.include_usage=true`。并发峰值为 2，8 次均返回 HTTP 200，正文 JSON 均正确识别蓝、红顺序。两种名称查到相同详情，响应及流式事件使用对外 ID。按请求号查得 8 张独立收据，逐笔查询及两种名称筛选均一致，输入输出 token 与推理结果相符。两个接口各申请 33,792 个输出 token，均因加上输入后超出上下文而返回 400，未计量。
 
 本次沿用已就绪的 GPUStack 副本，未重建副本或验收下游公网网关。已按请求号和执行记录清理本轮验收数据，保留维护事件和原有历史记录。
+
+<a id="nvfp4-g48-s3"></a>
+
+### 5.7 NVFP4 原位替换为 G48-S3（2026-12-30，北京时间）
+
+MyMacbook 发起，新 PC 通过 GPUStack 2.3.1 将 [G 组](https://github.com/WTaoGitHub/cybercafe-maas/blob/a9a4db840fdc654453ef1186ae23623ed267d747/deploy/gpustack-models/models/qwen4-35b-a3b-nvfp4-5070.yaml)替换为 [G48-S3](../../deploy/gpustack-models/models/qwen4-35b-a3b-nvfp4-5070.yaml)。保留同一模型、鉴权路由、凭据绑定、对外 ID 和 Basalt v0.11.0-cu130。权重摘要与[原记录](../../results/qwen4-video-20261214/NVFP4-5070.md)一致。
+
+- 14:24 暂停 NVFP4 池并确认无在途请求。GPUStack 按 5070 通用标签自动选到 worker 10，启动日志显示从只读 NFS 加载，单路 49,152。就绪后模型和路由的 `n_ctx` 均为 49,152。
+- MaaS 目录从 `30cee5621f84` 切换到 `17bac668deff`。仅替换 NVFP4，其他六项验收记录和全部名称归属保持不变。14:28:22 暂停全站并排空，解除临时限额。API、执行器、容量观察器和日报服务核对挂载内容后，按每个 NVFP4 就绪副本 1 路启用策略。当时全站额度由 24 降为 23。三个在线模型恢复探针通过，14:28:36 恢复接单。
+- MaaS 私网客户端查询两个名称得到相同详情，匿名查询返回 401。Chat 和 Responses 使用上节双图示例，均返回 200，按顺序识别出蓝、红。另一次 Chat 输入 46,029 token，输出 2 token，返回 `OK`。按请求号核对三笔最终收据后清理本次验收数据。
+- [150 窗结果](../../results/qwen4-video-20261214/NVFP4-5070-G48-S3.md)来自上线前独立部署。本次未复跑整批、一小时混合压测或下游公网验收。已完成回退预检。回退时先暂停并排空目标池，经 GPUStack 恢复旧 G 清单，核对双路 33,792 后再按[原位替换流程](../../deploy/maas/MODEL-ONBOARDING.md#原位替换与独立新增)回退目录和容量策略。

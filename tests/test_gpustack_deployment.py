@@ -192,7 +192,8 @@ class DeploymentTest(unittest.TestCase):
                         self.assertEqual(pool["model_id"], result["model_id"])
                         self.assertEqual(pool["routes"], {alias: result["route_id"]})
                         if args[2]["catalog"][alias]["driver"] == "gpustack.responses":
-                            self.assertEqual(pool["ready_slots_per_replica"], 2)
+                            expected = 1 if alias == "qwen4-35b-a3b-nvfp4-5070" else 2
+                            self.assertEqual(pool["ready_slots_per_replica"], expected)
                             params = args[1]["backend_parameters"]
                             self.assertEqual(int(params[params.index("--max-running") + 1]),
                                              pool["ready_slots_per_replica"])
@@ -296,7 +297,7 @@ class DeploymentTest(unittest.TestCase):
             self.assertEqual(args.count(flag), 1)
             self.assertEqual(args[args.index(flag) + 1], value)
 
-    def test_5070_nvfp4_uses_two_slots_with_on_demand_kv_and_ram_lookup_table(self):
+    def test_5070_nvfp4_g48_s3_uses_one_slot_and_segmented_vram(self):
         models = ROOT / "models"
         baseline = models / "qwen4-35b-a3b-ud-q4-k-xl-5070.yaml"
         target = models / "qwen4-35b-a3b-nvfp4-5070.yaml"
@@ -305,16 +306,18 @@ class DeploymentTest(unittest.TestCase):
             "/srv/maas/models/qwen4-35b-a3b-nvfp4/Qwen4-35B-A3B-NVFP4.basalt"))
         model["env"]["GPUSTACK_MODEL_VRAM_CLAIM"] = str(11 * 2**30)
         args = model["backend_parameters"]
-        for flag, value in (("--max-running", "2"), ("--kv-pool", "on"), ("--adapt-swaps", "16"),
-                            ("--vram-reserve-mib", "544"), ("--prefill", "11232")):
+        for flag, value in (("--max-context", "49152"), ("--max-running", "1"), ("--kv-pool", "full"),
+                            ("--adapt-swaps", "16"), ("--vram-reserve-mib", "544"), ("--prefill", "9216")):
             args[args.index(flag) + 1] = value
         start = args.index("--vision-cache-mib")
         del args[start:start + 2]
+        args.extend(["--vram-elastic", "--vram-segment-mib", "128"])
         actual_backend, actual_model, maas = render(target, "registry.example", 47)
         self.assertEqual((actual_backend, actual_model), (backend, model))
         entry = maas["catalog"][target.stem]
         self.assertEqual(entry["upstream_model"], model["name"])
         self.assertEqual(entry["driver"], "gpustack.responses")
+        self.assertEqual(entry["revision"], target.stem + "-basalt-v0.11.0-cu130-g48-s3")
         self.assertEqual(maas["pool"]["ready_slots_per_replica"], int(args[args.index("--max-running") + 1]))
 
     def test_iq4_uses_independent_backend_and_two_slots_on_one_replica(self):
