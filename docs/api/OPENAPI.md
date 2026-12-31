@@ -14,7 +14,7 @@
 
 导入统一规范后，在对应的 POST 操作下选择请求示例。下表列出示例键，预览工具也可能显示中文标题。表中路径相对于 `/maas/v1`。
 
-调用 `Qwen4-35B-A3B-Lite-EDL-NVFP4` 时可直接选择 `visionNVFP4`。Chat 示例提交蓝、红两张图片并指定 JSON 结构，Responses 示例提交纯文本。其他多模态示例也可替换 `model` 使用。
+调用 `Qwen4-35B-A3B-NVFP4-EDL` 时可直接选择 `visionNVFP4`。Chat 示例提交蓝、红两张图片并指定 JSON 结构，Responses 示例提交纯文本。其他多模态示例也可替换 `model` 使用。
 
 用 `Qwen4-35B-A3B-Lite-EDL` 调用 `/responses` 时，双图示例 `visionJsonObject` 只要求 JSON 对象，`visionSchema` 还约束字段。给 `visionJsonObject` 加上 `"stream": true` 可对照 `visionJsonObjectStream` 查看流式结果。
 

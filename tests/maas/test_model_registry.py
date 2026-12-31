@@ -75,7 +75,7 @@ def test_complete_static_declarations_and_precise_inputs(tmp_path):
 
 def test_nvfp4_external_id_is_reserved_until_catalog_entry_exists():
     key = 'qwen4-35b-a3b-nvfp4-5070'
-    external = 'Qwen4-35B-A3B-Lite-EDL-NVFP4'
+    external = 'Qwen4-35B-A3B-NVFP4-EDL'
     q4 = 'qwen4-35b-a3b-ud-q4-k-xl'
     catalog = build_catalog({q4: MODEL})
     assert catalog.public == {q4: 'Qwen4-35B-A3B-Lite-EDL'}
@@ -85,6 +85,8 @@ def test_nvfp4_external_id_is_reserved_until_catalog_entry_exists():
     active = build_catalog({q4: MODEL, key: MODEL}, history=[('previous', catalog.names)])
     assert active.public[key] == external
     assert active.exact[external] == active.exact[key] == key
+    assert input_model_id(external) == key
+    assert external_record({'model': key}) == {'model': external}
 
 
 @pytest.mark.parametrize('bad', ['a b', ' a', 'a\n', 'x/y', '..', '-a', '中文', 'x' * 129, '', None])

@@ -8,14 +8,14 @@ info:
     先调用 `GET /maas/v1/models` 查看已授权的模型，再用 `GET /maas/v1/models/{model_id}` 查询可用入口、参数和限制。
 
 
-    以下路径省略了 `/maas/v1` 前缀。模型名和兼容名共用同一授权。下文的生成模型为 `Qwen3.5-9B-FP8-POA`、`Qwen4-35B-A3B-Lite-EDL`、`Qwen4-35B-A3B-Lite-EDL-NVFP4`。请求时将对应的完整
+    以下路径省略了 `/maas/v1` 前缀。模型名和兼容名共用同一授权。下文的生成模型为 `Qwen3.5-9B-FP8-POA`、`Qwen4-35B-A3B-Lite-EDL`、`Qwen4-35B-A3B-NVFP4-EDL`。请求时将对应的完整
     ID 填入 `model`。
 
 
     文本和多模态生成的响应示例用于说明字段和读取方式，标识、时间、用量、性能数据和分片仅作示意。
 
 
-    ### 多模态生成 · `Qwen4-35B-A3B-Lite-EDL`、`Qwen4-35B-A3B-Lite-EDL-NVFP4`
+    ### 多模态生成 · `Qwen4-35B-A3B-Lite-EDL`、`Qwen4-35B-A3B-NVFP4-EDL`
 
 
     两个接口都支持多图输入，按指定格式生成 JSON。每次请求最多支持 60 张图片，所有图片经 Base64 解码后的文件大小合计不能超过 10 MiB。双图示例依次使用蓝色和红色图片。
@@ -108,7 +108,7 @@ info:
     ### 2. 图片大小和像素限制
 
 
-    - `Qwen4-35B-A3B-Lite-EDL`、`Qwen4-35B-A3B-Lite-EDL-NVFP4` 的 Chat 和 Responses 逐张检查图片，宽 × 高最多 `6,000,000` 像素。任一张超限，整次请求返回
+    - `Qwen4-35B-A3B-Lite-EDL`、`Qwen4-35B-A3B-NVFP4-EDL` 的 Chat 和 Responses 逐张检查图片，宽 × 高最多 `6,000,000` 像素。任一张超限，整次请求返回
     `413 IMAGE_PIXELS`。请先缩小该图的宽高。
 
     - 异步任务的 PNG、JPEG 图片默认最多 `10 MiB`（10,485,760 字节），宽 × 高不得超过 `20,000,000` 像素。
@@ -271,7 +271,7 @@ paths:
         `extra_body` 传递 `min_tokens`。
 
 
-        ### `Qwen4-35B-A3B-Lite-EDL`、`Qwen4-35B-A3B-Lite-EDL-NVFP4` · 文本与多图
+        ### `Qwen4-35B-A3B-Lite-EDL`、`Qwen4-35B-A3B-NVFP4-EDL` · 文本与多图
 
 
         - 为兼容 OpenAI Chat Completions 的消息格式，只允许在 `user` 消息中放图片。如果 `assistant` 历史消息需要带图，请改用 `POST /maas/v1/responses`，将图片作为
@@ -285,15 +285,15 @@ paths:
 
         - 可选参数 `seed`（例如 `"seed": 42`）。随机种子为 0–2147483647 的整数，省略或传 null 时不指定种子。固定种子可提高重复请求的输出一致性，但不保证逐字复现。
 
-        - Chat 与 Responses 共用每个就绪实例的并发额度。EDL 为 2 路，EDL-NVFP4 为 1 路。
+        - Chat 与 Responses 共用每个就绪实例的并发额度。EDL 为 2 路，NVFP4-EDL 为 1 路。
 
-        - `Qwen4-35B-A3B-Lite-EDL` 和 `Qwen4-35B-A3B-Lite-EDL-NVFP4` 每路上下文均为 49,152 token。MaaS 接受正整数，由引擎检查输入（含图片和消息模板）与申请的输出之和，另预留
+        - `Qwen4-35B-A3B-Lite-EDL` 和 `Qwen4-35B-A3B-NVFP4-EDL` 每路上下文均为 49,152 token。MaaS 接受正整数，由引擎检查输入（含图片和消息模板）与申请的输出之和，另预留
         8 个位置。超出时返回 400 UPSTREAM_REJECTED，请缩短输入或调低输出上限。
 
         - 输出上限默认为 512。申请 8,192 token 时，两款模型的输入上限均为 40,952。例如，若 60 张图连同文字和模板共占 24,884 token，两款模型均可申请最多 24,260。图片张数相同，输入量也可能不同。
 
 
-        ### 共同规则（`Qwen3.5-9B-FP8-POA`、`Qwen4-35B-A3B-Lite-EDL`、`Qwen4-35B-A3B-Lite-EDL-NVFP4`）
+        ### 共同规则（`Qwen3.5-9B-FP8-POA`、`Qwen4-35B-A3B-Lite-EDL`、`Qwen4-35B-A3B-NVFP4-EDL`）
 
 
         - `messages` 必须包含 `user` 消息。只支持 `system`、`user`、`assistant` 角色。
@@ -326,7 +326,7 @@ paths:
         ### 生成请求的同步超时与重试
 
 
-        - MaaS 按模型设置调用 GPUStack 的总时限。Qwen3.5-9B-FP8-POA 为 60 秒，`Qwen4-35B-A3B-Lite-EDL`、`Qwen4-35B-A3B-Lite-EDL-NVFP4`
+        - MaaS 按模型设置调用 GPUStack 的总时限。Qwen3.5-9B-FP8-POA 为 60 秒，`Qwen4-35B-A3B-Lite-EDL`、`Qwen4-35B-A3B-NVFP4-EDL`
         为 300 秒。流式首段正文和后续正文停顿各限 30 秒（9B）或 120 秒（Qwen4），心跳与空事件不重置计时，持续输出也不延长总时限。客户端总超时应另留上传、等待准入和网络传输时间。长请求可减少输入或调低输出上限。
 
         - 超时时可读取 `timeout_phase` 判断阶段。连接失败且明确未派发时返回 HTTP 503 `UPSTREAM_CONNECT_FAILED`。超时且无法确认推理结果时，非流式或开流前返回 HTTP
@@ -684,9 +684,9 @@ paths:
                         - average_minutes
                         - status
               visionNVFP4:
-                summary: Qwen4-35B-A3B-Lite-EDL-NVFP4 多图输入，按指定格式生成 JSON
+                summary: Qwen4-35B-A3B-NVFP4-EDL 多图输入，按指定格式生成 JSON
                 value:
-                  model: Qwen4-35B-A3B-Lite-EDL-NVFP4
+                  model: Qwen4-35B-A3B-NVFP4-EDL
                   max_tokens: 128
                   temperature: 0
                   messages:
@@ -810,7 +810,7 @@ paths:
         `usage.output_tokens`。
 
 
-        ### `Qwen4-35B-A3B-Lite-EDL`、`Qwen4-35B-A3B-Lite-EDL-NVFP4` · 文本与多图
+        ### `Qwen4-35B-A3B-Lite-EDL`、`Qwen4-35B-A3B-NVFP4-EDL` · 文本与多图
 
 
         - `input` 传消息数组时可省略 `user` 消息。只有 `user` 和 `assistant` 消息可含图片，`system` 和 `developer` 仅接受文本。违反角色限制时 MaaS 在派发前返回
@@ -821,15 +821,15 @@ paths:
 
         - OpenAI Python SDK 通过 `extra_body` 传递可选参数 `seed`。随机种子为 0–2147483647 的整数，省略或传 null 时不指定种子。固定种子可提高重复请求的输出一致性，但不保证逐字复现。
 
-        - Chat 与 Responses 共用每个就绪实例的并发额度。EDL 为 2 路，EDL-NVFP4 为 1 路。
+        - Chat 与 Responses 共用每个就绪实例的并发额度。EDL 为 2 路，NVFP4-EDL 为 1 路。
 
-        - `Qwen4-35B-A3B-Lite-EDL` 和 `Qwen4-35B-A3B-Lite-EDL-NVFP4` 每路上下文均为 49,152 token。MaaS 接受正整数，由引擎检查输入（含图片和消息模板）与申请的输出之和，另预留
+        - `Qwen4-35B-A3B-Lite-EDL` 和 `Qwen4-35B-A3B-NVFP4-EDL` 每路上下文均为 49,152 token。MaaS 接受正整数，由引擎检查输入（含图片和消息模板）与申请的输出之和，另预留
         8 个位置。超出时返回 400 UPSTREAM_REJECTED，请缩短输入或调低输出上限。
 
         - 输出上限默认为 512。申请 8,192 token 时，两款模型的输入上限均为 40,952。例如，若 60 张图连同文字和模板共占 24,884 token，两款模型均可申请最多 24,260。图片张数相同，输入量也可能不同。
 
 
-        ### 共同规则（`Qwen3.5-9B-FP8-POA`、`Qwen4-35B-A3B-Lite-EDL`、`Qwen4-35B-A3B-Lite-EDL-NVFP4`）
+        ### 共同规则（`Qwen3.5-9B-FP8-POA`、`Qwen4-35B-A3B-Lite-EDL`、`Qwen4-35B-A3B-NVFP4-EDL`）
 
 
         - `input` 可传非空字符串或消息数组。通过 `max_output_tokens` 指定输出上限。普通文本可省略 `text`。
@@ -867,7 +867,7 @@ paths:
         ### 生成请求的同步超时与重试
 
 
-        - MaaS 按模型设置调用 GPUStack 的总时限。Qwen3.5-9B-FP8-POA 为 60 秒，`Qwen4-35B-A3B-Lite-EDL`、`Qwen4-35B-A3B-Lite-EDL-NVFP4`
+        - MaaS 按模型设置调用 GPUStack 的总时限。Qwen3.5-9B-FP8-POA 为 60 秒，`Qwen4-35B-A3B-Lite-EDL`、`Qwen4-35B-A3B-NVFP4-EDL`
         为 300 秒。流式首段正文和后续正文停顿各限 30 秒（9B）或 120 秒（Qwen4），心跳与空事件不重置计时，持续输出也不延长总时限。客户端总超时应另留上传、等待准入和网络传输时间。长请求可减少输入或调低输出上限。
 
         - 超时时可读取 `timeout_phase` 判断阶段。连接失败且明确未派发时返回 HTTP 503 `UPSTREAM_CONNECT_FAILED`。超时且无法确认推理结果时，非流式或开流前返回 HTTP
@@ -1504,9 +1504,9 @@ paths:
               $ref: '#/components/schemas/ResponsesRequest'
             examples:
               visionNVFP4:
-                summary: Qwen4-35B-A3B-Lite-EDL-NVFP4 非流式文本
+                summary: Qwen4-35B-A3B-NVFP4-EDL 非流式文本
                 value:
-                  model: Qwen4-35B-A3B-Lite-EDL-NVFP4
+                  model: Qwen4-35B-A3B-NVFP4-EDL
                   input: 17 + 25 等于多少？只回答数字。
                   max_output_tokens: 32
                   temperature: 0
@@ -2433,7 +2433,7 @@ paths:
                       object: model
                       created: 1797223764
                       owned_by: gpustack
-                    - id: Qwen4-35B-A3B-Lite-EDL-NVFP4
+                    - id: Qwen4-35B-A3B-NVFP4-EDL
                       object: model
                       created: 1796356588
                       owned_by: gpustack
@@ -2777,7 +2777,7 @@ paths:
       description: '使用同步响应头 `X-Usage-ID` 或异步结果中的 `metering.id` 查询同 `project` 的唯一最终成功用量收据（独立于结果文件 TTL 长期保存）。
 
 
-        - 本接口返回完整最终收据。`Qwen3.5-9B-FP8-POA`、`Qwen4-35B-A3B-Lite-EDL`、`Qwen4-35B-A3B-Lite-EDL-NVFP4` 的 Chat 与 Responses
+        - 本接口返回完整最终收据。`Qwen3.5-9B-FP8-POA`、`Qwen4-35B-A3B-Lite-EDL`、`Qwen4-35B-A3B-NVFP4-EDL` 的 Chat 与 Responses
         共用 `TextChatUsage`，其用量只包含 `tokens`。`tokens.status` 区分上游已上报与用量不可用。
 
         - 不存在或跨 `project` 不可见时返回 `404/USAGE_NOT_AVAILABLE`。
@@ -3563,8 +3563,8 @@ components:
                   retryable: false
                   request_id: req_example
     SyncPayloadTooLarge:
-      description: 缩小请求体（默认 20 MiB）。`Qwen4-35B-A3B-Lite-EDL`、`Qwen4-35B-A3B-Lite-EDL-NVFP4` 图片解码后合计最多 10 MiB，每张宽
-        × 高最多 6,000,000 像素。
+      description: 缩小请求体（默认 20 MiB）。`Qwen4-35B-A3B-Lite-EDL`、`Qwen4-35B-A3B-NVFP4-EDL` 图片解码后合计最多 10 MiB，每张宽 × 高最多
+        6,000,000 像素。
       headers:
         X-Request-ID:
           $ref: '#/components/headers/XRequestId'
@@ -3602,8 +3602,8 @@ components:
             type: string
           example: <html>Gateway error 413</html>
     SyncUnsupportedMediaType:
-      description: '`IMAGE_FORMAT` 表示图片未通过 MaaS 校验。`Qwen4-35B-A3B-Lite-EDL`、`Qwen4-35B-A3B-Lite-EDL-NVFP4` 请使用静态
-        JPEG 或 PNG，确保 data URL 声明与图片内容一致。`UPSTREAM_REJECTED` 表示推理上游返回了 415，MaaS 保留该状态码并返回统一错误体。'
+      description: '`IMAGE_FORMAT` 表示图片未通过 MaaS 校验。`Qwen4-35B-A3B-Lite-EDL`、`Qwen4-35B-A3B-NVFP4-EDL` 请使用静态 JPEG
+        或 PNG，确保 data URL 声明与图片内容一致。`UPSTREAM_REJECTED` 表示推理上游返回了 415，MaaS 保留该状态码并返回统一错误体。'
       headers:
         X-Request-ID:
           $ref: '#/components/headers/XRequestId'
@@ -3629,7 +3629,7 @@ components:
                   retryable: false
                   request_id: req_example
     SyncUnprocessableEntity:
-      description: '`SYNC_INPUT` 表示 JSON、消息或生成参数无效，`SYNC_UNSUPPORTED` 表示模型不支持此接口。Qwen3.5-9B-FP8-POA 仅接受文本。`Qwen4-35B-A3B-Lite-EDL`、`Qwen4-35B-A3B-Lite-EDL-NVFP4`
+      description: '`SYNC_INPUT` 表示 JSON、消息或生成参数无效，`SYNC_UNSUPPORTED` 表示模型不支持此接口。Qwen3.5-9B-FP8-POA 仅接受文本。`Qwen4-35B-A3B-Lite-EDL`、`Qwen4-35B-A3B-NVFP4-EDL`
         遇到 `IMAGE_BASE64` 或 `IMAGE_INVALID` 时检查编码和图片内容。'
       headers:
         X-Request-ID:
@@ -3640,7 +3640,7 @@ components:
             $ref: '#/components/schemas/ApiError'
           examples:
             SYNC_INPUT:
-              summary: '`Qwen4-35B-A3B-Lite-EDL`、`Qwen4-35B-A3B-Lite-EDL-NVFP4` 请求开启思考'
+              summary: '`Qwen4-35B-A3B-Lite-EDL`、`Qwen4-35B-A3B-NVFP4-EDL` 请求开启思考'
               value:
                 error:
                   code: SYNC_INPUT
@@ -3919,8 +3919,8 @@ components:
                   type: invalid_request_error
                   param: null
     ResponsesPayloadTooLarge:
-      description: 缩小请求体（默认 20 MiB）。`Qwen4-35B-A3B-Lite-EDL`、`Qwen4-35B-A3B-Lite-EDL-NVFP4` 图片解码后合计最多 10 MiB，每张宽
-        × 高最多 6,000,000 像素。
+      description: 缩小请求体（默认 20 MiB）。`Qwen4-35B-A3B-Lite-EDL`、`Qwen4-35B-A3B-NVFP4-EDL` 图片解码后合计最多 10 MiB，每张宽 × 高最多
+        6,000,000 像素。
       headers:
         X-Request-ID:
           $ref: '#/components/headers/XRequestId'
@@ -3962,8 +3962,8 @@ components:
             type: string
           example: <html>Gateway error 413</html>
     ResponsesUnsupportedMediaType:
-      description: '`IMAGE_FORMAT` 表示图片未通过 MaaS 校验。`Qwen4-35B-A3B-Lite-EDL`、`Qwen4-35B-A3B-Lite-EDL-NVFP4` 请使用静态
-        JPEG 或 PNG，确保 data URL 声明与图片内容一致。`UPSTREAM_REJECTED` 表示推理上游返回了 415，MaaS 保留该状态码并返回统一错误体。'
+      description: '`IMAGE_FORMAT` 表示图片未通过 MaaS 校验。`Qwen4-35B-A3B-Lite-EDL`、`Qwen4-35B-A3B-NVFP4-EDL` 请使用静态 JPEG
+        或 PNG，确保 data URL 声明与图片内容一致。`UPSTREAM_REJECTED` 表示推理上游返回了 415，MaaS 保留该状态码并返回统一错误体。'
       headers:
         X-Request-ID:
           $ref: '#/components/headers/XRequestId'
@@ -3993,7 +3993,7 @@ components:
                   type: invalid_request_error
                   param: null
     ResponsesUnprocessableEntity:
-      description: '`SYNC_INPUT` 表示 JSON、消息或生成参数无效，`SYNC_UNSUPPORTED` 表示模型不支持此接口。Qwen3.5-9B-FP8-POA 仅接受文本。`Qwen4-35B-A3B-Lite-EDL`、`Qwen4-35B-A3B-Lite-EDL-NVFP4`
+      description: '`SYNC_INPUT` 表示 JSON、消息或生成参数无效，`SYNC_UNSUPPORTED` 表示模型不支持此接口。Qwen3.5-9B-FP8-POA 仅接受文本。`Qwen4-35B-A3B-Lite-EDL`、`Qwen4-35B-A3B-NVFP4-EDL`
         遇到 `IMAGE_BASE64` 或 `IMAGE_INVALID` 时检查编码和图片内容。'
       headers:
         X-Request-ID:
@@ -4004,7 +4004,7 @@ components:
             $ref: '#/components/schemas/ApiError'
           examples:
             SYNC_INPUT:
-              summary: '`Qwen4-35B-A3B-Lite-EDL`、`Qwen4-35B-A3B-Lite-EDL-NVFP4` 请求开启思考'
+              summary: '`Qwen4-35B-A3B-Lite-EDL`、`Qwen4-35B-A3B-NVFP4-EDL` 请求开启思考'
               value:
                 error:
                   code: SYNC_INPUT
@@ -4203,7 +4203,7 @@ components:
       - image_url
       title: InputImage
       type: object
-      description: '`Qwen4-35B-A3B-Lite-EDL`、`Qwen4-35B-A3B-Lite-EDL-NVFP4` Responses 图片项。image_url 直接填写字符串。'
+      description: '`Qwen4-35B-A3B-Lite-EDL`、`Qwen4-35B-A3B-NVFP4-EDL` Responses 图片项。image_url 直接填写字符串。'
     InputText:
       additionalProperties: false
       properties:
@@ -4278,8 +4278,8 @@ components:
             minContains: 0
             maxContains: 60
           title: Content
-          description: 非空字符串或 1–128 个内容项。`Qwen4-35B-A3B-Lite-EDL`、`Qwen4-35B-A3B-Lite-EDL-NVFP4` 的 user 和 assistant
-            消息可混合 input_text 和 input_image。
+          description: 非空字符串或 1–128 个内容项。`Qwen4-35B-A3B-Lite-EDL`、`Qwen4-35B-A3B-NVFP4-EDL` 的 user 和 assistant 消息可混合
+            input_text 和 input_image。
       required:
       - role
       - content
@@ -4339,7 +4339,7 @@ components:
           - $ref: '#/components/schemas/JsonObjectFormat'
           - $ref: '#/components/schemas/SchemaFormat'
           title: Format
-          description: 普通文本使用 text。`Qwen4-35B-A3B-Lite-EDL`、`Qwen4-35B-A3B-Lite-EDL-NVFP4` 如需生成 JSON 对象，传 {"type":"json_object"}。要求固定字段时使用
+          description: 普通文本使用 text。`Qwen4-35B-A3B-Lite-EDL`、`Qwen4-35B-A3B-NVFP4-EDL` 如需生成 JSON 对象，传 {"type":"json_object"}。要求固定字段时使用
             json_schema，结构定义放在 text.format.schema。
       required:
       - format
@@ -4381,7 +4381,7 @@ components:
       - type
       title: SchemaFormat
       type: object
-      description: '`Qwen4-35B-A3B-Lite-EDL`、`Qwen4-35B-A3B-Lite-EDL-NVFP4` 结构化输出配置，放在 text.format。'
+      description: '`Qwen4-35B-A3B-Lite-EDL`、`Qwen4-35B-A3B-NVFP4-EDL` 结构化输出配置，放在 text.format。'
     TextFormat:
       additionalProperties: false
       properties:
@@ -4405,7 +4405,7 @@ components:
           - qwen3.5-9b-fp8
           - Qwen4-35B-A3B-Lite-EDL
           - qwen4-35b-a3b-ud-q4-k-xl
-          - Qwen4-35B-A3B-Lite-EDL-NVFP4
+          - Qwen4-35B-A3B-NVFP4-EDL
           - qwen4-35b-a3b-nvfp4-5070
         input:
           anyOf:
@@ -4417,7 +4417,7 @@ components:
             minItems: 1
             type: array
           title: Input
-          description: 非空字符串或 1–128 条消息。Qwen3.5-9B-FP8-POA 的消息数组必须包含 user 消息且仅接受文本。`Qwen4-35B-A3B-Lite-EDL`、`Qwen4-35B-A3B-Lite-EDL-NVFP4`
+          description: 非空字符串或 1–128 条消息。Qwen3.5-9B-FP8-POA 的消息数组必须包含 user 消息且仅接受文本。`Qwen4-35B-A3B-Lite-EDL`、`Qwen4-35B-A3B-NVFP4-EDL`
             的消息数组可省略 user 消息，仅 user 和 assistant 消息可含图片，每次请求合计最多 60 张。违反角色限制时 MaaS 在派发前返回 422 SYNC_INPUT，param 为
             input。
         instructions:
@@ -4434,7 +4434,7 @@ components:
           title: Max Output Tokens
           type: integer
           description: 请求上限为正整数，默认 512。Qwen3.5-9B-FP8-POA 的上下文上限为 2048 token。输入 token 数包含指令、历史消息和聊天模板。输入不足 2048
-            token 时，引擎自动按剩余空间调整，`有效输出上限 = min(请求上限, 2048 - 输入 token 数)`。模型可以提前结束。`Qwen4-35B-A3B-Lite-EDL` 和 `Qwen4-35B-A3B-Lite-EDL-NVFP4`
+            token 时，引擎自动按剩余空间调整，`有效输出上限 = min(请求上限, 2048 - 输入 token 数)`。模型可以提前结束。`Qwen4-35B-A3B-Lite-EDL` 和 `Qwen4-35B-A3B-NVFP4-EDL`
             每路上下文均为 49,152 token。MaaS 接受正整数，由引擎检查输入（含图片和消息模板）与申请的输出之和，另预留 8 个位置。超出时返回 400 UPSTREAM_REJECTED，请缩短输入或调低输出上限。
         temperature:
           anyOf:
@@ -4470,7 +4470,7 @@ components:
           - $ref: '#/components/schemas/ResponseText'
           - type: 'null'
           default: null
-          description: 默认普通文本。Qwen3.5-9B-FP8-POA 仅支持 text.format.type=text，`Qwen4-35B-A3B-Lite-EDL`、`Qwen4-35B-A3B-Lite-EDL-NVFP4`
+          description: 默认普通文本。Qwen3.5-9B-FP8-POA 仅支持 text.format.type=text，`Qwen4-35B-A3B-Lite-EDL`、`Qwen4-35B-A3B-NVFP4-EDL`
             还支持 json_object 和 json_schema。
         reasoning:
           anyOf:
@@ -4492,8 +4492,8 @@ components:
           - type: 'null'
           default: null
           title: Seed
-          description: 仅 `Qwen4-35B-A3B-Lite-EDL`、`Qwen4-35B-A3B-Lite-EDL-NVFP4` 支持。随机种子为 0–2147483647 的整数，省略或传
-            null 时不指定种子。固定种子可提高重复请求的输出一致性，但不保证逐字复现。
+          description: 仅 `Qwen4-35B-A3B-Lite-EDL`、`Qwen4-35B-A3B-NVFP4-EDL` 支持。随机种子为 0–2147483647 的整数，省略或传 null
+            时不指定种子。固定种子可提高重复请求的输出一致性，但不保证逐字复现。
       required:
       - model
       - input
@@ -5715,8 +5715,8 @@ components:
       - revision
       - tokens
       - recorded_at
-      description: '`Qwen3.5-9B-FP8-POA`、`Qwen4-35B-A3B-Lite-EDL`、`Qwen4-35B-A3B-Lite-EDL-NVFP4` 的 Chat 与 Responses
-        共用此同步收据。只计输入和输出 token，多图不另计张数。'
+      description: '`Qwen3.5-9B-FP8-POA`、`Qwen4-35B-A3B-Lite-EDL`、`Qwen4-35B-A3B-NVFP4-EDL` 的 Chat 与 Responses 共用此同步收据。只计输入和输出
+        token，多图不另计张数。'
       additionalProperties: false
     ChatRequest:
       type: object
@@ -6040,7 +6040,7 @@ components:
       - schema
       title: SchemaSpec
       type: object
-      description: '`Qwen4-35B-A3B-Lite-EDL`、`Qwen4-35B-A3B-Lite-EDL-NVFP4` 结构化输出配置，放在 response_format.json_schema。'
+      description: '`Qwen4-35B-A3B-Lite-EDL`、`Qwen4-35B-A3B-NVFP4-EDL` 结构化输出配置，放在 response_format.json_schema。'
     VisionMessage:
       additionalProperties: false
       properties:
@@ -6094,7 +6094,7 @@ components:
           content:
             items:
               $ref: '#/components/schemas/TextPart'
-      description: '`Qwen4-35B-A3B-Lite-EDL`、`Qwen4-35B-A3B-Lite-EDL-NVFP4` Chat 消息。system 和 assistant 仅接受文本。'
+      description: '`Qwen4-35B-A3B-Lite-EDL`、`Qwen4-35B-A3B-NVFP4-EDL` Chat 消息。system 和 assistant 仅接受文本。'
     VisionChatRequest:
       additionalProperties: false
       properties:
@@ -6102,13 +6102,13 @@ components:
           enum:
           - Qwen4-35B-A3B-Lite-EDL
           - qwen4-35b-a3b-ud-q4-k-xl
-          - Qwen4-35B-A3B-Lite-EDL-NVFP4
+          - Qwen4-35B-A3B-NVFP4-EDL
           - qwen4-35b-a3b-nvfp4-5070
           title: Model
           type: string
           examples:
           - Qwen4-35B-A3B-Lite-EDL
-          - Qwen4-35B-A3B-Lite-EDL-NVFP4
+          - Qwen4-35B-A3B-NVFP4-EDL
           description: 填写已授权的对外模型 ID，也可传内部 ID。响应统一返回当前对外 ID。
         messages:
           items:
@@ -6145,7 +6145,7 @@ components:
           title: Max Tokens
           deprecated: true
           description: OpenAI 已弃用此名称，MaaS 仍兼容。新请求建议使用 max_completion_tokens，两者共用默认上限 512。`Qwen4-35B-A3B-Lite-EDL`
-            和 `Qwen4-35B-A3B-Lite-EDL-NVFP4` 每路上下文均为 49,152 token。MaaS 接受正整数，由引擎检查输入（含图片和消息模板）与申请的输出之和，另预留 8 个位置。超出时返回
+            和 `Qwen4-35B-A3B-NVFP4-EDL` 每路上下文均为 49,152 token。MaaS 接受正整数，由引擎检查输入（含图片和消息模板）与申请的输出之和，另预留 8 个位置。超出时返回
             400 UPSTREAM_REJECTED，请缩短输入或调低输出上限。
         max_completion_tokens:
           anyOf:
@@ -6154,7 +6154,7 @@ components:
           - type: 'null'
           default: null
           title: Max Completion Tokens
-          description: 输出上限为正整数。和 max_tokens 最多指定一个非空整数，均未指定时使用 512。`Qwen4-35B-A3B-Lite-EDL` 和 `Qwen4-35B-A3B-Lite-EDL-NVFP4`
+          description: 输出上限为正整数。和 max_tokens 最多指定一个非空整数，均未指定时使用 512。`Qwen4-35B-A3B-Lite-EDL` 和 `Qwen4-35B-A3B-NVFP4-EDL`
             每路上下文均为 49,152 token。MaaS 接受正整数，由引擎检查输入（含图片和消息模板）与申请的输出之和，另预留 8 个位置。超出时返回 400 UPSTREAM_REJECTED，请缩短输入或调低输出上限。
         temperature:
           anyOf:
@@ -6185,8 +6185,8 @@ components:
           - type: 'null'
           default: null
           title: Seed
-          description: 仅 `Qwen4-35B-A3B-Lite-EDL`、`Qwen4-35B-A3B-Lite-EDL-NVFP4` 支持。随机种子为 0–2147483647 的整数，省略或传
-            null 时不指定种子。固定种子可提高重复请求的输出一致性，但不保证逐字复现。
+          description: 仅 `Qwen4-35B-A3B-Lite-EDL`、`Qwen4-35B-A3B-NVFP4-EDL` 支持。随机种子为 0–2147483647 的整数，省略或传 null
+            时不指定种子。固定种子可提高重复请求的输出一致性，但不保证逐字复现。
         response_format:
           anyOf:
           - discriminator:
@@ -6208,8 +6208,7 @@ components:
       - messages
       title: VisionChatRequest
       type: object
-      description: '`Qwen4-35B-A3B-Lite-EDL`、`Qwen4-35B-A3B-Lite-EDL-NVFP4` 文本或多图 Chat。至少包含一条 user 消息，图片只允许放在 user
-        消息中。'
+      description: '`Qwen4-35B-A3B-Lite-EDL`、`Qwen4-35B-A3B-NVFP4-EDL` 文本或多图 Chat。至少包含一条 user 消息，图片只允许放在 user 消息中。'
       allOf:
       - not:
           required:
@@ -6234,7 +6233,7 @@ components:
               const: true
     QwenSchemaNode:
       additionalProperties: false
-      description: '`Qwen4-35B-A3B-Lite-EDL`、`Qwen4-35B-A3B-Lite-EDL-NVFP4` 结构化输出支持的 JSON Schema 子集。每个节点都要声明单个 type，未列出的关键字均不支持。可选约束请直接省略。下限不得超过上限。MaaS
+      description: '`Qwen4-35B-A3B-Lite-EDL`、`Qwen4-35B-A3B-NVFP4-EDL` 结构化输出支持的 JSON Schema 子集。每个节点都要声明单个 type，未列出的关键字均不支持。可选约束请直接省略。下限不得超过上限。MaaS
         检查整份定义的大小（最多 64 KiB）、深度（最多 12 层）和节点数（最多 512）。'
       properties:
         type:
@@ -6318,7 +6317,7 @@ components:
         cache_write_tokens:
           type: integer
           minimum: 0
-          description: 写入缓存的输入 token 数。Qwen3.5-9B-FP8-POA 可返回，`Qwen4-35B-A3B-Lite-EDL`、`Qwen4-35B-A3B-Lite-EDL-NVFP4`
+          description: 写入缓存的输入 token 数。Qwen3.5-9B-FP8-POA 可返回，`Qwen4-35B-A3B-Lite-EDL`、`Qwen4-35B-A3B-NVFP4-EDL`
             可省略。
         input_tokens_per_turn:
           type: array
@@ -6388,7 +6387,7 @@ components:
           const: output_text
         text:
           type: string
-          description: 生成正文。`Qwen4-35B-A3B-Lite-EDL`、`Qwen4-35B-A3B-Lite-EDL-NVFP4` 使用 JSON Schema 时仍为字符串，仅在 completed
+          description: 生成正文。`Qwen4-35B-A3B-Lite-EDL`、`Qwen4-35B-A3B-NVFP4-EDL` 使用 JSON Schema 时仍为字符串，仅在 completed
             后解析拼接的 JSON。
         annotations:
           type: array
@@ -6401,7 +6400,7 @@ components:
           - 'null'
           items:
             type: object
-          description: 逐 token 对数概率。Qwen3.5-9B-FP8-POA 可返回 null，`Qwen4-35B-A3B-Lite-EDL`、`Qwen4-35B-A3B-Lite-EDL-NVFP4`
+          description: 逐 token 对数概率。Qwen3.5-9B-FP8-POA 可返回 null，`Qwen4-35B-A3B-Lite-EDL`、`Qwen4-35B-A3B-NVFP4-EDL`
             可返回空数组。
       required: []
       additionalProperties: true
@@ -6470,7 +6469,7 @@ components:
           type:
           - string
           - 'null'
-          description: Qwen3.5-9B-FP8-POA 可返回 none，`Qwen4-35B-A3B-Lite-EDL`、`Qwen4-35B-A3B-Lite-EDL-NVFP4` 可返回 null。仅支持关闭思考。
+          description: Qwen3.5-9B-FP8-POA 可返回 none，`Qwen4-35B-A3B-Lite-EDL`、`Qwen4-35B-A3B-NVFP4-EDL` 可返回 null。仅支持关闭思考。
         summary:
           type:
           - string
@@ -6493,7 +6492,7 @@ components:
               type: string
             schema:
               type: object
-              description: '`Qwen4-35B-A3B-Lite-EDL`、`Qwen4-35B-A3B-Lite-EDL-NVFP4` 回显的 JSON Schema。'
+              description: '`Qwen4-35B-A3B-Lite-EDL`、`Qwen4-35B-A3B-NVFP4-EDL` 回显的 JSON Schema。'
             strict:
               type: boolean
           required: []
@@ -6517,14 +6516,14 @@ components:
           type:
           - number
           - 'null'
-          description: 完成时间（Unix 秒）。`Qwen4-35B-A3B-Lite-EDL`、`Qwen4-35B-A3B-Lite-EDL-NVFP4` 完成时可返回。
+          description: 完成时间（Unix 秒）。`Qwen4-35B-A3B-Lite-EDL`、`Qwen4-35B-A3B-NVFP4-EDL` 完成时可返回。
         model:
           type: string
           description: 当前对外模型 ID。
           enum:
           - Qwen3.5-9B-FP8-POA
           - Qwen4-35B-A3B-Lite-EDL
-          - Qwen4-35B-A3B-Lite-EDL-NVFP4
+          - Qwen4-35B-A3B-NVFP4-EDL
         status:
           enum:
           - completed
@@ -6539,8 +6538,8 @@ components:
           type:
           - object
           - 'null'
-          description: 失败时必填。正常完成时 Qwen3.5-9B-FP8-POA 可省略，`Qwen4-35B-A3B-Lite-EDL`、`Qwen4-35B-A3B-Lite-EDL-NVFP4`
-            可返回 null。
+          description: 失败时必填。正常完成时 Qwen3.5-9B-FP8-POA 可省略，`Qwen4-35B-A3B-Lite-EDL`、`Qwen4-35B-A3B-NVFP4-EDL` 可返回
+            null。
         output:
           type: array
           items:
@@ -6710,7 +6709,7 @@ components:
           type:
           - string
           - 'null'
-          description: 普通文本为字符串。`Qwen4-35B-A3B-Lite-EDL`、`Qwen4-35B-A3B-Lite-EDL-NVFP4` 使用 json_object 或 json_schema
+          description: 普通文本为字符串。`Qwen4-35B-A3B-Lite-EDL`、`Qwen4-35B-A3B-NVFP4-EDL` 使用 json_object 或 json_schema
             时，正文为 JSON 字符串。仅在 finish_reason=stop 且正文非空时解析，length 表示内容可能被截断。
         refusal:
           type:
@@ -6766,7 +6765,7 @@ components:
           type:
           - object
           - 'null'
-          description: 生成 token 的对数概率信息。Qwen3.5-9B-FP8-POA 可返回 null，`Qwen4-35B-A3B-Lite-EDL`、`Qwen4-35B-A3B-Lite-EDL-NVFP4`
+          description: 生成 token 的对数概率信息。Qwen3.5-9B-FP8-POA 可返回 null，`Qwen4-35B-A3B-Lite-EDL`、`Qwen4-35B-A3B-NVFP4-EDL`
             可省略此字段。
       required:
       - message
@@ -6850,7 +6849,7 @@ components:
           description: 模型接受的候选 token 数。
       required: []
       additionalProperties: true
-      description: '`Qwen4-35B-A3B-Lite-EDL`、`Qwen4-35B-A3B-Lite-EDL-NVFP4` 推理引擎的可选性能统计，字段随引擎和版本变化。仅供性能分析，不用于计费，也不代表端到端请求耗时。'
+      description: '`Qwen4-35B-A3B-Lite-EDL`、`Qwen4-35B-A3B-NVFP4-EDL` 推理引擎的可选性能统计，字段随引擎和版本变化。仅供性能分析，不用于计费，也不代表端到端请求耗时。'
     ChatResponse:
       type: object
       properties:
@@ -6868,7 +6867,7 @@ components:
           enum:
           - Qwen3.5-9B-FP8-POA
           - Qwen4-35B-A3B-Lite-EDL
-          - Qwen4-35B-A3B-Lite-EDL-NVFP4
+          - Qwen4-35B-A3B-NVFP4-EDL
         choices:
           type: array
           minItems: 1
@@ -6895,7 +6894,7 @@ components:
       - model
       - choices
       additionalProperties: true
-      description: '`Qwen3.5-9B-FP8-POA`、`Qwen4-35B-A3B-Lite-EDL`、`Qwen4-35B-A3B-Lite-EDL-NVFP4` 的非流式 Chat 成功响应。id、created
+      description: '`Qwen3.5-9B-FP8-POA`、`Qwen4-35B-A3B-Lite-EDL`、`Qwen4-35B-A3B-NVFP4-EDL` 的非流式 Chat 成功响应。id、created
         和 choices[0].index 可省略。MaaS 保留上游扩展字段。如果上游只返回 reasoning 或 reasoning_content，message.content 可能缺失或为 null。读取正文前请检查
         content，核对收据请使用响应头 X-Usage-ID。'
     ChatStreamUsage:
@@ -6946,14 +6945,14 @@ components:
           type:
           - number
           - 'null'
-          description: 完成时间（Unix 秒）。`Qwen4-35B-A3B-Lite-EDL`、`Qwen4-35B-A3B-Lite-EDL-NVFP4` 完成时可返回。
+          description: 完成时间（Unix 秒）。`Qwen4-35B-A3B-Lite-EDL`、`Qwen4-35B-A3B-NVFP4-EDL` 完成时可返回。
         model:
           type: string
           description: 当前对外模型 ID。
           enum:
           - Qwen3.5-9B-FP8-POA
           - Qwen4-35B-A3B-Lite-EDL
-          - Qwen4-35B-A3B-Lite-EDL-NVFP4
+          - Qwen4-35B-A3B-NVFP4-EDL
         status:
           const: in_progress
         incomplete_details:
@@ -6964,8 +6963,8 @@ components:
           type:
           - object
           - 'null'
-          description: 失败时必填。正常完成时 Qwen3.5-9B-FP8-POA 可省略，`Qwen4-35B-A3B-Lite-EDL`、`Qwen4-35B-A3B-Lite-EDL-NVFP4`
-            可返回 null。
+          description: 失败时必填。正常完成时 Qwen3.5-9B-FP8-POA 可省略，`Qwen4-35B-A3B-Lite-EDL`、`Qwen4-35B-A3B-NVFP4-EDL` 可返回
+            null。
         output:
           type: array
           items:
@@ -7414,7 +7413,7 @@ components:
               enum:
               - Qwen3.5-9B-FP8-POA
               - Qwen4-35B-A3B-Lite-EDL
-              - Qwen4-35B-A3B-Lite-EDL-NVFP4
+              - Qwen4-35B-A3B-NVFP4-EDL
       oneOf:
       - $ref: '#/components/schemas/ResponseCreatedEvent'
       - $ref: '#/components/schemas/ResponseInProgressEvent'
@@ -7491,8 +7490,7 @@ components:
           type:
           - object
           - 'null'
-          description: 对数概率信息。Qwen3.5-9B-FP8-POA 可返回 null，`Qwen4-35B-A3B-Lite-EDL`、`Qwen4-35B-A3B-Lite-EDL-NVFP4`
-            可省略。
+          description: 对数概率信息。Qwen3.5-9B-FP8-POA 可返回 null，`Qwen4-35B-A3B-Lite-EDL`、`Qwen4-35B-A3B-NVFP4-EDL` 可省略。
       required:
       - delta
       additionalProperties: true
@@ -7513,7 +7511,7 @@ components:
           enum:
           - Qwen3.5-9B-FP8-POA
           - Qwen4-35B-A3B-Lite-EDL
-          - Qwen4-35B-A3B-Lite-EDL-NVFP4
+          - Qwen4-35B-A3B-NVFP4-EDL
         choices:
           type: array
           maxItems: 1
@@ -7527,7 +7525,7 @@ components:
           description: 生成分片可携带上游用量。choices 为空数组时必须有 usage 键，值可能为 null 或只有部分字段。
         timings:
           $ref: '#/components/schemas/ChatCompletionTimings'
-          description: '`Qwen4-35B-A3B-Lite-EDL`、`Qwen4-35B-A3B-Lite-EDL-NVFP4` 可在生成结束分片顶层返回，与 include_usage 无关。'
+          description: '`Qwen4-35B-A3B-Lite-EDL`、`Qwen4-35B-A3B-NVFP4-EDL` 可在生成结束分片顶层返回，与 include_usage 无关。'
         service_tier:
           type:
           - string
@@ -7571,7 +7569,7 @@ components:
             - qwen3.5-9b-fp8
             - Qwen4-35B-A3B-Lite-EDL
             - qwen4-35b-a3b-ud-q4-k-xl
-            - Qwen4-35B-A3B-Lite-EDL-NVFP4
+            - Qwen4-35B-A3B-NVFP4-EDL
             - qwen4-35b-a3b-nvfp4-5070
         choices:
           type: array

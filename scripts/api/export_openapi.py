@@ -501,7 +501,7 @@ VISION_BUDGET = (
     f'`{VISION_CHAT_MODEL}` 和 `{NVFP4_ID}` 每路上下文均为 49,152 token。MaaS 接受正整数，由引擎检查输入（含图片和消息模板）与申请的输出之和，另预留 8 个位置。超出时返回 400 UPSTREAM_REJECTED，请缩短输入或调低输出上限。'
 )
 VISION_LIMITS = (
-    '- Chat 与 Responses 共用每个就绪实例的并发额度。EDL 为 2 路，EDL-NVFP4 为 1 路。\n'
+    '- Chat 与 Responses 共用每个就绪实例的并发额度。EDL 为 2 路，NVFP4-EDL 为 1 路。\n'
     f'- {VISION_BUDGET}\n'
     '- 输出上限默认为 512。申请 8,192 token 时，两款模型的输入上限均为 40,952。'
     '例如，若 60 张图连同文字和模板共占 24,884 token，两款模型均可申请最多 24,260。图片张数相同，输入量也可能不同。\n'

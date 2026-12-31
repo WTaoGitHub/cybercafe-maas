@@ -9,15 +9,15 @@
 | `model` | 输入 | 输出 |
 |---|---|---|
 | `Qwen4-35B-A3B-Lite-EDL` | 文本、JPEG、PNG | 文本或 JSON，可流式 |
-| `Qwen4-35B-A3B-Lite-EDL-NVFP4` | 文本、JPEG、PNG | 文本或 JSON，可流式 |
+| `Qwen4-35B-A3B-NVFP4-EDL` | 文本、JPEG、PNG | 文本或 JSON，可流式 |
 
-调用 NVFP4 时，将下方示例的 `model` 改为 `Qwen4-35B-A3B-Lite-EDL-NVFP4`。每个就绪实例的并发额度分别为 EDL 2 路、EDL-NVFP4 1 路。模型列表、详情、推理响应和用量收据均使用对应的对外 ID。原输入名 `Qwen4-35B-A3B-Lite` 已停用。详见 [Qwen 模型 ID](README.md#qwen-模型-id)。
+调用 NVFP4 时，将下方示例的 `model` 改为 `Qwen4-35B-A3B-NVFP4-EDL`。每个就绪实例的并发额度分别为 EDL 2 路、NVFP4-EDL 1 路。模型列表、详情、推理响应和用量收据均使用对应的对外 ID。原输入名 `Qwen4-35B-A3B-Lite` 已停用。详见 [Qwen 模型 ID](README.md#qwen-模型-id)。
 
 通过公网网关调用时，请使用该网关模型列表中的名称。网关维护独立的计价目录，若仍将已停用的名称转发至 MaaS，请联系网关维护方更新映射。
 
 ## 单次请求的输出预算
 
-`Qwen4-35B-A3B-Lite-EDL` 和 `Qwen4-35B-A3B-Lite-EDL-NVFP4` 每路上限均为 **49,152 token**。token 是模型计量文字和图片的单位。EDL 两路并发时各自独立计算。
+`Qwen4-35B-A3B-Lite-EDL` 和 `Qwen4-35B-A3B-NVFP4-EDL` 每路上限均为 **49,152 token**。token 是模型计量文字和图片的单位。EDL 两路并发时各自独立计算。
 
 Chat 的 `max_completion_tokens`（兼容 `max_tokens`）和 Responses 的 `max_output_tokens` 都接受正整数，默认 512。两款模型都由 Basalt 引擎在套用消息模板、处理图片和文字后检查整笔请求，并预留 8 个位置。
 

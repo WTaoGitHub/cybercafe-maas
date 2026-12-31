@@ -11,7 +11,7 @@
 
 | 模型组与调用示例 | `model` 完整名称 | 推理接口 | 输入与结果 |
 |---|---|---|---|
-| [多模态生成](MULTIMODAL.md) | `Qwen4-35B-A3B-Lite-EDL`、`Qwen4-35B-A3B-Lite-EDL-NVFP4` | Responses、[Chat](MULTIMODAL.md#chat-completions) | 文本可附图，返回文本或符合指定结构的 JSON |
+| [多模态生成](MULTIMODAL.md) | `Qwen4-35B-A3B-Lite-EDL`、`Qwen4-35B-A3B-NVFP4-EDL` | Responses、[Chat](MULTIMODAL.md#chat-completions) | 文本可附图，返回文本或符合指定结构的 JSON |
 | [纯文本生成](TEXT.md) | `Qwen3.5-9B-FP8-POA` | Responses、Chat | 纯文本，支持流式和非流式 |
 | [通用文字识别](CONSUMER-OCR.md) | `PP-OCRv4` | Chat、`/maas/v1/ocr`、`/maas/v1/tasks` | 单张图片，返回文字、行坐标和置信度 |
 | [单图信息提取](EXTRACTION.md) | `OvisOCR3` | `/maas/v1/tasks` | 单张图片和可选提示词，返回文本或 JSON 字符串 |
@@ -26,7 +26,7 @@ Chat 指 `/maas/v1/chat/completions`，Responses 指 `/maas/v1/responses`。**�
 | 对外 ID（请求与响应） | 兼容的内部 ID（仅请求） |
 |---|---|
 | `Qwen4-35B-A3B-Lite-EDL` | `qwen4-35b-a3b-ud-q4-k-xl` |
-| `Qwen4-35B-A3B-Lite-EDL-NVFP4` | `qwen4-35b-a3b-nvfp4-5070` |
+| `Qwen4-35B-A3B-NVFP4-EDL` | `qwen4-35b-a3b-nvfp4-5070` |
 | `Qwen3.5-9B-FP8-POA` | `qwen3.5-9b-fp8` |
 
 无论请求使用哪一列，模型列表和详情的 `id`、推理响应和收据的 `model` 均返回对外 ID。流式 Chat 的每个分片（包括用量分片）和 Responses 事件中每个 `response.model` 也遵循此规则。原输入名 `Qwen4-35B-A3B-Lite` 已停用，请改用 `Qwen4-35B-A3B-Lite-EDL`。
@@ -67,7 +67,7 @@ Chat 指 `/maas/v1/chat/completions`，Responses 指 `/maas/v1/responses`。**�
 |---|---:|---:|---:|
 | `Qwen3.5-9B-FP8-POA` | 60 秒 | 30 秒 | 30 秒 |
 | `Qwen4-35B-A3B-Lite-EDL` | 300 秒 | 120 秒 | 120 秒 |
-| `Qwen4-35B-A3B-Lite-EDL-NVFP4` | 300 秒 | 120 秒 | 120 秒 |
+| `Qwen4-35B-A3B-NVFP4-EDL` | 300 秒 | 120 秒 | 120 秒 |
 
 MaaS 调用 GPUStack 时开始计算总时限，包含建立连接、发送输入、等待和读取结果。非流式请求可以用完整段时间等待最终响应。流式请求还要满足两个条件。
 
