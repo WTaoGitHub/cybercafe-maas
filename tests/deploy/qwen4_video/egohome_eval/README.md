@@ -1,0 +1,31 @@
+# EgoHome 第一人称视频操作标注对照
+
+[#171](https://github.com/WTaoGitHub/cybercafe-maas/issues/171) · [MaaS 多图接口](../../../../docs/api/MULTIMODAL.md) · [文本接口](../../../../docs/api/TEXT.md)
+
+只测 EgoHome 的单时间轴 Subtasks。在受控客户端通过 MaaS 调用现役模型，每个版本同时最多一笔视频请求，裁判最多四笔。运行会产生计量，输入和回答只保存在私有工作目录。无需更改部署。
+
+## 准备
+
+使用 Python 3.12、jsonschema、FFmpeg。将 [EgoHome 评测代码](https://github.com/perceptron-ai-inc/egohome_public_release/tree/48d05096cdde852662a019c4c1b2b09b56076ad1) 的仓库根目录设为 PYTHONPATH。使用 [EgoHome 数据集](https://huggingface.co/datasets/PerceptronAI/EgoHome/tree/9389a47fb86e04d2c4f00e11dab57f45fce37fa1) 的 data/test 目录，内含 metadata.jsonl 和 137 个 MP4。遵循[数据许可和评测授权](https://github.com/perceptron-ai-inc/egohome_public_release#license)。原始视频、标签、私有请求、密钥和响应均不提交。
+
+在仓库根目录设置 T、TMPDIR 和 PYTHONPATH。TMPDIR 指向本次独立的私有目录。先运行离线检查，无需模型和视频。
+
+```sh
+T=tests/deploy/qwen4_video/egohome_eval
+python3 -B "$T/verify.py"
+```
+
+## 执行
+
+设置 MAAS_BASE_URL 为可信 MaaS 根地址（不含 /maas/v1），MAAS_API_KEY 需有三款模型的调用权限。OUT 必须为新目录。只检查裁判时使用第一条命令。完整评测使用第二条，会先在本次运行中检查裁判。DATA 指向上述 data/test，TEMPLATE 使用[已有 150 窗私有输入](../README.md#连续测试-150-个不同窗口)的 input/0.json，FFMPEG 指向 FFmpeg 可执行文件。
+
+```sh
+python3 -B "$T/benchmark.py" "$OUT"
+python3 -B "$T/benchmark.py" "$OUT" --data "$DATA" --template "$TEMPLATE" --ffmpeg "$FFMPEG"
+```
+
+[pairs.tsv](pairs.tsv) 每行依次为类别、参考动作、应匹配描述、应排除描述。按 EgoHome 规则构造，允许同一操作更换物品或表面。两轮各 100 对打乱后独立请求，偶数编号应匹配，奇数编号应排除。每轮至少 95 对正确，两轮至少 99 对判定一致，反向动作不能误放。该检查没有独立人工标注的真实业务输出，不能推算真实裁判准确率。
+
+按 4 FPS、768 × 504、每窗最多 48 个目标帧和前后各 6 个辅助帧构造请求。图片编号使用 60 FPS 逻辑时间轴，间隔 15。保留完整视频尾部。以每段 start_image 到下一起点或本窗末尾为区间，使用 description_en。将各窗区间按原时间轴拼接，不自动合并跨窗操作。格式、顺序、双语或证据非空检查失败时，该版本该片段计零。请求和裁判异常会中止，缺失判断不得当作不匹配。
+
+calibration.json 保存预检结果，各窗 JSON 保存回答和用量，votes.jsonl 按参考文本和预测文本去重保存判定。scores.jsonl 每行一个视频片段。主指标对各片段 psd 取算术平均，直接使用官方 permissible_subsegment_dice。额外统计时间交并比至少 0.75 的一对一匹配数 boundaries，其中语义也相符的计入 both。分别将两倍的匹配总数除以人工段数 gold 与预测段数 predicted 之和得到两种 F1。窗口切点也计入分段，严格分段分数会受切窗影响。业务提示词和裁判与官方榜单不同，只在本次同条件下比较。
