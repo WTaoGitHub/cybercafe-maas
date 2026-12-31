@@ -12,7 +12,7 @@ from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from benchmark import MODELS, payload, vision_reply
+from benchmark import MODELS, payload, tag_images, vision_reply
 from jsonschema import Draft202012Validator
 
 FINE = """按第一视角家务视频的可见子步骤分段。每次手部动作的直接目标发生变化，就从首次可见变化的图片开始新段。
@@ -95,10 +95,8 @@ def extra(template, files, arm, labels, first=0):
             MARKER, advice + json.dumps(labels) + '\n' + MARKER
         )
     if arm in 'HI':
-        tagged = [content[0]]
-        for i, image in enumerate(content[1:], max(0, 4 * first - 6)):
-            tagged.extend([{'type': 'input_text', 'text': f'\nIMG_{15 * i:06d}\n'}, image])
-        b['input'][0]['content'] = tagged
+        meta = json.loads(content[0]['text'].split(MARKER)[1])
+        tag_images(b, [img['id'] for img in meta['images']])
     return b
 
 

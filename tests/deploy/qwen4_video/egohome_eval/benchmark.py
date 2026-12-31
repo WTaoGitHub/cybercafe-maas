@@ -25,7 +25,15 @@ JUDGE = 'Qwen3.5-9B-FP8-POA'
 MODELS = ('Qwen4-35B-A3B-Lite-EDL', 'Qwen4-35B-A3B-Lite-EDL-NVFP4')
 
 
-def payload(template, frames, start):
+def tag_images(body, ids):
+    content = body['input'][0]['content']
+    tagged = [content[0]]
+    for ident, image in zip(ids, content[1:], strict=True):
+        tagged.extend([dict(type='input_text', text=f'\n{ident}\n'), image])
+    body['input'][0]['content'] = tagged
+
+
+def payload(template, frames, start, *, tagged=False):
     """Use the existing client contract, 48 targets and up to 6 context frames per side."""
     body = copy.deepcopy(template)
     n = len(frames)
@@ -44,6 +52,8 @@ def payload(template, frames, start):
     body['input'][0]['content'] = [item] + [
         dict(type='input_image', image_url='data:image/jpeg;base64,' +
              base64.b64encode(frames[i].read_bytes()).decode()) for i in indices]
+    if tagged:
+        tag_images(body, [img['id'] for img in imgs])
     seg = body['text']['format']['schema']['properties']['segments']
     for props, allowed in [(seg['prefixItems'][0]['properties'], target[:1]),
                            (seg['items']['properties'], target)]:
@@ -130,17 +140,21 @@ def vision(body, model):
     return result
 
 
+def extract_frames(args, meta, tmp):
+    subprocess.run([args.ffmpeg, '-nostdin', '-v', 'error', '-threads', '3', '-i',
+                    args.data / meta['file_name'], '-an', '-vf',
+                    'fps=4,scale=768:432,pad=768:504:0:36,setsar=1',
+                    '-q:v', '3', Path(tmp) / '%04d.jpg'], check=True)
+    return sorted(Path(tmp).glob('*.jpg'))
+
+
 def annotate(meta, args, template):
     name = meta['clip_id']
     if Path(name).name != name or meta['file_name'] != name + '.mp4':
         raise ValueError('invalid clip name')
     windows = []
     with tempfile.TemporaryDirectory(dir=args.output) as tmp, ThreadPoolExecutor(2) as pool:
-        subprocess.run([args.ffmpeg, '-nostdin', '-v', 'error', '-threads', '3', '-i',
-                        args.data / meta['file_name'], '-an', '-vf',
-                        'fps=4,scale=768:432,pad=768:504:0:36,setsar=1',
-                        '-q:v', '3', Path(tmp) / '%04d.jpg'], check=True)
-        frames = sorted(Path(tmp).glob('*.jpg'))
+        frames = extract_frames(args, meta, tmp)
         for start in range(0, len(frames), 48):
             body = payload(template, frames, start)
             digest = hashlib.sha256(json.dumps(body, sort_keys=True).encode()).hexdigest()
@@ -150,6 +164,13 @@ def annotate(meta, args, template):
             (args.output / f'{name}-{start}.json').write_text(json.dumps(w))
             windows.append(w)
     return windows
+
+
+def load_template(path):
+    template = json.loads(path.read_bytes())
+    template.update(temperature=0, top_p=1, seed=42, max_output_tokens=8192, stream=True,
+                    store=False, chat_template_kwargs={'enable_thinking': False})
+    return template
 
 
 def main():
@@ -166,9 +187,7 @@ def main():
         calibration(pool, args.output / 'calibration.json')
         if not args.data:
             return
-        template = json.loads(args.template.read_bytes())
-        template.update(temperature=0, top_p=1, seed=42, max_output_tokens=8192, stream=True,
-                        store=False, chat_template_kwargs={'enable_thinking': False})
+        template = load_template(args.template)
         decisions = {}
         with (args.output / 'scores.jsonl').open('x') as scores, (args.output / 'votes.jsonl').open('x') as votes:
             for line in (args.data / 'metadata.jsonl').read_text().splitlines():
