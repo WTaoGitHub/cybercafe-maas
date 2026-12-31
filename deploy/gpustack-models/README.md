@@ -9,6 +9,7 @@
 | 部署清单 | 源副本 | 目标环境需要准备 |
 |---|---|---|
 | [qwen4-35b-a3b-ud-q4-k-xl](models/qwen4-35b-a3b-ud-q4-k-xl.yaml) | 1/1 | [4080 SUPER P6](#4080-super-p6)，[Basalt-Ada v0.11.0-ada.4](backends/basalt-ada-0114-custom.yaml)，每路 49,152 token、双路并发。沿用已合入 BF16 视觉投影和 DFlash2 的 [模型包](https://github.com/WTaoGitHub/cybercafe-maas/issues/130#issuecomment-7688159277) |
+| [qwen4-35b-a3b-ud35-q4-k-xl](models/qwen4-35b-a3b-ud35-q4-k-xl.yaml) | 1/1 | [Dynamic v3.5 独立对照](#dynamic-v35-独立对照)，4080 SUPER P6，双路各 49,152。仅 GPUStack 鉴权路由，不加入 MaaS 目录。 |
 | [qwen4-35b-a3b-ud-q4-k-xl-5070](models/qwen4-35b-a3b-ud-q4-k-xl-5070.yaml) | 1/1 | GPUStack 2.3.1，[原版 Basalt v0.11.0](backends/basalt-blackwell-custom.yaml)，复用上行只读 NFS 权重。按 `gpu-model=5070` 自动选卡，单路 33,792，采用 [U 配置](../../results/qwen4-video-20261214/BLACKWELL-5070-U-TUNING.md)。GPUStack 申请显存 11.5 GiB、主机内存 28 GiB，Basalt 预留显存 192 MiB、主机内存 512 MiB。`--ple-io ram --kv nvfp4 --kv-pool full --prefill 2048 --adapt-swaps 0`，关闭媒体缓存和视觉特征缓存。独立同名鉴权路由，不加入 Ada 路由或 MaaS 目录。每次重新加载后需单独做[一窗 60 图预热与回读验证](../../tests/deploy/qwen4_video/README.md#用单路-5070-复测完整窗口)。清单不会自动发起预热。 |
 | [qwen4-35b-a3b-nvfp4-5070](models/qwen4-35b-a3b-nvfp4-5070.yaml) | 1/1 | [Basalt 官方 NVFP4](https://huggingface.co/jesdga/Qwen4-35B-A3B-Basalt/blob/main/Qwen4-35B-A3B-NVFP4.basalt)，**默认采用 G48-S3 单路配置**，使用 [Basalt v0.11.0-cu130](backends/basalt-blackwell-custom.yaml)，按 `gpu-model=5070` 自动选卡。单副本上下文 49,152，`--max-running 1 --kv nvfp4 --kv-pool full --prefill 9216 --vram-elastic --vram-segment-mib 128`。沿用 CUDA 按需加载和 `--ple-io ram`。[S3 回放](../../results/qwen4-video-20261214/NVFP4-5070-G48-S3.md)结构通过 150/150，回放期间权重回读 0 B。独立鉴权路由，MaaS 使用 `Qwen4-35B-A3B-Lite-EDL-NVFP4`，[Chat 和 Responses](../../docs/api/MULTIMODAL.md) 共用 1 路。[旧 G 组双路基线](../../results/qwen4-video-20261214/NVFP4-5070-G-REPLAY.md)。部署见 [#164](https://github.com/WTaoGitHub/cybercafe-maas/issues/164) |
 | [qwen4-35b-a3b-ud-iq4-xs](models/qwen4-35b-a3b-ud-iq4-xs.yaml) | 1/1 | [独立 Basalt-Ada v0.7.3-ada.5 后端](backends/basalt-ada-0735-custom.yaml)，[转换和复测](#iq4-xs) |
@@ -35,6 +36,37 @@
 1. 核对 UD-Q4_K_XL 模型包的 SHA-256 为 `dba365e090735ae673ea8f5e549df14061c7a5d22c940a105f1dded7834dc669`。下载 [Basalt-Ada Linux x64 发行包](https://github.com/KurrynDev13/Basalt-Ada/releases/download/v0.11.0-ada.4/basalt-v0.11.0-ada.4-linux-x64.tar.gz)，核对 SHA-256 为 `0258247fa0a26674d17897e8fc4cff3ed19ba062d4b3d620472878fd556a3c6c`。在 NFS 权重根目录新建 `basalt-ada-v0.11.0-ada.4-linux-x64`，解包时去掉一层顶级目录，保留可执行权限。确认容器内 UID 10001 能从只读挂载执行 `/srv/maas/models/basalt-ada-v0.11.0-ada.4-linux-x64/bin/basalt`。
 2. 独立后端复用 Basalt v0.11.0 CUDA 13.0 镜像中的依赖，实际启动 NFS 上的 Ada 版。GPUStack 仅按 `gpu-model=4080-super` 自动调度。单副本双路，`--ple-io ram --kv int8 --prefill 7680 --ram-reserve-mib 320 --vram-reserve-mib 448`。加载后通过鉴权路由预热并复测双路 46K 多图请求，核对请求期间的专家回读。清单不会自动预热。
 3. GPUStack 路由名和 MaaS 目录键均沿用 `qwen4-35b-a3b-ud-q4-k-xl`。按[原位替换流程](../maas/MODEL-ONBOARDING.md#原位替换与独立新增)用新版本验收文件发布 49,152 上下文，保持对外 ID 与授权。
+
+### Dynamic v3.5 独立对照
+
+[#130](https://github.com/WTaoGitHub/cybercafe-maas/issues/130) · [性能回放](../../tests/deploy/qwen4_video/README.md) · [EgoHome](../../tests/deploy/qwen4_video/egohome_eval/README.md)
+
+沿用上面的 P6 后端和参数。原版 Q4 与 5070 共用文件，保留原路径供原部署使用。新包放在只读 NFS 权重根目录下的独立目录 `qwen4-35b-a3b-ud35-q4-k-xl/`。完整文件名为 `qwen4-35b-a3b-ud35-q4-k-xl.basalt`，本次 38,690,182,786 字节，SHA-256 为 `a559f5a22e9adf6c7a802f24dc038a674340f963d88ecb0ef2a75e8587948a90`。
+
+需要重建时，在 NFS 服务器准备 [Unsloth 1fd6d13 双分片](https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/tree/1fd6d135325831c0cfa7178c95a564cf1eee89bc/UD-Q4_K_XL) 或 [ModelScope 对应文件](https://modelscope.cn/models/unsloth/Qwen4-35B-A3B-GGUF/files?Revision=53b356c7f6f4953974d6f504c0e1da314bce39bd)。预留至少 80 GB 工作空间，使用 [Basalt-Ada v0.11.0-ada.4 源码](https://github.com/KurrynDev13/Basalt-Ada/tree/v0.11.0-ada.4)、Python 3.12 和 NumPy。RAW 为两个分片的目录，BASE 为上文校验通过的原版 Q4 包，OUT 为尚不存在的新文件。均使用绝对路径。以下命令在源码根目录运行。
+
+```sh
+set -eu
+(cd "$RAW" && sha256sum -c <<'SUMS'
+a890a0e126b81d9718d67d35f848c6e92d63d25e34984d4d2d663cedb40fd9ce  Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf
+419b93856e79a6f2338160d98d3b6b75042c57786af92c3010405b7b808dc4b4  Qwen4-35B-A3B-UD-Q4_K_XL-00002-of-00002.gguf
+SUMS
+)
+python3 -B tools/convert/convert.py --gguf "$RAW/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf" \
+  --compat-bf16 --sections-from "$BASE" --out "$OUT"
+PYTHONPATH=tools python3 -B - "$BASE" "$OUT" <<'PYTHON'
+from model_file import ModelFile
+import sys
+old, new = map(ModelFile, sys.argv[1:])
+assert len(new.names()) == 15 and all(new.verify(k) for k in new.names())
+for k in ("vision/mmproj", "vision/text_vocab", "dflash2", "tokenizer/vocab.json",
+          "tokenizer/merges.txt", "tokenizer/chat_template.jinja"):
+    assert new.sections[k][2] == old.sections[k][2], k
+PYTHON
+sha256sum "$OUT"
+```
+
+确认运行账户可读，再按下文预览并应用独立清单。按卡型自动调度，确认新旧路由各自只有同名目标。测试结束若要撤销候选，先停止测试请求，排空后仅通过 GPUStack 缩减候选副本，保留共享后端和原服务。
 
 ### Qwen3.5-9B-FP8
 
@@ -97,7 +129,7 @@ cmd=(python3 -B deploy/gpustack-models/apply.py
 
 ## 归档与源环境的差异
 
-- 19 个模型使用 11 份后端配置。Qwen3.5 的两个后端版本均保留。模型明确选择版本。保留启动模板及追加参数的原顺序。9B 使用 2048 上下文、20 路、3072 token 批预算、1770 MiB FP8 KV 缓存，关闭前缀缓存。
+- 20 个模型使用 11 份后端配置。Qwen3.5 的两个后端版本均保留。模型明确选择版本。保留启动模板及追加参数的原顺序。9B 使用 2048 上下文、20 路、3072 token 批预算、1770 MiB FP8 KV 缓存，关闭前缀缓存。
 - Qwen4 的两个 Basalt-Ada 路由均为双路，关闭思考和 Prompt Cache。Q4_K_XL 使用 [P6](#4080-super-p6)。IQ4_XS 每路上下文为 33,792，输入分块 5,120，主机内存预留 768 MiB。MaaS [按每个就绪实例两路准入](../../results/responses-20261215/MAAS.md#双路并发验收)。回退引擎到单路前，先把对应模型的 `ready_slots_per_replica` 降为 1 并验证生效。通过 GPUStack 的 Responses 接口执行[原始请求模板测试](../../tests/deploy/qwen4_video/README.md#用原始业务模板复测-responses-接口)。按 #130 补录 Basalt-Ada，按 [#131](https://github.com/WTaoGitHub/cybercafe-maas/issues/131) 停用 Ref2VA Pika 六步并新增独立的 Strata 路由。原版 FL2VA 的副本数仍反映早期归档时的状态，当前测试环境中它保持停用。
 - 不迁移数字 ID、私有地址、凭据或运行状态。4B 在源环境指定过一张卡，共享目录版改为自动选择单卡。原版 FL2VA 以占位符代替固定卡。其旧 Model 的 access_policy 为 allowed_principals，实际路由为 authed，创建清单按有效路由设置。
 - MiniCPM 源后端为社区 llama.cpp 的 b13043-cuda-custom 版本。新环境用独立的 [llama.cpp-b13043-custom](backends/llama.cpp-b13043-custom.yaml) 保存选中版本的镜像、启动命令和参数格式，避免改写社区后端。以上差异在源集群预览时可能触发冲突保护。

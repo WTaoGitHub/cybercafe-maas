@@ -82,6 +82,24 @@ class DeploymentTest(unittest.TestCase):
             self.assertNotIn("streaming", upstream)
             self.assertNotIn("max_runtime_s", upstream)
 
+    def test_ud35_isolated_p6(self):
+        old = "qwen4-35b-a3b-ud-q4-k-xl"
+        new = "qwen4-35b-a3b-ud35-q4-k-xl"
+        backend, original, _ = render(ROOT / f"models/{old}.yaml", "registry.example", 47)
+        self.backend, self.model, self.maas = render(ROOT / f"models/{new}.yaml", "registry.example", 47)
+        self.assertIsNone(self.maas)
+        self.assertEqual(self.backend, backend)
+        self.assertEqual(self.model, dict(original, name=new,
+                                         local_path=f"/srv/maas/models/{new}/{new}.basalt"))
+        self.assertEqual(self.model["access_policy"], "authed")
+        self.assertIsNone(self.model["gpu_selector"])
+        self.assertEqual(self.model["worker_selector"], {"gpu-model": "4080-super"})
+        self.rows["inference-backends"].append(dict(deepcopy(backend), enabled=True))
+        self.assertEqual(self.apply()["action"], "created")
+        self.assertEqual(self.posts, ["/v2/models"])
+        self.assertEqual(self.apply()["action"], "matched")
+        self.assertEqual(self.posts, ["/v2/models"])
+
     def test_preview_create_and_repeat(self):
         self.assertEqual(deploy(self.api, self.backend, self.model, self.maas)["action"], "create")
         self.assertFalse(self.posts)
@@ -177,7 +195,7 @@ class DeploymentTest(unittest.TestCase):
 
     def test_all_manifests_share_backends_and_preserve_routes(self):
         configs = sorted((ROOT / "models").glob("*.yaml"))
-        self.assertEqual(len(configs), 19)
+        self.assertEqual(len(configs), 20)
         for action in ("created", "matched"):
             for config in configs:
                 with self.subTest(config=config.stem, action=action):
@@ -203,7 +221,7 @@ class DeploymentTest(unittest.TestCase):
                         self.assertNotIn("maas_pool_candidate", result)
         self.assertEqual(self.posts.count("/v2/inference-backends"), 11)
         self.assertEqual(self.posts.count("/v2/models"), len(configs))
-        self.assertEqual(sum(m["replicas"] for m in self.rows["models"]), 7)
+        self.assertEqual(sum(m["replicas"] for m in self.rows["models"]), 8)
         self.assertEqual(sum(r["generic_proxy"] for r in self.rows["model-routes"]), 7)
         for r in self.rows["model-routes"]:
             policy = "allowed_principals" if r["name"].startswith("phai-") else "authed"
