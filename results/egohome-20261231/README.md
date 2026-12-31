@@ -1,6 +1,6 @@
 # 两款上线 Qwen4 的 EgoHome 视频操作标注质量
 
-2026-12-31 北京时间 · [#171](https://github.com/WTaoGitHub/cybercafe-maas/issues/171) · [逐片段结果](clips.csv) · [复测工具和校验样本](../../tests/deploy/qwen4_video/egohome_eval/README.md)
+2026-12-31 北京时间 · [#171](https://github.com/WTaoGitHub/cybercafe-maas/issues/171) · [分段 F1 归因与实机对照](BOUNDARIES.md) · [逐片段结果](clips.csv) · [复测工具和校验样本](../../tests/deploy/qwen4_video/egohome_eval/README.md)
 
 **在这批第一人称家务视频上，建议优先用 NVFP4 生成待复核的标注初稿。** 语义和时间覆盖得分领先 4.12 分。两版对精确起止时间的识别都较弱，不能据此免除分段复核。结论限于现役部署、这批视频和当前业务提示词，未覆盖工厂作业。两版部署的硬件和推理配置也有差异，无法单独归因于权重量化。
 
