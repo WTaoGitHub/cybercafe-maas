@@ -7,6 +7,8 @@ import unittest
 from unittest.mock import patch
 
 import benchmark as bench
+from boundary_reference import best, project
+from boundary_probe import matches, read_intervals
 from scoring import pairs, score, segment_counts
 
 
@@ -55,6 +57,26 @@ class Integration(unittest.TestCase):
                 else:
                     self.assertIs(bench.judge(('open', 'close')), expected)
                 self.assertEqual(post.call_count, len(texts))
+
+    def test_reference_constraints(self):
+        self.assertEqual(project([(0, 2, 'x')], 3, 4, 1, True),
+                         [(0, 1, 'action'), (1, 2, 'action'), (2, 3, 'gap')])
+        self.assertEqual(best([dict(start=0, end=2)], 8, 2, width=4), 0)
+        self.assertEqual(best([dict(start=0, end=2)], 8, 2, width=8), 1)
+        self.assertEqual(matches([1, 2], [1], lambda a,b: True), 1)
+
+    def test_reply_and_intervals(self):
+        text = json.dumps(dict(segments=[dict(start_image='IMG_000015', end_image='IMG_000030')]))
+        events = [dict(type='response.output_text.delta', delta=text),
+                  dict(type='response.completed', response=dict(status='completed', model='m', usage={}))]
+        raw = b''.join(b'data: ' + json.dumps(event).encode() + b'\n' for event in events)
+        with patch.object(bench, 'post', return_value=io.BytesIO(raw)):
+            answer = bench.vision_reply({}, 'm')
+        answer['valid'] = True
+        self.assertEqual(read_intervals(dict(answers=[answer]), 'C', 0, 0), [(.25, .75)])
+        with patch.object(bench, 'post', return_value=io.BytesIO(raw)), \
+                patch.object(bench, 'check_annotation', return_value={'ordered': True}):
+            self.assertTrue(bench.vision({'text': {'format': {'schema': {}}}}, 'm')['check']['ordered'])
 
     def test_calibration(self):
         rows = Path(bench.__file__).with_name('pairs.tsv').read_text().splitlines()

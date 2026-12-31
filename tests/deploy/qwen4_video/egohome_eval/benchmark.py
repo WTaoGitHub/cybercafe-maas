@@ -106,7 +106,7 @@ def calibration(pool, output):
         raise ValueError('judge did not qualify')
 
 
-def vision(body, model):
+def vision_reply(body, model):
     parts, final = [], None
     with post('responses', dict(body, model=model)) as r:
         for line in r:
@@ -121,9 +121,13 @@ def vision(body, model):
                 raise ValueError(event['type'])
     if not final or final['status'] != 'completed' or final['model'] != model or not parts:
         raise ValueError('incomplete response')
-    text = ''.join(parts)
-    check = check_annotation(body['text']['format']['schema'], text)
-    return dict(model=model, text=text, check=check, usage=final['usage'])
+    return dict(model=model, text=''.join(parts), usage=final['usage'])
+
+
+def vision(body, model):
+    result = vision_reply(body, model)
+    result['check'] = check_annotation(body['text']['format']['schema'], result['text'])
+    return result
 
 
 def annotate(meta, args, template):

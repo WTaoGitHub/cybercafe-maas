@@ -29,3 +29,27 @@ python3 -B "$T/benchmark.py" "$OUT" --data "$DATA" --template "$TEMPLATE" --ffmp
 按 4 FPS、768 × 504、每窗最多 48 个目标帧和前后各 6 个辅助帧构造请求。图片编号使用 60 FPS 逻辑时间轴，间隔 15。保留完整视频尾部。以每段 start_image 到下一起点或本窗末尾为区间，使用 description_en。将各窗区间按原时间轴拼接，不自动合并跨窗操作。格式、顺序、双语或证据非空检查失败时，该版本该片段计零。请求失败或回答截断时中止。裁判格式异常时最多再判三次，优先用完整 JSON 的布尔值。若四次解释都损坏，仅当四次首字段均为唯一且一致的 match 布尔值时保留判定并发出提示。其余缺失或冲突中止，不计为不匹配。
 
 calibration.json 保存预检结果，各窗 JSON 保存回答和用量，votes.jsonl 按参考文本和预测文本去重保存判定。scores.jsonl 每行一个视频片段。主指标对各片段 psd 取算术平均，直接使用官方 permissible_subsegment_dice。额外统计时间交并比至少 0.75 的一对一匹配数 boundaries，其中语义也相符的计入 both。分别将两倍的匹配总数除以人工段数 gold 与预测段数 predicted 之和得到两种 F1。窗口切点也计入分段，严格分段分数会受切窗影响。业务提示词和裁判与官方榜单不同，只在本次同条件下比较。
+
+## 分段 F1 归因复测
+
+分段分析使用同一版数据、评测代码和依赖。DATA 为 data/test，CLIPS 为上次交付的 [clips.csv](../../../../results/egohome-20261231/clips.csv)。在仓库根目录设置上文的 T、PYTHONPATH 和 TMPDIR。
+
+只需要原始 metadata.jsonl 和逐片段统计就能离线重现时间取整、切窗、空白段和段数上限实验。上限计算在每个窗口内枚举上一段的起点，保留每种段数能命中的最多人工段。因为两条时间轴各自不重叠，交并比超过一半时不可能重复命中同一段。
+
+```sh
+CLIPS=results/egohome-20261231/clips.csv
+python3 -B "$T/boundary_reference.py" "$DATA/metadata.jsonl" "$CLIPS"
+```
+
+有保存在私有目录 PROBE 中的对照回答时，离线重算九组分数，CSV 指向新文件。无需语义裁判。按时间顺序做一对一匹配，在每个阈值最大化命中数。含不合法区间的片段在相应条件下计零。
+
+```sh
+python3 -B "$T/boundary_probe.py" "$PROBE" "$DATA/metadata.jsonl" --csv "$CSV"
+```
+
+下面的完整对照会调用两版模型合计 352 次，按现役服务计量。只在已授权测试客户端运行，使用上述环境变量、原始模板和全新 PROBE 目录，先确认评测时段和容量。按源视频抽取 16 个片段，各取前 12 秒及后文。F、G、I 会提供参考段数或标签，仅用于定位问题。实际运行的 A–F 和 G–I 分两批发送，脚本合并两批。完成后按项目规则清理输入和原始输出。
+
+```sh
+python3 -B "$T/boundary_probe.py" "$PROBE" "$DATA/metadata.jsonl" --run \
+  --clips "$CLIPS" --template "$TEMPLATE" --ffmpeg "$FFMPEG" --csv "$CSV"
+```
