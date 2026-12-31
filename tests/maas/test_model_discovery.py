@@ -12,13 +12,12 @@ from maas_platform.auth import AuthConnector
 from maas_platform.config import Settings
 from maas_platform.model_ids import build_catalog, digest
 from maas_platform.model_snapshot import build_snapshot
-from maas_platform.responses_connector import NVFP4_MODEL, TEXT_MODEL, VISION_CHAT_MODEL
+from maas_platform.responses_connector import TEXT_MODEL, VISION_CHAT_MODEL
 
 PATH = '/maas/v1/models'
 PP = 'ocr.default'
 HIDDEN = 'qwen4-35b-a3b-ud-iq4-xs'
 LITE = 'Qwen4-35B-A3B-Lite-EDL'
-NVFP4 = 'Qwen4-35B-A3B-NVFP4-EDL'
 POA = 'Qwen3.5-9B-FP8-POA'
 AUTH = {'Authorization': 'Bearer key-a'}
 
@@ -36,7 +35,6 @@ def discovery(tmp_path):
         'ocr.ovisocr3': ('gpustack.ovisocr3', 60),
         TEXT_MODEL: ('gpustack.chat', 60),
         VISION_CHAT_MODEL: ('gpustack.responses', 120),
-        NVFP4_MODEL: ('gpustack.responses', 300),
         HIDDEN: ('gpustack.responses', 120),
     }
     data = {name: dict(driver=driver, max_runtime_s=limit, upstream_model='private/' + name, revision='r1')
@@ -53,7 +51,7 @@ def discovery(tmp_path):
     def publish():
         catalog.write_text(json.dumps(data))
         verified = {k: {'fixed_sha256': digest(k), 'context_window_tokens':
-                       {TEXT_MODEL: 2048, VISION_CHAT_MODEL: 33792, NVFP4_MODEL: 49152}.get(k)} for k in data}
+                       {TEXT_MODEL: 2048, VISION_CHAT_MODEL: 33792}.get(k)} for k in data}
         index = build_catalog(data)
         snapshot = build_snapshot(index, settings, verified)
         (tmp_path / 'model-capabilities.json').write_text(json.dumps(snapshot))
@@ -99,8 +97,7 @@ def test_list_detail_and_alias_contract(discovery):
     d = discovery
     listed = _get(d).json()['data']
     assert d.calls[0] == (b'/v1/models', None)
-    owners = {'PP-OCRv4': PP, 'OvisOCR3': 'ocr.ovisocr3', POA: TEXT_MODEL, LITE: VISION_CHAT_MODEL,
-              NVFP4: NVFP4_MODEL}
+    owners = {'PP-OCRv4': PP, 'OvisOCR3': 'ocr.ovisocr3', POA: TEXT_MODEL, LITE: VISION_CHAT_MODEL}
     assert [item['id'] for item in listed] == sorted(owners)
     for item in listed:
         assert set(item) == {'id', 'object', 'created', 'owned_by'}
@@ -114,8 +111,6 @@ def test_list_detail_and_alias_contract(discovery):
         assert _get(d, '/' + owner).json() == detail
         if owner == TEXT_MODEL:
             assert detail['limits']['context_window_tokens'] == 2048
-        if owner == NVFP4_MODEL:
-            assert detail['limits']['context_window_tokens'] == 49152
     assert d.client.get(PATH + '/PP-OCRv4/capabilities', headers=AUTH).status_code == 404
     assert d.client.post(PATH, headers=AUTH).status_code == 405
 

@@ -194,7 +194,7 @@ if "/maas/v1/responses" in endpoints:
 | `document.unlimited-ocr-2` | `Unlimited-OCR-2` | `document.unlimited-ocr-2` |
 | `qwen3.5-9b-fp8` | `Qwen3.5-9B-FP8-POA` | `qwen3.5-9b-fp8` |
 | `qwen4-35b-a3b-ud-q4-k-xl` | `Qwen4-35B-A3B-Lite-EDL` | `qwen4-35b-a3b-ud-q4-k-xl` |
-| `qwen4-35b-a3b-nvfp4-5070` | `Qwen4-35B-A3B-NVFP4-EDL` | `qwen4-35b-a3b-nvfp4-5070` |
+| `qwen4-35b-a3b-nvfp4-5070` | `Qwen4-35B-A3B-Lite-EDL-NVFP4` | `qwen4-35b-a3b-nvfp4-5070` |
 
 含隐藏测试款在内，现役目录的 7 个逻辑模型共有 13 个活动拼写。
 

@@ -134,12 +134,12 @@ API 校验快照摘要、名称、目录、协议文件和生效配置后一次�
 ```json
 {
   "qwen4-35b-a3b-ud-q4-k-xl": "Qwen4-35B-A3B-Lite-EDL",
-  "qwen4-35b-a3b-nvfp4-5070": "Qwen4-35B-A3B-NVFP4-EDL",
+  "qwen4-35b-a3b-nvfp4-5070": "Qwen4-35B-A3B-Lite-EDL-NVFP4",
   "qwen3.5-9b-fp8": "Qwen3.5-9B-FP8-POA"
 }
 ```
 
-1. 保持目录键、`revision`、GPUStack 路由、绑定与容量策略不变。同步更新[客户示例](../../docs/api/README.md#qwen-模型-id)并[生成和校验 OpenAPI](../../docs/api/OPENAPI.md#生成和校验)。切换前核对所有调用方实际发给 MaaS 的名称，特别是 KC 区域节点的 `origin_model_name`。若仍在转发旧名，先与维护方协调切换，避免改名后返回 404。此前的旧输入名 `Qwen4-35B-A3B-Lite` 从活动名称中移除，随原发布记录保留占位。
+1. 保持目录键、`revision`、GPUStack 路由、绑定与容量策略不变。同步更新[客户示例](../../docs/api/README.md#qwen-模型-id)并[生成和校验 OpenAPI](../../docs/api/OPENAPI.md#生成和校验)。提前通知调用方切换，旧输入名 `Qwen4-35B-A3B-Lite` 从活动名称中移除，随原发布记录保留占位。
 2. 映射打入候选镜像，进程启动时读取。按上文用同版代码对完整目录执行 `preflight`，核对名称和新快照。部署未变时可复用验收记录，省略 `--acceptance`。若 `changes.upgrade` 仅含 Q4_K_XL 和 9B 两个键，发布命令将首次示例的 `--add` 一项替换为 `--upgrade qwen4-35b-a3b-ud-q4-k-xl --upgrade qwen3.5-9b-fp8`，其余材料与本次预检一致。
 3. 同批切换 API、执行器、容量观察器、日报等所有目录使用方的镜像、目录和名称记录，API 同步加载配套快照。回退按上文使用目标镜像内的映射和对应快照，保留新增名称的历史归属。
 4. 分别用内部和对外 ID 验证详情、Chat、Responses、用量筛选。列表、详情、推理响应（含流式）和历史收据都应显示当前对外 ID，`revision` 不变。核对日报与派发限制的模型维度，部署名和池名保持原值。

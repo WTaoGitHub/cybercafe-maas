@@ -35,7 +35,7 @@
 |---|---|---|---|---:|---:|
 | `Qwen3.5-9B-FP8-POA` | 支持 | 不支持 | 与 Chat 共用 20 路 | 2,048 | 2,048 |
 | `Qwen4-35B-A3B-Lite-EDL` | 支持 | 支持 | 与 Chat 共用 2 路 | 49,152 | 由引擎按实际输入计算 |
-| `Qwen4-35B-A3B-NVFP4-EDL` | 支持 | 支持 | 与 Chat 共用 1 路 | 49,152 | 由引擎按实际输入计算 |
+| `Qwen4-35B-A3B-Lite-EDL-NVFP4` | 支持 | 支持 | 与 Chat 共用 1 路 | 49,152 | 由引擎按实际输入计算 |
 
 - 就绪实例是已加载模型、可以接单的推理服务。两款 Qwen4 各自计算并发额度，每个就绪实例可同时处理两笔请求。同一模型的流式和非流式请求共享额度，满载时可能返回 `429 SYNC_CAPACITY`。
 - token 是模型处理文本和图片时使用的计量单位。每个请求的输入和输出共用上下文，并发请求各自计算。表中是当前部署参数，实际容量随实例就绪状态和运维设置变化。
@@ -130,7 +130,7 @@ with client.responses.create(
 |---|---|---|
 | `Qwen3.5-9B-FP8-POA` | 是 | 仅 `input_text` |
 | `Qwen4-35B-A3B-Lite-EDL` | 否 | 所有角色都可用 `input_text`。仅 `user` 和 `assistant` 可用 `input_image`，`system` 和 `developer` 仅接受文本 |
-| `Qwen4-35B-A3B-NVFP4-EDL` | 否 | 所有角色都可用 `input_text`。仅 `user` 和 `assistant` 可用 `input_image`，`system` 和 `developer` 仅接受文本 |
+| `Qwen4-35B-A3B-Lite-EDL-NVFP4` | 否 | 所有角色都可用 `input_text`。仅 `user` 和 `assistant` 可用 `input_image`，`system` 和 `developer` 仅接受文本 |
 
 SDK 传递扩展字段时使用 `extra_body`，例如 `extra_body={"seed": 42}`。仅传本页列出的字段。不要套用 Chat 的 `messages`、`response_format` 或 `stream_options`。
 
