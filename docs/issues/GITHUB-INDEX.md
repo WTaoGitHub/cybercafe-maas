@@ -45,6 +45,8 @@ Issue正文包含当前状态、既有优先级/排期、待办、验收条件�
 | E13 | [#22 [E13] 任务查询返回输入与结果文件的生命周期状态](https://github.com/WTaoGitHub/cybercafe-maas/issues/22) | OPEN（已实现，本地 PostgreSQL 验证通过） |
 | 模型能力接口退役 | [#104 移除已弃用的 MaaS 模型能力查询接口](https://github.com/WTaoGitHub/cybercafe-maas/issues/104) | CLOSED（2026-12-08 随 `usages-6a2f4c4e` 现网发布验收通过） |
 | E16-USAGES | [#105 [E16] 用量端点收敛为 /maas/v1/usages 并新增时间范围游标分页列表](https://github.com/WTaoGitHub/cybercafe-maas/issues/105) | CLOSED（2026-12-08 `usages-6a2f4c4e` 现网发布与客户入口验收通过） |
+| Qwen3.5-9B 5070 | [#173 FP8 与 NVFP4 单卡部署和并发对照](https://github.com/WTaoGitHub/cybercafe-maas/issues/173) | CLOSED（[满上下文同时生成上限分别为 5 路和 32 路](../../results/qwen35-5070-20261231/README.md)，独立鉴权路由已保留） |
+| QWEN-INC-003 | [#174 nyamkhuu FP8 使用 FlashInfer 注意力预热时显存不足](https://github.com/WTaoGitHub/cybercafe-maas/issues/174) | CLOSED（[切换到 Triton 注意力和固定缓存后通过](../../results/qwen35-5070-20261231/README.md#首次启动与调整)） |
 | 同步文本 Chat | [#109 将 Qwen3.5-9B FP8 接入 MaaS 同步 Chat 接口](https://github.com/WTaoGitHub/cybercafe-maas/issues/109) | CLOSED（2026-12-09 现役纯文本推理和 token 用量验收通过，仅向运维试点开放） |
 | 维护恢复探针 | [#110 维护恢复时跳过 GPUStack 明确停用的模型](https://github.com/WTaoGitHub/cybercafe-maas/issues/110) | CLOSED（2026-12-09 在三个 OCR 停用、Qwen 就绪的状态下通过现役恢复验收） |
 | 流式文本 Chat | [#111 为 MaaS Qwen3.5-9B FP8 Chat 增加流式响应](https://github.com/WTaoGitHub/cybercafe-maas/issues/111) | CLOSED（2026-12-09 现役客户代理逐段转发、结束标记及 token 用量验收通过） |
