@@ -413,3 +413,25 @@ python3 -B boundary_d2.py "$INPUT" "$NEAR" "$MODEL" "$RUN/mixed" mixed --workers
 ```
 
 `--workers 1` 让客户端等上一条响应结束后再取下一项，仍然使用同一组 24 项循环。省略该参数时混合回放默认双路。校准只允许单路，配对只允许双路。先检查启动日志中的 KV 分配方式，看到 `elastic KV` 并发生扩容时使用 `compare.py --elastic-kv`，不要仅根据 `--kv-pool full` 判断显存已全量分配。
+
+### 4080 SUPER 两版 Q4 并发对照
+
+[#130](https://github.com/WTaoGitHub/cybercafe-maas/issues/130) 的 Dynamic v3.5 使用独立的 GPUStack 鉴权路由 `qwen4-35b-a3b-ud35-q4-k-xl`。在 NFS 服务端使用同一版 `INPUT`，准备 Python 3.12、requests、jsonschema、Pillow。设置 GPUSTACK_URL 为本机 GPUStack 回环入口，GPUSTACK_KEY_FILE 指向有两条路由推理权限的临时密钥。以下命令从仓库根目录执行，RUN 为私有空目录。
+
+```sh
+T=tests/deploy/qwen4_video
+PYTHONPATH="$T" python3 -B -c 'from measure_responses import verify_150
+from pathlib import Path
+import sys
+verify_150(Path(sys.argv[1]))' "$INPUT"
+python3 -B "$T/measure_concurrent.py" "$INPUT" "$RUN/current" --workers 2 --count 150 &
+current=$!
+python3 -B "$T/measure_concurrent.py" "$INPUT" "$RUN/ud35" --workers 2 --count 150 --ud35 &
+candidate=$!
+status=0
+wait "$current" || status=1
+wait "$candidate" || status=1
+test "$status" = 0
+```
+
+先用第 19、26、33 窗双路预热。近 48K 补测用 `prepare_d2.py` 的第 2、5、6、9、12、13、16、19、20、23 窗。两批分别取原窗号减一的 JSON，按上述顺序链接到新的输入目录，文件名从 0 连续编号。按实际数量传入 `--count`，两版使用相同的子集和独立输出目录。每组检查 batch.json 中的 signature 相同、无失败，逐窗检查图数、输入 token、结构和顺序。重叠时间内的 NFS 整机计数包含另一组，须对两个模型包分别使用 `expert_reads.bt` 和 `expert_reads.py`。补测后不重启副本，将上面的命令改用新输出目录和 `--count 30`，对两版重放最初 30 窗，检查回读是否持续。测试结束清理密钥、原始回答、输入副本和采样日志。见 [EgoHome 对照](egohome_eval/README.md)。

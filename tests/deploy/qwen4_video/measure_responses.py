@@ -14,6 +14,7 @@ from annotation import check_annotation
 from probe_nfs import read_bytes
 
 BASE_MODEL = "qwen4-35b-a3b-ud-q4-k-xl"
+UD35_MODEL = "qwen4-35b-a3b-ud35-q4-k-xl"
 STRATA_MODEL = BASE_MODEL + "-strata"
 BLACKWELL_MODEL = BASE_MODEL + "-5070"
 NVFP4_MODEL = "qwen4-35b-a3b-nvfp4-5070"
@@ -35,7 +36,7 @@ def validate(body, text):
 
 
 def measure(client, endpoint, raw, index, folder, *, idle=True, strata=False, blackwell=False,
-            nvfp4=False, full_batch=False):
+            nvfp4=False, full_batch=False, ud35=False):
     body = json.loads(raw)
     content = body["input"][0]["content"]
     images = len(content) - 1
@@ -43,13 +44,16 @@ def measure(client, endpoint, raw, index, folder, *, idle=True, strata=False, bl
             or any(item["type"] != "input_image" for item in content[1:])):
         raise ValueError("Check model route and image count")
     Draft202012Validator.check_schema(body["text"]["format"]["schema"])
-    if sum((strata, blackwell, nvfp4)) > 1:
+    if sum((strata, blackwell, nvfp4, ud35)) > 1:
         raise ValueError("Select only one replay route")
     on_5070 = blackwell or nvfp4
     if on_5070 and not full_batch and images != 60:
         raise ValueError("The 5070 benchmark requires a separate route and a full 60-image window")
-    if strata or on_5070:
-        body["model"] = STRATA_MODEL if strata else (NVFP4_MODEL if nvfp4 else BLACKWELL_MODEL)
+    if ud35 or strata or on_5070:
+        if ud35:
+            body["model"] = UD35_MODEL
+        else:
+            body["model"] = STRATA_MODEL if strata else (NVFP4_MODEL if nvfp4 else BLACKWELL_MODEL)
         raw = json.dumps(body, ensure_ascii=False, separators=(",", ":")).encode()
     if idle:
         baseline = read_bytes()
@@ -85,8 +89,8 @@ def measure(client, endpoint, raw, index, folder, *, idle=True, strata=False, bl
     end = read_bytes()
     if final is None or final["status"] != "completed" or first is None:
         raise RuntimeError("Incomplete Responses stream")
-    if on_5070 and final["model"] != body["model"]:
-        raise RuntimeError("Unexpected model in the 5070 response")
+    if (on_5070 or ud35) and final["model"] != body["model"]:
+        raise RuntimeError("Unexpected model in the replay response")
     text = "".join(pieces)
     (folder / f"answer-{index}.txt").write_text(text)
     usage = final["usage"]
@@ -96,7 +100,7 @@ def measure(client, endpoint, raw, index, folder, *, idle=True, strata=False, bl
                idle_bytes=before-baseline if idle else None, nfs_read_bytes=end-before,
                begin=begin, end=begin+elapsed)
     row.update(validate(body, text))
-    if strata or on_5070:
+    if ud35 or strata or on_5070:
         row.update(model=body["model"], text_deltas=len(pieces), timings=timings)
     return row
 

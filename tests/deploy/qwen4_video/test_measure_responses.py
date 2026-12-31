@@ -1,4 +1,4 @@
-"""Offline checks for the 5070 replays. See README.md for the dataset and commands."""
+"""Offline checks for the Qwen4 replays. See README.md for the dataset and commands."""
 import hashlib
 import json
 from threading import Barrier
@@ -44,6 +44,24 @@ def test_short_window_requires_batch_and_correct_route(option, model, monkeypatc
     assert json.loads(client.post.call_args.kwargs["data"]) == dict(body, model=model)
 
 
+def test_ud35_keeps_input_and_checks_returned_model(monkeypatch, tmp_path):
+    body = dict(model=replay.BASE_MODEL, input=[dict(content=[dict(type="input_text"), dict(type="input_image")])],
+                text=dict(format=dict(schema={})))
+    client = MagicMock()
+    monkeypatch.setattr(replay, "read_bytes", lambda: 0)
+    response = client.post.return_value.__enter__.return_value
+    response.status_code = 200
+    response.iter_lines.return_value = [
+        b'data: {"type":"response.output_text.delta","delta":"ok"}',
+        b'data: {"type":"response.completed","response":{"status":"completed","model":"other"}}',
+    ]
+    with pytest.raises(RuntimeError, match="Unexpected model"):
+        replay.measure(client, "unused", json.dumps(body), 0, tmp_path, idle=False, ud35=True)
+    assert json.loads(client.post.call_args.kwargs["data"]) == dict(body, model=replay.UD35_MODEL)
+    with pytest.raises(ValueError, match="only one"):
+        concurrent.run(tmp_path, tmp_path, 2, 150, "unused", "unused", ud35=True, nvfp4=True)
+
+
 def test_concurrent_nvfp4_checks_input_and_counts_overlapping_reads_once(tmp_path, monkeypatch):
     payloads = [str(i).encode() for i in range(150)]
     for i, raw in enumerate(payloads):
@@ -60,8 +78,8 @@ def test_concurrent_nvfp4_checks_input_and_counts_overlapping_reads_once(tmp_pat
     monkeypatch.setattr(concurrent.time, "sleep", lambda _: None)
     both_started = Barrier(2, timeout=5)
 
-    def fake_measure(client, endpoint, raw, index, folder, *, idle, nvfp4, full_batch):
-        assert nvfp4 and full_batch and not idle and raw == payloads[index]
+    def fake_measure(client, endpoint, raw, index, folder, *, idle, nvfp4, full_batch, ud35):
+        assert not ud35 and nvfp4 and full_batch and not idle and raw == payloads[index]
         if index < 2:
             both_started.wait()
         return dict(index=index, begin=1, end=2, client_s=1, input_tokens=2, output_tokens=1, cached=0,
