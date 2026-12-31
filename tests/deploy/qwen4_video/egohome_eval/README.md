@@ -53,3 +53,5 @@ python3 -B "$T/boundary_probe.py" "$PROBE" "$DATA/metadata.jsonl" --csv "$CSV"
 python3 -B "$T/boundary_probe.py" "$PROBE" "$DATA/metadata.jsonl" --run \
   --clips "$CLIPS" --template "$TEMPLATE" --ffmpeg "$FFMPEG" --csv "$CSV"
 ```
+
+追加的 A/H 对照取同一批视频的第 12 到 24 秒，前后各 1.5 秒仅供理解。离线与在线命令都加 `--offset 12`，并改用独立的 PROBE 目录和 CSV 路径。在线复测仅发出该窗口的 64 次请求。两组按源视频交替先后次序。

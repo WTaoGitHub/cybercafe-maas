@@ -85,9 +85,9 @@ def build(template, files, arm, first, count=None):
     return body
 
 
-def extra(template, files, arm, labels):
+def extra(template, files, arm, labels, first=0):
     """G and I use reference labels for diagnosis only. H has no reference information."""
-    b = build(template, files, 'A' if arm == 'H' else 'F', 0, len(labels))
+    b = build(template, files, 'A' if arm == 'H' else 'F', first, len(labels))
     content = b['input'][0]['content']
     if arm in 'GI':
         advice = '以下是按时间排序的真实动作清单。每个动作返回一个片段，顺序相同，label 沿用清单英文。你只需看图定位时间。\n'
@@ -96,7 +96,7 @@ def extra(template, files, arm, labels):
         )
     if arm in 'HI':
         tagged = [content[0]]
-        for i, image in enumerate(content[1:]):
+        for i, image in enumerate(content[1:], max(0, 4 * first - 6)):
             tagged.extend([{'type': 'input_text', 'text': f'\nIMG_{15 * i:06d}\n'}, image])
         b['input'][0]['content'] = tagged
     return b
@@ -189,7 +189,7 @@ def summarize(rows):
         )
 
 
-def analyze(directory, metadata, output=None):
+def analyze(directory, metadata, output=None, offset=0):
     root = Path(directory)
     data = {
         g['clip_id']: g['subtasks'] for g in map(json.loads, Path(metadata).read_text().splitlines())
@@ -197,27 +197,33 @@ def analyze(directory, metadata, output=None):
     rows = []
     for clip in sorted({p.stem.rsplit('-', 1)[0] for p in root.glob('*.json')}):
         gold = [
-            (max(s['start'], 0), min(s['end'], 12))
+            (max(s['start'] - offset, 0), min(s['end'] - offset, 12))
             for s in data[clip]
-            if s['start'] < 12 and s['end'] > 0
+            if s['start'] < offset + 12 and s['end'] > offset
         ]
-        for arm in 'ABCDEFGHI':
-            files = [root / f'{clip}-{arm}{j}.json' for j in ([0, 6] if arm in 'DE' else [0])]
+        for arm in 'AH' if offset else 'ABCDEFGHI':
+            files = [root / f'{clip}-{arm}{offset + j}.json' for j in ([0, 6] if arm in 'DE' else [0])]
             if not all(p.exists() for p in files):
                 continue
             records = [json.loads(p.read_text()) for p in files]
             for i, model in enumerate(['q4', 'nv']):
-                intervals = [read_intervals(w, arm, 6 * j, i) for j, w in enumerate(records)]
+                intervals = [read_intervals(w, arm, offset + 6 * j, i) for j, w in enumerate(records)]
                 invalid = None in intervals
-                pred = [] if invalid else [part for window in intervals for part in window]
+                pred = (
+                    []
+                    if invalid
+                    else [(a - offset, b - offset) for window in intervals for a, b in window]
+                )
                 rows.append(dict(clip=clip, arm=arm, model=model, **measure(gold, pred, invalid)))
+        if offset:
+            continue
         m = len(gold)
         for code, n in [('whole', 1), ('uniform', m)]:
             pred = [(12 * j / n, 12 * (j + 1) / n) for j in range(n)] if n else []
             rows.append(dict(clip=clip, arm=code, model='-', **measure(gold, pred, False)))
     summarize(rows)
     if output:
-        if len(rows) != 16 * 20:
+        if len(rows) != 16 * (4 if offset else 20):
             raise ValueError('expected 16 clips with all conditions')
         with open(output, 'w') as f:
             writer = csv.DictWriter(f, fieldnames=rows[0].keys(), lineterminator='\n')
@@ -235,9 +241,9 @@ def select(clips):
     return [rng.choice(sorted(by_source[k])) for k in rng.sample(sorted(by_source), 16)]
 
 
-def extract(ffmpeg, video, folder, fps):
+def extract(ffmpeg, video, folder, fps, offset):
     folder.mkdir()
-    n = int(13.5 * fps)
+    n = int((13.5 + offset) * fps)
     subprocess.run(
         [
             ffmpeg,
@@ -274,8 +280,8 @@ def collect(args):
         raise ValueError('unexpected clip')
     args.directory.mkdir(mode=0o700)
     with ThreadPoolExecutor(2) as pool:
-        for subset in ('ABCDEF', 'GHI'):
-            for clip in names:
+        for subset in ('AH',) if args.offset else ('ABCDEF', 'GHI'):
+            for index, clip in enumerate(names):
                 labels = [g['label'] for g in data[clip] if g['start'] < 12 and g['end'] > 0]
                 with tempfile.TemporaryDirectory(dir=args.directory) as work:
                     frames = {
@@ -284,19 +290,24 @@ def collect(args):
                             args.metadata.parent / (clip + '.mp4'),
                             Path(work) / str(fps),
                             fps,
+                            args.offset,
                         )
                         for fps in ((4, 6) if subset == 'ABCDEF' else (4,))
                     }
                     order = list(subset)
-                    random.Random(clip).shuffle(order)
+                    if args.offset:
+                        if index % 2:
+                            order.reverse()
+                    else:
+                        random.Random(clip).shuffle(order)
                     for arm in order:
-                        for first in [0, 6] if arm in 'DE' else [0]:
+                        for first in [0, 6] if arm in 'DE' else [args.offset]:
                             files = frames[6 if arm == 'E' else 4]
                             if arm in 'GHI':
-                                body = extra(template, files, arm, labels)
+                                body = extra(template, files, arm, labels, first)
                             else:
                                 body = build(template, files, arm, first, len(labels))
-                            if arm == 'A' and body != payload(template, files, 0):
+                            if arm == 'A' and body != payload(template, files, first * 4):
                                 raise ValueError('baseline mismatch')
                             validator = Draft202012Validator(body['text']['format']['schema'])
                             answers = list(pool.map(lambda m, body=body: vision_reply(body, m), MODELS))
@@ -311,7 +322,12 @@ if __name__ == '__main__':
     parser.add_argument('directory', type=Path)
     parser.add_argument('metadata', type=Path)
     parser.add_argument('--csv', type=Path)
-    parser.add_argument('--run', action='store_true', help='send 352 metered requests to MaaS')
+    parser.add_argument(
+        '--offset', type=int, choices=(0, 12), default=0, help='12 selects the A/H follow-up only'
+    )
+    parser.add_argument(
+        '--run', action='store_true', help='send 352 metered requests, or 64 with --offset 12'
+    )
     parser.add_argument('--clips', type=Path)
     parser.add_argument('--template', type=Path)
     parser.add_argument('--ffmpeg', default='ffmpeg')
@@ -320,4 +336,4 @@ if __name__ == '__main__':
         if not args.clips or not args.template:
             parser.error('--run requires --clips and --template')
         collect(args)
-    analyze(args.directory, args.metadata, args.csv)
+    analyze(args.directory, args.metadata, args.csv, args.offset)
