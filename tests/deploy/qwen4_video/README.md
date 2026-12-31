@@ -285,6 +285,17 @@ python3 -B tests/deploy/qwen4_video/measure_concurrent.py "$WORK/built/input" "$
 
 `--nvfp4` 校验 150 窗整批摘要，按原顺序分配给空闲的客户端，并逐窗核对响应模型名。每轮计时前按单路 D-warm 的顺序串行预热 009、040、044、014、021、042、063、061、072、086、110、144、076、146，编号从 1 开始。预热另计。正式批次的服务端读量只取整批计数差，另用文件探针按整批起止时间统计目标权重读取。按下节方法核对并发日志，统计结构通过率时同时检查 `schema_ok`、`ordered`、`bilingual` 和 `evidence_present`，保留异常窗口。如为历史对照临时修改配置，结束后恢复测试前的部署并核验。
 
+#### 通过 KC 公网入口单路回放 G48-S3
+
+[replay_public.py](replay_public.py) 使用相同的摘要、预热窗口、流式 Responses 计时和结构检查。需要 requests、jsonschema、获准上传的原始请求、可调用公网模型的 Key 和私有工作目录。会产生 14 + 150 次实际计量。设置 `KC_BASE_URL` 为已核验的 HTTPS 入口（含 `/v1`），`KC_KEY_FILE` 指向本地凭据文件，`KC_KEY_SUFFIX` 为预期尾号，`RUN_ID` 为本轮唯一的非敏感前缀。
+
+```sh
+umask 077
+python3 -B tests/deploy/qwen4_video/replay_public.py "$WORK/built/input" "$WORK/$RUN_ID.jsonl" "$RUN_ID"
+```
+
+只改请求中的模型名，允许响应返回公网 ID 或对应的 MaaS ID。禁止重定向，遇到 HTTP 或流错误即停。输出只在私有目录保留，按 `phase` 拆分预热和正式批，按首窗开始到末窗结束统计。使用下文的 `expert_read_latency.bt` 在 NFS 服务端独立采集指定客户端和权重文件的读量。逐窗对账时先在两台 KC 节点按凭据和公网模型筛选，再按时间匹配 MaaS 记录，核对请求数和输入、输出用量。请求编号不保证跨系统透传。
+
 ### 同一批 30 窗的并发对照
 
 沿用 150 窗的原始输入并固定顺序。下列编号从 1 开始，对应 `built/input/{编号减一}.json`。30 个窗口中含上轮质量复核的 15 窗，合计 1,496 图次。可在私有工作目录用以下命令选出相同请求。
