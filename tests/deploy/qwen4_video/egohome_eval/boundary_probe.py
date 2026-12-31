@@ -189,7 +189,9 @@ def summarize(rows):
         )
 
 
-def analyze(directory, metadata, output=None, offset=0):
+def analyze(directory, metadata, output=None, offset=0, follow_up=None):
+    duration = 24 if follow_up else 12
+    paired = bool(offset or follow_up)
     root = Path(directory)
     data = {
         g['clip_id']: g['subtasks'] for g in map(json.loads, Path(metadata).read_text().splitlines())
@@ -197,17 +199,22 @@ def analyze(directory, metadata, output=None, offset=0):
     rows = []
     for clip in sorted({p.stem.rsplit('-', 1)[0] for p in root.glob('*.json')}):
         gold = [
-            (max(s['start'] - offset, 0), min(s['end'] - offset, 12))
+            (max(s['start'] - offset, 0), min(s['end'] - offset, duration))
             for s in data[clip]
-            if s['start'] < offset + 12 and s['end'] > offset
+            if s['start'] < offset + duration and s['end'] > offset
         ]
-        for arm in 'AH' if offset else 'ABCDEFGHI':
+        for arm in 'AH' if paired else 'ABCDEFGHI':
             files = [root / f'{clip}-{arm}{offset + j}.json' for j in ([0, 6] if arm in 'DE' else [0])]
+            if follow_up:
+                files.append(Path(follow_up) / f'{clip}-{arm}12.json')
             if not all(p.exists() for p in files):
                 continue
             records = [json.loads(p.read_text()) for p in files]
             for i, model in enumerate(['q4', 'nv']):
-                intervals = [read_intervals(w, arm, offset + 6 * j, i) for j, w in enumerate(records)]
+                intervals = [
+                    read_intervals(w, arm, offset + (12 if follow_up else 6) * j, i)
+                    for j, w in enumerate(records)
+                ]
                 invalid = None in intervals
                 pred = (
                     []
@@ -215,7 +222,7 @@ def analyze(directory, metadata, output=None, offset=0):
                     else [(a - offset, b - offset) for window in intervals for a, b in window]
                 )
                 rows.append(dict(clip=clip, arm=arm, model=model, **measure(gold, pred, invalid)))
-        if offset:
+        if paired:
             continue
         m = len(gold)
         for code, n in [('whole', 1), ('uniform', m)]:
@@ -223,7 +230,7 @@ def analyze(directory, metadata, output=None, offset=0):
             rows.append(dict(clip=clip, arm=code, model='-', **measure(gold, pred, False)))
     summarize(rows)
     if output:
-        if len(rows) != 16 * (4 if offset else 20):
+        if len(rows) != 16 * (4 if paired else 20):
             raise ValueError('expected 16 clips with all conditions')
         with open(output, 'w') as f:
             writer = csv.DictWriter(f, fieldnames=rows[0].keys(), lineterminator='\n')
@@ -331,9 +338,14 @@ if __name__ == '__main__':
     parser.add_argument('--clips', type=Path)
     parser.add_argument('--template', type=Path)
     parser.add_argument('--ffmpeg', default='ffmpeg')
+    parser.add_argument(
+        '--follow-up', type=Path, help='score both saved A/H windows as one 24 s timeline'
+    )
     args = parser.parse_args()
+    if args.follow_up and (args.offset or args.run):
+        parser.error('--follow-up reads saved results only and starts at zero')
     if args.run:
         if not args.clips or not args.template:
             parser.error('--run requires --clips and --template')
         collect(args)
-    analyze(args.directory, args.metadata, args.csv, args.offset)
+    analyze(args.directory, args.metadata, args.csv, args.offset, args.follow_up)
