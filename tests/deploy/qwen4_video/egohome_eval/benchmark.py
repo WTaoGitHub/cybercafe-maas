@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 import random
+import re
 import subprocess
 import sys
 import tempfile
@@ -62,16 +63,28 @@ def post(endpoint, body):
 def judge(pair):
     body = dict(model=JUDGE, messages=[dict(role='user', content=judge_prompt('subtasks', *pair))],
                 temperature=0, top_p=1, stream=False, max_completion_tokens=160)
-    with post('chat/completions', body) as r:
-        data = json.load(r)
-    choice = data['choices'][0]
-    if data['model'] != JUDGE or choice['finish_reason'] != 'stop':
-        raise ValueError('judge failed')
-    text = choice['message']['content']
-    result = json.loads(text[text.index('{'):text.rindex('}')+1])['match']
-    if type(result) is not bool:
-        raise ValueError('missing boolean match')
-    return result
+    prefixes = []
+    for _ in range(4):
+        with post('chat/completions', body) as r:
+            data = json.load(r)
+        choice = data['choices'][0]
+        if data['model'] != JUDGE or choice['finish_reason'] != 'stop':
+            raise ValueError('judge failed')
+        text = choice['message']['content']
+        try:
+            result = json.loads(text[text.index('{'):text.rindex('}')+1]).get('match')
+            if type(result) is bool:
+                return result
+        except ValueError:
+            pass
+        first = re.match(r'\s*\{\s*"match"\s*:\s*(true|false)\s*,', text)
+        if first and text.count('"match"') == 1:
+            prefixes.append(first[1] == 'true')
+    # A malformed rationale can follow an unambiguous first field.
+    if len(prefixes) == 4 and len(set(prefixes)) == 1:
+        print('judge used four consistent boolean prefixes', file=sys.stderr)
+        return prefixes[0]
+    raise ValueError('missing or conflicting judge result')
 
 
 def calibration(pool, output):

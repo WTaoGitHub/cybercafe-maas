@@ -1,4 +1,5 @@
 """Offline tests for EgoHome integration. No service or credentials required."""
+import io
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -37,6 +38,23 @@ class Integration(unittest.TestCase):
         self.assertEqual(segment_counts(gold, [(0, 3, 'take')], None), (1, 1))
         self.assertEqual(segment_counts(gold, [(0, 3, 'put')], lambda *_: False), (1, 0))
         self.assertEqual(segment_counts(gold, [(0, 2.99, 'take')], None), (0, 0))
+
+    def test_judge_format(self):
+        def response(text):
+            choice = dict(finish_reason='stop', message=dict(content=text))
+            return io.StringIO(json.dumps(dict(model=bench.JUDGE, choices=[choice])))
+        malformed = '{"match": false, "reason without key"}'
+        good = '{"match": true, "rationale": "equivalent"}'
+        for texts, expected in [([malformed, good], True), ([malformed]*4, False),
+                                ([malformed]*3 + ['{"match": true,'], None),
+                                (['{"match": "false"}']*4, None)]:
+            with patch.object(bench, 'post', side_effect=list(map(response, texts))) as post:
+                if expected is None:
+                    with self.assertRaises(ValueError):
+                        bench.judge(('open', 'close'))
+                else:
+                    self.assertIs(bench.judge(('open', 'close')), expected)
+                self.assertEqual(post.call_count, len(texts))
 
     def test_calibration(self):
         rows = Path(bench.__file__).with_name('pairs.tsv').read_text().splitlines()
