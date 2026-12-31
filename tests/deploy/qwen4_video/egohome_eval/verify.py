@@ -3,6 +3,7 @@ import io
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -22,6 +23,33 @@ def window(start, label):
 
 
 class Integration(unittest.TestCase):
+    def test_gpu_gateway(self):
+        with TemporaryDirectory() as tmp, patch('urllib.request.urlopen') as send:
+            key = Path(tmp) / 'key'
+            key.write_text('test-key')
+            with patch.dict(bench.os.environ, GPUSTACK_KEY_FILE=str(key)):
+                for model in (*bench.GPU_MODELS, bench.GPU_JUDGE):
+                    route = 'chat/completions' if model == bench.GPU_JUDGE else 'responses'
+                    bench.post(route, dict(model=model))
+                    request = send.call_args.args[0]
+                    self.assertEqual(request.full_url, 'http://127.0.0.1:18080/v1/' + route)
+                    self.assertEqual(request.get_header('Authorization'), 'Bearer test-key')
+                    self.assertEqual(json.loads(request.data)['model'], model)
+
+    def test_ud35_resume(self):
+        meta = dict(clip_id='test', file_name='test.mp4')
+        with TemporaryDirectory() as tmp, patch.object(bench, 'extract_frames', return_value=[1]), \
+                patch.object(bench, 'payload', return_value={'seed': 42}) as payload, \
+                patch.object(bench, 'vision', side_effect=lambda _, m: dict(model=m, usage={'input_tokens': 5})) as call:
+            args = SimpleNamespace(output=Path(tmp))
+            first = bench.annotate(meta, args, {}, bench.GPU_MODELS)
+            self.assertEqual(first, bench.annotate(meta, args, {}, bench.GPU_MODELS))
+            self.assertEqual(call.call_count, 2)
+            payload.return_value = {'seed': 1}
+            with self.assertRaisesRegex(ValueError, 'changed request'):
+                bench.annotate(meta, args, {}, bench.GPU_MODELS)
+            self.assertEqual(call.call_count, 2)
+
     def test_paired_inputs(self):
         item = dict(properties=dict(start_image={}, evidence=dict(items={})))
         schema = dict(properties=dict(segments=dict(prefixItems=[item], items=json.loads(json.dumps(item)))))
