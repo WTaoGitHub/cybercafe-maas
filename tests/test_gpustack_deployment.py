@@ -195,7 +195,7 @@ class DeploymentTest(unittest.TestCase):
 
     def test_all_manifests_share_backends_and_preserve_routes(self):
         configs = sorted((ROOT / "models").glob("*.yaml"))
-        self.assertEqual(len(configs), 20)
+        self.assertEqual(len(configs), 22)
         for action in ("created", "matched"):
             for config in configs:
                 with self.subTest(config=config.stem, action=action):
@@ -221,7 +221,7 @@ class DeploymentTest(unittest.TestCase):
                         self.assertNotIn("maas_pool_candidate", result)
         self.assertEqual(self.posts.count("/v2/inference-backends"), 11)
         self.assertEqual(self.posts.count("/v2/models"), len(configs))
-        self.assertEqual(sum(m["replicas"] for m in self.rows["models"]), 8)
+        self.assertEqual(sum(m["replicas"] for m in self.rows["models"]), 10)
         self.assertEqual(sum(r["generic_proxy"] for r in self.rows["model-routes"]), 7)
         for r in self.rows["model-routes"]:
             policy = "allowed_principals" if r["name"].startswith("phai-") else "authed"
@@ -287,6 +287,18 @@ class DeploymentTest(unittest.TestCase):
                             ("--ram-reserve-mib", "320"), ("--vram-reserve-mib", "448")):
             self.assertEqual(params.count(flag), 1)
             self.assertEqual(params[params.index(flag) + 1], value)
+
+    def test_qwen35_5070_uses_independent_text_routes(self):
+        for variant, revision in (("nyamkhuu-fp8", "c31ae574"), ("redhat-nvfp4", "b75c54aa")):
+            name = f"qwen3.5-9b-{variant}"
+            config = ROOT / f"models/{name}-5070.yaml"
+            _, model, maas = render(config, "registry.example", 47)
+            self.assertEqual(model["local_path"], f"/srv/maas/models/{name}-{revision}")
+            self.assertEqual(model["worker_selector"], {"gpu-model": "5070"})
+            self.assertIsNone(model["gpu_selector"])
+            self.assertIsNone(maas)
+            self.assertEqual(model["backend_version"], "0.34.0-r2")
+            self.assertIn("--max-model-len=2048", model["backend_parameters"])
 
     def test_5070_shares_only_the_q4_pack_with_the_ada_deployment(self):
         name = "qwen4-35b-a3b-ud-q4-k-xl"

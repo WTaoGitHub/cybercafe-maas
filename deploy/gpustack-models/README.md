@@ -16,6 +16,8 @@
 | [qwen4-35b-a3b-compact-v3-strata](models/qwen4-35b-a3b-compact-v3-strata.yaml) | 0/0 | [Compact v3 的转换与验收](strata/COMPACT-V3.md)，主引擎、Q4 查找表、视觉和 DFlash2 |
 | [qwen4-35b-a3b-ud-q4-k-xl-strata](models/qwen4-35b-a3b-ud-q4-k-xl-strata.yaml) | 0/0 | [旧版 Strata 运行配置及文件准备](strata/README.md)，保留用于回退 |
 | [qwen3.5-9b-fp8](models/qwen3.5-9b-fp8.yaml) | 1/1 | [只读 NFS 权重与校验](#qwen35-9b-fp8)，vLLM 0.34.0-r2，MaaS Chat 与 Responses 文本 |
+| [qwen3.5-9b-nyamkhuu-fp8-5070](models/qwen3.5-9b-nyamkhuu-fp8-5070.yaml) | 1/1 | [nyamkhuu/Qwen3.5-9B-FP8](https://huggingface.co/nyamkhuu/Qwen3.5-9B-FP8/tree/c31ae5743607c99022f354555553aee8cea126c2)，完整快照见下方 [5070 部署说明](#qwen35-9b-5070)。独立鉴权路由 |
+| [qwen3.5-9b-redhat-nvfp4-5070](models/qwen3.5-9b-redhat-nvfp4-5070.yaml) | 1/1 | [RedHatAI/Qwen3.5-9B-NVFP4](https://huggingface.co/RedHatAI/Qwen3.5-9B-NVFP4/tree/b75c54aad557742100efb3c1044ea79e65d48c65)，完整快照见下方 [5070 部署说明](#qwen35-9b-5070)。独立鉴权路由 |
 | [qwen3.5-4b](models/qwen3.5-4b.yaml) | 0/0 | 共享权重目录，vLLM 0.22.1-r1 |
 | [minicpm5-15b-a2.5b-q4-k-m](models/minicpm5-15b-a2.5b-q4-k-m.yaml) | 0/0 | ModelScope 指定 GGUF 文件、GHCR 的 llama.cpp 镜像，[源验收](https://github.com/WTaoGitHub/cybercafe-maas/issues/106) |
 | [maas-ocr](models/maas-ocr.yaml) | 0/0 | PP-OCRv4 权重随镜像，须提供清单中 image-contained/model 标记，MaaS 别名 ocr.default。[后端](backends/MaaS-Baremetal-OCR-custom.yaml)使用 `/health` |
@@ -67,6 +69,12 @@ sha256sum "$OUT"
 ```
 
 确认运行账户可读，再按下文预览并应用独立清单。按卡型自动调度，确认新旧路由各自只有同名目标。测试结束若要撤销候选，先停止测试请求，排空后仅通过 GPUStack 缩减候选副本，保留共享后端和原服务。
+
+### Qwen3.5-9B 5070
+
+[两种量化对照 #173](https://github.com/WTaoGitHub/cybercafe-maas/issues/173)使用 GPUStack 2.3.1 和 Qwen3.5-vLLM-custom 0.34.0-r2。按表中链接固定提交，在 NFS 服务端空目录下载完整快照。nyamkhuu FP8 共 13 个文件、12,417,075,440 字节，RedHatAI NVFP4 共 15 个文件、9,384,124,018 字节。逐项核对上游清单、文件大小及 LFS SHA-256 或 Git blob ID，按清单 local_path 的目录名发布到只读共享根目录。两个模型各需一张空闲 5070，按卡型自动调度。
+
+均仅启用文本，关闭思考和前缀缓存，上下文为 2,048 token，使用 Triton 注意力，批预算 512 token。FP8 KV 缓存按每卡固定分配，nyamkhuu 为 459 MiB，RedHatAI NVFP4 为 2,754 MiB。默认 FlashInfer 注意力在 5070 上加载 nyamkhuu 后预热显存不足，见 [#174](https://github.com/WTaoGitHub/cybercafe-maas/issues/174)。每份清单建立同名单目标路由，不加入现役 MaaS 目录。引擎的 max-num-seqs 是调度上限，实际容量还受可用缓存和请求长度限制。部署后应先核对加载路径与 KV 容量，再通过逻辑模型入口做单路和并发验证。
 
 ### Qwen3.5-9B-FP8
 
@@ -129,7 +137,7 @@ cmd=(python3 -B deploy/gpustack-models/apply.py
 
 ## 归档与源环境的差异
 
-- 20 个模型使用 11 份后端配置。Qwen3.5 的两个后端版本均保留。模型明确选择版本。保留启动模板及追加参数的原顺序。9B 使用 2048 上下文、20 路、3072 token 批预算、1770 MiB FP8 KV 缓存，关闭前缀缓存。
+- 22 个模型使用 11 份后端配置。Qwen3.5 的两个后端版本均保留。模型明确选择版本。保留启动模板及追加参数的原顺序。原版 RedHatAI 9B FP8 使用 2048 上下文、20 路、3072 token 批预算、1770 MiB FP8 KV 缓存，关闭前缀缓存。
 - Qwen4 的两个 Basalt-Ada 路由均为双路，关闭思考和 Prompt Cache。Q4_K_XL 使用 [P6](#4080-super-p6)。IQ4_XS 每路上下文为 33,792，输入分块 5,120，主机内存预留 768 MiB。MaaS [按每个就绪实例两路准入](../../results/responses-20261215/MAAS.md#双路并发验收)。回退引擎到单路前，先把对应模型的 `ready_slots_per_replica` 降为 1 并验证生效。通过 GPUStack 的 Responses 接口执行[原始请求模板测试](../../tests/deploy/qwen4_video/README.md#用原始业务模板复测-responses-接口)。按 #130 补录 Basalt-Ada，按 [#131](https://github.com/WTaoGitHub/cybercafe-maas/issues/131) 停用 Ref2VA Pika 六步并新增独立的 Strata 路由。原版 FL2VA 的副本数仍反映早期归档时的状态，当前测试环境中它保持停用。
 - 不迁移数字 ID、私有地址、凭据或运行状态。4B 在源环境指定过一张卡，共享目录版改为自动选择单卡。原版 FL2VA 以占位符代替固定卡。其旧 Model 的 access_policy 为 allowed_principals，实际路由为 authed，创建清单按有效路由设置。
 - MiniCPM 源后端为社区 llama.cpp 的 b13043-cuda-custom 版本。新环境用独立的 [llama.cpp-b13043-custom](backends/llama.cpp-b13043-custom.yaml) 保存选中版本的镜像、启动命令和参数格式，避免改写社区后端。以上差异在源集群预览时可能触发冲突保护。
