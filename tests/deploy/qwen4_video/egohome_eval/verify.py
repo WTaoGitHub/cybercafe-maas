@@ -8,6 +8,7 @@ from unittest.mock import patch
 
 import benchmark as bench
 import paired
+import compare
 from boundary_reference import best, project
 from boundary_probe import matches, read_intervals
 from scoring import pairs, score, segment_counts
@@ -48,6 +49,58 @@ class Integration(unittest.TestCase):
                 frame.write_bytes(b'changed')
                 with self.assertRaises(ValueError):
                     paired.collect(path, 'sample', frames, template, 0)
+
+    def test_seams(self):
+        parts = [[(0, 1, 'pick'), (1, 12, 'wash')], [(12, 24, 'scrub')],
+                 [(24, 27, 'wipe'), (27, 32, 'dry')]]
+        self.assertEqual(compare.seams(parts), [('wash', 'scrub'), ('scrub', 'wipe')])
+        self.assertEqual(compare.merge(parts, [True, True]),
+                         [(0, 1, 'pick'), (1, 27, 'scrub'), (27, 32, 'dry')])
+        self.assertEqual(compare.merge(parts, [False, False]), sum(parts, []))
+        self.assertEqual(compare.merge([], []), [])
+        with self.assertRaises(ValueError):
+            compare.merge(parts[::2], [True])
+        with self.assertRaises(ValueError):
+            compare.merge(parts, [True])
+
+    def test_factorial(self):
+        meta = dict(clip_id='fixture', source_video_id='s',
+                    subtasks=[dict(start=0, end=24, label='open')])
+        windows = [window(0, 'open'), window(48, 'continue')]
+        for w in windows:
+            w['answers'] = [dict(w['answers'][0], check=w['answers'][0]['check'].copy(), model=m, usage=dict(input_tokens=2, output_tokens=1))
+                            for m in bench.MODELS]
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp)
+            for variant in ('base', 'tag'):
+                for w in windows:
+                    (path / f"fixture-{w['start']}-{variant}.json").write_text(json.dumps(w))
+                windows[1]['answers'][1]['check']['ordered'] = False
+            with self.assertRaises(ValueError):
+                compare.evaluate(meta, path, compare.resolver(path, None))
+            with bench.ThreadPoolExecutor(2) as pool, patch.object(compare, 'continues', return_value=True) as link, \
+                    patch.object(compare, 'judge', return_value=False) as judge:
+                rows = compare.evaluate(meta, path, compare.resolver(path, pool))
+                link.assert_called_once_with(('open', 'continue'))
+                judge.assert_called_once_with(('open', 'continue'))
+            self.assertEqual(rows, compare.evaluate(meta, path, compare.resolver(path, None)))
+            self.assertEqual(len(rows), 8)
+            self.assertEqual([r['boundaries'] for r in rows], [0, 1, 0, 1, 0, 1, 0, 0])
+            self.assertEqual([r['failed'] for r in rows], [0]*6 + [1, 1])
+            self.assertEqual([r['psd'] for r in rows[:2]], [.5, 1.])
+            self.assertEqual(rows[1]['removed'], 1)
+
+    def test_continuity_format(self):
+        def reply(text):
+            choice = dict(finish_reason='stop', message=dict(content=text))
+            return io.StringIO(json.dumps(dict(model=bench.JUDGE, choices=[choice])))
+        with patch.object(compare, 'post', side_effect=[reply('unknown'), reply('NO.')]):
+            self.assertFalse(compare.continues(('pick', 'pick')))
+        with patch.object(compare, 'post', side_effect=[reply('YES')]):
+            self.assertTrue(compare.continues(('wash', 'scrub')))
+        with patch.object(compare, 'post', side_effect=[reply('maybe') for _ in range(3)]):
+            with self.assertRaises(ValueError):
+                compare.continues(('a', 'b'))
 
     def test_windows(self):
         meta = dict(clip_id='fixture', subtasks=[dict(start=0, end=24, label='open')])

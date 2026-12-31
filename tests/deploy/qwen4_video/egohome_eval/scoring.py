@@ -42,7 +42,7 @@ def segment_counts(gold, pred, accept):
     return len(used), matched
 
 
-def score(meta, windows, side, decisions):
+def timelines(meta, windows, side):
     windows = sorted(windows, key=lambda w: w['start'])
     if (not windows or windows[0]['start'] != 0 or
             windows[-1]['end'] != windows[0]['count'] or
@@ -50,11 +50,18 @@ def score(meta, windows, side, decisions):
                 or w['end'] != min(w['start']+48, w['count']) for w in windows) or
             any(w['end'] != following['start'] for w, following in zip(windows, windows[1:]))):
         raise ValueError('incomplete or mismatched clip')
+    parts = [predictions(w, side) for w in windows]
+    return parts if all(parts) else []
+
+
+def score(meta, windows, side, decisions):
+    return score_segments(meta, sum(timelines(meta, windows, side), []), decisions)
+
+
+def score_segments(meta, pred, decisions):
     gold = as_segments(meta['subtasks'])
-    pred = [predictions(w, side) for w in windows]
-    if not all(pred):
+    if not pred:
         return dict(psd=0, gold=len(gold), predicted=0, boundaries=0, both=0, failed=1)
-    pred = sum(pred, [])
 
     def accept(g, p):
         return decisions[g, p]
